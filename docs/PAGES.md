@@ -16,7 +16,7 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 
 ## For every page (owner, 2026-11-27)
 
-- **The look of FullWorth:** graphite instead of a colour (`--accent-color: light-dark(#2d3235, #dfe2e5)`, so the surfaces of the base come out neutral), and FullWorth's mark: three rising bars and the W. The owner: "ich mochte FullWorth sein Logo und Style sehr".
+- **The look of FullWorth:** black and white with contrasts instead of a colour (see Buchungen below for the exact values), and FullWorth's mark: three rising bars and the W. The owner: "ich mochte FullWorth sein Logo und Style sehr".
 - **No title where the page speaks for itself** (Konten has none, and so no sum above the list). A page that is one thing (an account) keeps its name with the back arrow.
 - **No buttons at the top.** The actions of a page sit in the floating bar at the bottom (`actionBar()`), on every page in the same place; on a phone above the menu.
 - **Drafts:** what is still open sits in a small panel fixed at the bottom left, outside the page's layout; what is decided disappears from it.
@@ -78,4 +78,16 @@ The three drafts:
 - **B · Kalender:** a date block at the left (weekday, big day number, month, the balance under it) that stays while its day is read; the bookings in a card beside it.
 - **C · Zeitstrahl:** a line through all days with a node per day; the day's head is a pill that stays at the top; today's node is green, the future dashed.
 
-**Still to discuss:** which of A, B, C, then the Import page in detail.
+### Chosen: A · Band, black and white (owner, 2026-11-27)
+
+- **The band** is chosen.
+- **Black and white like FullWorth.** The owner: FullWorth was black and white, "only contrasts", which is why it looked cooler.
+  - The accent is `light-dark(#272727, #e8e8e8)`, and the surfaces are neutral greys without any tint.
+  - Colour only for incoming money.
+  - **Wish for the base:** a colour without chroma must give surfaces without a tint. Today the base adds a fixed chroma with the hue, so pure grey comes out pink, and the drafts had to override the surface tokens.
+- **One continuous white list** with grey day bands (small capitals: the date left, the end-of-day balance right). Today's band is black. Future rows are quieter.
+- **The band of the day you are reading sits flush under the bar** and pushes the previous one away. The bar is solid (no glass), so nothing shows through or overlaps while scrolling; in the first version it did.
+- **A round initial per booking**, like FullWorth's merchant circles (real logos once merchants exist, milestone 3).
+- **Marks** are an outlined pill with a symbol and a word, all alike.
+
+**Still to discuss:** the Import page in detail.
