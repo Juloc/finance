@@ -236,6 +236,14 @@ Milestone 1 has the keys of files and of manual bookings. The bank keys come wit
 
 Both rules are ported as pure functions, with FullWorth's tests (`PendingSupersession`).
 
+**A booking id stays valid for other apps.** Another app (Belege) keeps a booking's id as a link, so an id never silently disappears:
+- Enrichment keeps the existing booking and its id. There is no merge of bookings.
+- When a booking is replaced, the old id is written to `booking_successors (user_id, old_id, new_id, at)`. That happens when a pending row is replaced by its booked row, or when a key upgrade has to make a new row.
+- A rollback or a delete writes `new_id = null`.
+- The capability's lookup by id answers the booking, or `replaced_by: <id>`, or `gone`. It never returns an empty 404 for an id that once existed.
+
+The table comes with milestone 2, together with the pending pairing.
+
 ## 4. Balances
 
 - **Which balance is current:** per (account, currency) the latest `as_of`, then the latest `captured_at`, then the type order `ITAV > CLAV > CLBD > ITBD > XPCD > entered > others`. Types are kept as the bank sends them (ISO 20022 codes). FullWorth's order used names (`interimAvailable` …) that Enable Banking may not send (inv. bank 8). **Before milestone 2 this is checked once against FullWorth's real data, with the owner's yes.** The headline currency of an account is its declared one, otherwise the largest holding (P1-6).

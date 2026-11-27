@@ -64,9 +64,15 @@ The names and fields are fixed in milestone 8 as files in `base/docs/capabilitie
 
 | Finanzen uses, when present | From | Without the other app |
 |---|---|---|
-| A receipt with its items on a booking | Belege | the booking alone |
+| A receipt with its items on a booking, read from Belege (Belege holds the link; Finanzen stores nothing of Belege) | Belege | the booking alone |
 | The expected salary (when, how much net) for forecast and budgets | Gehalt | an estimate from the last payments |
 | Gross and net per month for the savings rate | Gehalt | the incoming payments only |
+
+**The boundary with Belege** (agreed with its project chat, 2026-11-27):
+- A receipt is a *link* to one or more bookings, held by Belege and confirmed by the person. Finanzen offers the search, and Belege proposes the match.
+- No split lines from receipt items in 1.0. Later, Belege may at most *propose* a split; the person applies it as a normal split, which then belongs to Finanzen.
+- Cash receipts create no bookings. A door "a booking on a cash account" is a later idea.
+- Each app has its own categories and merchants. A mapping between them is a later capability.
 
 ## Rules that are special to this app
 
