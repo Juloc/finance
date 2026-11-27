@@ -6,7 +6,8 @@ Updated 2026-11-27 by the project's chat. Every session updates this page at the
 
 - **Scope agreed:** [SCOPE.md](SCOPE.md) (owner, 2026-11-27; Juloc/FullWorth#231, #232).
 - **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), local. Nothing built.
-- **Next:** the inventory of FullWorth's finance part ([INVENTORY.md](INVENTORY.md)), then the design ([ARCHITECTURE.md](ARCHITECTURE.md)), read by the orchestrator. Then the pages of milestone 1 with the owner, then milestone 1.
+- **Inventory done (2026-11-27):** [INVENTORY.md](INVENTORY.md) with three parts in `inventory/`, read from the code of FullWorth 0.90.0 by three agents, not run. **Not checked:** FullWorth's real data and settings (needs the owner's yes), and about 60 import test files that were only skimmed by name.
+- **Next:** the design ([ARCHITECTURE.md](ARCHITECTURE.md)), read by the orchestrator. Then the pages of milestone 1 with the owner, then milestone 1.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 
 ## Sources
