@@ -5,7 +5,7 @@ Updated 2026-11-27 by the project's chat. Every session updates this page at the
 ## Where we are
 
 - **Scope agreed:** [SCOPE.md](SCOPE.md) (owner, 2026-11-27; Juloc/FullWorth#231, #232).
-- **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), local. Nothing built.
+- **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), on base 0.4.1 since 2026-11-27 (`sync-base.sh`). Nothing built.
 - **Inventory done (2026-11-27):** [INVENTORY.md](INVENTORY.md) with three parts in `inventory/`, read from the code of FullWorth 0.90.0 by three agents, not run. **Not checked:** FullWorth's real data and settings (needs the owner's yes), and about 60 import test files that were only skimmed by name.
 - **Design accepted (2026-11-27):** [ARCHITECTURE.md](ARCHITECTURE.md), read by the orchestrator (the JulOS chat); its 15 corrections are worked in (callback, secrets bound to their row, composite owner keys, unscaled numeric, ingest lock and plan digest, background runner in the app, audit, file hardening, isolation tests, milestone 1 cut down, export designed).
 - **Owner, 2026-11-27:** the banks FullWorth reads are not named in these docs ("bank A", "the FinTS bank", "a wallet"); code may name them where it has to talk to them. All commits use the GitHub noreply address (the history was rewritten once on 2026-11-27, owner's yes).
