@@ -95,6 +95,17 @@ The three drafts:
   - A column head sits above the list.
   - The page is wider than the base's 920 px here (up to 1360 px).
 - **A phone keeps two lines:** who; then purpose, account and marks; and the amount.
-- **Selecting:** a ticked check box replaces the floating bar with the base's selection bar ("1 gewählt · Kategorie · Ignorieren").
+- **Choosing several only after "Auswählen"** (owner, 2026-11-27):
+  - Without it there are no check boxes.
+  - With it, a round tick of the base's kind (circle, then a filled check) takes the place of the initial, a tap on the row toggles it, and the base's selection bar replaces the floating bar.
+  - **Wish for the base:** a check box of its own (today only the browser's, coloured).
+- **Rounder and darker** (owner):
+  - The list has the base's large radius, and rows are soft tiles with a fine line between them.
+  - The second line is a darker grey (`oklch(0.38 0 0)` light).
+- **Day heads look like the chosen place of the side menu:** a grey pill inside the list (date left, balance right, normal case); today's pill is black; future pills lighter.
+- **The bar at the top: three proposals** (open):
+  - **T1 · Suche + Chips:** the search field, the account as a chip, Filter, and "Auswählen" at the right.
+  - **T2 · Kapsel:** one white capsule holding the account (a menu), the search, Filter, ⋯ and the tick.
+  - **T3 · Konto-Reiter:** the accounts as the base's tabs (Alle, Girokonto …); search, filter and tick as icons at the right; the search opens below.
 
-**Still to discuss:** the Import page in detail.
+**Still to discuss:** which bar at the top, then the Import page in detail.
