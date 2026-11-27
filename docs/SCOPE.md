@@ -83,6 +83,7 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 - **An account's own balance reaches the person without any manual step after an import.**
 - **A missing exchange rate marks the result as incomplete.** It is never treated as 1:1 and never as 0.
 - **A historical value is kept as of its date.** The past is never recomputed with today's rate.
+- **Sharing narrows DATA-03's "read and change":** a person with change rights on a shared account may book, split, categorise and note, but may not import, roll back, connect a bank, delete or share. What they make on the account belongs to the account and both see it.
 - Amounts are exact decimals (`numeric` in PostgreSQL, `decimal` in C#), never floating point.
 
 ## Out of scope for 1.0

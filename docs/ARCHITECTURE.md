@@ -310,10 +310,14 @@ The owner decided: single accounts, one person, read-only or editable (#232). Fu
 - **DATA-03:** a row of a person is read and changed only together with its owner; every statement names the `user_id` of the signed-in person.
 - **SEC-03:** no rights per object.
 
-**No exception is made in this app.** Before milestone 8 both rules are changed in the base, agreed with its lead (the Caddy project chat) and with the owner. The share code and its isolation test stay here; a test helper moves to the base only once a second app shares (CODE-07). Milestone 1 holds nothing of sharing: no table, no view.
+**No exception is made in this app.** The base changed DATA-03 and SEC-03 for this (agreed with the base's chief chat on 2026-11-27, released with base 0.4.1 once the owner agrees):
+- Another person reaches a row only through an explicit share that names the row or its list, the person and what they may do (read, or read and change, **which an app may narrow**). Deleting and sharing stay with the owner. Each app tests both directions.
+- A row one person makes on another person's row belongs to its maker, **unless the app's rules make it part of the shared row.** In Finanzen they do: a booking, a split or a note made by a person with change rights on a shared account belongs to the account, and both see it.
+
+The share code and its isolation test stay here; they move to the base once a second app (wishlist) shares the same way (CODE-07). Milestone 1 holds nothing of sharing: no table, no view.
 
 To be decided with that rule change, and written here before milestone 8:
-- **What an editor may do:** book, categorise and note — yes. Import, roll back, delete the account, connect or remove a bank — no (proposal).
+- **What a person with change rights may do** (Finanzen narrows DATA-03's "read and change"): book, split, categorise and note. **Not:** import files, roll back an import, connect or remove a bank, delete the account or share it.
 - **What a viewer sees:** bookings with their categories and notes, but never `raw`, the connection or its secrets (proposal).
 - **What is shared besides the account:** SCOPE names budgets and contracts. They are shared with their account when every booking they count lies in shared accounts. Otherwise they show *partial access* (inv. data 2.11).
 - **No copied owner:** the share table has no `owner_id` of its own. It refers to `(account_id, user_id)` of the account, so it cannot drift.
