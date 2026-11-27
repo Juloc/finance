@@ -2,7 +2,7 @@
 
 Read on 2026-11-27 from `~/projects/FullWorth` at commit `070db14e` (release 0.90.0), read-only, from the code and nothing else. Nothing was run, and FullWorth's real data was not read. The counts are rough: scripts over migration files and route maps.
 
-Caddy found two real bugs only on switch day, because the settings of the old installation had not been compared, only its data. This inventory is there so that does not happen again. It is the input for [ARCHITECTURE.md](ARCHITECTURE.md) and, on switch day, the checklist.
+Caddy found two real bugs only on switch day, because the settings of the old installation had not been compared, only its data. This inventory is there so that does not happen again. It is the input for [ARCHITECTURE.md](ARCHITECTURE.md) and, on switch day, the checklist. No data is taken over from FullWorth (SCOPE.md), so the risks that matter are the settings, clamps, keys and quirks that Finanzen has to get right on its own.
 
 | File | What |
 |---|---|
@@ -27,7 +27,7 @@ Caddy found two real bugs only on switch day, because the settings of the old in
 2. **The code silently clamps stored settings:** sync at least every 360 min per connection, FinTS history at most 90 days, the wake-up between 5 and 60 min. Take the clamps over, not only the keys.
 3. **Enable Banking:** every person has their own application (id and private key, stored encrypted). The new redirect address must be registered with Enable Banking before anything connects, and every consent needs a new authorisation.
 4. **FinTS (ING):** the PIN is stored inside the encrypted connection. Connecting again is safer than moving it over. The key of an MT940 row must stay byte-identical (including an old newline-to-space form), or history doubles.
-5. **External keys are carried over unchanged**, or the first sync doubles the history. The same goes for the list of pending rows a bank keeps reporting after booking.
+5. **External keys decide identity.** A booking read twice (from the bank and from the Finanzguru export, or after a new consent) must be recognised as one. The same goes for pending rows a bank keeps reporting after booking.
 6. **A possible bug in FullWorth:** Enable Banking balance types are stored as the bank sends them (`CLBD` …), but the rule that picks the current balance knows only other names (`closingBooked` …). This has to be checked against the real data before the balance rule of Finanzen is decided.
 7. **PDF import** needs `pdftotext`, `pdftoppm` and `tesseract` (German) in the image, or it is dropped on purpose.
 8. **CSV** is read as UTF-8 only, and German bank files are often cp1252. **Finanzguru dates** are still parsed with a culture. Both are decided again, not copied.
@@ -58,8 +58,8 @@ Caddy found two real bugs only on switch day, because the settings of the old in
 Each of these is answered in ARCHITECTURE.md, or put to the owner where it is his to decide:
 
 1. **Sharing:** FullWorth has three layers (owner and viewer per account, capability grants, templates). The owner decided: single accounts, one person, read-only or editable (#232). Against DATA-03, see SCOPE.md.
-2. **Who owns collections?** Today they are the same table as receipt tags.
+2. ~~Who owns collections?~~ Decided: Finanzen, separate from receipt tags.
 3. **Depot:** a ledger of trades as the truth, and a proper table for position snapshots instead of FullWorth's `fints_snapshot` rest rule.
 4. **What the "balance check" of the Finanzguru import is:** the code has three mechanisms (a recomputed anchor balance, a flag for the balance history, a three-step link and merge of accounts). The design defines one.
-5. **Enable Banking:** one application per person (as today) or one per installation.
+5. ~~Enable Banking: one application per person or per installation?~~ Decided: one per person.
 6. **PayPal booking dates** (FullWorth#109): needs a raw provider row.

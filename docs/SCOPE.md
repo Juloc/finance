@@ -19,7 +19,8 @@ Status: **scope agreed, nothing built.** The repository holds only the start pro
 
 - **A new app next to the old one.** It is built on the base and developed only against **test data and test banks** on the development machine. The real FullWorth and the real bank accounts are not touched by development.
 - **FullWorth keeps running** until this app can do everything in "Version 1.0" below. After the switch it stays on for Belege and Gehalt until their apps exist, with its finance pages read-only.
-- **The switch happens only with the owner's yes.** The data comes over through an export file from FullWorth. The import first shows what would come, and it can be repeated until balances and sums are equal. FullWorth stays as the way back until the owner says it can go.
+- **Nothing is taken over from FullWorth** (owner, 2026-11-27). Its finance data is little more than connected accounts and broken Finanzguru imports. Finanzen starts empty: the banks are connected again and the Finanzguru export is read in again, into the new app. There is no export from FullWorth and no import of its data.
+- **The switch happens only with the owner's yes.** Finanzen must show the same balance as the bank on every account first. FullWorth's finance pages stay readable as the way back until the owner says they can go.
 
 ## Version 1.0: the app that replaces the finance part of FullWorth
 
@@ -36,7 +37,8 @@ Only one milestone is open at a time. Each one ends in something that runs again
 | 6 | **Overview, analysis, forecast** | Balances, income and spending, by category and merchant; every number opens its bookings. A forecast page from contracts, budgets and the usual income (Juloc/FullWorth#223). |
 | 7 | **AI help and push notices** | Category suggestions and the coach through JulOS's AI access (no AI bridge of its own). Push for a large debit, an exceeded budget, a contract that is due, and a bank consent that runs out. |
 | 8 | **Sharing and capabilities** | Single accounts with their bookings, budgets and contracts shared with a person, read-only or editable; everything else stays private. The capabilities in the table below are offered and used. |
-| 9 | **The switch** | FullWorth writes the export file, Finanzen reads it, and the comparison script finds the same balance on every account at every month end, the same sums per category and the same net-worth history. The way back is written down **and tried once**. Then the owner's yes. |
+| 9 | **The switch** | The real banks are connected (the owner types every credential himself), and the Finanzguru export is read in. On every account, the balance in Finanzen equals the bank's. The way back is written down. Then the owner's yes. |
+| 10 | **Export of all data** (the last feature of 1.0) | Everything a person has in Finanzen can be written to one file and read in again. |
 
 ### Done for 1.0 when all of this works, on the phone and on the desktop
 
@@ -88,8 +90,7 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 1. **Sharing against DATA-03** ("every statement names the `user_id` of the owner"): sharing an account with another person needs either an extension of that base rule or a reasoned exception in [DECISIONS.md](DECISIONS.md). Proposal: answer this in the design and ask the base for the extension, because the other apps will want sharing too.
 2. **Bank code against CODE-02** (only a few packages are allowed): Enable Banking and FinTS have to work with own code and what .NET brings. FullWorth's FinTS part is already its own code. Proposal: the inventory checks what FullWorth uses today.
-3. **When the FullWorth export comes:** #232 places it in milestone 9. Proposal: build a first export and the comparison script already in **milestone 1**, as Caddy imported the old data in its first milestone, so that every later milestone can be checked against real-shaped data on a throw-away copy.
-4. **How we get to the server on switch day:** clear this before milestone 9 (Caddy lost time here).
+3. **How we get to the server on switch day:** clear this before milestone 9 (Caddy lost time here).
 
 ## How we work here
 
@@ -104,6 +105,9 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 - Three apps instead of one: Finanzen, Belege, Gehalt. Each has its own container and its own PostgreSQL database on the base, sign-in also through JulOS, and they exchange data only through capabilities. Finanzen comes first. (#231)
 - Version 1 holds almost the whole finance part of today; taxes come later; pension goes to Gehalt. The switch happens only once everything is done; the data comes through an export file from FullWorth, repeatable. No AI bridge of its own. (#232)
+- **Nothing is taken over from FullWorth**: no export there, no import here. The banks are connected again, and the Finanzguru export is read in again. Exporting all data is a feature of Finanzen and comes last. This replaces the export file of #232.
+- **Collections belong to Finanzen** and hang on bookings. Belege gets tags of its own; linking the two would be a capability, later.
+- **Enable Banking: one application per person**, as in FullWorth, because free private use only covers the accounts of the application's owner.
 - The repository is called `finance` (public, MIT), the app is called "Finanzen". The old private repository of that name is now `finance-2025`.
 - The pages are designed **before each milestone**, three clickable drafts per page.
 - For now this is **planning only**: inventory and design. The build starts when one of the two building slots of the family plan is free.
