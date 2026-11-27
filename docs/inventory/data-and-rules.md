@@ -128,7 +128,7 @@ ImportJobs (`AdapterKey`, e.g. `finanzguru_xlsx`, `FileSha256`, counters, `Statu
 | FX fetch | Frankfurter (ECB) API, refresh every 12 h, re-check last 60 days, one-time deep backfill 400 days when table does not reach back | Fx/FxRateFetch.cs:12-30,112 |
 | Space base currency | all dashboards default to the Space `BaseCurrency`, not EUR; explicit request wins | P1-10; AnalyticsService.ResolveCurrencyAsync |
 | Account currency vs balance currency | a balance carries its OWN currency; net worth buckets by the balance row's currency, not the account's | P0-2; Accounts/CurrentBalances.cs |
-| Multi-currency wallet (PayPal/Wise) | one balance row per (account, currency); newest capture wins per (account, currency); headline = declared currency, else largest holding | Accounts/CurrentBalances.cs (P1-6) |
+| Multi-currency wallet (multi-currency wallets) | one balance row per (account, currency); newest capture wins per (account, currency); headline = declared currency, else largest holding | Accounts/CurrentBalances.cs (P1-6) |
 | `XXX` = "no currency" | a wallet reporting `XXX` contradicts nobody; only two REAL differing codes conflict | Import/ImportCurrency.cs:1-25 |
 | Currency defaulting | provider omits account currency -> take currency the balance arrived in; EUR only as last resort and logged; import file without currency column -> Space base currency; present-but-unreadable currency cell -> row error | Banking/Services/BankSyncService.cs:1043-1056; P2 items |
 | Foreign-currency booking on a EUR account | legitimate (card abroad); not an error | P2 "import stamps EUR" note |
@@ -183,7 +183,7 @@ ImportJobs (`AdapterKey`, e.g. `finanzguru_xlsx`, `FileSha256`, counters, `Statu
 | Case | Handling | Where |
 |---|---|---|
 | Same IBAN via two connections (e.g. FinTS depot + Enable Banking bookings) | keep BOTH, count once: only at account CREATION, a duplicate starts `IncludeInNetWorth=false` (audited `account.duplicate_excluded_from_net_worth`); connection-less duplicate (import/manual) steps back instead of the new bank account; never re-applied by sync | Ingestion/IngestionService.cs:242-292 (P1-14) |
-| Explicit duplicate link (no IBAN needed: PayPal, Wise, cash, manual) | `DuplicateOfAccountId` + `IncludeInNetWorthBeforeLink` (restores previous flag on unlink); statement about COUNTING only, moves nothing; no chains/cycles; the surviving side must be counted; PATCHing the flag back on drops the link | Accounts/AccountModels.cs:48-66; Accounts/AccountStore.cs:455+ (O-4/O-5) |
+| Explicit duplicate link (no IBAN needed: wallets, cash, manual) | `DuplicateOfAccountId` + `IncludeInNetWorthBeforeLink` (restores previous flag on unlink); statement about COUNTING only, moves nothing; no chains/cycles; the surviving side must be counted; PATCHing the flag back on drops the link | Accounts/AccountModels.cs:48-66; Accounts/AccountStore.cs:455+ (O-4/O-5) |
 | `ImportLinkedAccountId` | a MERGE marker: Finanzguru archive's bookings are MOVED onto the target on every sync. Deliberately a different thing from the duplicate link | AccountModels.cs:17-23; Import/FinanzguruAccountReconciliationService.cs |
 | Owner owns `IsActive`/`IncludeInNetWorth` | a sync may set them only on creation; a hidden account is never re-activated by sync; display name refreshed only if user did not rename (DisplayName == InstitutionName or == ProviderDisplayName) | IngestionService.cs:219-224,293-300; AccountModels.cs:25-36 (#125) |
 | Import accounts are full accounts | created active, counted, in default group; migration promoted legacy archived containers (except those that duplicate a live IBAN -> marked duplicate); `UseForBalanceHistory` left false until balance anchor | Migrations/20260916120000_PromoteImportAccounts.cs:9-35; docs/IMPORT.md "An import creates a real account" |
@@ -216,7 +216,7 @@ ImportJobs (`AdapterKey`, e.g. `finanzguru_xlsx`, `FileSha256`, counters, `Statu
 | Re-import onto a live account | semantic match (date, amount, currency, counterparty) against the bank's own rows enriches them (category, transfer flag, splits if not yet split) instead of duplicating; enrichments recorded for rollback | FinanzguruImportService.cs:190-246; Import/ImportTransactionEnrichment.cs |
 | Duplicate detection in file imports | `Has` (same day, amount, currency, counterparty -> not booked again) vs `Probably` (same day/amount/currency, other spelling; day = booking OR value date; shown unselected) | Import/ExistingBookings.cs:6-22 |
 | Fingerprints | investment import counts repeated identical rows in the same file (two real buys same day != duplicate); security match strict: ISIN alone decides, WKN/ticker/name only if exactly one hit | Portfolio/Investments/InvestmentImportCandidates.cs:23-45 |
-| Statement import (MT940/CAMT/PDF) | existing account chosen by the user (never creates), closing balance may anchor; PDF statements for Ikano/C24 | docs/IMPORT.md:188-240; Import/BankStatementFile.cs, BankStatementPdf.cs |
+| Statement import (MT940/CAMT/PDF) | existing account chosen by the user (never creates), closing balance may anchor; PDF statements for bank B/bank A | docs/IMPORT.md:188-240; Import/BankStatementFile.cs, BankStatementPdf.cs |
 | Rollback of an import | provenance tables list what the job created; merges (`TransactionMergeService`) re-point 16 FKs so user work (tags, reviews, contract links, purchases) survives; guarded by `TransactionMergeGuardTests` against schema drift | Import/TransactionMergeService.cs:1-66; ImportTransactionProvenance.cs:13 |
 | Staging retention | candidate rows and receipt source text scrubbed after 30 days | Import/ImportStagingCleanupService.cs:25,144-170 |
 | MT940 text from FinTS | old rows stored the raw `:86:` block (subfields `?20`, `?32`); repaired once at startup from `RawJson`, only counterparty/text/counter-account token changed, user input untouched | Transactions/Mt940TextRepair.cs:9-23,93 |
@@ -346,7 +346,7 @@ Non-finance items from the plan (ignore for Finanzen): P1-1..P1-5 (Cloud/knowled
 - Raw SQL referencing tables that tests create by hand diverges: the test harness hand-created a subset of the raw-SQL schema (P1-15 note).
 - Provider payload facts (measured, not assumed): banks keep reporting a card payment as pending after it booked; `transaction_id` is an unstable pointer, `entry_reference` is the stable key but rare for pending (IngestionService.cs:583, PendingSupersession.cs:6-9).
 - Sync is throttled: >= 360 min per connection (persisted `NextSyncAllowedAt`), wake-up every 15 min, rate-limit cooldown 360 min, 7-day overlap window, max 250 pages per account (Banking BankSyncService.cs:12-21,745-748; docs/BANKING_SAFETY.md mandatory).
-- FinTS ING: depots via FinTS, bookings via Enable Banking is a real setup; FinTS needs `FinTsProductId`; TAN may park a connection.
+- FinTS the FinTS bank: depots via FinTS, bookings via Enable Banking is a real setup; FinTS needs `FinTsProductId`; TAN may park a connection.
 - Retention is permanent by default for transactions, raw provider data and audit; only import staging expires (30 d) (docs/PRODUCT_DECISIONS.md:194-199).
 
 ---
@@ -457,4 +457,4 @@ Each of these becomes a capability call in the new world. Direction: who holds t
 4. Two persistence styles (EF + raw SQL) caused drift (hand-written FK lists, test harness copies): choose one.
 5. Space-scoping without global query filters (P2 tenant isolation) is still undecided.
 6. Tax assistant and Coach/Intelligence are unassigned.
-7. Open data question #109: PayPal booking dates (needs a raw provider row).
+7. Open data question #109: wallet booking dates (needs a raw provider row).

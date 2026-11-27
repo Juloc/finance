@@ -7,7 +7,7 @@ Caddy found two real bugs only on switch day, because the settings of the old in
 | File | What |
 |---|---|
 | [inventory/data-and-rules.md](inventory/data-and-rules.md) | Entities, special cases (each with file:line), the money rules and one rule per defect of FullWorth's `IMPROVEMENT_PLAN.md`, background jobs, settings, links into receipts and salary |
-| [inventory/bank-and-import.md](inventory/bank-and-import.md) | Enable Banking, FinTS (ING), file imports (CSV, PDF, MT940/CAMT, Finanzguru, depot), every setting with its default and the clamps in code, quirks, tests worth copying, a switch-day checklist |
+| [inventory/bank-and-import.md](inventory/bank-and-import.md) | Enable Banking, FinTS, file imports (CSV, PDF, MT940/CAMT, Finanzguru, depot), every setting with its default and the clamps in code, quirks, tests worth copying, a switch-day checklist |
 | [inventory/pages.md](inventory/pages.md) | The menu, every finance page with what it shows and does, cross-page features, what is half-built or duplicated |
 
 ## In one page
@@ -26,7 +26,7 @@ Caddy found two real bugs only on switch day, because the settings of the old in
 1. **The bank settings live in FullWorth's database** (`auth.InstanceSettings`), not in files. Dump them and compare them with the new defaults.
 2. **The code silently clamps stored settings:** sync at least every 360 min per connection, FinTS history at most 90 days, the wake-up between 5 and 60 min. Take the clamps over, not only the keys.
 3. **Enable Banking:** every person has their own application (id and private key, stored encrypted). The new redirect address must be registered with Enable Banking before anything connects, and every consent needs a new authorisation.
-4. **FinTS (ING):** the PIN is stored inside the encrypted connection. Connecting again is safer than moving it over. The key of an MT940 row must stay byte-identical (including an old newline-to-space form), or history doubles.
+4. **FinTS:** the PIN is stored inside the encrypted connection. Connecting again is safer than moving it over. The key of an MT940 row must stay byte-identical (including an old newline-to-space form), or history doubles.
 5. **External keys decide identity.** A booking read twice (from the bank and from the Finanzguru export, or after a new consent) must be recognised as one. The same goes for pending rows a bank keeps reporting after booking.
 6. **A possible bug in FullWorth:** Enable Banking balance types are stored as the bank sends them (`CLBD` …), but the rule that picks the current balance knows only other names (`closingBooked` …). This has to be checked against the real data before the balance rule of Finanzen is decided.
 7. **PDF import** needs `pdftotext`, `pdftoppm` and `tesseract` (German) in the image, or it is dropped on purpose.
@@ -62,4 +62,4 @@ Each of these is answered in ARCHITECTURE.md, or put to the owner where it is hi
 3. **Depot:** a ledger of trades as the truth, and a proper table for position snapshots instead of FullWorth's `fints_snapshot` rest rule.
 4. **What the "balance check" of the Finanzguru import is:** the code has three mechanisms (a recomputed anchor balance, a flag for the balance history, a three-step link and merge of accounts). The design defines one.
 5. ~~Enable Banking: one application per person or per installation?~~ Decided: one per person.
-6. **PayPal booking dates** (FullWorth#109): needs a raw provider row.
+6. **wallet booking dates** (FullWorth#109): needs a raw provider row.

@@ -159,8 +159,8 @@ Legend: Prefs = localStorage / server preference. Shared localStorage across pag
 
 ### 2.17 Bank connections `/settings/bank-connections`
 - List of connections with status (provider status severity), sync history (last 10), raw responses viewer, connection report copy.
-- Actions: add connection (wizard: institution search DE, auth method; Enable Banking redirect flow or ING FinTS with TAN dialog/pending TAN/selection), sync now, reconnect, disconnect, per-connection actions dialog. Provider profile register/verify/recheck (own Enable Banking key setup wizard).
-- Endpoints: bank-connections (+ /{id}/sync-history), banking (connect, institutions, profile, profile/register/start|verify|recheck, provider-status/connect/start|complete, fints/connections, fints/ing/connect, status). Callbacks (Web host): `/connect/enable-banking/{callback,status-callback,setup-callback}`.
+- Actions: add connection (wizard: institution search DE, auth method; Enable Banking redirect flow or FinTS with TAN dialog/pending TAN/selection), sync now, reconnect, disconnect, per-connection actions dialog. Provider profile register/verify/recheck (own Enable Banking key setup wizard).
+- Endpoints: bank-connections (+ /{id}/sync-history), banking (connect, institutions, profile, profile/register/start|verify|recheck, provider-status/connect/start|complete, fints/connections, fints/<bank>/connect, status). Callbacks (Web host): `/connect/enable-banking/{callback,status-callback,setup-callback}`.
 - Notes: 1149-line feature module also embedded in Accounts and Settings (3 entry points, same wizards).
 
 ### 2.18 Import hub `/settings/import`, `/settings/import/finanzguru/xlsx`, `/settings/import/broker-pdf`
@@ -200,7 +200,7 @@ Legend: Prefs = localStorage / server preference. Shared localStorage across pag
 | Import | see 2.18 | |
 | Onboarding | first-login wizard (welcome -> category language -> AI access -> bank connect option), `api/onboarding/status|complete` | |
 | Data completeness | FX-incomplete / missing-balance / Finanzguru gap markers on dashboard, analytics, networth, accounts | rule: missing FX never 1:1 |
-| Bank connect | Accounts add flow, Settings, `/settings/bank-connections` (Enable Banking + ING FinTS) | |
+| Bank connect | Accounts add flow, Settings, `/settings/bank-connections` (Enable Banking + FinTS) | |
 | Dialog/form system | `components/form-dialog.js`, dialog.js, confirm.js, wizard.js, combobox, category-combobox, selection-list | |
 | i18n | de + en locales; `finance.language` | |
 
