@@ -90,4 +90,11 @@ The three drafts:
 - **A round initial per booking**, like FullWorth's merchant circles (real logos once merchants exist, milestone 3).
 - **Marks** are an outlined pill with a symbol and a word, all alike.
 
+- **A wide screen shows the details**, as FullWorth did. The owner: "im Desktop darf man ruhig was sehen".
+  - Each row has these columns: check box, initial, who and the full purpose (up to two lines, with its marks), the category as a chip that opens the choice, the contract or budget it belongs to, the account, the amount, and an arrow.
+  - A column head sits above the list.
+  - The page is wider than the base's 920 px here (up to 1360 px).
+- **A phone keeps two lines:** who; then purpose, account and marks; and the amount.
+- **Selecting:** a ticked check box replaces the floating bar with the base's selection bar ("1 gewählt · Kategorie · Ignorieren").
+
 **Still to discuss:** the Import page in detail.
