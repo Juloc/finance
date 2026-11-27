@@ -7,16 +7,17 @@ Updated 2026-11-27 by the project's chat. Every session updates this page at the
 - **Scope agreed:** [SCOPE.md](SCOPE.md) (owner, 2026-11-27; Juloc/FullWorth#231, #232).
 - **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), local. Nothing built.
 - **Inventory done (2026-11-27):** [INVENTORY.md](INVENTORY.md) with three parts in `inventory/`, read from the code of FullWorth 0.90.0 by three agents, not run. **Not checked:** FullWorth's real data and settings (needs the owner's yes), and about 60 import test files that were only skimmed by name.
-- **Design drafted (2026-11-27):** [ARCHITECTURE.md](ARCHITECTURE.md), not yet read by the orchestrator; its open points are at the end.
+- **Design accepted (2026-11-27):** [ARCHITECTURE.md](ARCHITECTURE.md), read by the orchestrator (the JulOS chat); its 15 corrections are worked in (callback, secrets bound to their row, composite owner keys, unscaled numeric, ingest lock and plan digest, background runner in the app, audit, file hardening, isolation tests, milestone 1 cut down, export designed).
+- **Owner to decide:** the four commits so far carry the owner's personal mail address as author in this public repository (rewriting needs a force push: the owner's call); from now on commits use the GitHub noreply address. Also: may the banks that FullWorth reads (ING, C24, Ikano, PayPal) be named here?
 - **Owner, 2026-11-27:** nothing is taken over from FullWorth (no export, no import of its data); collections belong to Finanzen; Enable Banking one application per person.
-- **Next:** the orchestrator reads the design. Then the pages of milestone 1 with the owner, then milestone 1.
+- **Next:** the pages of milestone 1 with the owner (three drafts each), then milestone 1 when a building slot is free. Then the pages of milestone 1 with the owner, then milestone 1.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 
 ## Sources
 
-- The old app: `~/projects/FullWorth` (Juloc/FullWorth). Its `CLAUDE.md` (money rules), `docs/IMPROVEMENT_PLAN.md` (29 verified defects), `src/FullWorth.Banking`, `src/FullWorth.FinTs`.
-- The family plan: `~/projects/julos/docs/BASE.md`. The app contract: `base/docs/CONTRACT.md` in the base repository (section 4: capabilities).
-- How Caddy did the same move: `~/projects/caddy/docs` (SCOPE, ARCHITECTURE, STATE, SWITCH, BUILD-PLAN).
+- The old app: the repository Juloc/FullWorth. Its `CLAUDE.md` (money rules), `docs/IMPROVEMENT_PLAN.md` (29 verified defects), `src/FullWorth.Banking`, `src/FullWorth.FinTs`.
+- The family plan: `docs/BASE.md` in the JulOS repository. The app contract: `base/docs/CONTRACT.md` in the base repository (section 4: capabilities).
+- How Caddy did the same move: `docs/` in Juloc/caddy (SCOPE, ARCHITECTURE, STATE, SWITCH, BUILD-PLAN).
 
 ## Who does what
 

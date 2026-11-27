@@ -1,7 +1,7 @@
 # FullWorth inventory: bank connections and imports
 
 Scope: how money data enters FullWorth through bank connections (Enable Banking, FinTS) and file imports.
-Read-only inventory of `~/projects/FullWorth` at commit `070db14e` (release 0.90.0). No personal data.
+Read-only inventory of the FullWorth repository (Juloc/FullWorth) at commit `070db14e` (release 0.90.0). No personal data.
 Paths are relative to `src/` unless they start with `tests/` or `docs/`. `BS` = `FullWorth.Banking/Services/BankSyncService.cs`.
 Existing prose docs: `docs/BANKING.md`, `docs/BANKING_SAFETY.md`, `docs/IMPORT.md`. They are mostly right but partly stale (see section 12). Where they disagree with code, this file follows the code.
 
@@ -9,7 +9,7 @@ Existing prose docs: `docs/BANKING.md`, `docs/BANKING_SAFETY.md`, `docs/IMPORT.m
 
 | # | Finding | Where | Why it matters |
 |---|---|---|---|
-| 1 | **All runtime banking settings live in the database, not in files.** Production compose carries no `EnableBanking__*`, `FinTs__*` or `Sync__*`. The admin menu ("Einstellungen dieser Installation") stores them in `auth.InstanceSettings` and publishes them into configuration before env vars. | `FullWorth.Web/Modules/Admin/InstanceSettingCatalogue.cs`, `InstanceSettingsModule.cs`; compose in `~/git/docker/FullWorth/docker-compose.yml` has only `Database__Password` and `ReceiptImports__AutoConfirm` | Dump `auth.InstanceSettings` of the old installation and compare with the new defaults. This is exactly the "provider wait time" trap. |
+| 1 | **All runtime banking settings live in the database, not in files.** Production compose carries no `EnableBanking__*`, `FinTs__*` or `Sync__*`. The admin menu ("Einstellungen dieser Installation") stores them in `auth.InstanceSettings` and publishes them into configuration before env vars. | `FullWorth.Web/Modules/Admin/InstanceSettingCatalogue.cs`, `InstanceSettingsModule.cs`; the production Compose file (in the private deploy repository) has only `Database__Password` and `ReceiptImports__AutoConfirm` | Dump `auth.InstanceSettings` of the old installation and compare with the new defaults. This is exactly the "provider wait time" trap. |
 | 2 | Per-user Enable Banking application (app id + RSA private key, environment, active flag, redirect URLs) is stored encrypted in table `EnableBankingProfiles`; Control Panel refresh token in the same row. | `FullWorth.Backend/Modules/BankConnections/EnableBankingProfileStore.cs:88,90` | Must be migrated or re-created; the private key is not recoverable from Enable Banking. Without the app data encryption key (`data_encryption_key`) nothing decrypts. |
 | 3 | The FinTS PIN and login are stored **inside** `BankConnections.AuthorizationId` as an encrypted JSON secret (also the parked TAN challenge, session state, hidden-account keys, BPD/UPD cache incl. system id). | `Banking/Services/IngFinTsService.cs:67-86,132-142`; `Backend/.../BankConnectionStore.cs:304` | Connection rows cannot be copied without the same encryption key. Safer to re-connect FinTS than to migrate. |
 | 4 | Enable Banking consents are time-boxed (`ValidUntil`, max 365 days, 90 if the ASPSP states none). A new app means all connections need re-authorisation. | `BS:204-214` | Plan the re-consent day. |
@@ -222,7 +222,7 @@ Section keys are the configuration keys; "Admin" = editable in the admin menu (s
 | `EnableBanking:AuthorizationStateTtlMinutes` | 15 | 1-60 | 1-60 | lifetime of the callback state | `BS:217` |
 | `EnableBanking:MinimumRequestSpacingMilliseconds` | 1000 | 250-10000 | 250-10000 | spacing between provider calls | `:401` |
 | `EnableBanking:TransientRetryCount` | 2 | 0-3 | 0-3 | retries for 408/5xx | `:396` |
-| `EnableBanking:ApplicationName` / `ApplicationDescription` / `PrivacyUrl` / `TermsUrl` | `FullWorth` / `Private finance web app` / `<privacy address>` / `<terms address>` | none | max 120/300/URL/URL | sent when the application is registered automatically | `:16-19` |
+| `EnableBanking:ApplicationName` / `ApplicationDescription` / `PrivacyUrl` / `TermsUrl` | `FullWorth` / `Private finance web app` / the privacy and terms addresses of the installation | none | max 120/300/URL/URL | sent when the application is registered automatically | `:16-19` |
 | `FinTs:ProductId` | empty | trimmed | max 64 | **required** for FinTS | `IngFinTsService.cs:13` |
 | `FinTs:HistoryDays` | 90 | **1-90 (code)** | **1-3650 (admin)** | booking window per FinTS sync; the admin form accepts values the code silently clamps | `IngFinTsService.cs:535`; catalogue |
 | `FinTs:MaxPages` | 50 | min 1 | 1-200 | touchdown page fuse (cash and depot) | `IngFinTsService.cs:536,594` |

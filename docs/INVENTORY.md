@@ -1,6 +1,6 @@
 # Inventory: what FullWorth's finance part holds, does and is set to
 
-Read on 2026-11-27 from `~/projects/FullWorth` at commit `070db14e` (release 0.90.0), read-only, from the code and nothing else. Nothing was run, and FullWorth's real data was not read. The counts are rough: scripts over migration files and route maps.
+Read on 2026-11-27 from the FullWorth repository (Juloc/FullWorth) at commit `070db14e` (release 0.90.0), read-only, from the code and nothing else. Nothing was run, and FullWorth's real data was not read. The counts are rough: scripts over migration files and route maps.
 
 Caddy found two real bugs only on switch day, because the settings of the old installation had not been compared, only its data. This inventory is there so that does not happen again. It is the input for [ARCHITECTURE.md](ARCHITECTURE.md) and, on switch day, the checklist. No data is taken over from FullWorth (SCOPE.md), so the risks that matter are the settings, clamps, keys and quirks that Finanzen has to get right on its own.
 

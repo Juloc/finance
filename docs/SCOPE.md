@@ -28,17 +28,17 @@ Only one milestone is open at a time. Each one ends in something that runs again
 
 | # | Milestone | Done when |
 |---|---|---|
-| 0 | **What the base and JulOS must bring** (built there, not here) | Passkeys, push, background jobs, files, capabilities (a key between two apps) and AI access through JulOS exist in the base or JulOS. Finanzen uses each one as soon as it exists; only the switch waits for them. |
-| 1 | **Core: accounts, bookings, the money rules, import from files** | Accounts of every kind with their own currency, bookings with the amount in their original currency, transfers between own accounts. Sharing exists in the data model (no interface yet). Import of CSV, bank statement PDF, CAMT/MT940 and the **Finanzguru export with its balance check**, each with a dry run first and idempotent (a second run updates and never duplicates). The money rules below each have a test. |
-| 2 | **Bank connections** | Enable Banking (current accounts, savings, credit cards): connecting, consent renewal, sync in the background, pending against booked. Then FinTS (ING, including the depot). Tried against the providers' sandboxes and recorded answers. A real bank is used only with the owner's yes, and he types every credential himself. |
+| 0 | **What the base and JulOS bring** (each when an app needs it) | Background jobs are built in this app first (ARCHITECTURE 6.3) and move to the base once Caddy and Finanzen both have one. Push comes with milestone 7, capabilities with 8, passkeys before the switch. AI access comes through JulOS. No file store is needed. |
+| 1 | **Core: accounts, bookings, the money rules, import from files** | Manual accounts of every kind with their own currency, balances, bookings with the amount in their original currency and split lines. Import of CSV, MT940/CAMT and the **Finanzguru export with its balance check**, each with a dry run first and idempotent (a second run changes nothing), with rollback and audit. The money rules below each have a test; every endpoint has an isolation test. |
+| 2 | **Bank connections** | Enable Banking (current accounts, savings, credit cards): connecting, consent renewal, sync by the app's own background runner, pending against booked with its pairing rule. Then FinTS (ING, including the depot). Tried against the providers' sandboxes and recorded answers. A real bank is used only with the owner's yes, and he types every credential himself. |
 | 3 | **Categories, rules, merchants, collections** | Rules by merchant, text and IBAN; merchants recognised; any booking can be corrected by hand; a collection is a second assignment beside the category. |
 | 4 | **Contracts and subscriptions, budgets** | Recurring payments recognised, the cost per month and per year, the next due date, the notice period. Budgets per category and period, with what is left. |
-| 5 | **Wealth, depot, loans** | Net worth over all accounts and its history (each day at that day's rate; a missing rate marks the day as incomplete). Depot with positions and prices. Assets entered by hand. Loans with a repayment plan and the remaining debt, counted as debt in the net worth. |
+| 5 | **Wealth, depot, loans** | Exchange rates (fetched by the background runner). Net worth over all accounts and its history (each day at that day's rate; a missing rate marks the day as incomplete). Depot with positions and prices. Assets entered by hand. Loans with a repayment plan and the remaining debt, counted as debt in the net worth. |
 | 6 | **Overview, analysis, forecast** | Balances, income and spending, by category and merchant; every number opens its bookings. A forecast page from contracts, budgets and the usual income (Juloc/FullWorth#223). |
 | 7 | **AI help and push notices** | Category suggestions and the coach through JulOS's AI access (no AI bridge of its own). Push for a large debit, an exceeded budget, a contract that is due, and a bank consent that runs out. |
-| 8 | **Sharing and capabilities** | Single accounts with their bookings, budgets and contracts shared with a person, read-only or editable; everything else stays private. The capabilities in the table below are offered and used. |
+| 8 | **Sharing and capabilities** | First DATA-03 and SEC-03 are changed in the base (ARCHITECTURE 7). Then single accounts with their bookings, budgets and contracts shared with a person, read-only or editable; everything else stays private. The capabilities in the table below are offered and used. |
 | 9 | **The switch** | The real banks are connected (the owner types every credential himself), and the Finanzguru export is read in. On every account, the balance in Finanzen equals the bank's. The way back is written down. Then the owner's yes. |
-| 10 | **Export of all data** (the last feature of 1.0) | Everything a person has in Finanzen can be written to one file and read in again. |
+| 10 | **Export of all data** (the last feature of 1.0) | Everything a person has in Finanzen can be written to one file (no secrets, second factor, audited) and read in again through the same ingest path (ARCHITECTURE 11). Bank statement PDFs (bank-specific readers) come when the owner asks for them. |
 
 ### Done for 1.0 when all of this works, on the phone and on the desktop
 
@@ -88,8 +88,8 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 ## Open questions (each with a proposal; they do not block the inventory or the design)
 
-1. **Sharing against DATA-03** ("every statement names the `user_id` of the owner"): sharing an account with another person needs either an extension of that base rule or a reasoned exception in [DECISIONS.md](DECISIONS.md). Proposal: answer this in the design and ask the base for the extension, because the other apps will want sharing too.
-2. **Bank code against CODE-02** (only a few packages are allowed): Enable Banking and FinTS have to work with own code and what .NET brings. FullWorth's FinTS part is already its own code. Proposal: the inventory checks what FullWorth uses today.
+1. ~~Sharing against DATA-03~~ decided by the orchestrator: no exception here; DATA-03 and SEC-03 are changed in the base before milestone 8, agreed with the base's lead and the owner.
+2. ~~Bank code against CODE-02~~ checked in the inventory: nothing in banking or import needs a package beyond .NET.
 3. **How we get to the server on switch day:** clear this before milestone 9 (Caddy lost time here).
 
 ## How we work here
