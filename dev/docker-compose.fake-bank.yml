@@ -1,0 +1,11 @@
+# Development only (ARCHITECTURE 6.10): the fake Enable Banking beside the app. Start:
+#   docker compose -f docker-compose.yml -f dev/docker-compose.fake-bank.yml up -d --build
+# The app then talks to http://fake-bank:8090 once the setting bank.base_url says so. The fake has no key: dev/smoke-bank.sh makes one per run and hands
+# the public half to it (POST /fake/setup). Nothing here is part of the app's image or its Compose file.
+services:
+  fake-bank:
+    build:
+      context: .
+      dockerfile: dev/FakeEnableBanking/Dockerfile
+    ports:
+      - "127.0.0.1:8090:8090"

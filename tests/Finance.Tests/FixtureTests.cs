@@ -17,7 +17,8 @@ public class FixtureTests
     public void The_test_data_names_only_public_sample_IBANs()
     {
         var files = Directory.EnumerateFiles(Path.Combine(Repository.Root, "dev", "fixtures"))
-            .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "tests", "Finance.Tests"), "*.cs", SearchOption.AllDirectories));
+            .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "tests", "Finance.Tests"), "*.cs", SearchOption.AllDirectories))
+            .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "dev", "FakeEnableBanking"), "*.cs"));
 
         // Latin-1 reads every byte, so the file in cp1252 is searched like the others.
         var foreign = files

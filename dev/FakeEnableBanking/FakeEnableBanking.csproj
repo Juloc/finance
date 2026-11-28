@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Development only (ARCHITECTURE 6.10): the provider's side, in memory, for dev/smoke-bank.sh. It is not in the app's image: the Dockerfile of the app publishes src/Finance only. -->
+  <PropertyGroup>
+    <AssemblyName>FakeEnableBanking</AssemblyName>
+    <RootNamespace>FakeEnableBanking</RootNamespace>
+  </PropertyGroup>
+</Project>

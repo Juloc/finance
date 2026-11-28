@@ -27,6 +27,7 @@ Built on the shared base of the app family. base version: **0.4.6** (the copy in
 | `src/Finance/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |
 | `src/Finance/wwwroot/` | `index.html`, `app.css` (the accent and the few own rules), `app.js` (frame, routes), `pages/` (accounts, bookings, import, settings), `lib.js` (money, dialogs shared by pages), `i18n/` (texts), `icon.svg`. |
 | `tests/Finance.Tests/` | The tests (TEST-01): money rules, guards; `scripts/test.sh` runs them, with a throwaway PostgreSQL unless `FINANCE_TEST_DB` is set. |
+| `dev/FakeEnableBanking/` | The fake Enable Banking (ARCHITECTURE 6.10): the provider's side, in memory, for `dev/smoke-bank.sh`; started by `dev/docker-compose.fake-bank.yml`, never in the app's image. `dev/smoke-lib.sh` is what the smoke scripts share. |
 | `dev/fixtures/` | Invented test files, one per format ([README](dev/fixtures/README.md)). `dev/smoke.sh` imports each one twice into the app in Docker and rolls it back. `dev/measure.sh` measures the fixed targets of ARCHITECTURE 9 (idle CPU and memory, PostgreSQL, an import of 100 000 rows, the first page of the list) on a throwaway stack. |
 | `base/` | The copy of the base: C# modules (`src/Base.*`), the look (`ui/`), `RULES.md`, `VERSION`, `MANIFEST`. |
 | `Dockerfile`, `docker-compose.yml` | One container plus PostgreSQL, volumes `data` and `db` (OPS-01); the Compose file is minimal, the rest is in the image (OPS-02). |
