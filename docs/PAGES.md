@@ -122,6 +122,14 @@ The three drafts:
   - **Spellings:** every bank text that means this merchant ("SUPERMARKT NORD SAGT DANKE", "… 0815", "… GmbH"). The picture and the category hold for all of them. Similar new spellings are proposed ("gehört vielleicht dazu": Dazunehmen / Nein).
 - **The top bar has padding all round;** nothing touches its edge.
 
+- **No mid greys** (owner, 2026-11-28: "mir gefällt das Grau nicht … eher dunkel oder hell", "etwas Schatten, coole CSS-Effekte"). Six answers were drafted (black and white, shadow, dark heads, glass, lines, a tint); **chosen: Schatten**:
+  - **every day is a white card of its own** that floats on a soft, layered shadow; nothing is filled grey;
+  - the day's head is white inside its card; today's head is black with its own shadow;
+  - **while it rides along at the top, the head lifts off:** it becomes a floating pill of frosted glass with a deeper shadow, slightly inset, and the rows slide under it; it settles back into its card when the next day pushes it away;
+  - the bar at the top is frosted glass too;
+  - the main button is black with a shadow.
+- **For comparison, an Apple-style draft** (owner: "wie Apple es als Desktop-Web-App machen würde"): inset grouped lists on the system grey, the header small and grey above each group, hairlines inset to the text, vibrancy on the sticky parts, the system font, a blue main button. (Its blue and its greys are outside the base's tokens; it is only a comparison.)
+
 ## What these pages need from the base
 
 **The owner, 2026-11-28: "Komponenten immer in base".** A part of the interface is built in the base from the start, not first in Finanzen; Finanzen only uses it. (The base's earlier rule, "built in a real app first, moved when a second app uses it", no longer holds for parts of the interface.) So these go into the base before milestone 1's pages are built:
