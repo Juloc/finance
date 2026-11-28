@@ -329,7 +329,12 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 where e.user_id = $1 and e.run_id = $2 and b.user_id = $1 and b.id = e.booking_id
                 """;
             var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and b.updated_at <> r.applied_at) order by b.id", r => r.GetGuid(0), ct, userId, runId);
-            var deleted = await conn.ExecAsync(tx, $"delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and b.updated_at = r.applied_at)", ct, userId, runId);
+            // an id that existed is remembered as gone (ARCHITECTURE 3.2): another app may keep it as a link
+            var deleted = await conn.ExecAsync(tx,
+                $"""
+                 with gone as (delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and b.updated_at = r.applied_at) returning b.id, b.account_id)
+                 insert into booking_successors (user_id, old_id, account_id, at) select $1, id, account_id, $3 from gone
+                 """, ct, userId, runId, time.GetUtcNow());
             await conn.ExecAsync(tx,
                 $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at))",
                 ct, userId, runId);

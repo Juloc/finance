@@ -1,0 +1,341 @@
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Finance.Accounts;
+using Finance.Audit;
+using Finance.Banks.EnableBanking;
+using Finance.Bookings;
+using Finance.Imports;
+using Npgsql;
+
+namespace Finance.Banks;
+
+/// <summary>A bank account the sync reads: the bank's id of it in this session and the account of the person it fills.</summary>
+public sealed record SyncAccount(Guid Id, string Uid, Guid AccountId, string AccountCurrency, DateOnly? LatestBookingDay);
+
+/// <summary>A connection as a sync needs it: where it stands and which of its bank accounts are read.</summary>
+public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders, bool HasRun,
+    IReadOnlyList<SyncAccount> Accounts);
+
+/// <summary>What one applied page leaves for the rest of the read: every key it saw (a key and its alternative), and its newest booked day.</summary>
+public sealed record PageApplied(IReadOnlyList<string> SeenKeys, DateOnly? NewestBooked);
+
+/// <summary>How a run left its connection (ARCHITECTURE 6.3, 6.8).</summary>
+public sealed record ConnectionUpdate(string State, DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, bool Ok, DateTimeOffset? ValidUntil);
+
+/// <summary>An attempt: so "why is it old" has an answer. The last 50 per connection are kept.</summary>
+public sealed record SyncRun(Guid Id, string Trigger, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Result, string? ErrorCode, string? ProviderCode, System.Text.Json.JsonElement Counts);
+
+/// <summary>
+/// What the sync writes (ARCHITECTURE 6.5.3, 6.6, 6.7). A page is read, planned and applied inside one transaction under the account's lock, so a
+/// person's import or booking never interleaves with it; the plan is the pure <see cref="BankIngest.Plan"/>. <b>No statement here writes an owner
+/// field</b> (<see cref="BookingStore.OwnerColumns"/>): <see cref="UpdateSql"/> names the bank's fields only, and a test reads it. Every statement names
+/// the owner (DATA-03) except the runner's own questions, which have no person and learn whose row to work on (<see cref="DueAsync"/>).
+/// </summary>
+public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, TimeProvider time)
+{
+    private const int KeptRuns = 50;
+    private static readonly TimeSpan PendingKeyRemembered = TimeSpan.FromDays(90);
+
+    /// <summary>Every column of <c>bookings</c> a statement of this store writes, and those that never change; with <see cref="BookingStore.OwnerColumns"/> they are all of them.</summary>
+    public static readonly string[] WrittenColumns =
+        ["key", "status", "booking_day", "value_day", "amount", "currency", "counterparty", "counterparty_norm", "counter_iban_token", "purpose", "mcc", "raw", "updated_at", "ended_at", "ended_by_id"];
+    public static readonly string[] FixedColumns = ["id", "user_id", "account_id", "first_seen_at", "day"];
+
+    /// <summary>The bank's fields of a booking it already knows; <c>$14</c> is its key (the new one, for a row that is re-keyed in place). Nothing of the person's is in it.</summary>
+    public const string UpdateSql =
+        """
+        update bookings set status = $3, booking_day = $4, value_day = $5, amount = $6, currency = $7, counterparty = $8, counterparty_norm = $9, purpose = $10, mcc = $11,
+          counter_iban_token = $12, raw = $13, ended_at = case when ended_by_id is null then null else ended_at end, key = $14, updated_at = $15
+        where user_id = $1 and id = $2
+        """;
+
+    private const string InsertSql =
+        """
+        insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, raw, first_seen_at, updated_at)
+        select t.id, $2, $3, t.key, t.status, t.booking_day, t.value_day, t.amount, t.currency, t.counterparty, t.counterparty_norm, t.purpose, t.mcc, t.counter_iban_token, t.raw, $4, $4
+        from unnest($1::uuid[], $5::text[], $6::text[], $7::date[], $8::date[], $9::numeric[], $10::char(3)[], $11::text[], $12::text[], $13::text[], $14::text[], $15::bytea[], $16::bytea[])
+          as t(id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, raw)
+        """;
+
+    // ---- the connection
+
+    /// <summary>The connection of the person and the bank accounts a read covers: those the person linked to an account and did not skip. Null when it is not theirs, or not Enable Banking's.</summary>
+    public async Task<SyncTarget?> LoadTargetAsync(Guid userId, Guid connectionId, CancellationToken ct)
+    {
+        var head = await db.QueryAsync(
+            """
+            select c.id, c.state, c.valid_until, c.rest_until, c.failures, c.error_code, c.required_psu_headers,
+              exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
+            from bank_connections c where c.user_id = $1 and c.id = $2 and c.provider = 'enable_banking'
+            """, r => (Id: r.GetGuid(0), State: r.GetString(1), ValidUntil: r.IsDBNull(2) ? (DateTimeOffset?)null : r.Time(2), RestUntil: r.IsDBNull(3) ? (DateTimeOffset?)null : r.Time(3),
+                Failures: r.GetInt32(4), Error: r.TextOrNull(5), Headers: r.GetFieldValue<string[]>(6), HasRun: r.GetBoolean(7)), ct, userId, connectionId);
+        if (head.Count == 0) return null;
+        var accounts = await db.QueryAsync(
+            """
+            select b.id, b.provider_uid, b.account_id, a.currency, b.latest_booking_day
+            from bank_accounts b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            where b.user_id = $1 and b.connection_id = $2 and b.sync order by b.display_name, b.id
+            """, r => new SyncAccount(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4)), ct, userId, connectionId);
+        var h = head[0];
+        return new(h.Id, h.State, h.ValidUntil, h.RestUntil, h.Failures, h.Error, h.Headers, h.HasRun, accounts);
+    }
+
+    /// <summary>
+    /// The connection is read by one run at a time (ARCHITECTURE 6.3): a lock of the database session, held until the lease is disposed. Null when
+    /// another run holds it. The account lock of a write is taken inside, per page, as before.
+    /// </summary>
+    public async Task<IAsyncDisposable?> TryLockAsync(Guid connectionId, CancellationToken ct)
+    {
+        var conn = await db.OpenConnectionAsync(ct);
+        if ((bool)(await conn.Cmd(null, "select pg_try_advisory_lock(hashtextextended('bankconn:' || $1::text, 0))", connectionId).ExecuteScalarAsync(ct))!) return new Lease(conn, connectionId);
+        await conn.DisposeAsync();
+        return null;
+    }
+
+    private sealed class Lease(NpgsqlConnection conn, Guid id) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try { await conn.Cmd(null, "select pg_advisory_unlock(hashtextextended('bankconn:' || $1::text, 0))", id).ExecuteScalarAsync(CancellationToken.None); }
+            finally { await conn.DisposeAsync(); }
+        }
+    }
+
+    /// <summary>The runner's question: which connections are due, oldest first. Not resting, with their person's switch not off and their application there.</summary>
+    public Task<List<(Guid UserId, Guid Id, bool First)>> DueAsync(DateTimeOffset now, int limit, CancellationToken ct) =>
+        db.QueryAsync(
+            """
+            select c.user_id, c.id, not exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
+            from bank_connections c
+            where c.provider = 'enable_banking' and c.state in ('active', 'failing') and c.next_run_at <= $1 and (c.rest_until is null or c.rest_until <= $1)
+              and exists (select 1 from bank_profiles p where p.user_id = c.user_id)
+              and coalesce((select s.value from user_settings s where s.user_id = c.user_id and s.key = 'bank.auto_sync'), 'true'::jsonb) = 'true'::jsonb
+            order by c.next_run_at, c.id limit $2
+            """, r => (r.GetGuid(0), r.GetGuid(1), r.GetBoolean(2)), ct, now, limit);
+
+    /// <summary>A consent whose end has passed ends without a call to the bank; the person has to connect again.</summary>
+    public Task<int> EndExpiredConsentsAsync(DateTimeOffset now, CancellationToken ct) =>
+        db.ExecAsync("update bank_connections set state = 'consent_ended', next_run_at = null, error_code = 'bank.consent_ended', updated_at = $1 where provider = 'enable_banking' and state in ('active', 'failing') and valid_until <= $1", ct, now);
+
+    /// <summary>The connection of a bank account that fills the account of the person, if there is one.</summary>
+    public async Task<(Guid ConnectionId, Guid BankAccountId)?> FindBankAccountAsync(Guid userId, Guid accountId, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select connection_id, id from bank_accounts where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, accountId);
+        return rows.Count == 1 ? rows[0] : null;
+    }
+
+    /// <summary>The last runs of a connection of the person, newest first; null when it is not theirs.</summary>
+    public async Task<List<SyncRun>?> RunsAsync(Guid userId, Guid connectionId, int limit, CancellationToken ct)
+    {
+        if (!await db.ScalarAsync<bool>("select exists (select 1 from bank_connections where user_id = $1 and id = $2 and state not in ('connecting', 'removed'))", ct, userId, connectionId)) return null;
+        return await db.QueryAsync(
+            """
+            select id, trigger, started_at, finished_at, result, error_code, provider_code, counts::text from bank_sync_runs
+            where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3
+            """, r => new SyncRun(r.GetGuid(0), r.GetString(1), r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.TextOrNull(4), r.TextOrNull(5), r.TextOrNull(6),
+                System.Text.Json.JsonDocument.Parse(r.GetString(7)).RootElement.Clone()), ct, userId, connectionId, limit);
+    }
+
+    // ---- one page
+
+    /// <summary>
+    /// Applies a page of one read, planned again inside the account's lock against what is stored (ARCHITECTURE 6.5.3): new rows are inserted in one
+    /// statement, a row whose bank fields differ is updated, a row with its old <c>fp:</c> key is re-keyed in place, a second copy of a payment is merged
+    /// away, and a row nothing differs in is not written at all. One page is one transaction; a later failure of the same read does not undo it.
+    /// </summary>
+    public Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, SyncCounts counts, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            var now = time.GetUtcNow();
+            var keys = rows.SelectMany(r => new[] { r.Key, r.AltKey }).OfType<string>().Distinct().ToArray();
+            var stored = (await QueryAsync(conn, tx,
+                $"""
+                 select b.id, b.key, b.status, b.booking_day, b.value_day, b.amount, b.currency, b.counterparty, b.purpose, b.mcc, b.counter_iban_token,
+                   exists (select 1 from booking_lines l where l.user_id = b.user_id and l.booking_id = b.id), {BookingStore.Untouched("b")}, b.ended_at, b.ended_by_id
+                 from bookings b where b.user_id = $1 and b.account_id = $2 and b.key = any($3)
+                 """, ReadStored, userId, accountId, keys)).ToDictionary(s => s.Key, StringComparer.Ordinal);
+            var remembered = (await QueryAsync(conn, tx, "select old_key from booking_successors where user_id = $1 and account_id = $2 and old_key = any($3) and at > $4",
+                r => r.GetString(0), userId, accountId, keys, now - PendingKeyRemembered)).ToHashSet(StringComparer.Ordinal);
+
+            var plan = BankIngest.Plan(rows, stored, remembered);
+            var fresh = new List<(Guid Id, KeyedRow Row)>();
+            foreach (var item in plan)
+            {
+                var keyed = rows[item.Row];
+                var (c, bank) = (keyed.Row.Row, keyed.Row);
+                counts.Add(item.Outcome switch
+                {
+                    BankIngest.Insert => "new", BankIngest.Update => "updated", BankIngest.Upgrade => "upgraded", BankIngest.Skip => "skipped", _ => item.Outcome,
+                });
+                if (item.HeldBack) counts.Add("held_back");
+                if (item.Outcome == BankIngest.Duplicate) counts.Refuse(EbRows.DuplicateKey);
+                if (item.Outcome == BankIngest.Insert) fresh.Add((Ids.New(), keyed));
+                if (item.Outcome is not (BankIngest.Update or BankIngest.Upgrade)) continue;
+
+                var s = item.Stored!;
+                // a booking a person split keeps its amount: the lines are theirs and would no longer add up
+                var (amount, currency) = item.HeldBack ? (s.Amount, s.Currency) : (c.Money.Amount, c.Money.Currency);
+                await conn.ExecAsync(tx, UpdateSql, ct, userId, s.Id, c.Status, c.BookingDay, c.ValueDay, amount, currency, c.Counterparty, Counterparty.Normalise(c.Counterparty), c.Purpose,
+                    bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", s.Id, Convert.ToBase64String(c.Raw)), keyed.Key, now);
+                if (item.Copy is { } copy) await MergeCopyAsync(conn, tx, userId, accountId, copy, s.Id, now, counts, ct);
+            }
+            foreach (var batch in fresh.Chunk(2000))
+                await conn.ExecAsync(tx, InsertSql, ct, batch.Select(f => f.Id).ToArray(), userId, accountId, now, batch.Select(f => f.Row.Key).ToArray(),
+                    batch.Select(f => f.Row.Row.Row.Status).ToArray(), batch.Select(f => f.Row.Row.Row.BookingDay).ToArray(), batch.Select(f => f.Row.Row.Row.ValueDay).ToArray(),
+                    batch.Select(f => f.Row.Row.Row.Money.Amount).ToArray(), batch.Select(f => f.Row.Row.Row.Money.Currency).ToArray(), batch.Select(f => f.Row.Row.Row.Counterparty).ToArray(),
+                    batch.Select(f => Counterparty.Normalise(f.Row.Row.Row.Counterparty)).ToArray(), batch.Select(f => f.Row.Row.Row.Purpose).ToArray(),
+                    batch.Select(f => f.Row.Row.Mcc).ToArray(), batch.Select(f => f.Row.Row.CounterIbanToken).ToArray(),
+                    batch.Select(f => box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))).ToArray());
+            return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max());
+        }, ct);
+
+    private static StoredBankRow ReadStored(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3),
+        r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6), r.GetString(7), r.GetString(8), r.TextOrNull(9), r.IsDBNull(10) ? null : r.GetFieldValue<byte[]>(10),
+        r.GetBoolean(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.Time(13), r.IsDBNull(14) ? null : r.GetGuid(14));
+
+    /// <summary>
+    /// The same payment is stored twice, under its old <c>fp:</c> key and its <c>er:</c> key. A copy nobody touched is deleted and its id points at the
+    /// <c>er:</c> row; a copy a person worked on stays and is marked as ended by it.
+    /// </summary>
+    private async Task MergeCopyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, StoredBankRow copy, Guid keptId, DateTimeOffset now, SyncCounts counts, CancellationToken ct)
+    {
+        counts.Add("merged");
+        if (copy.Untouched)
+        {
+            await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, copy.Id);
+            await conn.ExecAsync(tx, BookingSuccessors.Add, ct, userId, copy.Id, keptId, accountId, copy.Status == Candidate.Pending ? copy.Key : null, now);
+        }
+        else await conn.ExecAsync(tx, "update bookings set ended_at = coalesce(ended_at, $3), ended_by_id = $4 where user_id = $1 and id = $2", ct, userId, copy.Id, now, keptId);
+    }
+
+    // ---- after a read
+
+    /// <summary>
+    /// After a <b>complete</b> read (ARCHITECTURE 6.6, step 2): the pending rows of the account that the read did not see and that lie inside its window
+    /// (<paramref name="from"/>: no window means every pending row; a row with no day is outside a window) are resolved. One nobody touched is deleted and
+    /// remembered by its key; one a person worked on stays and is marked <c>ended_at</c>.
+    /// </summary>
+    public Task<(int Resolved, int Ended)> ResolvePendingAsync(Guid userId, Guid accountId, IReadOnlyCollection<string> seen, DateOnly? from, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            var now = time.GetUtcNow();
+            const string Dropped = "b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null and b.key <> all($3) and ($4::date is null or b.day >= $4)";
+            var resolved = (long)(await conn.Cmd(tx,
+                $"""
+                 with gone as (delete from bookings b where {Dropped} and {BookingStore.Untouched("b")} returning b.id, b.key),
+                 remembered as (insert into booking_successors (user_id, old_id, account_id, old_key, at) select $1, id, $2, key, $5 from gone returning 1)
+                 select count(*) from remembered
+                 """, userId, accountId, seen.ToArray(), from, now).ExecuteScalarAsync(ct))!;
+            var ended = await conn.ExecAsync(tx, $"update bookings b set ended_at = $5 where {Dropped} and b.ended_at is null and not ({BookingStore.Untouched("b")})", ct, userId, accountId, seen.ToArray(), from, now);
+            return ((int)resolved, ended);
+        }, ct);
+
+    /// <summary>
+    /// Step 3 of ARCHITECTURE 6.6, on the rows stored: a pending row that a booked one replaced (<see cref="PendingSupersession"/>) is deleted when nobody
+    /// touched it, and remembered by its key; otherwise it stays, marked as ended by that booking. A booking some pending row is already ended by is not
+    /// offered again.
+    /// </summary>
+    public Task<(int Superseded, int Ended)> SupersedePendingAsync(Guid userId, Guid accountId, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            var now = time.GetUtcNow();
+            var pending = await QueryAsync(conn, tx,
+                $"select b.id, b.amount, b.currency, b.day, b.counterparty_norm, b.first_seen_at, b.key, {BookingStore.Untouched("b")} from bookings b where b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null and b.day is not null",
+                r => (Candidate: new PendingCandidate(r.GetGuid(0), r.GetDecimal(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetString(4), r.Time(5)), Key: r.GetString(6), Untouched: r.GetBoolean(7)), userId, accountId);
+            if (pending.Count == 0) return (0, 0);
+            var booked = await QueryAsync(conn, tx,
+                """
+                select b.id, b.amount, b.currency, b.day, b.counterparty_norm, b.first_seen_at from bookings b
+                where b.user_id = $1 and b.account_id = $2 and b.status = 'booked' and b.day is not null
+                  and not exists (select 1 from bookings x where x.user_id = b.user_id and x.ended_by_id = b.id)
+                """, r => new BookedCandidate(r.GetGuid(0), r.GetDecimal(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetString(4), r.Time(5)), userId, accountId);
+            var (superseded, ended) = (0, 0);
+            foreach (var (pendingId, bookedId) in PendingSupersession.Pair([.. pending.Select(p => p.Candidate)], booked))
+            {
+                var p = pending.Single(x => x.Candidate.Id == pendingId);
+                if (p.Untouched)
+                {
+                    await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, pendingId);
+                    await conn.ExecAsync(tx, BookingSuccessors.Add, ct, userId, pendingId, bookedId, accountId, p.Key, now);
+                    superseded++;
+                }
+                else
+                {
+                    await conn.ExecAsync(tx, "update bookings set ended_at = coalesce(ended_at, $3), ended_by_id = $4 where user_id = $1 and id = $2", ct, userId, pendingId, now, bookedId);
+                    ended++;
+                }
+            }
+            return (superseded, ended);
+        }, ct);
+
+    /// <summary>
+    /// Appends the bank's figures as it sent them (ARCHITECTURE 6.7), after the rows of the read: a figure is written only when the latest one of the
+    /// same account, currency and type differs in amount or day, so a sync every six hours does not write four rows a day for an account that did not move.
+    /// </summary>
+    public Task<int> AddBalancesAsync(Guid userId, Guid accountId, IReadOnlyList<BankBalance> balances, DateOnly today, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            var (now, written) = (time.GetUtcNow(), 0);
+            foreach (var b in balances)
+            {
+                var latest = await QueryAsync(conn, tx, "select amount, as_of from balances where user_id = $1 and account_id = $2 and currency = $3 and type = $4 order by as_of desc, captured_at desc limit 1",
+                    r => (r.GetDecimal(0), r.GetFieldValue<DateOnly>(1)), userId, accountId, b.Money.Currency, b.Type);
+                var asOf = b.AsOf ?? today;
+                if (latest.Count == 1 && latest[0] == (b.Money.Amount, asOf)) continue;
+                await conn.ExecAsync(tx, "insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values ($1, $2, $3, $4, $5, $6, 'enable_banking', $7, $8)", ct,
+                    Ids.New(), userId, accountId, b.Money.Amount, b.Money.Currency, b.Type, asOf, now);
+                written++;
+            }
+            return written;
+        }, ct);
+
+    /// <summary>What a read left on its bank account: when it was tried, whether it was complete (then its newest booked day moves the next window forward, never back), and its error.</summary>
+    public Task<int> FinishAccountAsync(Guid userId, Guid bankAccountId, bool complete, DateOnly? newestBooked, string? errorCode, CancellationToken ct) =>
+        db.ExecAsync(
+            """
+            update bank_accounts set last_attempt_at = $3, error_code = $4,
+              last_complete_at = case when $5 then $3 else last_complete_at end,
+              latest_booking_day = case when $5 and $6::date is not null then greatest(coalesce(latest_booking_day, $6), $6) else latest_booking_day end
+            where user_id = $1 and id = $2
+            """, ct, userId, bankAccountId, time.GetUtcNow(), errorCode, complete, newestBooked);
+
+    /// <summary>
+    /// Writes the run and how it left its connection in one transaction (ARCHITECTURE 6.5, step 6), prunes the runs to the last 50, and audits a failure
+    /// by its class (the first of a streak, never an amount).
+    /// </summary>
+    public Task RecordRunAsync(Guid userId, Guid connectionId, string trigger, DateTimeOffset started, string result, string? errorCode, string? providerCode, string? failureClass,
+        SyncCounts counts, ConnectionUpdate update, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            var now = time.GetUtcNow();
+            var before = await conn.Cmd(tx, "select error_code from bank_connections where user_id = $1 and id = $2 for update", userId, connectionId).ExecuteScalarAsync(ct) as string;
+            await conn.ExecAsync(tx,
+                "insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, provider_code, counts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)", ct,
+                Ids.New(), userId, connectionId, trigger, started, now, result, errorCode, providerCode, counts.ToJson());
+            await conn.ExecAsync(tx,
+                "delete from bank_sync_runs where user_id = $1 and connection_id = $2 and id not in (select id from bank_sync_runs where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3)", ct,
+                userId, connectionId, KeptRuns);
+            await conn.ExecAsync(tx,
+                """
+                update bank_connections set state = $3, next_run_at = $4, rest_until = $5, failures = $6, error_code = $7, last_attempt_at = $8,
+                  last_ok_at = case when $9 then $8 else last_ok_at end, valid_until = coalesce($10, valid_until), updated_at = $8
+                where user_id = $1 and id = $2
+                """, ct, userId, connectionId, update.State, update.NextRunAt, update.RestUntil, update.Failures, update.ErrorCode, now, update.Ok, update.ValidUntil);
+            if (result == "failed" && errorCode != before)
+                await audit.AddAsync(conn, tx, userId, "bank.sync_failed", connectionId, new Dictionary<string, string> { ["class"] = failureClass ?? "unknown", ["code"] = errorCode ?? "" }, ct);
+        }, ct);
+
+    private static async Task<List<T>> QueryAsync<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Func<NpgsqlDataReader, T> map, params object?[] args)
+    {
+        await using var cmd = conn.Cmd(tx, sql, args);
+        await using var r = await cmd.ExecuteReaderAsync();
+        var list = new List<T>();
+        while (await r.ReadAsync()) list.Add(map(r));
+        return list;
+    }
+}

@@ -49,6 +49,7 @@ builder.Services.AddSingleton<RunnerWake>();
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredService<BankService>()));
+builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
 builder.Services.AddHostedService<BankRunner>();
 // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds), the store and the flows
@@ -61,6 +62,8 @@ builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 builder.Services.AddSingleton<BankStore>();
 builder.Services.AddSingleton<PasswordStepUp>();
 builder.Services.AddSingleton<BankService>();
+builder.Services.AddSingleton<BankSyncStore>();
+builder.Services.AddSingleton<BankSyncService>();
 // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
 builder.Services.AddSingleton(new IbanToken(SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data")));
 

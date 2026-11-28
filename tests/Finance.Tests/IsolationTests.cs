@@ -30,6 +30,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
         "POST /api/bank/connect", "POST /api/bank/connect/finish", "GET /api/bank/connections?limit&cursor", "GET /api/bank/connections/{id:guid}",
         "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}", "GET /bank/callback",
+        "POST /api/bank/connections/{id:guid}/sync", "GET /api/bank/connections/{id:guid}/runs?limit", "POST /api/accounts/{id:guid}/refresh",
     ];
 
     [Fact]
@@ -196,6 +197,28 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("delete from bank_connections where user_id = $1", CancellationToken.None, ben.Id);
         Assert.Equal(System.Net.HttpStatusCode.NoContent, (await ben.Delete("/api/bank/profile")).Status);
         Assert.Equal(app.Bank.AppId, (await anna.OkAsync(anna.Get("/api/bank/profile"))).GetProperty("appId").GetString());
+    }
+
+    /// <summary>Ben cannot make the bank be read, see its runs or refresh an account for Anna: the answer is the one of an id that does not exist, and nothing is asked of the provider.</summary>
+    [Fact]
+    public async Task Ben_cannot_make_Annas_bank_be_read_or_see_her_runs()
+    {
+        FinanceApp.SkipIfMissing();
+        var ben = app.Ben;
+        var anna = await BankKit.LinkedAsync(app);
+        BankKit.Rows(app, BankKit.Tx("ER-1", "2026-11-20", -12.5m));
+        await BankKit.SyncAsync(app, anna);
+        var (asked, runs) = (app.Bank.Calls.Length, await app.Db.ScalarAsync<long>("select count(*) from bank_sync_runs where user_id = $1", CancellationToken.None, anna.Person.Id));
+        var before = await BankSnapshotAsync(anna.Person.Id);
+
+        await NotFound(ben.Post($"/api/bank/connections/{anna.ConnectionId}/sync"));
+        await NotFound(ben.Get($"/api/bank/connections/{anna.ConnectionId}/runs"));
+        await NotFound(ben.Post($"/api/accounts/{anna.AccountId}/refresh"));
+        await NotFound(ben.Post($"/api/accounts/{Guid.NewGuid()}/refresh"));
+
+        Assert.Equal((asked, runs), (app.Bank.Calls.Length, await app.Db.ScalarAsync<long>("select count(*) from bank_sync_runs where user_id = $1", CancellationToken.None, anna.Person.Id)));
+        Assert.Equal(before, await BankSnapshotAsync(anna.Person.Id));
+        Assert.Equal(1, (await anna.Person.OkAsync(anna.Person.Get($"/api/bank/connections/{anna.ConnectionId}/runs"))).GetProperty("items").GetArrayLength());       // hers, still
     }
 
     private async Task<string> BankSnapshotAsync(Guid userId)

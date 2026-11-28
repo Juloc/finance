@@ -6,7 +6,7 @@ using Finance.Banks.EnableBanking;
 namespace Finance.Banks;
 
 public sealed record ProfileRequest(string? AppId, string? PrivateKey, string? Environment, string? Current);
-public sealed record ConnectRequest(string? Institution, string? Country, string? PsuType);
+public sealed record ConnectRequest(string? Institution, string? Country, string? PsuType, Guid? Renews = null);
 public sealed record FinishRequest(string? State, string? Code, string? Error);
 public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId);
 public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
@@ -133,10 +133,13 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
     /// </summary>
     public async Task<Result<string>> ConnectAsync(Guid userId, ConnectRequest r, CancellationToken ct)
     {
+        // a renewal (6.8) is a connect that names the connection it replaces: its bank is the same, so the person need not say it again
+        var old = r.Renews is { } renews ? await store.FindRenewableAsync(userId, renews, ct) : null;
+        if (r.Renews is not null && old is null) return Error.NotFound();
         var v = new Validator();
-        var name = v.Text("institution", r.Institution, 200);
-        var country = Country(v, r.Country);
-        var psuType = v.OneOf("psuType", r.PsuType ?? "personal", ["personal", "business"]);
+        var name = r.Institution is null && old is not null ? old.Value.Institution : v.Text("institution", r.Institution, 200);
+        var country = Country(v, r.Country ?? old?.Country);
+        var psuType = v.OneOf("psuType", r.PsuType ?? old?.PsuType ?? "personal", ["personal", "business"]);
         if (v.Error is { } invalid) return invalid;
         if (await store.LoadAppAsync(userId, ct) is not { } loaded) return NoProfile;
         if (loaded.Profile is { Environment: "production", Active: false }) return Error.Conflict("bank.profile_inactive", "Your production application is not active yet: link your own accounts at the provider first.");
@@ -151,7 +154,7 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
         var consent = bank.MaxConsentSeconds is { } seconds ? TimeSpan.FromSeconds(Math.Min(seconds, LongestConsent.TotalSeconds)) : UnstatedConsent;
 
         var state = Ids.Token();
-        var id = await store.AddConnectingAsync(userId, bank, country, psuType, BankStore.HashState(state), ct);
+        var id = await store.AddConnectingAsync(userId, bank, country, psuType, BankStore.HashState(state), r.Renews, ct);
         var started = await client.StartAuthAsync(userId, loaded.App, bank, psuType, state, redirect, time.GetUtcNow() + consent, ct);
         if (!started.Ok || EbData.ParseAuthUrl(started.Body) is not { } url)
         {
@@ -212,8 +215,10 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
                 var details = await client.GetAccountDetailsAsync(userId, loaded.App, uid, psu.For(connecting.RequiredHeaders), ct);
                 if (details.Ok && EbData.ParseAccount(details.Body, connecting.Institution) is { } resolved && accounts.All(a => a.Identity != resolved.Identity)) accounts.Add(resolved);
             }
-            var stored = await store.ActivateAsync(userId, id, session.SessionId, session.ValidUntil, [.. accounts.Select(ToStored)], ct);
+            var stored = await store.ActivateAsync(userId, id, session.SessionId, session.ValidUntil, [.. accounts.Select(ToStored)], connecting.RenewsId, ct);
             if (!stored.Ok) { await CloseQuietlyAsync(userId, loaded.App, session.SessionId, ct); return stored.Error!; }
+            // the connection that was renewed is gone from our side; its consent at the bank is ended too, if the bank still has it (best effort)
+            if (stored.Value.ReplacedSession is { } replaced) await CloseQuietlyAsync(userId, loaded.App, replaced, ct);
         }
         catch
         {

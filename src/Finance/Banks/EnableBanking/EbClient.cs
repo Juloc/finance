@@ -59,7 +59,6 @@ public sealed class EbPace(TimeProvider time, TimeSpan? spacing = null)
 /// nothing else: the address is the setting <c>bank.base_url</c>, checked at every call; redirects are not followed (the handler is set where the
 /// client is registered); the timeout is 90 seconds. A failure is a <see cref="EbFailure"/>, never an exception (CODE-04): the body of an answer is read
 /// for the provider's code and then forgotten. Everything marked [unconfirmed] in the design is proven against the sandbox in B3.
-/// The calls here are the ones connecting needs; the reading calls (sessions, balances, transactions) come with the sync.
 /// </summary>
 public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, TimeProvider time)
 {
@@ -96,6 +95,25 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
     /// <summary>Ends the session at the bank. The session id is a bearer that can read the accounts, so it is in the address and nowhere else, and never in a log.</summary>
     public Task<EbReply> DeleteSessionAsync(Guid userId, EbApp app, string sessionId, CancellationToken ct) =>
         SendAsync(userId, app, HttpMethod.Delete, $"/sessions/{Uri.EscapeDataString(sessionId)}", null, null, ct);
+
+    /// <summary>The session as the bank sees it now: its status and the end of the consent.</summary>
+    public Task<EbReply> GetSessionAsync(Guid userId, EbApp app, string sessionId, CancellationToken ct) =>
+        SendAsync(userId, app, HttpMethod.Get, $"/sessions/{Uri.EscapeDataString(sessionId)}", null, null, ct);
+
+    public Task<EbReply> GetBalancesAsync(Guid userId, EbApp app, string uid, IReadOnlyDictionary<string, string>? psuHeaders, CancellationToken ct) =>
+        SendAsync(userId, app, HttpMethod.Get, $"/accounts/{Uri.EscapeDataString(uid)}/balances", null, psuHeaders, ct);
+
+    /// <summary>
+    /// One page of transactions (ARCHITECTURE 6.5.1): without <paramref name="from"/> the bank's whole history (<c>strategy=longest</c>), with it the
+    /// window from that day to <paramref name="to"/> (<c>strategy=default</c>); the status filter is not sent, so the pending rows come too.
+    /// </summary>
+    public Task<EbReply> GetTransactionsAsync(Guid userId, EbApp app, string uid, DateOnly? from, DateOnly to, string? continuationKey, IReadOnlyDictionary<string, string>? psuHeaders, CancellationToken ct)
+    {
+        var query = new List<string> { from is null ? "strategy=longest" : "strategy=default" };
+        if (from is { } day) query.Add($"date_from={day:yyyy-MM-dd}&date_to={to:yyyy-MM-dd}");
+        if (continuationKey is not null) query.Add("continuation_key=" + Uri.EscapeDataString(continuationKey));
+        return SendAsync(userId, app, HttpMethod.Get, $"/accounts/{Uri.EscapeDataString(uid)}/transactions?{string.Join('&', query)}", null, psuHeaders, ct);
+    }
 
     private async Task<EbReply> SendAsync(Guid userId, EbApp app, HttpMethod method, string path, object? body, IReadOnlyDictionary<string, string>? psuHeaders, CancellationToken ct)
     {

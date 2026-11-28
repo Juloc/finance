@@ -1,0 +1,68 @@
+using System.Text.RegularExpressions;
+
+namespace Finance.Banks.EnableBanking;
+
+/// <summary>
+/// The line under a booking: what a person wants to read of the purpose a bank sends (ARCHITECTURE 6.5.2). Ported from FullWorth's
+/// <c>TransactionPurpose</c> with its tests (<c>TransactionPurposeTests</c>); the cut is 500 characters here, not 180: 180 was the width of a list, and a
+/// list cuts by itself.
+///
+/// A bank puts two things into this field: the purpose, and technical references that only the bank cares about, glued together with a separator
+/// that differs between banks (<c>|</c>, a line break, <c>;</c>). A piece that starts with a technical identifier (<c>mandatereference:</c>,
+/// <c>creditorid:</c>, <c>eref+</c>) is dropped whole: nothing readable stands behind it. A piece that starts with a label
+/// (<c>remittanceinformation:</c>, <c>SVWZ+</c>) only loses the label: the purpose itself stands behind it, and dropping the piece would drop what
+/// the person wanted to see. The raw text stays in the booking's sealed <c>raw</c>.
+/// </summary>
+public static partial class TransactionPurpose
+{
+    public const int MaxLength = 500;
+    private static readonly char[] Separators = ['|', ';', '\n', '\r'];
+
+    [GeneratedRegex(@"^(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM|ENDTOEND\w*|MANDATE\w*|CREDITOR\w*|DEBTOR\w*|TRANSACTION(?:\s+ID)?|TXID|REFERENCE|REF)\s*[:+=]", RegexOptions.IgnoreCase, 100)]
+    private static partial Regex Technical();
+
+    [GeneratedRegex(@"^(?:REMITTANCE(?:INFORMATION)?|SVWZ|VERWENDUNGSZWECK|PURPOSE)\s*[:+=]\s*", RegexOptions.IgnoreCase, 100)]
+    private static partial Regex Label();
+
+    [GeneratedRegex(@"(?:^|\s)SVWZ\+(.*?)(?=\s+(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM)\+|\s*[|;]\s*|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline, 100)]
+    private static partial Regex SepaPurpose();
+
+    [GeneratedRegex(@"\s+", RegexOptions.None, 100)]
+    private static partial Regex White();
+
+    [GeneratedRegex(@"^\d{14,}$", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex LongNumber();
+
+    [GeneratedRegex(@"^[0-9A-F]{20,}$", RegexOptions.IgnoreCase, 100)]
+    private static partial Regex LongHex();
+
+    /// <summary>The readable purpose, or null when nothing readable is left. The counterparty is not repeated beneath itself.</summary>
+    public static string? Normalize(string? raw, string? counterparty)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        // SVWZ+ is the explicit SEPA purpose; when it is there, the question is answered
+        if (Part(SepaPurpose().Match(raw) is { Success: true } sepa ? sepa.Groups[1].Value : null) is { Length: > 0 } purpose) return Limit(purpose);
+
+        var kept = new List<string>();
+        foreach (var piece in raw.Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var text = Part(Label().Replace(Part(piece) ?? "", ""));
+            if (string.IsNullOrWhiteSpace(text) || IsTechnical(text)) continue;
+            if (!string.IsNullOrWhiteSpace(counterparty) && string.Equals(text, Part(counterparty), StringComparison.OrdinalIgnoreCase)) continue;
+            if (kept.Contains(text, StringComparer.OrdinalIgnoreCase)) continue;
+            kept.Add(text);
+            if (kept.Count == 2) break;
+        }
+        return kept.Count == 0 ? null : Limit(string.Join(" · ", kept));
+    }
+
+    public static bool IsTechnical(string value)
+    {
+        var text = value.Trim();
+        return Technical().IsMatch(text) || Guid.TryParse(text, out _) || LongNumber().IsMatch(text) || LongHex().IsMatch(text);
+    }
+
+    private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : White().Replace(value.Trim(), " ");
+
+    private static string Limit(string value) => value.Length <= MaxLength ? value : value[..(MaxLength - 1)].TrimEnd() + "…";
+}

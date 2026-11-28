@@ -96,6 +96,12 @@ public static class EbData
         "CACC" => "current", "SVGS" => "savings", "CARD" => "credit_card", "LOAN" => "loan", _ => "other",
     };
 
+    /// <summary><c>GET /sessions/{id}</c>: the status (<c>AUTHORIZED</c> while the consent lives) and the end of the consent. Either is null when the answer does not say.</summary>
+    public static (string? Status, DateTimeOffset? ValidUntil) ParseSessionState(JsonElement body) =>
+        (Text(body, "status")?.ToUpperInvariant(),
+         body.ValueKind == JsonValueKind.Object && body.TryGetProperty("access", out var access) && Text(access, "valid_until") is { } until
+            && DateTimeOffset.TryParse(until, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var validUntil) ? validUntil : null);
+
     /// <summary>The session id of an answer that is otherwise unusable, so the session can still be closed at the bank.</summary>
     public static string? SessionId(JsonElement body) => Text(body, "session_id");
 

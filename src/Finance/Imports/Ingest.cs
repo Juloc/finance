@@ -85,14 +85,19 @@ public static class Ingest
     /// </summary>
     private static string ContentHash(Guid accountId, Candidate c)
     {
-        var amount = c.Money.Amount.ToString(CultureInfo.InvariantCulture);
-        if (amount.Contains('.')) amount = amount.TrimEnd('0').TrimEnd('.');
         string[] material =
         [
-            accountId.ToString("D"), c.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", amount, c.Money.Currency,
+            accountId.ToString("D"), c.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Plain(c.Money.Amount), c.Money.Currency,
             Counterparty.Normalise(c.Counterparty), string.Join(' ', c.Purpose.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
         ];
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', material))));
+    }
+
+    /// <summary>An amount as key material: without trailing zeros, so a source writing 1,50 and one writing 1,5 mean the same.</summary>
+    public static string Plain(decimal amount)
+    {
+        var text = amount.ToString(CultureInfo.InvariantCulture);
+        return text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
     }
 
     private readonly record struct Meaning(DateOnly? Day, decimal Amount, string Currency, string Counterparty);

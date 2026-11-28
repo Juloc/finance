@@ -95,15 +95,15 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     /// A connection that is only being made, and the state of its attempt, in one transaction. The state is given as its hash: the state itself is never
     /// stored, so nothing in the database can finish somebody's connect.
     /// </summary>
-    public Task<Guid> AddConnectingAsync(Guid userId, EbBank bank, string country, string psuType, byte[] stateHash, CancellationToken ct) =>
+    public Task<Guid> AddConnectingAsync(Guid userId, EbBank bank, string country, string psuType, byte[] stateHash, Guid? renewsId, CancellationToken ct) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
             var (id, now) = (Ids.New(), time.GetUtcNow());
             await conn.ExecAsync(tx,
                 """
-                insert into bank_connections (id, user_id, provider, institution, country, psu_type, state, required_psu_headers, created_at, updated_at)
-                values ($1, $2, 'enable_banking', $3, $4, $5, 'connecting', $6, $7, $7)
-                """, ct, id, userId, bank.Name, country, psuType, bank.RequiredPsuHeaders.ToArray(), now);
+                insert into bank_connections (id, user_id, provider, institution, country, psu_type, state, required_psu_headers, renews_id, created_at, updated_at)
+                values ($1, $2, 'enable_banking', $3, $4, $5, 'connecting', $6, $8, $7, $7)
+                """, ct, id, userId, bank.Name, country, psuType, bank.RequiredPsuHeaders.ToArray(), now, renewsId);
             await conn.ExecAsync(tx, "insert into bank_callbacks (state_hash, user_id, connection_id, expires_at) values ($1, $2, $3, $4)", ct, stateHash, userId, id, now + StateLifetime);
             return id;
         }, ct);
@@ -116,11 +116,19 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     public Task<Guid?> UseStateAsync(Guid userId, byte[] stateHash, CancellationToken ct) =>
         db.ScalarAsync<Guid?>("update bank_callbacks set used_at = $3 where user_id = $1 and state_hash = $2 and used_at is null and expires_at > $3 returning connection_id", ct, userId, stateHash, time.GetUtcNow());
 
-    /// <summary>The connection a state belongs to, while it is only being made: its bank and the headers the bank wants.</summary>
-    public async Task<(string Institution, string[] RequiredHeaders)?> FindConnectingAsync(Guid userId, Guid id, CancellationToken ct)
+    /// <summary>The connection a state belongs to, while it is only being made: its bank, the headers the bank wants, and the connection it renews.</summary>
+    public async Task<(string Institution, string[] RequiredHeaders, Guid? RenewsId)?> FindConnectingAsync(Guid userId, Guid id, CancellationToken ct)
     {
-        var rows = await db.QueryAsync("select institution, required_psu_headers from bank_connections where user_id = $1 and id = $2 and state = 'connecting'",
-            r => (r.GetString(0), r.GetFieldValue<string[]>(1)), ct, userId, id);
+        var rows = await db.QueryAsync("select institution, required_psu_headers, renews_id from bank_connections where user_id = $1 and id = $2 and state = 'connecting'",
+            r => (r.GetString(0), r.GetFieldValue<string[]>(1), r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2)), ct, userId, id);
+        return rows.Count == 1 ? rows[0] : null;
+    }
+
+    /// <summary>A connection a renewal may replace (ARCHITECTURE 6.8): one that reads, fails, or has ended its consent. Its bank, so the renewal need not ask for it again.</summary>
+    public async Task<(string Institution, string Country, string PsuType)?> FindRenewableAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select institution, country, psu_type from bank_connections where user_id = $1 and id = $2 and provider = 'enable_banking' and state in ('active', 'failing', 'consent_ended')",
+            r => (r.GetString(0), r.GetString(1), r.GetString(2)), ct, userId, id);
         return rows.Count == 1 ? rows[0] : null;
     }
 
@@ -128,9 +136,18 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     public Task<int> DeleteConnectingAsync(Guid userId, Guid id, CancellationToken ct) =>
         db.ExecAsync("delete from bank_connections where user_id = $1 and id = $2 and state = 'connecting'", ct, userId, id);
 
-    /// <summary>The session is there: it is sealed to the connection, the consent's end is kept, the bank's accounts are stored for the choice, and nothing is due before the person has chosen.</summary>
-    public Task<Result> ActivateAsync(Guid userId, Guid id, string sessionId, DateTimeOffset validUntil, IReadOnlyList<NewBankAccount> bankAccounts, CancellationToken ct) =>
-        db.InTransactionAsync<Result>(async (conn, tx) =>
+    /// <summary>What an activation hands back: the session of the connection it replaced, which the caller closes at the bank (best effort).</summary>
+    public sealed record Activated(string? ReplacedSession);
+
+    /// <summary>
+    /// The session is there: it is sealed to the connection, the consent's end is kept, the bank's accounts are stored for the choice, and nothing is due
+    /// before the person has chosen. <b>A renewal</b> (<paramref name="renewsId"/>) moves what the old connection's bank accounts knew to the new ones by
+    /// their <c>identity</c>, which the bank keeps across sessions: the account they fill, whether they are read, the newest booked day, so no account is
+    /// doubled and the history is not read again. Those accounts need no choice and are due at once. The old connection goes in the same transaction;
+    /// an account the bank no longer lists keeps its Finanzen account and its history, with no bank link.
+    /// </summary>
+    public Task<Result<Activated>> ActivateAsync(Guid userId, Guid id, string sessionId, DateTimeOffset validUntil, IReadOnlyList<NewBankAccount> bankAccounts, Guid? renewsId, CancellationToken ct) =>
+        db.InTransactionAsync<Result<Activated>>(async (conn, tx) =>
         {
             var now = time.GetUtcNow();
             if (await conn.ExecAsync(tx, "update bank_connections set state = 'active', secret = $3, valid_until = $4, next_run_at = null, updated_at = $5 where user_id = $1 and id = $2 and state = 'connecting'", ct,
@@ -141,9 +158,52 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
                     insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, cash_account_type, iban_token, iban_last4)
                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (connection_id, identity) do nothing
                     """, ct, Ids.New(), userId, id, a.Identity, a.Uid, a.DisplayName, a.Currency, a.CashAccountType, a.IbanToken, a.IbanLast4);
-            await audit.AddAsync(conn, tx, userId, "bank.connected", id, new Dictionary<string, string> { ["provider"] = "enable_banking", ["accounts"] = bankAccounts.Count.ToString() }, ct);
-            return Result.Success;
+            var replaced = renewsId is { } old ? await RenewalMoveAsync(conn, tx, userId, id, old, now, ct) : null;
+            await audit.AddAsync(conn, tx, userId, "bank.connected", id,
+                new Dictionary<string, string> { ["provider"] = "enable_banking", ["accounts"] = bankAccounts.Count.ToString(), ["renewed"] = (replaced is not null).ToString() }, ct);
+            return new Activated(replaced?.Session);
         }, ct);
+
+    /// <summary>
+    /// The move of a renewal (see <see cref="ActivateAsync"/>): what the old bank accounts know goes to the new ones with the same identity, the old
+    /// connection is deleted, and the new one is due at once when it has an account to read. Null when the old connection is gone already: the new
+    /// one is then a plain connect. Otherwise the session of the old one, for the caller to close.
+    /// </summary>
+    private async Task<(string? Session, bool Moved)?> RenewalMoveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, Guid old, DateTimeOffset now, CancellationToken ct)
+    {
+        byte[]? secret;
+        await using (var find = conn.Cmd(tx, "select secret from bank_connections where user_id = $1 and id = $2 and state in ('active', 'failing', 'consent_ended') for update", userId, old))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return null;
+            secret = r.IsDBNull(0) ? null : r.GetFieldValue<byte[]>(0);
+        }
+        var carried = new List<(string Identity, Guid? AccountId, bool Sync, DateOnly? Latest, DateTimeOffset? Complete)>();
+        await using (var read = conn.Cmd(tx,
+            """
+            select o.identity, o.account_id, o.sync, o.latest_booking_day, o.last_complete_at from bank_accounts o
+            where o.user_id = $1 and o.connection_id = $3 and (o.account_id is not null or not o.sync)
+              and exists (select 1 from bank_accounts n where n.user_id = $1 and n.connection_id = $2 and n.identity = o.identity)
+            """, userId, id, old))
+        await using (var r = await read.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct))
+                carried.Add((r.GetString(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetBoolean(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3), r.IsDBNull(4) ? null : r.Time(4)));
+        // the old rows give up their accounts first: one account is filled by one bank account (the unique index)
+        await conn.ExecAsync(tx, "update bank_accounts set account_id = null where user_id = $1 and connection_id = $2", ct, userId, old);
+        foreach (var c in carried)
+            await conn.ExecAsync(tx, "update bank_accounts set account_id = $4, sync = $5, latest_booking_day = $6, last_complete_at = $7 where user_id = $1 and connection_id = $2 and identity = $3", ct,
+                userId, id, c.Identity, c.AccountId, c.Sync, c.Latest, c.Complete);
+        var moved = carried.Any(c => c.AccountId is not null && c.Sync);
+        if (moved) await conn.ExecAsync(tx, "update bank_connections set next_run_at = $3 where user_id = $1 and id = $2", ct, userId, id, now);
+        await conn.ExecAsync(tx, "delete from bank_connections where user_id = $1 and id = $2", ct, userId, old);
+        return (secret is not null && box.Open("bank_connections", "secret", old, secret) is { } json ? SessionOf(json) : null, moved);
+    }
+
+    private static string? SessionOf(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("session_id", out var s) ? s.GetString() : null;
+    }
 
     // ---- reading
 

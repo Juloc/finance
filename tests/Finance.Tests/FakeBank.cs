@@ -32,12 +32,18 @@ public sealed class FakeBank : HttpMessageHandler
     public string[] RequiredHeaders { get; set; } = [];
     public Func<BankCall, HttpResponseMessage?>? Override { get; set; }
     public JsonObject? SessionBody { get; set; }
+    /// <summary>What <c>GET /sessions/{id}</c> says: <c>AUTHORIZED</c> while the consent lives.</summary>
+    public string SessionStatus { get; set; } = "AUTHORIZED";
+    /// <summary>The rows of each account by its uid, newest first as a bank gives them, and how many a page holds.</summary>
+    public Dictionary<string, List<JsonObject>> Transactions { get; } = [];
+    public Dictionary<string, JsonArray> Balances { get; } = [];
+    public int PageSize { get; set; } = 2;
 
     public BankCall[] Calls { get { lock (_gate) return [.. _calls]; } }
     public string? LastState { get; private set; }
     public JsonElement LastAuth { get; private set; }
 
-    public void Reset() { lock (_gate) _calls.Clear(); Override = null; SessionBody = null; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
+    public void Reset() { lock (_gate) _calls.Clear(); Override = null; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
 
     private static HttpResponseMessage Json(HttpStatusCode status, object body, params (string, string)[] headers)
     {
@@ -102,6 +108,19 @@ public sealed class FakeBank : HttpMessageHandler
                 ["accounts_data"] = JsonSerializer.SerializeToNode(new[] { Account("uid-1", "hash-1", "Girokonto", "EUR", true), Account("uid-2", "hash-2", "Fremdwährung", "XXX", false) }),
                 ["accounts"] = new JsonArray("uid-bare-1", "uid-bare-bad"),
             });
+        }
+        if (request.Method == HttpMethod.Get && path.StartsWith("/sessions/"))
+            return Json(HttpStatusCode.OK, new { session_id = path["/sessions/".Length..], status = SessionStatus, access = new { valid_until = DateTimeOffset.UtcNow.AddDays(180).ToString("O") } });
+        if (request.Method == HttpMethod.Get && path.EndsWith("/balances") && path.StartsWith("/accounts/"))
+            return Json(HttpStatusCode.OK, new { balances = Balances.GetValueOrDefault(path.Split('/')[2]) ?? [] });
+        if (request.Method == HttpMethod.Get && path.Contains("/transactions") && path.StartsWith("/accounts/"))
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            var rows = Transactions.GetValueOrDefault(path.Split('/')[2]) ?? [];
+            var offset = int.TryParse(query["continuation_key"], out var o) ? o : 0;
+            var page = new JsonObject { ["transactions"] = new JsonArray(rows.Skip(offset).Take(PageSize).Select(r => (JsonNode)r.DeepClone()).ToArray()) };
+            if (offset + PageSize < rows.Count) page["continuation_key"] = (offset + PageSize).ToString();
+            return Json(HttpStatusCode.OK, page);
         }
         if (request.Method == HttpMethod.Get && path == "/accounts/uid-bare-1/details") return Json(HttpStatusCode.OK, Account("uid-bare-1", "hash-3", "Tagesgeld", "EUR", false));
         if (request.Method == HttpMethod.Get && path.StartsWith("/accounts/")) return Json(HttpStatusCode.NotFound, new { error_code = "ACCOUNT_NOT_FOUND" });

@@ -10,7 +10,7 @@ public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored, Guid? R
 
 public sealed record BookingDto(
     Guid Id, Guid AccountId, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, string Amount, string Currency,
-    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual);
+    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt);
 
 /// <summary>The bookings: the timeline in pages, bookings by hand, and the owner fields of every booking. Same pattern as <see cref="AccountEndpoints"/>.</summary>
 internal static class BookingEndpoints
@@ -58,10 +58,10 @@ internal static class BookingEndpoints
         });
 
         app.MapDelete("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings) =>
-            (await bookings.DeleteManualAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
+            (await bookings.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
     }
 
     private static BookingDto ToDto(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
-        b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual);
+        b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt);
 }

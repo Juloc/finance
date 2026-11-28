@@ -37,7 +37,7 @@ public class ErrorTextTests
         foreach (var language in new[] { "de", "en" })
         {
             var keys = Keys(language);
-            var missing = Finance.Imports.Ingest.Reasons.Concat(Finance.Imports.ImportFile.Reasons).Where(r => !keys.Contains("import.reason." + r)).ToArray();
+            var missing = Finance.Imports.Ingest.Reasons.Concat(Finance.Imports.ImportFile.Reasons).Concat(Finance.Banks.EnableBanking.EbRows.Reasons).Where(r => !keys.Contains("import.reason." + r)).ToArray();
             Assert.True(missing.Length == 0, $"reasons without a text import.reason.<code> in {language}: {string.Join(", ", missing)}");
         }
     }
@@ -46,11 +46,12 @@ public class ErrorTextTests
     [Fact]
     public void Every_code_of_the_bank_client_and_flow_has_a_text_in_both_languages()
     {
-        string[] codes = [.. Finance.Banks.EnableBanking.EbFailure.Codes, "bank.session_unreadable", "bank.empty_list", "bank.profile_inactive"];
+        string[] codes = [.. Finance.Banks.EnableBanking.EbFailure.Codes, "bank.session_unreadable", "bank.empty_list", "bank.profile_inactive", "bank.resting", .. Finance.Banks.SyncCounts.AllFlags.Select(f => "flag." + f)];
         foreach (var language in new[] { "de", "en" })
         {
             var keys = Keys(language);
-            var missing = codes.Where(c => !keys.Contains("err." + c)).ToArray();
+            // an error code has its text under err.<code>; a flag of a partial read under bank.flag.<flag>
+            var missing = codes.Where(c => !keys.Contains(c.StartsWith("flag.") ? "bank." + c : "err." + c)).ToArray();
             Assert.True(missing.Length == 0, $"bank codes without a text in {language}: {string.Join(", ", missing)}");
         }
     }

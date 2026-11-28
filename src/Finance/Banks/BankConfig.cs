@@ -16,6 +16,18 @@ public sealed class BankConfig(SettingsStore settings)
     /// <summary>The provider's address: the setting, or the real one when it is empty.</summary>
     public async Task<Uri> BaseUrlAsync(CancellationToken ct) => new(await TextAsync(BankSettings.BaseUrl, ct) is { Length: > 0 } own ? own : BankUrls.DefaultBaseUrl);
 
+    /// <summary>The time between two reads of a connection (<c>bank.min_interval_minutes</c>), and the back-off's first step.</summary>
+    public async Task<TimeSpan> MinIntervalAsync(CancellationToken ct) => TimeSpan.FromMinutes(await NumberAsync(BankSettings.MinIntervalMinutes, 360, ct));
+
+    /// <summary>How long a bank that answered 429 is left alone (<c>bank.rate_limit_rest_minutes</c>).</summary>
+    public async Task<TimeSpan> RateLimitRestAsync(CancellationToken ct) => TimeSpan.FromMinutes(await NumberAsync(BankSettings.RateLimitRestMinutes, 360, ct));
+
+    /// <summary>The days re-read behind the newest booked day (<c>bank.overlap_days</c>).</summary>
+    public async Task<int> OverlapDaysAsync(CancellationToken ct) => await NumberAsync(BankSettings.OverlapDays, 7, ct);
+
+    private async Task<int> NumberAsync(string key, int fallback, CancellationToken ct) =>
+        (await settings.GetInstanceAsync(ct)).TryGetValue(key, out var json) && JsonSerializer.Deserialize<int?>(json) is { } n ? n : fallback;
+
     private async Task<string> TextAsync(string key, CancellationToken ct) =>
         (await settings.GetInstanceAsync(ct)).TryGetValue(key, out var json) ? JsonSerializer.Deserialize<string>(json) ?? "" : "";
 }

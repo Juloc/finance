@@ -225,6 +225,9 @@ export default {
   'import.reason.split_type_unknown': 'Diesen Split-Typ kennt die App nicht.',
   'import.reason.split_no_original': 'Zu dieser Teilbuchung fehlt die ursprüngliche Buchung.',
   'import.reason.split_no_parts': 'Zu dieser aufgeteilten Buchung fehlen die Teile.',
+  'import.reason.status_refused': 'Die Bank meldet die Zahlung als storniert oder abgelehnt. Sie ist keine Buchung.',
+  'import.reason.status_unreadable': 'Der Status der Zeile fehlt oder ist unbekannt.',
+  'import.reason.duplicate_key': 'Die Bank meldet dieselbe Buchung zweimal.',
   'bank.callback.working': 'Die Bank wird verbunden …',
   'bank.callback.failedTitle': 'Die Bank wurde nicht verbunden',
   'bank.callback.signIn': 'Du wurdest inzwischen abgemeldet. Melde dich an und verbinde die Bank noch einmal.',
@@ -259,4 +262,12 @@ export default {
   'err.bank.provider_unavailable': 'Der Anbieter oder die Bank ist gerade nicht erreichbar.',
   'err.bank.request_rejected': 'Der Anbieter hat die Anfrage nicht angenommen.',
   'err.bank.sync_failed': 'Das Lesen der Bank ist fehlgeschlagen.',
+  'err.bank.sync_running': 'Diese Bank wird gerade gelesen. Warte einen Moment.',
+  'err.bank.resting': 'Die Bank möchte eine Weile in Ruhe gelassen werden. Du kannst später wieder aktualisieren.',
+  'err.bank.not_linked': 'Dieses Konto wird von keiner Bank gefüllt.',
+  // why a read of the bank was only partial (bank.flag.<code>)
+  'bank.flag.history_page_limit': 'Die Bank hat mehr Seiten geliefert, als gelesen werden. Der Rest folgt beim nächsten Lesen.',
+  'bank.flag.balance_unreadable': 'Ein Kontostand der Bank war nicht lesbar.',
+  'bank.flag.rows_unreadable': 'Einige Zeilen der Bank waren nicht lesbar.',
+  'bank.flag.account_sync_failed': 'Ein Konto konnte nicht gelesen werden.',
 };

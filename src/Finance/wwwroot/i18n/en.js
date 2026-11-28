@@ -225,6 +225,9 @@ export default {
   'import.reason.split_type_unknown': 'The app does not know this split type.',
   'import.reason.split_no_original': 'The original booking of this split part is missing.',
   'import.reason.split_no_parts': 'The parts of this split booking are missing.',
+  'import.reason.status_refused': 'The bank reports the payment as cancelled or rejected. It is not a booking.',
+  'import.reason.status_unreadable': 'The status of the row is missing or unknown.',
+  'import.reason.duplicate_key': 'The bank reports the same booking twice.',
   'bank.callback.working': 'Connecting your bank…',
   'bank.callback.failedTitle': 'The bank was not connected',
   'bank.callback.signIn': 'You were signed out meanwhile. Sign in and connect the bank again.',
@@ -259,4 +262,12 @@ export default {
   'err.bank.provider_unavailable': 'The provider or the bank cannot be reached right now.',
   'err.bank.request_rejected': 'The provider did not accept the request.',
   'err.bank.sync_failed': 'Reading the bank failed.',
+  'err.bank.sync_running': 'This bank is being read right now. Wait a moment.',
+  'err.bank.resting': 'The bank asked to be left alone for a while. You can update again later.',
+  'err.bank.not_linked': 'No bank fills this account.',
+  // why a read of the bank was only partial (bank.flag.<code>)
+  'bank.flag.history_page_limit': 'The bank delivered more pages than are read at once. The rest follows at the next read.',
+  'bank.flag.balance_unreadable': 'A balance of the bank could not be read.',
+  'bank.flag.rows_unreadable': 'Some rows of the bank could not be read.',
+  'bank.flag.account_sync_failed': 'An account could not be read.',
 };
