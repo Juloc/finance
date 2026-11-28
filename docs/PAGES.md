@@ -128,7 +128,7 @@ The three drafts:
   - **while it rides along at the top, the head lifts off:** it becomes a floating pill of frosted glass with a deeper shadow, slightly inset, and the rows slide under it; it settles back into its card when the next day pushes it away;
   - the bar at the top is frosted glass too;
   - the main button is black with a shadow.
-- **For comparison, an Apple-style draft** (owner: "wie Apple es als Desktop-Web-App machen würde"): inset grouped lists on the system grey, the header small and grey above each group, hairlines inset to the text, vibrancy on the sticky parts, the system font, a blue main button. (Its blue and its greys are outside the base's tokens; it is only a comparison.)
+- **An Apple-style draft was compared and not taken** (owner, 2026-11-28: "Schatten bleibt"): inset grouped lists on the system grey, the header small and grey above each group, hairlines inset to the text, vibrancy on the sticky parts, the system font, a blue main button. (Its blue and its greys are outside the base's tokens; it is only a comparison.)
 
 ## What these pages need from the base
 
