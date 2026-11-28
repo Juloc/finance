@@ -124,16 +124,17 @@ The three drafts:
 
 ## What these pages need from the base
 
-The base rule: what a second app would need belongs in the base, but it is built in a real app first and moves when a second app uses it (base `CLAUDE.md`, rule 2). So Finanzen builds the following as its own parts, written so they can move:
+**The owner, 2026-11-28: "Komponenten immer in base".** A part of the interface is built in the base from the start, not first in Finanzen; Finanzen only uses it. (The base's earlier rule, "built in a real app first, moved when a second app uses it", no longer holds for parts of the interface.) So these go into the base before milestone 1's pages are built:
 
-| Part | Built here first | Moves to the base when |
-|---|---|---|
-| The endless timeline list: day bands with a value, sticky under the bar, loading in both directions | yes | another app shows dated rows (calendar, Belege) |
-| Choosing several with a round tick after "Auswählen" | yes | the base's `table()` takes it over |
-| Columns that depend on the list's width (container query), not the window's | yes | the base's `table()` takes it over |
-| A wider page for one page (1360 px instead of 920 px) | a setting of the page | the base offers a page width |
+| Part | Into the base |
+|---|---|
+| The endless timeline list: day bands with a value, sticky under the bar, loading in both directions | yes |
+| Choosing several with a round tick after "Auswählen" | yes (with the base's own check box, 0.4.4) |
+| Columns that depend on the list's width (container query), not the window's | yes, in `table()` |
+| A merchant's picture or logo as a round image with fallbacks (symbol, initial) | yes, as an avatar part |
+| A merchant's picture or logo itself | no: it is the person's data |
 
-| A merchant's picture or logo (content of the person, not an icon of the app; KIT-01 is about the app's own symbols) | yes, shown as an image | never: it is data |
+**Round symbols** (owner, 2026-11-28): every symbol and logo in front of a row is a circle, also logos and own pictures.
 
 **Wishes for the base**, now and not later:
 - a colour without chroma must give surfaces without a tint;
