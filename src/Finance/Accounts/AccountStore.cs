@@ -1,0 +1,107 @@
+using Base.Core;
+using Base.Data;
+using Finance.Audit;
+using Npgsql;
+
+namespace Finance.Accounts;
+
+public sealed record Account(
+    Guid Id, Guid? GroupId, string Kind, string Name, string Institution, string Currency, string? IbanLast4, string Source,
+    bool IsActive, bool InNetWorth, Guid? CountsAsId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+/// <summary>What the person sets on an account. A sync never writes these (owner fields, ARCHITECTURE 0); kind and institution only change on a manual account.</summary>
+public sealed record AccountFields(string Name, string Kind, string Institution, Guid GroupId, bool InNetWorth, Guid? CountsAsId);
+
+/// <summary>
+/// The accounts of a person. Every statement names the owner (DATA-03), and a group or a "counts as" account of somebody else is refused by the
+/// composite keys of the table, so it ends as "not found", exactly like an id that does not exist.
+/// </summary>
+public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
+{
+    public static readonly string[] Kinds = ["current", "savings", "credit_card", "wallet", "cash", "depot", "loan", "other"];
+
+    private const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at";
+
+    private static Account Read(NpgsqlDataReader r) => new(
+        r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.TextOrNull(6), r.GetString(7),
+        r.GetBoolean(8), r.GetBoolean(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.Time(11), r.Time(12));
+
+    /// <summary>
+    /// The accounts of the person, hidden ones too (the page shows those as a group of their own), page by page in the order they were made
+    /// (LIST-01): ids are UUID version 7, so the id alone is the cursor. The page sorts them into their groups itself.
+    /// </summary>
+    public async Task<Page<Account>> ListAsync(Guid userId, PageRequest page, CancellationToken ct = default)
+    {
+        Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
+        var rows = await db.QueryAsync($"select {Columns} from accounts where user_id = $1 and ($2::uuid is null or id > $2) order by id limit $3", Read, ct, userId, after, page.Limit + 1);
+        return Page<Account>.From(rows, page.Limit, a => Cursor.Encode(a.Id));
+    }
+
+    public Task<Account?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        db.FirstAsync($"select {Columns} from accounts where user_id = $1 and id = $2", Read, ct, userId, id);
+
+    public async Task<Result<Account>> CreateManualAsync(Guid userId, AccountFields f, string currency, CancellationToken ct = default)
+    {
+        try
+        {
+            return await db.InTransactionAsync<Result<Account>>(async (conn, tx) =>
+            {
+                var now = time.GetUtcNow();
+                await using var insert = conn.Cmd(tx,
+                    $"""
+                     insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, in_net_worth, counts_as_id, created_at, updated_at)
+                     values ($1, $2, $3, $4, $5, $6, $7, 'manual', $8, $9, $10, $10) returning {Columns}
+                     """, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth, f.CountsAsId, now);
+                Account account;
+                await using (var r = await insert.ExecuteReaderAsync(ct)) { await r.ReadAsync(ct); account = Read(r); }
+                await audit.AddAsync(conn, tx, userId, "account.created", account.Id, new Dictionary<string, string> { ["kind"] = account.Kind, ["source"] = account.Source }, ct);
+                return account;
+            }, ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    public async Task<Result<Account>> UpdateAsync(Guid userId, Guid id, AccountFields f, CancellationToken ct = default)
+    {
+        try
+        {
+            var account = await db.FirstAsync(
+                $"""
+                 update accounts set name = $3, group_id = $4, in_net_worth = $5, counts_as_id = $6,
+                   kind = case when source = 'manual' then $7 else kind end,
+                   institution = case when source = 'manual' then $8 else institution end,
+                   updated_at = $9
+                 where user_id = $1 and id = $2 returning {Columns}
+                 """, Read, ct, userId, id, f.Name, f.GroupId, f.InNetWorth, f.CountsAsId, f.Kind, f.Institution, time.GetUtcNow());
+            return account is null ? Error.NotFound() : account;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>Hides an account or shows it again (owner field). A hidden account keeps everything and can still be given a balance.</summary>
+    public Task<Account?> SetActiveAsync(Guid userId, Guid id, bool active, CancellationToken ct = default) =>
+        db.FirstAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, active, time.GetUtcNow());
+
+    /// <summary>
+    /// Deletes a manual account that has no bookings. An account that came from a file or a bank is hidden instead, and one with bookings keeps
+    /// them: deleting would take history with it that no import brings back.
+    /// </summary>
+    public Task<Result> DeleteManualAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            // the lock first, the question about bookings after it: a booking added meanwhile is then seen, never deleted along with the account
+            await using var find = conn.Cmd(tx, "select kind, source from accounts where user_id = $1 and id = $2 for update", userId, id);
+            string kind, source;
+            await using (var r = await find.ExecuteReaderAsync(ct))
+            {
+                if (!await r.ReadAsync(ct)) return Error.NotFound();
+                (kind, source) = (r.GetString(0), r.GetString(1));
+            }
+            if (source != "manual") return Error.Conflict("account.not_manual", "Only a manual account can be deleted; hide this one instead.");
+            await using var bookings = conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, id);
+            if ((bool)(await bookings.ExecuteScalarAsync(ct))!) return Error.Conflict("account.has_bookings", "An account with bookings cannot be deleted.");
+            await conn.ExecAsync(tx, "delete from accounts where user_id = $1 and id = $2", ct, userId, id);
+            await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
+            return Result.Success;
+        }, ct);
+}

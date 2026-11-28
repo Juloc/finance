@@ -1,0 +1,127 @@
+using System.Globalization;
+using System.Text;
+using Base.Core;
+using Base.Data;
+using Finance.Audit;
+using Npgsql;
+
+namespace Finance.Bookings;
+
+/// <summary>A booking as the browser sees it. The source row (<c>raw</c>) and the IBAN token never leave the server.</summary>
+public sealed record Booking(
+    Guid Id, Guid AccountId, string Key, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, decimal Amount, string Currency,
+    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId)
+{
+    /// <summary>A booking made by hand has the key <c>manual:&lt;id&gt;</c> (ARCHITECTURE 3.2); only those can be deleted.</summary>
+    public bool IsManual => Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// The bookings of a person. Every statement names the owner (DATA-03); an account or a refunded booking of somebody else is refused by the
+/// composite keys, so it ends as "not found". Bookings by hand exist only on manual accounts: on an account a file or a bank fills, they would
+/// stand beside the real ones and count twice.
+/// </summary>
+public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
+{
+    public const string ManualPrefix = "manual:";
+    private const string DayFormat = "yyyy-MM-dd";
+
+    private const string Columns =
+        "id, account_id, key, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, transfer_id, refund_of_id";
+
+    private static Booking Read(NpgsqlDataReader r) => new(
+        r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),
+        r.GetString(9), r.GetString(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetGuid(14));
+
+    private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
+
+    /// <summary>
+    /// The timeline, newest day first, then newest id; bookings without a day come last (LIST-01). The cursor is the (day, id) of the last row,
+    /// and the condition below is exactly "comes after it" in that order, so the index <c>bookings_timeline_idx</c> reads straight on.
+    /// </summary>
+    public async Task<Page<Booking>> ListAsync(Guid userId, Guid? accountId, PageRequest page, CancellationToken ct = default)
+    {
+        Guid? afterId = null;
+        DateOnly? afterDay = null;
+        if (Cursor.TryDecode(page.Cursor, 2, out var parts) && Guid.TryParseExact(parts[1], "N", out var id))
+        {
+            if (parts[0] == "") afterId = id;
+            else if (DateOnly.TryParseExact(parts[0], DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) (afterDay, afterId) = (day, id);
+        }
+        var rows = await db.QueryAsync(
+            $"""
+             select {Columns} from bookings
+             where user_id = $1 and ($2::uuid is null or account_id = $2)
+               and ($3::uuid is null
+                    or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
+                    or ($4::date is null and day is null and id < $3))
+             order by day desc nulls last, id desc limit $5
+             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1);
+        return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
+    }
+
+    /// <summary>A booking by hand on a manual account, booked on <paramref name="day"/>.</summary>
+    public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? refundOfId, CancellationToken ct = default)
+    {
+        var id = Ids.New();
+        var now = time.GetUtcNow();
+        try
+        {
+            // the select names the owner and the manual source: no row is written for an account that is somebody else's or not manual
+            var booking = await db.FirstAsync(
+                $"""
+                 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, refund_of_id, first_seen_at, updated_at)
+                 select $1, $2, a.id, $4, 'booked', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13 from accounts a where a.user_id = $2 and a.id = $3 and a.source = 'manual'
+                 returning {Columns}
+                 """, Read, ct, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Normalise(counterparty), purpose, note, refundOfId, now);
+            if (booking is not null) return booking;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        return await db.ScalarAsync<bool>("select true from accounts where user_id = $1 and id = $2", ct, userId, accountId)
+            ? Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.")
+            : Error.NotFound();
+    }
+
+    /// <summary>The owner fields of any booking: the note, whether it is ignored, the booking it refunds. A sync or an import never writes these.</summary>
+    public async Task<Result<Booking>> UpdateAsync(Guid userId, Guid id, string note, bool isIgnored, Guid? refundOfId, CancellationToken ct = default)
+    {
+        try
+        {
+            var booking = await db.FirstAsync(
+                $"update bookings set note = $3, is_ignored = $4, refund_of_id = $5, updated_at = $6 where user_id = $1 and id = $2 returning {Columns}",
+                Read, ct, userId, id, note, isIgnored, refundOfId, time.GetUtcNow());
+            return booking is null ? Error.NotFound() : booking;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>Deletes a booking made by hand. One that came from a file or a bank stays, because the next import would only bring it back; it can be ignored.</summary>
+    public Task<Result> DeleteManualAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            await using var find = conn.Cmd(tx, "select key, account_id from bookings where user_id = $1 and id = $2 for update", userId, id);
+            string key;
+            Guid accountId;
+            await using (var r = await find.ExecuteReaderAsync(ct))
+            {
+                if (!await r.ReadAsync(ct)) return Error.NotFound();
+                (key, accountId) = (r.GetString(0), r.GetGuid(1));
+            }
+            if (!key.StartsWith(ManualPrefix, StringComparison.Ordinal)) return Error.Conflict("booking.not_manual", "Only a booking made by hand can be deleted; ignore this one instead.");
+            await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, id);
+            await audit.AddAsync(conn, tx, userId, "booking.deleted", id, new Dictionary<string, string> { ["account"] = accountId.ToString() }, ct);
+            return Result.Success;
+        }, ct);
+
+    /// <summary>Upper case, every run of characters that are not letters or digits as one space (inv. data 2.6): what rules and matching compare.</summary>
+    private static string Normalise(string counterparty)
+    {
+        var s = new StringBuilder(counterparty.Length);
+        foreach (var c in counterparty.ToUpperInvariant())
+        {
+            if (char.IsLetterOrDigit(c)) s.Append(c);
+            else if (s.Length > 0 && s[^1] != ' ') s.Append(' ');
+        }
+        return s.ToString().TrimEnd();
+    }
+}

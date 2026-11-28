@@ -26,6 +26,8 @@ KIT-01 ("no brand logos") is about the app's own symbols. A merchant's logo or a
 
 CODE-02 names the packages that run in an app. The tests need a framework: `xunit.v3` is referenced by `tests/Finance.Tests` only, its version stands in `Directory.Packages.props`, and nothing of it is in the app's image (`.dockerignore` leaves `tests/` out). As in Caddy; ARCHITECTURE 9 (tests only for what protects and for pure logic, TEST-01).
 
+Since slice 1b the isolation tests run the real app in memory with `Microsoft.AspNetCore.Mvc.Testing` (`WebApplicationFactory`), in the version the base's own tests use; the same rule holds for it: `tests/` only, never in the image. The base, Calendar and Drift test the same way.
+
 ## The import parsers throw (CODE-04)
 
 `ImportNumber` and `ImportDate` throw a `FormatException` that names the text, instead of returning a `Result`. They are ported from FullWorth with their behaviour and their tests unchanged (ARCHITECTURE 2), and each also has a `TryParse` that answers null for a blank cell. The reader of a file (slice 1d) catches the exception in one place and turns it into a row error with a code the browser translates, so no exception reaches an answer. `Money.Of` returns a `Result` as CODE-04 asks; adding two currencies throws, because that is a bug in the caller, not an expected failure.

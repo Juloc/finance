@@ -1,0 +1,38 @@
+using Base.Core;
+using Base.Data;
+using Npgsql;
+
+namespace Finance.Balances;
+
+/// <summary>The balances of a person: only appended, never changed (ARCHITECTURE 4). Every statement names the owner (DATA-03).</summary>
+public sealed class BalanceStore(NpgsqlDataSource db, TimeProvider time)
+{
+    private const string Columns = "id, account_id, amount, currency, type, source, as_of, captured_at";
+
+    private static Balance Read(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
+
+    /// <summary>A figure the person entered. An account of somebody else is not found: the composite key refuses it, whatever the id.</summary>
+    public async Task<Result<Balance>> AddEnteredAsync(Guid userId, Guid accountId, Money money, DateOnly asOf, string note, CancellationToken ct = default)
+    {
+        try
+        {
+            return (await db.FirstAsync(
+                $"insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, note, captured_at) values ($1, $2, $3, $4, $5, $6, 'manual', $7, $8, $9) returning {Columns}",
+                Read, ct, Ids.New(), userId, accountId, money.Amount, money.Currency, CurrentBalance.Entered, asOf, note, time.GetUtcNow()))!;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>
+    /// The balances of every (account, currency) of the given accounts on its latest day: what <see cref="CurrentBalance.Choose"/> picks from. Only
+    /// the latest day is read because it is the rule's first key, so the history that grows with every sync stays in the database.
+    /// </summary>
+    public Task<List<Balance>> LatestDayAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default) =>
+        db.QueryAsync(
+            $"""
+             select {Columns} from balances b
+             where b.user_id = $1 and b.account_id = any($2)
+               and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
+             """, Read, ct, userId, accountIds);
+}

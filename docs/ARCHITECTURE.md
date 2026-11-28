@@ -22,7 +22,7 @@ The people come from the base (`users`). The names are English and final; FullWo
 ### 1.1 Milestone 1
 
 ```sql
--- 002_accounts.sql
+-- 001_accounts.sql
 create table account_groups (
   id uuid primary key, user_id uuid not null references users (id) on delete cascade,
   name text not null, sort int not null default 0, is_default boolean not null default false,
@@ -51,7 +51,7 @@ create table accounts (
 );
 create index accounts_user_idx on accounts (user_id);
 
--- 003_balances.sql: append-only; the current balance is chosen, not stored
+-- 002_balances.sql: append-only; the current balance is chosen, not stored
 create table balances (
   id uuid primary key,
   user_id uuid not null references users (id) on delete cascade,
@@ -66,7 +66,7 @@ create table balances (
 );
 create index balances_account_idx on balances (account_id, currency, as_of desc, captured_at desc);
 
--- 004_bookings.sql
+-- 003_bookings.sql
 create table bookings (
   id            uuid primary key,
   user_id       uuid not null references users (id) on delete cascade,
@@ -105,7 +105,7 @@ create table booking_lines (
   foreign key (booking_id, user_id) references bookings (id, user_id) on delete cascade
 );
 
--- 005_imports.sql: every run is kept; what it made can be taken back
+-- 004_imports.sql: every run is kept; what it made can be taken back
 create table import_runs (
   id uuid primary key,
   user_id uuid not null references users (id) on delete cascade,
@@ -132,14 +132,14 @@ create table import_sources (    -- "this account in the file is that account he
   foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade
 );
 
--- 006_audit.sql (section 8)
+-- 005_audit.sql (section 8)
 create table app_audit (
   id uuid primary key, user_id uuid references users (id) on delete set null,
   at timestamptz not null, action text not null, subject uuid, detail jsonb not null default '{}'  -- never a secret, never an amount
 );
 ```
 
-`currency_code` is written out in each script (`char(3) not null check (currency ~ '^[A-Z]{3}$')`), since a domain would be one more object to migrate.
+`currency_code` is written out in each script (`char(3) not null check (currency ~ '^[A-Z]{3}$')`), since a domain would be one more object to migrate. The scripts are numbered from 001, as every set of the base is: the example's `001_items.sql` was replaced in slice 1b, before any installation existed, so the numbers this section first had (002–006) moved down by one.
 
 Milestone 1 has **no exchange rates**. Totals across currencies come with wealth (milestone 5), and the rate fetch is an outbound call, which belongs with the background runner (section 6.3). Categories, rules, merchants and collections (milestone 3), contracts and budgets (4), assets, depot, loans and rates (5), notices (7) and shares (8) each get their scripts in their milestone, designed in this file before they are built. Their shapes follow the inventory (inv. data 1.4–1.6). One thing is fixed already: **a depot position is derived from a ledger of trades and never stored**. A FinTS depot report becomes a *position snapshot* of its own, in a table of its own, instead of FullWorth's `fints_snapshot` trades with a rest rule (inv. data, open question 3).
 
@@ -326,13 +326,14 @@ To be decided with that rule change, and written here before milestone 8:
 ## 8. Audit
 
 `app_audit` (as Caddy's) records:
+- a manual account made or deleted, a manual booking deleted (from slice 1b: a delete cannot be undone);
 - a bank connected or removed;
 - the private key or the PIN changed;
 - an import applied or rolled back;
 - a share given or taken back;
 - an export written.
 
-The detail names the subject and the counts, **never a secret and never an amount**. Milestone 1 audits imports. The person sees their own entries, and an administrator sees all of them.
+The detail names the subject and the counts, **never a secret and never an amount**. Milestone 1 audits imports and the manual deletes. The person sees their own entries, and an administrator sees all of them.
 
 ## 9. Test setup and measurement
 
@@ -363,7 +364,7 @@ Milestone 1 is the money core, manual accounts, one ingest path, and the files F
 | Slice | What | Done when |
 |---|---|---|
 | 1a | `Money` with the ISO 4217 minor units, `ImportNumber`, `ImportDate` with the ported tests; FullWorth's test builders checked and copied into `dev/fixtures/` | the money-rule tests pass |
-| 1b | migrations 002–006, the stores for groups, accounts, balances and bookings, manual accounts and manual bookings, the audit | a manual account with a balance and bookings; the list comes in pages (LIST-01); the isolation tests pass |
+| 1b | migrations 001–005, the stores for groups, accounts, balances and bookings, manual accounts and manual bookings, the audit | a manual account with a balance and bookings; the list comes in pages (LIST-01); the isolation tests pass |
 | 1c | `Ingest.Plan` / `Apply` with the advisory lock, the plan digest, the file keys, the one-to-one rule, rollback | the pure tests, and one against a real PostgreSQL |
 | 1d | the readers: CSV (with cp1252), MT940, CAMT, Finanzguru XLSX with splits and the balance check, with their hardening | `dev/smoke.sh` imports each fixture twice with the same result |
 | 1e | the pages of milestone 1 as decided in [PAGES.md](PAGES.md): Konten, Buchungen, Import, Einstellungen, with the base's parts of 0.4.5 | looked at at 375 px and wide, light and dark |

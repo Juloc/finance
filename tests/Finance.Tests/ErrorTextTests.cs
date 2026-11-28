@@ -1,0 +1,32 @@
+using System.Text.RegularExpressions;
+
+namespace Finance.Tests;
+
+/// <summary>I18N-02: every code the server of this app can answer with has a text in German and in English, in the app's texts or the base's.</summary>
+public class ErrorTextTests
+{
+    private static HashSet<string> Keys(string language) =>
+    [
+        .. new[] { Path.Combine("src", "Finance", "wwwroot", "i18n"), Path.Combine("base", "ui", "i18n") }
+            .SelectMany(folder => Regex.Matches(File.ReadAllText(Path.Combine(Repository.Root, folder, language + ".js")), @"^\s*'([a-z0-9_.]+)':", RegexOptions.Multiline))
+            .Select(m => m.Groups[1].Value),
+    ];
+
+    [Fact]
+    public void Every_error_code_of_the_app_has_a_text_in_both_languages()
+    {
+        var codes = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "Finance"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"Error\.(?:Invalid|Conflict|Forbidden|NotFound)\(""([a-z_.]+)""|\.Fail\(""\w+"",\s*""([a-z_.]+)""")
+                .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value))
+            .ToHashSet();
+        Assert.Superset(new HashSet<string> { "money.too_many_digits", "account.has_bookings", "booking.not_manual", "group.default", "balance.future" }, codes);
+
+        foreach (var language in new[] { "de", "en" })
+        {
+            var keys = Keys(language);
+            var missing = codes.Where(c => !keys.Contains("err." + c)).Order().ToArray();
+            Assert.True(missing.Length == 0, $"codes without a text err.<code> in {language} (I18N-02): {string.Join(", ", missing)}");
+        }
+    }
+}

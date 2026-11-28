@@ -1,0 +1,26 @@
+using System.Globalization;
+using Base.Core;
+
+namespace Finance;
+
+/// <summary>
+/// Money in the JSON of the API. In, the amount is a JSON number beside its currency: System.Text.Json reads it into a decimal digit by digit,
+/// never through a double, and <see cref="Money.Of"/> checks it like every other amount (ARCHITECTURE 2). Out, the amount is a string ("-54.23"):
+/// a JSON number is a double in the browser, which cannot hold every decimal exactly, and an amount must reach the page as it is stored.
+/// </summary>
+public static class MoneyJson
+{
+    /// <summary>The amount and its currency of a request. A refusal lands at its field (FORM-02): too many digits at <c>amount</c>, a bad code at <c>currency</c>.</summary>
+    public static Money? Read(Validator v, decimal? amount, string? currency)
+    {
+        if (amount is null) v.Fail("amount", Validator.Required);
+        var money = Money.Of(amount ?? 0, currency);
+        if (!money.Ok) v.Fail(money.Error!.Code == "money.too_many_digits" ? "amount" : "currency", money.Error.Code);
+        return amount is not null && money.Ok ? money.Value : null;
+    }
+
+    /// <summary>A currency code alone, for an account's declared currency: refused by the same rule as the currency of an amount.</summary>
+    public static string Currency(Validator v, string? currency) => Read(v, 0m, currency)?.Currency ?? "";
+
+    public static string Text(decimal amount) => amount.ToString(CultureInfo.InvariantCulture);
+}

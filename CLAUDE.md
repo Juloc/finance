@@ -20,8 +20,8 @@ Built on the shared base of the app family. base version: **0.4.4** (the copy in
 | Where | What |
 |---|---|
 | `src/Finance/Program.cs` | Start: `AddBase`, `StartBaseAsync`, `UseBase`, `MapBase`, then the app's own services and endpoints. |
-| `src/Finance/Items/` | The example feature (store and endpoints). Replace it by what the app is for; keep the pattern. |
-| `src/Finance/Money/` | `Money` (ISO 4217 minor units), `ImportNumber`, `ImportDate`: the only way an amount or a date comes in (ARCHITECTURE 2). |
+| `src/Finance/Accounts/`, `Balances/`, `Bookings/`, `Audit/` | One folder per table family: its store (`*Store.cs`, plain SQL, every statement names the owner) and its endpoints (`*Endpoints.cs`). `CurrentBalance` is the one rule for the current balance. |
+| `src/Finance/Money/` | `Money` (ISO 4217 minor units), `ImportNumber`, `ImportDate`: the only way an amount or a date comes in (ARCHITECTURE 2); `MoneyJson`: amounts in the API (a number in, a string out). |
 | `src/Finance/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |
 | `src/Finance/wwwroot/` | `index.html`, `app.css` (the accent), `app.js` (pages), `i18n/` (texts), the PWA files. |
 | `tests/Finance.Tests/` | The tests (TEST-01): money rules, guards; `scripts/test.sh` runs them, with a throwaway PostgreSQL unless `FINANCE_TEST_DB` is set. |

@@ -1,0 +1,132 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Base.Accounts;
+using Base.Data;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// The app as a real server in memory on a real PostgreSQL (TEST-01): one schema per test class (<c>IClassFixture&lt;FinanceApp&gt;</c>), migrated by the
+/// app's own start, dropped afterwards. Two people: Anna through the real first setup, Ben as a second person with a session of his own.
+/// Without FINANCE_TEST_DB (set by scripts/test.sh) the database tests are skipped.
+/// </summary>
+public sealed class FinanceApp : IAsyncLifetime
+{
+    private static readonly string? Admin = Environment.GetEnvironmentVariable("FINANCE_TEST_DB");
+    public const string Origin = "http://localhost";
+    private const string SetupCode = "TEST-CODE-0000", Password = "correct horse battery";
+
+    private readonly string _schema = "t_" + Guid.NewGuid().ToString("N");
+    private Factory? _factory;
+
+    public NpgsqlDataSource Db { get; private set; } = null!;
+    public Person Anna { get; private set; } = null!;
+    public Person Ben { get; private set; } = null!;
+    public IServiceProvider Services => _factory!.Services;
+
+    public static void SkipIfMissing() => Assert.SkipWhen(Admin is null, "FINANCE_TEST_DB is not set (use scripts/test.sh)");
+
+    public async ValueTask InitializeAsync()
+    {
+        if (Admin is null) return;
+        await using (var admin = NpgsqlDataSource.Create(Admin)) await admin.ExecAsync($"create schema {_schema}", CancellationToken.None);
+        // small, short-lived pools: many test classes side by side must not use up the connections of the test database
+        var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
+        Db = NpgsqlDataSource.Create(connection);
+        _factory = new Factory(connection);
+        Anna = await FirstPersonAsync("anna");
+        Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Admin is null) return;
+        if (_factory is not null) await _factory.DisposeAsync();
+        await Db.DisposeAsync();
+        await using var admin = NpgsqlDataSource.Create(Admin);
+        await admin.ExecAsync($"drop schema {_schema} cascade", CancellationToken.None);
+    }
+
+    private async Task<Person> FirstPersonAsync(string name)
+    {
+        var http = Client();
+        var begin = await http.SendAsync(Person.Request(HttpMethod.Post, "/api/setup/begin", new { code = SetupCode, user = name, password = Password }, null));
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        var secret = JsonDocument.Parse(await begin.Content.ReadAsStringAsync()).RootElement.GetProperty("secret").GetString()!;
+        // the test passes the code of this moment, as an authenticator app would; the server checks it with its own clock
+        var totp = Totp.Hotp(Base32.Decode(secret), TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / Totp.StepSeconds);
+        var finish = await http.SendAsync(Person.Request(HttpMethod.Post, "/api/setup/finish", new { code = SetupCode, user = name, totp }, null));
+        Assert.Equal(HttpStatusCode.OK, finish.StatusCode);
+        var id = await Db.ScalarAsync<Guid>("select id from users where name = $1", CancellationToken.None, name);
+        return new Person(http, id, finish.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+    }
+
+    /// <summary>The base tests its own sign-in; here the second person only needs a row and a session.</summary>
+    private async Task<Person> SecondPersonAsync(string name, string cookieName)
+    {
+        var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], ["member"], replacePending: false);
+        var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
+        return new Person(Client(), user.Id, cookieName + "=" + token);
+    }
+
+    private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
+
+    private sealed class Factory(string connection) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseSetting("BASE_DB", connection);
+            builder.UseSetting("BASE_SETUP_CODE", SetupCode);
+            builder.UseSetting("BASE_SECRET_KEY", Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()));
+        }
+    }
+}
+
+/// <summary>A person with a session, sending what the app's page sends: the own header and origin on everything that changes something (SEC-04).</summary>
+public sealed class Person(HttpClient http, Guid id, string cookie)
+{
+    public Guid Id { get; } = id;
+    public string Cookie { get; } = cookie;
+
+    public static HttpRequestMessage Request(HttpMethod method, string url, object? body, string? cookie)
+    {
+        var req = new HttpRequestMessage(method, url);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        if (method != HttpMethod.Get) { req.Headers.Add("X-Base", "1"); req.Headers.Add("Origin", FinanceApp.Origin); }
+        if (cookie is not null) req.Headers.Add("Cookie", cookie);
+        return req;
+    }
+
+    public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string url, object? body = null)
+    {
+        var res = await http.SendAsync(Request(method, url, body, Cookie));
+        var text = await res.Content.ReadAsStringAsync();
+        return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+
+    public Task<(HttpStatusCode Status, JsonElement Body)> Get(string url) => SendAsync(HttpMethod.Get, url);
+    public Task<(HttpStatusCode Status, JsonElement Body)> Post(string url, object? body = null) => SendAsync(HttpMethod.Post, url, body ?? new { });
+    public Task<(HttpStatusCode Status, JsonElement Body)> Put(string url, object body) => SendAsync(HttpMethod.Put, url, body);
+    public Task<(HttpStatusCode Status, JsonElement Body)> Delete(string url) => SendAsync(HttpMethod.Delete, url);
+
+    /// <summary>The body of an answer that must have succeeded.</summary>
+    public async Task<JsonElement> OkAsync(Task<(HttpStatusCode Status, JsonElement Body)> call)
+    {
+        var (status, body) = await call;
+        Assert.True(status == HttpStatusCode.OK, $"expected 200, got {(int)status}: {body}");
+        return body;
+    }
+
+    /// <summary>A manual account, as the page makes it. Its id.</summary>
+    public async Task<Guid> AccountAsync(string name = "Girokonto", string currency = "EUR", Guid? groupId = null) =>
+        (await OkAsync(Post("/api/accounts", new { name, kind = "current", currency, groupId }))).GetProperty("id").GetGuid();
+
+    /// <summary>A booking by hand on one of the person's manual accounts. Its id.</summary>
+    public async Task<Guid> BookingAsync(Guid accountId, string day, decimal amount, string counterparty = "Bäckerei Beispiel") =>
+        (await OkAsync(Post("/api/bookings", new { accountId, day, amount, currency = "EUR", counterparty }))).GetProperty("id").GetGuid();
+}
