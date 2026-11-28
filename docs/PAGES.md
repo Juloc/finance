@@ -109,6 +109,19 @@ The three drafts:
   - Below the search, the active filters as chips you can remove ("Girokonto ✕"), and "Heute" when today is out of sight.
   - **"Auswählen" is in the floating bar** beside "+ Buchung", not at the top.
 
+- **A little colour** (owner, 2026-11-28): the page stays black and white, but **categories have a colour and a symbol** (the chip is tinted in its colour), and **every booking shows who it is** in this order:
+  1. a picture the person chose for that merchant;
+  2. the merchant's logo, fetched from its website;
+  3. the category's symbol in its colour;
+  4. the initial.
+- **A merchant is edited from a booking** ("Empfänger bearbeiten" at the top of the booking's dialog).
+  - Its dialog holds the name, the picture and the spellings.
+  - **Picture:** "Foto oder Datei" (on a phone the camera), "Symbol und Farbe", or **"Logo holen"** from the merchant's website.
+    - The logo fetch follows FullWorth's `BrandLogoFetcher`: the app builds the address itself from the domain, https only, public addresses only, no redirects, small, and the image is checked before it is kept.
+    - **No search in Google Images:** there is no free, permitted way to do it, and it would send the person's merchant names to Google.
+  - **Spellings:** every bank text that means this merchant ("SUPERMARKT NORD SAGT DANKE", "… 0815", "… GmbH"). The picture and the category hold for all of them. Similar new spellings are proposed ("gehört vielleicht dazu": Dazunehmen / Nein).
+- **The top bar has padding all round;** nothing touches its edge.
+
 ## What these pages need from the base
 
 The base rule: what a second app would need belongs in the base, but it is built in a real app first and moves when a second app uses it (base `CLAUDE.md`, rule 2). So Finanzen builds the following as its own parts, written so they can move:
@@ -120,8 +133,12 @@ The base rule: what a second app would need belongs in the base, but it is built
 | Columns that depend on the list's width (container query), not the window's | yes | the base's `table()` takes it over |
 | A wider page for one page (1360 px instead of 920 px) | a setting of the page | the base offers a page width |
 
+| A merchant's picture or logo (content of the person, not an icon of the app; KIT-01 is about the app's own symbols) | yes, shown as an image | never: it is data |
+
 **Wishes for the base**, now and not later:
 - a colour without chroma must give surfaces without a tint;
-- a check box of its own.
+- a check box of its own (planned by the base);
+- **a palette for categories** (about ten colours that work in light and dark), because COLOR-01 allows no colour value in an app;
+- **category symbols** in the icon file (cart, fork, car, bag, drop, two arrows …), because KIT-01 allows no own drawing in an app. The drafts draw stand-ins.
 
 **Still to discuss:** the Import page in detail.
