@@ -137,8 +137,6 @@ The base rule: what a second app would need belongs in the base, but it is built
 
 **Wishes for the base**, now and not later:
 - a colour without chroma must give surfaces without a tint;
-- a check box of its own (planned by the base);
-- **a palette for categories** (about ten colours that work in light and dark), because COLOR-01 allows no colour value in an app;
-- **category symbols** in the icon file (cart, fork, car, bag, drop, two arrows …), because KIT-01 allows no own drawing in an app. The drafts draw stand-ins.
+- a check box of its own, **a palette for categories** and **category symbols**: all three come with base 0.4.3 (the base's chief, 2026-11-28; the palette is shown to the owner first). The list of symbols Finanzen asked for: cart, fork, coffee, flame, drop, wifi, car, fuel, plug, parking, bus, plane, bag, shirt, pill, heart, paw, child, school, ticket, bank, receipt, gift, piggy, coins, debt, briefcase, arrows, refund, tag; for accounts wallet, card, safe, chart, house-loan. Until then the drafts draw stand-ins.
 
 **Still to discuss:** the Import page in detail.
