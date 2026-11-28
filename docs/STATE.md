@@ -1,6 +1,6 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-27 by the project's chat. Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-28 (slice 1a). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
 
@@ -12,6 +12,8 @@ Updated 2026-11-27 by the project's chat. Every session updates this page at the
 - **Owner, 2026-11-27:** nothing is taken over from FullWorth (no export, no import of its data); collections belong to Finanzen; Enable Banking one application per person.
 - **Pages of milestone 1 decided (2026-11-28):** [PAGES.md](PAGES.md). Konten, Buchungen (one endless timeline, day cards on a soft shadow, the account as a filter), Import (three steps, under Einstellungen), Einstellungen. The drafts were throw-away files outside the repository.
 - **Waiting on the base:** check box, category palette and symbols (0.4.4); the timeline list, choosing several, container columns in `table()`, the round avatar (0.4.5). Finanzen does not build these itself (CODE-07, decision 88 of the base).
+- **Slice 1a built (2026-11-28):** `src/Finance/Money/` with `Money` (ISO 4217 minor units; more digits refused, never rounded; an unknown or malformed code refused; two currencies never add up), `ImportNumber` and `ImportDate` ported from FullWorth 0.90.0 with their tests. `tests/Finance.Tests` (xunit.v3, DECISIONS) with 80 tests, all green: the money rules that 1a can hold (one parser without a culture and its guard, P0-1; never rounded; never EUR for an unknown code; exact decimals; no way to overwrite an amount; a missing date is never today, O-1), plus a guard that the test data holds only the public sample IBAN. `scripts/test.sh` (throwaway PostgreSQL when `FINANCE_TEST_DB` is unset). `dev/fixtures/` with an MT940, a CAMT.053 and two CSV files (UTF-8, cp1252), and the Finanzguru builder in `tests/Finance.Tests/Fixtures/`, all invented (`dev/fixtures/README.md`).
+  **Not checked:** no reader reads the fixtures yet (1d), so their shapes are only compared by eye with FullWorth's tests; the minor-unit table was written from the ISO 4217 list as known, not compared with the current published list (rare codes such as XCG, VED, ZWG, SLE); `ImportDate` has no `dd.MM.yy` although ARCHITECTURE 2 names it (FullWorth's parser has none, and a two-digit year needs a century rule: to decide before 1d); `XXX` ("no currency" in FullWorth's imports) is refused by `Money` (to decide with the readers); the app was not started (1a has no page and no endpoint); CI still only builds and does not run the tests.
 - **Next:** milestone 1 when a building slot is free. Slices 1a–1d (money core, data, ingest, readers) need nothing from the base and can start first; 1e (pages) waits for base 0.4.5. Then the pages of milestone 1 with the owner, then milestone 1.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 

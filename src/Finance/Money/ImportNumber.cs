@@ -1,0 +1,116 @@
+using System.Globalization;
+
+namespace Finance;
+
+/// <summary>
+/// The one number parser for imported files, ported from FullWorth's <c>Validation/ImportNumber.cs</c> with its behaviour unchanged (ARCHITECTURE 2).
+///
+/// It exists because of a defect (FullWorth P0-1): two importers parsed with a German culture and <see cref="NumberStyles.Number"/>, which allows
+/// thousands, and .NET does not check group sizes, so "1234.56" became 123456. An .xlsx was misread every time, because OOXML stores cells invariant.
+///
+/// So the separators in the text decide, never a culture:
+/// <list type="bullet">
+///   <item>Both separators present: the LAST one is the decimal mark ("1.234,56", "1,234.56").</item>
+///   <item>One separator, repeated: grouping ("1.234.567").</item>
+///   <item>One separator once with 1 or 2 digits after it: decimal, because a group always has three ("1234.5", "0,99").</item>
+///   <item>One separator once with more than 3 digits after it: decimal ("12.3456789").</item>
+///   <item>One separator once with exactly 3 digits after it: ambiguous ("1.234" is 1234 in a German export and 1.234 in an English one). The caller
+///         decides with <see cref="ThreeDigitTail"/>, because the answer depends on the field: money has two decimals, a price or a quantity may have more.</item>
+/// </list>
+/// </summary>
+public static class ImportNumber
+{
+    /// <summary>How to read a single separator followed by exactly three digits.</summary>
+    public enum ThreeDigitTail
+    {
+        /// <summary>"1.234" is 1234. Right for amounts of money, which carry two decimals.</summary>
+        Grouping,
+
+        /// <summary>"1.234" is 1.234. Right for unit prices and quantities.</summary>
+        Decimal
+    }
+
+    /// <summary>The number, or a <see cref="FormatException"/> that names the original text (also for blank text).</summary>
+    public static decimal Parse(string? value, ThreeDigitTail tail)
+    {
+        if (string.IsNullOrWhiteSpace(value)) throw new FormatException("Amount is missing.");
+        return TryParse(value, tail) ?? throw new FormatException($"Invalid amount '{value}'.");
+    }
+
+    /// <summary>Null for blank text (an empty cell is absent, never 0); a <see cref="FormatException"/> for text that is not a number.</summary>
+    public static decimal? TryParse(string? value, ThreeDigitTail tail)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+
+        // Currency symbols and every space a bank export groups with; char.IsWhiteSpace includes the non-breaking and the narrow no-break space
+        // of German and French exports.
+        var text = new string(value
+            .Where(character => character is not ('€' or '$' or '£' or '\'' or '_') && !char.IsWhiteSpace(character))
+            .ToArray());
+        if (text.Length == 0) return null;
+
+        // A trailing sign ("1.234,56-") is how some exports derived from MT940 mark a debit.
+        var negative = false;
+        if (text.EndsWith('-') || text.EndsWith('+'))
+        {
+            negative = text.EndsWith('-');
+            text = text[..^1];
+        }
+        else if (text.StartsWith('-') || text.StartsWith('+'))
+        {
+            negative = text.StartsWith('-');
+            text = text[1..];
+        }
+        if (text.Length == 0) return null;
+
+        var commas = text.Count(character => character == ',');
+        var dots = text.Count(character => character == '.');
+        string normalized;
+
+        if (commas > 0 && dots > 0)
+        {
+            var decimalSeparator = text.LastIndexOf(',') > text.LastIndexOf('.') ? ',' : '.';
+            var withoutGrouping = text.Replace(decimalSeparator == ',' ? "." : ",", "");
+            normalized = decimalSeparator == ',' ? withoutGrouping.Replace(',', '.') : withoutGrouping;
+        }
+        else if (commas + dots == 0)
+        {
+            normalized = text;
+        }
+        else
+        {
+            var separator = commas > 0 ? ',' : '.';
+            var parts = text.Split(separator);
+
+            // Every segment must be digits. Checking the segments, not the joined text, is what refuses "1..2", which would otherwise become 1.2.
+            if (parts.Any(part => part.Length == 0 || !part.All(char.IsAsciiDigit)))
+                throw new FormatException($"Invalid amount '{value}'.");
+
+            var leadingLooksGrouped = parts[0].Length is >= 1 and <= 3;
+            var middleAreGroups = parts[1..^1].All(part => part.Length == 3);
+            var tailIsGroup = parts[^1].Length == 3;
+
+            if (parts.Length > 2)
+            {
+                // A repeated separator groups, except in the rare but clear "1.234.567.89": a last segment too short for a group is the decimal part.
+                if (!leadingLooksGrouped || !middleAreGroups)
+                    throw new FormatException($"Invalid amount '{value}'.");
+                normalized = tailIsGroup
+                    ? string.Concat(parts)
+                    : string.Concat(parts[..^1]) + "." + parts[^1];
+            }
+            else if (tailIsGroup && tail == ThreeDigitTail.Grouping && leadingLooksGrouped)
+            {
+                normalized = string.Concat(parts);
+            }
+            else
+            {
+                normalized = parts[0] + "." + parts[1];
+            }
+        }
+
+        if (!decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+            throw new FormatException($"Invalid amount '{value}'.");
+        return negative ? -amount : amount;
+    }
+}

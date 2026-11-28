@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Finance/Finance.csproj" />
+    <Project Path="tests/Finance.Tests/Finance.Tests.csproj" />
   </Folder>
   <Folder Name="/base/">
     <Project Path="base/src/Base.Core/Base.Core.csproj" />
