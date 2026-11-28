@@ -4,11 +4,14 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 | # | Phase | Question | Proposal (used until answered) |
 |---|---|---|---|
-| 1 | E3 | Where do depot prices come from? FullWorth had "market data" options. Every source is an outbound call that names the securities. | The bank's own figures (MT535 market value) only, no outside price source in version 1; a position without a fresh figure says how old its price is |
-| 2 | F | The forecast's seven open questions in FullWorth #223 | Answered in the forecast's design (F0) from the issue's own proposals, shown to the owner with the forecast page |
-| 3 | base | The base's chief plans the gaps Finanzen found as base 0.4.7 (income green token, no empty page head, foldCard chevron before the name — changes every app —, dayList label and choosing callback, health-check CPU, memory after sign-in) and 0.4.8 (fixed toolbar, steps and drop field, table column roles). He builds and releases only with the owner's word. | Go ahead with both; Finanzen replaces its marked transitions then |
-| 4 | B5 | Which FinTS product id does Finanzen send? A FinTS product is registered with the banks' central body, and FullWorth's registration is for FullWorth. | Ask for a second, free registration for "Finanzen"; until it is there `bank.fints_product_id` stays empty and FinTS is off. Nothing real is called in development anyway |
-| 5 | B2 | Is the Enable Banking application made by hand? FullWorth could register it for a person through the provider's control panel (email-link sign-in, key made by the server). | By hand: the person registers once at the provider (about five minutes), pastes the app id and the key, and the page says exactly which redirect address to enter. The automatic path stays out: a second outbound surface for a one-time step |
-| 6 | B4 | A bank account has the same IBAN as an account that already has bookings (for example from the Finanzguru file). | The bank account is always a new account; the Finanzguru file is then read onto it, where the one-to-one rule enriches (3.2). A bank never writes into an account with history, because a sync applies without asking |
-| 7 | B4 | How often does the app read the bank by itself, and may a person turn it off? | Every 6 hours (PSD2 allows four unattended reads a day, and this is what FullWorth does), the limit cannot be set lower; a person's switch `bank.auto_sync` turns their own reads off; "Jetzt aktualisieren" always works except while a bank rests after a 429 |
-| 8 | B4 | A pending payment the person put a note on disappears at the bank. The sync never deletes it. | It stays, marked "Bank meldet nicht mehr" and never counted (pending rows never are); the person may delete such a row, and only such a row, of a bank account |
+| 2 | F | The forecast's seven open questions in FullWorth #223 | Built with the issue's own proposals; asked when the forecast page is designed (owner, 2026-11-28) |
+
+## Answered (2026-11-28, by form; to be moved into ARCHITECTURE 6 and the phases' designs)
+
+- **Depot prices (E3):** a free price source like FullWorth's Yahoo preset (no key; found by the ISIN). Only the security's ISIN goes out, never a quantity or a value; values are computed in Finanzen. The owner: "kann ja einfach nur abfragen und selbst berechnen".
+- **base 0.4.7 and 0.4.8:** yes, both; Finanzen replaces its marked transitions then. Passed on to the base's chief.
+- **FinTS product id (B5):** use FullWorth's existing registration. It is entered as the setting `bank.fints_product_id` by the owner and never stands in the repository.
+- **Enable Banking application (B2):** made by hand, as proposed.
+- **Same IBAN as a file account (B4):** the bank always fills a new account; the file is read onto it; the old file account is deleted by the person. As proposed.
+- **Sync cadence (B4):** every 6 hours, a person can switch it off, "Jetzt aktualisieren" always works except while a bank rests. As proposed.
+- **A noted pending row the bank dropped (B4):** stays, marked "Bank meldet nicht mehr", never counted, and may be deleted. As proposed.
