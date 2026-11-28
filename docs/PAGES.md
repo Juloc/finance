@@ -34,7 +34,7 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 ### Konten in the chosen look (2026-11-28)
 
 - **Every group is a white card** on the same soft shadow as a day in Buchungen. Its head sits inside: chevron, name, "3 Konten" and, proposed, **the group's sum per currency** at the right (no sum across currencies before rates exist; a group without any figure shows none).
-- "Ausgeblendet" is a quieter card (translucent, a hair line instead of the shadow).
+- "Ausgeblendet" is a card exactly like every other group (owner, 2026-11-28), folded at first and without a sum.
 - **Every account has a round mark:** the kind's symbol in its colour (bank, card, coins, safe, wallet; stand-ins until base 0.4.4).
 - Rows are soft tiles inside the card, as in Buchungen.
 
