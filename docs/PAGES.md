@@ -131,7 +131,7 @@ The three drafts:
 
 - **No mid greys** (owner, 2026-11-28: "mir gefällt das Grau nicht … eher dunkel oder hell", "etwas Schatten, coole CSS-Effekte"). Six answers were drafted (black and white, shadow, dark heads, glass, lines, a tint); **chosen: Schatten**:
   - **every day is a white card of its own** that floats on a soft, layered shadow; nothing is filled grey;
-  - the day's head is white inside its card. **Today is a white card too** (owner, 2026-11-28: the black head with its square bottom edge was ugly): a black ring around the card, a black pill "Heute" in its head and a deeper shadow;
+  - the day's head is white inside its card. **Today is a white card too** (owner, 2026-11-28: the black head with its square bottom edge was ugly): a black pill "Heute" in its head and a slightly deeper shadow, no ring (owner: "ohne schwarzen Rahmen");
   - **while it rides along at the top, the head lifts off:** it becomes a floating pill of frosted glass with a deeper shadow, slightly inset, and the rows slide under it; it settles back into its card when the next day pushes it away;
   - the bar at the top is frosted glass too;
   - the main button is black with a shadow.
