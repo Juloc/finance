@@ -1,0 +1,8 @@
+# Questions for the owner
+
+Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, never one at a time. Each question has a proposal, so the build can go on with the proposal until he answers. An answered question moves to the decisions of the document it belongs to and leaves this file.
+
+| # | Phase | Question | Proposal (used until answered) |
+|---|---|---|---|
+| 1 | E3 | Where do depot prices come from? FullWorth had "market data" options. Every source is an outbound call that names the securities. | The bank's own figures (MT535 market value) only, no outside price source in version 1; a position without a fresh figure says how old its price is |
+| 2 | F | The forecast's seven open questions in FullWorth #223 | Answered in the forecast's design (F0) from the issue's own proposals, shown to the owner with the forecast page |
