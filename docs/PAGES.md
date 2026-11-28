@@ -33,7 +33,7 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 
 ### Konten in the chosen look (2026-11-28)
 
-- **Every group is a white card** on the same soft shadow as a day in Buchungen. Its head sits inside: chevron, name, "3 Konten" and, proposed, **the group's sum per currency** at the right (no sum across currencies before rates exist; a group without any figure shows none).
+- **Every group is a white card** on the same soft shadow as a day in Buchungen. Its head sits inside: chevron, name, "3 Konten" and, **the group's sum per currency** at the right (proposed, kept by the owner 2026-11-28) (no sum across currencies before rates exist; a group without any figure shows none).
 - "Ausgeblendet" is a card exactly like every other group (owner, 2026-11-28), folded at first and without a sum.
 - **Every account has a round mark:** the kind's symbol in its colour (bank, card, coins, safe, wallet; stand-ins until base 0.4.4).
 - Rows are soft tiles inside the card, as in Buchungen.
@@ -136,6 +136,21 @@ The three drafts:
   - the bar at the top is frosted glass too;
   - the main button is black with a shadow.
 - **An Apple-style draft was compared and not taken** (owner, 2026-11-28: "Schatten bleibt"): inset grouped lists on the system grey, the header small and grey above each group, hairlines inset to the text, vibrancy on the sticky parts, the system font, a blue main button. (Its blue and its greys are outside the base's tokens; it is only a comparison.)
+
+## Import in the chosen look (drafted 2026-11-28)
+
+- **Three named steps** as a row of pills at the top (the current one dark, done ones with a green tick): Datei · Konten und Stände (Finanzguru) or Spalten und Konto (CSV) · Probelauf.
+- **Datei:** a white card with a drop field (dashed), the formats as quiet marks, "Datei wählen". Below it the card **"Bisher"**: every import with a round mark of its format, what it did, and in its ⋯ "Buchungen ansehen" and "Zurücknehmen".
+- **Konten und Stände (Finanzguru):** two cards.
+  - "Welches Konto ist welches?" has a row per account in the file, with the round mark of the account it goes to and a choice; it is remembered for the next file.
+  - "Kontostände" says per account whether the balance recomputes (green tick and the amount) or not (warning and "Stand eintragen").
+- **Spalten und Konto (CSV):** the first rows of the file as a small table with a choice above every column (Buchungstag, Valuta, Empfänger, Zweck, Betrag, Währung, nicht nutzen). Above it, what was recognised (Windows-1252, separated by semicolons) and that it is remembered for that bank. Then the account.
+- **Probelauf:**
+  - four number cards (neu, ergänzt, wahrscheinlich gleich, abgelehnt);
+  - a card "Abgelehnt" with the row and its reason;
+  - a card "Wahrscheinlich gleich" in which a tap ticks a row as new anyway;
+  - then the bookings that come, open: as tabs (Neu, Ergänzt) or as day cards like Buchungen.
+- **The floating bar** carries the step's action: "Probelauf ansehen", then "Zurück" and "412 übernehmen".
 
 ## What these pages need from the base
 
