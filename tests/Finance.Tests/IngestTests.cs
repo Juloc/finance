@@ -14,9 +14,9 @@ public class IngestTests
 
     private static IngestSnapshot Snapshot(params StoredBooking[] bookings) => new(bookings, []);
 
-    private static Plan Csv(IngestSnapshot stored, params Candidate[] rows) => Ingest.Plan(Account, "csv", rows, stored);
+    private static Plan Csv(IngestSnapshot stored, params Candidate[] rows) => Ingest.Plan(Account, "csv", Source(rows), stored);
 
-    private static Plan Finanzguru(IngestSnapshot stored, params Candidate[] rows) => Ingest.Plan(Account, Ingest.Finanzguru, rows, stored);
+    private static Plan Finanzguru(IngestSnapshot stored, params Candidate[] rows) => Ingest.Plan(Account, Ingest.Finanzguru, Source(rows), stored);
 
     private static string[] Outcomes(Plan plan) => [.. plan.Rows.Select(r => r.Reason is null ? r.Outcome : $"{r.Outcome}:{r.Reason}")];
 
@@ -170,7 +170,7 @@ public class IngestTests
         Assert.Equal(new PlanBalance(0, Ingest.Refused, Ingest.BalanceSingle), Csv(Snapshot(), Row("2026-11-01", -4.5m, balance: 95.5m)).Balance);
         Assert.Null(Csv(Snapshot(), Row("2026-11-01", -4.5m)).Balance);
         var stored = new IngestSnapshot([], [new StoredBalance(104.50m, "EUR", new DateOnly(2026, 11, 2))]);
-        Assert.Equal(new PlanBalance(2, Ingest.Same, null), Ingest.Plan(Account, "csv", good, stored).Balance);
+        Assert.Equal(new PlanBalance(2, Ingest.Same, null), Ingest.Plan(Account, "csv", Source(good), stored).Balance);
     }
 
     [Fact]

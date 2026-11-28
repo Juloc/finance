@@ -90,6 +90,19 @@ internal static class FinanzguruWorkbook
         return output.ToArray();
     }
 
+    /// <summary>A workbook of any parts as they are given (the hardening tests write their own sheet, a DTD, too many parts).</summary>
+    public static byte[] Zip(params (string Name, byte[] Content)[] entries)
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (name, content) in entries)
+            {
+                using var stream = archive.CreateEntry(name, CompressionLevel.SmallestSize).Open();
+                stream.Write(content);
+            }
+        return output.ToArray();
+    }
+
     private static XElement BuildRow(XNamespace ns, int rowNumber, IReadOnlyDictionary<string, string?> values)
     {
         var cells = new List<XElement>();

@@ -20,7 +20,7 @@ public class ErrorTextTests
             .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"Error\.(?:Invalid|Conflict|Forbidden|NotFound)\(""([a-z_.]+)""|\.Fail\(""\w+"",\s*""([a-z_.]+)""")
                 .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value))
             .ToHashSet();
-        Assert.Superset(new HashSet<string> { "money.too_many_digits", "account.has_bookings", "booking.not_manual", "group.default", "balance.future", "import.changed", "import.keep_invalid" }, codes);
+        Assert.Superset(new HashSet<string> { "money.too_many_digits", "account.has_bookings", "booking.not_manual", "group.default", "balance.future", "import.changed", "import.keep_invalid", "import.zip_refused", "import.roles_amount" }, codes);
 
         foreach (var language in new[] { "de", "en" })
         {
@@ -30,14 +30,14 @@ public class ErrorTextTests
         }
     }
 
-    /// <summary>A dry run shows why a row is refused or only probably already there: every reason code of the ingest has its text (I18N-01).</summary>
+    /// <summary>A dry run shows why a row is refused or only probably already there: every reason code of the ingest and the readers has its text (I18N-01).</summary>
     [Fact]
-    public void Every_reason_of_the_ingest_has_a_text_in_both_languages()
+    public void Every_reason_of_the_ingest_and_the_readers_has_a_text_in_both_languages()
     {
         foreach (var language in new[] { "de", "en" })
         {
             var keys = Keys(language);
-            var missing = Finance.Imports.Ingest.Reasons.Where(r => !keys.Contains("import.reason." + r)).ToArray();
+            var missing = Finance.Imports.Ingest.Reasons.Concat(Finance.Imports.ImportFile.Reasons).Where(r => !keys.Contains("import.reason." + r)).ToArray();
             Assert.True(missing.Length == 0, $"reasons without a text import.reason.<code> in {language}: {string.Join(", ", missing)}");
         }
     }

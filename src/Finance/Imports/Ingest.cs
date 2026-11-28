@@ -24,14 +24,17 @@ public sealed record PlanBalance(int Row, string Outcome, string? Reason);
 /// <summary>The numbers of a run, as the dry run shows them and <c>import_runs.counts</c> keeps them. Never an amount (ARCHITECTURE 8).</summary>
 public sealed record ImportCounts(int New, int Enriched, int Same, int ProbablySame, int Kept, int Balances, IReadOnlyDictionary<string, int> Refused);
 
-/// <summary>The plan of one file for one account. It holds no amount and no text of the file, only keys, outcomes and ids, so its digest changes exactly when an outcome does.</summary>
-public sealed record Plan(Guid AccountId, string Format, IReadOnlyList<PlanRow> Rows, PlanBalance? Balance)
+/// <summary>
+/// The plan of one file for one account. It holds no amount and no text of the file, only keys, outcomes and ids, so its digest changes exactly when
+/// an outcome does. <see cref="Unreadable"/> are the reasons of the rows the reader refused, in the order of the file: they count as refused too.
+/// </summary>
+public sealed record Plan(Guid AccountId, string Format, IReadOnlyList<PlanRow> Rows, PlanBalance? Balance, IReadOnlyList<string> Unreadable)
 {
     /// <summary>The counts, with <paramref name="kept"/> of the probably-same rows chosen by the person.</summary>
     public ImportCounts Counts(int kept = 0) => new(
         Rows.Count(r => r.Outcome == Ingest.New), Rows.Count(r => r.Outcome == Ingest.Enriches), Rows.Count(r => r.Outcome == Ingest.Same),
         Rows.Count(r => r.Outcome == Ingest.ProbablySame) - kept, kept, Balance is { Outcome: Ingest.New } ? 1 : 0,
-        Rows.Where(r => r.Outcome == Ingest.Refused).GroupBy(r => r.Reason!).ToDictionary(g => g.Key, g => g.Count()));
+        Rows.Where(r => r.Outcome == Ingest.Refused).Select(r => r.Reason!).Concat(Unreadable).GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count()));
 }
 
 /// <summary>
@@ -109,8 +112,9 @@ public static class Ingest
     /// <item>Everything else is <b>new</b>.</item>
     /// </list>
     /// </summary>
-    public static Plan Plan(Guid accountId, string format, IReadOnlyList<Candidate> candidates, IngestSnapshot stored)
+    public static Plan Plan(Guid accountId, string format, SourceRows source, IngestSnapshot stored)
     {
+        var candidates = source.Candidates;
         var keys = Keys(accountId, format, candidates);
         var byKey = stored.Bookings.ToDictionary(b => b.Key, StringComparer.Ordinal);
         var rows = new PlanRow?[candidates.Count];
@@ -155,24 +159,29 @@ public static class Ingest
                 rows[i] = matches.Length == 0 ? new(i, keys[i], New, null, []) : new(i, keys[i], ProbablySame, EdgeDay, matches);
             }
         }
-        return new(accountId, format, [.. rows.Select(r => r!)], Balance(candidates, stored));
+        return new(accountId, format, [.. rows.Select(r => r!)], Balance(source, stored), [.. source.Refused.Select(r => r.Reason)]);
     }
 
     /// <summary>
     /// The newest reported balance becomes an anchor only if the file recomputes (ARCHITECTURE 4): every reported balance is the one before it plus
-    /// the amounts of the rows between, in its currency. One figure alone has nothing to be checked against, so it is not believed either; the
-    /// account then has no figure from this file and says so, instead of showing a wrong one.
+    /// the amounts of the rows between, in its currency. A statement's opening balance is the first figure, before the first row, and its closing
+    /// balance the one after its last row, so a statement is believed only when opening + rows = closing to the cent. One figure alone has nothing to
+    /// be checked against, so it is not believed either; the account then has no figure from this file and says so, instead of showing a wrong one.
     /// </summary>
-    private static PlanBalance? Balance(IReadOnlyList<Candidate> candidates, IngestSnapshot stored)
+    private static PlanBalance? Balance(SourceRows source, IngestSnapshot stored)
     {
-        var reported = Enumerable.Range(0, candidates.Count).Where(i => candidates[i].Balance is not null).ToArray();
-        if (reported.Length == 0) return null;
-        var newest = reported[^1];
-        if (reported.Length == 1) return new(newest, Refused, BalanceSingle);
-        for (var k = 1; k < reported.Length; k++)
+        var candidates = source.Candidates;
+        // each figure at the row it follows; the opening follows no row (-1)
+        var figures = new List<(int Row, ReportedBalance Balance)>();
+        if (source.Opening is { } opening) figures.Add((-1, opening));
+        figures.AddRange(Enumerable.Range(0, candidates.Count).Where(i => candidates[i].Balance is not null).Select(i => (i, candidates[i].Balance!)));
+        if (figures.Count == 0 || figures[^1].Row < 0) return null;
+        var newest = figures[^1].Row;
+        if (figures.Count == 1) return new(newest, Refused, BalanceSingle);
+        for (var k = 1; k < figures.Count; k++)
         {
-            var (before, after) = (candidates[reported[k - 1]].Balance!.Money, candidates[reported[k]].Balance!.Money);
-            var between = candidates.Skip(reported[k - 1] + 1).Take(reported[k] - reported[k - 1]).Select(c => c.Money).ToArray();
+            var (before, after) = (figures[k - 1].Balance.Money, figures[k].Balance.Money);
+            var between = candidates.Skip(figures[k - 1].Row + 1).Take(figures[k].Row - figures[k - 1].Row).Select(c => c.Money).ToArray();
             if (after.Currency != before.Currency || between.Any(m => m.Currency != before.Currency) || before.Amount + between.Sum(m => m.Amount) != after.Amount)
                 return new(newest, Refused, BalanceMismatch);
         }

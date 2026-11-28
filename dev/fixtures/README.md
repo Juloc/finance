@@ -13,9 +13,10 @@ The shapes come from FullWorth's tests (its `BankStatementFileTests` and `Finanz
 | `statement.camt053.xml` | The same statement as CAMT.053.001.02: `OPBD` and `CLBD` balances, the two entries with `NtryRef`, booking and value date, creditor or debtor and the unstructured purpose. | the CAMT reader (1d), `dev/smoke.sh` |
 | `bookings.csv` | A bank CSV in UTF-8 with `;`, German dates and numbers (`2.450,00`, `-1.234,56`), umlauts in the header and the rows, and a quoted cell with `;` and `""` inside. | the CSV reader (1d) |
 | `bookings-cp1252.csv` | The same file in Windows-1252, as German banks write it; the umlauts are single bytes. | the CSV reader's cp1252 path (1d) |
+| `finanzguru.sheet1.xml` | The sheet of the Finanzguru sample below, as text: `dev/smoke.sh` zips it into the `.xlsx` it uploads, and `FixtureTests` checks that it is the builder's sample cell for cell. | `dev/smoke.sh` |
 
 The Finanzguru export is an .xlsx, so it is not kept as a binary here: `tests/Finance.Tests/Fixtures/FinanzguruWorkbook.cs` builds it
-(`FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)`). The sample is one month, newest first: a transfer out, a salary, a split purchase (the
+(`FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)`), and its sheet stands as text in `finanzguru.sheet1.xml`. The sample is one month, newest first: a transfer out, a salary, a split purchase (the
 original and its two parts) and a card payment, with balances that add up from 500.00 (`FixtureTests` checks that), so the balance check of 1d has
 an anchor.
 

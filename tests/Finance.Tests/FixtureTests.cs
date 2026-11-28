@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.IO.Compression;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Finance.Tests.Fixtures;
 
 namespace Finance.Tests;
@@ -41,5 +43,18 @@ public class FixtureTests
         }
         foreach (var original in FinanzguruWorkbook.Sample.Where(row => row["Split-Typ"] == "Original"))
             Assert.Equal(Amount(original), FinanzguruWorkbook.Sample.Where(row => row["Referenz-Original-ID"] == original["Buchungs-ID"]).Sum(Amount));
+    }
+
+    /// <summary>dev/smoke.sh zips dev/fixtures/finanzguru.sheet1.xml into the export it uploads: it is the builder's sample, cell for cell.</summary>
+    [Fact]
+    public void The_finanzguru_sheet_of_the_smoke_test_is_the_builders_sample()
+    {
+        using var zip = new ZipArchive(new MemoryStream(FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
+        using var stream = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var built = XDocument.Load(stream);
+        var fixture = XDocument.Load(Path.Combine(Repository.Root, "dev", "fixtures", "finanzguru.sheet1.xml"));
+        fixture.DescendantNodes().OfType<XComment>().ToList().ForEach(c => c.Remove());
+
+        Assert.True(XNode.DeepEquals(built.Root, fixture.Root), "dev/fixtures/finanzguru.sheet1.xml is not FinanzguruWorkbook.Sample");
     }
 }

@@ -78,6 +78,36 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
+    /// <summary>
+    /// An account a file named and nobody had yet, made by the apply of its import inside the import's transaction, with the id its plan was made
+    /// for (ARCHITECTURE 3.3): its file keys were computed with that id. It lands in the default group, as every new account does.
+    /// </summary>
+    public async Task AddFromFileAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, Guid groupId, string name, string currency, string? ibanLast4, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        await conn.ExecAsync(tx,
+            """
+            insert into accounts (id, user_id, group_id, kind, name, currency, iban_last4, source, created_at, updated_at)
+            values ($1, $2, $3, 'current', $4, $5, $6, 'file', $7, $7)
+            """, ct, id, userId, groupId, name, currency, ibanLast4, now);
+        await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = "current", ["source"] = "file" }, ct);
+    }
+
+    /// <summary>Deletes an account an import made once its rollback left nothing on it (no booking, no balance); one with anything on it stays.</summary>
+    public async Task<bool> DeleteIfEmptyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
+    {
+        await using var delete = conn.Cmd(tx,
+            """
+            delete from accounts a where a.user_id = $1 and a.id = $2
+              and not exists (select 1 from bookings b where b.user_id = $1 and b.account_id = a.id)
+              and not exists (select 1 from balances x where x.user_id = $1 and x.account_id = a.id)
+            returning a.kind
+            """, userId, id);
+        if (await delete.ExecuteScalarAsync(ct) is not string kind) return false;
+        await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
+        return true;
+    }
+
     /// <summary>Hides an account or shows it again (owner field). A hidden account keeps everything and can still be given a balance.</summary>
     public Task<Account?> SetActiveAsync(Guid userId, Guid id, bool active, CancellationToken ct = default) =>
         db.FirstAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, active, time.GetUtcNow());

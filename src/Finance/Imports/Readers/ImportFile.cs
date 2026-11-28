@@ -1,0 +1,109 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Xml;
+
+namespace Finance.Imports;
+
+/// <summary>
+/// What every reader of a file shares (ARCHITECTURE 5): which format a file is, how its text is decoded, how an account it names becomes a key,
+/// and how a cell becomes an amount or a day. A cell that cannot be read refuses its row with a reason the page translates
+/// (<c>import.reason.&lt;code&gt;</c>), never with a guess: the readers throw <see cref="Refusal"/> and catch it in one place per row.
+/// </summary>
+public static class ImportFile
+{
+    public const string Csv = "csv", Mt940 = "mt940", Camt = "camt";
+
+    /// <summary>Why a reader refused a row.</summary>
+    public const string AmountUnreadable = "amount_unreadable", AmountTooPrecise = "amount_too_precise", CurrencyMissing = "currency_missing",
+        CurrencyUnknown = "currency_unknown", DateMissing = "date_missing", DateUnreadable = "date_unreadable", ColumnsMismatch = "columns_mismatch",
+        LineUnreadable = "line_unreadable", NoAccount = "no_account", SplitTypeUnknown = "split_type_unknown", SplitNoOriginal = "split_no_original",
+        SplitNoParts = "split_no_parts";
+
+    public static readonly string[] Reasons =
+    [
+        AmountUnreadable, AmountTooPrecise, CurrencyMissing, CurrencyUnknown, DateMissing, DateUnreadable, ColumnsMismatch, LineUnreadable, NoAccount,
+        SplitTypeUnknown, SplitNoOriginal, SplitNoParts,
+    ];
+
+    /// <summary>At most this many rows in a file (ARCHITECTURE 5): more is refused as a whole, never cut off.</summary>
+    public const int MaxRows = 100_000;
+
+    /// <summary>The text of a refused row the page shows is cut here: a file without line breaks would otherwise keep all of itself as one row.</summary>
+    private const int MaxText = 300;
+
+    /// <summary>
+    /// How every XML of a file is read (CAMT, the parts of an XLSX): a DTD is refused, not ignored, and nothing outside the file is ever resolved, so
+    /// neither an entity bomb nor an external entity can reach the reader (ARCHITECTURE 5).
+    /// </summary>
+    public static readonly XmlReaderSettings Xml = new()
+    {
+        DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true, IgnoreProcessingInstructions = true,
+    };
+
+    /// <summary>The refusal of one row, thrown by the cell parsers below and caught by the reader where the row is read.</summary>
+    public sealed class Refusal(string reason) : Exception(reason)
+    {
+        public string Reason { get; } = reason;
+    }
+
+    /// <summary>
+    /// The format of a file from its content, never from its name: banks call MT940 files .txt, .sta or .940, and CAMT comes as .xml or .camt.
+    /// A ZIP is an XLSX, and the only XLSX read here is Finanzguru's export; text that starts with markup is CAMT (its reader checks the namespace);
+    /// a line that starts with an MT940 tag is MT940; everything else is read as CSV.
+    /// </summary>
+    public static string Detect(byte[] bytes)
+    {
+        if (bytes.AsSpan().StartsWith("PK\u0003\u0004"u8)) return Ingest.Finanzguru;
+        var head = Decode(bytes.Length > 4096 ? bytes[..4096] : bytes).Text.TrimStart('﻿', ' ', '\t', '\r', '\n');
+        if (head.StartsWith('<')) return Camt;
+        return head.Split('\n').Any(line => line.StartsWith(":20:", StringComparison.Ordinal) || line.StartsWith(":61:", StringComparison.Ordinal)) ? Mt940 : Csv;
+    }
+
+    /// <summary>
+    /// Text as UTF-8, and as Windows-1252 when the bytes are not valid UTF-8: German banks write their exports in it, and read as UTF-8 every umlaut
+    /// would become a replacement character. The two cannot be confused: cp1252 umlauts are single bytes that UTF-8 never allows alone.
+    /// </summary>
+    public static (string Text, string Encoding) Decode(byte[] bytes)
+    {
+        try { return (new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes).TrimStart('﻿'), "utf-8"); }
+        catch (DecoderFallbackException) { return (CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes), "windows-1252"); }
+    }
+
+    /// <summary>The key of an account a file names (<see cref="SourceRows.Key"/>): spaces do not count, case does not either.</summary>
+    public static string SourceKey(string reference) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Normalise(reference))))[..32];
+
+    /// <summary>The last four characters of an account reference, as the page shows an account ("…3000"); null when it is not that long.</summary>
+    public static string? Last4(string reference)
+    {
+        var normal = Normalise(reference);
+        return normal.Length >= 4 && normal[^4..].All(char.IsAsciiLetterOrDigit) ? normal[^4..] : null;
+    }
+
+    private static string Normalise(string reference) => string.Concat(reference.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
+
+    /// <summary>
+    /// An amount and its currency from two cells. <paramref name="tail"/> says how "1.234" reads (ARCHITECTURE 2): an amount a person's bank writes as
+    /// text is money (grouping), a statement or a number cell of a workbook writes the decimal mark only.
+    /// </summary>
+    public static Money Money(string? amount, ImportNumber.ThreeDigitTail tail, string? currency)
+    {
+        decimal value;
+        try { value = ImportNumber.Parse(amount, tail); }
+        catch (FormatException) { throw new Refusal(AmountUnreadable); }
+        if (string.IsNullOrWhiteSpace(currency)) throw new Refusal(CurrencyMissing);
+        var money = Finance.Money.Of(value, currency.Trim().ToUpperInvariant());
+        return money.Ok ? money.Value : throw new Refusal(money.Error!.Code == "money.too_many_digits" ? AmountTooPrecise : CurrencyUnknown);
+    }
+
+    /// <summary>A day from a cell; null for an empty one, a refusal for text that is not a date (O-1: never today instead).</summary>
+    public static DateOnly? Day(string? text, bool allowExcelSerial = false)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try { return ImportDate.Parse(text, allowExcelSerial); }
+        catch (FormatException) { throw new Refusal(DateUnreadable); }
+    }
+
+    /// <summary>The text of a row as a refusal shows it, cut to a length a page can show.</summary>
+    public static string Clip(string text) => text.Length <= MaxText ? text : text[..MaxText] + "…";
+}

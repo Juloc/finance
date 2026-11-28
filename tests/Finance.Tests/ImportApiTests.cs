@@ -18,7 +18,8 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     private ImportStore Imports => app.Services.GetRequiredService<ImportStore>();
 
     private async Task<PlannedRun> PlanAsync(Person person, Guid account, string format, params Candidate[] rows) =>
-        (await Imports.PlanAsync(person.Id, account, format, "konto." + format, SHA256.HashData(Encoding.UTF8.GetBytes(format + rows.Length)), rows, None)).Value;
+        (await Imports.PlanAsync(person.Id, new ImportUpload(Guid.CreateVersion7(), format, "konto." + format, SHA256.HashData(Encoding.UTF8.GetBytes(format + rows.Length)), null),
+            Source(rows), account, None)).Value;
 
     private static Task<JsonElement> ApplyAsync(Person person, PlannedRun run, params int[] keep) =>
         person.OkAsync(person.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest, keep }));

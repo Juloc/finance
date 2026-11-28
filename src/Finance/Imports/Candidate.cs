@@ -12,7 +12,7 @@ public sealed record ReportedBalance(Money Money, DateOnly AsOf);
 /// One row of a source as every reader hands it to the ingest (ARCHITECTURE 3.1). A reader gives the rows of a file oldest first, so a reported
 /// balance is the balance after its row and the rows after it add to it. Nothing here is written as it comes: <see cref="Ingest.Plan"/> decides.
 /// </summary>
-/// <param name="SourceAccount">The account as the source names it (Finanzguru's <c>Referenzkonto</c>, the account of a statement): the reader of slice 1d finds the account here through <c>import_sources</c>.</param>
+/// <param name="SourceAccount">The key of the account the row belongs to in its file (<see cref="SourceRows.Key"/>).</param>
 /// <param name="SourceId">The source's own id of the row, Finanzguru's <c>Buchungs-ID</c>; null for files that have none and are keyed by their content.</param>
 /// <param name="Status"><see cref="Booked"/> or <see cref="Pending"/>.</param>
 /// <param name="Raw">The row as it stood in the file, kept encrypted for later repair (ARCHITECTURE 1.3) and never sent to a browser.</param>
@@ -26,3 +26,14 @@ public sealed record Candidate(
     [JsonIgnore]
     public DateOnly? Day => BookingDay ?? ValueDay;
 }
+
+/// <summary>A row a reader could not turn into a candidate: where it stood (the record or line of the file, the header is 1), why, and its text as the page shows it.</summary>
+public sealed record RefusedRow(int Line, string Reason, string Text);
+
+/// <summary>
+/// What a reader read for one account of a file: the account as the file names it, its rows as candidates (oldest first), the balance before the
+/// first of them when the file states one (a statement's opening balance, ARCHITECTURE 4), and the rows it refused with their reasons.
+/// </summary>
+/// <param name="Key">Who the account is in this format, remembered in <c>import_sources</c>: a SHA-256 of the file's reference (an IBAN never stands there in clear), or a CSV's header fingerprint.</param>
+/// <param name="Name">The name an account made from this source gets.</param>
+public sealed record SourceRows(string Key, string Name, string? Currency, string? IbanLast4, IReadOnlyList<Candidate> Candidates, ReportedBalance? Opening, IReadOnlyList<RefusedRow> Refused);
