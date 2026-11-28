@@ -51,7 +51,7 @@ The owner: the page of an account is really the booking list, filtered. So:
 
 The first redraw had a separate sticky bar, coloured day bands and columns on a PC. The owner: "sieht komplett kacke aus, nicht übersichtlich, aber auch nicht schön". Now:
 
-- **Menu:** Konten, Buchungen, Import. An account on Konten opens Buchungen with that account as a chip (✕ removes it). Its ⋯ next to the chip holds the account's actions.
+- **Menu:** Konten, Buchungen; Einstellungen at the foot (Import lives there, see Import). An account on Konten opens Buchungen with that account as a chip (✕ removes it). Its ⋯ next to the chip holds the account's actions.
 - **Filters:** a search field, the account chip and one "Filter" chip that opens a dialog (account, direction, pending only, transfers, from–to, amount).
 - **One timeline:**
   - The future is on top, today has a green dot, the past is below. The page opens at today.
@@ -151,6 +151,14 @@ The three drafts:
   - a card "Wahrscheinlich gleich" in which a tap ticks a row as new anyway;
   - then the bookings that come **as day cards like Buchungen** (owner, 2026-11-28), each with "neu" or "ergänzt" and what is added.
 - **The floating bar** carries the step's action: "Probelauf ansehen", then "Zurück" and "412 übernehmen".
+- **Where Import lives** (owner, 2026-11-28):
+  - not in the menu, but as a page of the **Einstellungen** ("Import aus Datei", with its history);
+  - also opened from **Konten** ("Datei einlesen" in the floating bar) and from an account's ⋯.
+  - The page has a title and a back arrow to where it was opened from.
+- **After "übernehmen" the person is back where they came from:** Konten, Buchungen or the settings. Taking an import back is done under Einstellungen › Import aus Datei.
+- **Einstellungen** is a page of white cards:
+  - "Finanzen": Import aus Datei, Bankverbindungen (milestone 2), Teilen (milestone 8);
+  - "Allgemein": the base's parts (Aussehen, Sicherheit).
 
 ## What these pages need from the base
 
