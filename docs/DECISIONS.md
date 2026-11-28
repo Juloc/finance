@@ -16,4 +16,5 @@ KIT-01 ("no brand logos") is about the app's own symbols. A merchant's logo or a
 
   The fetch follows FullWorth's `BrandLogoFetcher`, except that FullWorth kept only SVG.
 - An uploaded photo follows the same limits (type, size, decoded and encoded again).
+- **Open (CODE-02):** .NET has no image codec of its own on Linux, so "decoded and encoded again" needs a package or the base's help. Until that is settled: PNG, JPEG and WebP only, checked by their header and dimensions, at most 256 KB, served with their exact type, `nosniff` and `img-src 'self'`. Raised with the base's chief chat.
 
