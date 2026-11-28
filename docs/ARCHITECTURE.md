@@ -179,7 +179,7 @@ create table bank_callbacks (      -- the state of one connect attempt (section 
   - `import_runs.plan`.
 - **Each ciphertext is bound to its row**: the associated data names the table, the column and the row's id (the connection id, the booking id), not only the owner. So a ciphertext copied into another row does not open there.
 - **The IBAN token** is an HMAC-SHA256 with a key derived from the server key by HKDF (`info = "finance/iban"`). Both are primitives of .NET (CODE-03).
-- **`secret.key` lies in the same volume as the database** (base DECISIONS 9). A backup of the volume is therefore a secret, and the README of the app says so.
+- **`secret.key` lies in the volume `data`, the database in the volume `db`** (base 0.4.3). A backup of both together is a secret: whoever has both can read the encrypted columns.
 - **Changing the private key or the FinTS PIN needs the current password**, as a password change does (AUTH-10).
 - **No secret is ever in an answer, a log or the audit.** A test checks the answers of the bank endpoints for it (section 9).
 
