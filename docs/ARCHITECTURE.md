@@ -141,6 +141,8 @@ create table app_audit (
 
 `currency_code` is written out in each script (`char(3) not null check (currency ~ '^[A-Z]{3}$')`), since a domain would be one more object to migrate. The scripts are numbered from 001, as every set of the base is: the example's `001_items.sql` was replaced in slice 1b, before any installation existed, so the numbers this section first had (002–006) moved down by one.
 
+Slice 1c added `006_import_balances.sql`: a balance that an import anchored names its run (`balances.import_run_id`, with the owner through `(import_run_id, user_id) references import_runs (id, user_id)`, for which `import_runs` got `unique (id, user_id)`), so the rollback takes it back too. `import_effects` holds bookings only, and a balance is not one.
+
 Milestone 1 has **no exchange rates**. Totals across currencies come with wealth (milestone 5), and the rate fetch is an outbound call, which belongs with the background runner (section 6.3). Categories, rules, merchants and collections (milestone 3), contracts and budgets (4), assets, depot, loans and rates (5), notices (7) and shares (8) each get their scripts in their milestone, designed in this file before they are built. Their shapes follow the inventory (inv. data 1.4–1.6). One thing is fixed already: **a depot position is derived from a ledger of trades and never stored**. A FinTS depot report becomes a *position snapshot* of its own, in a table of its own, instead of FullWorth's `fints_snapshot` trades with a rest rule (inv. data, open question 3).
 
 ### 1.2 Bank connections (milestone 2)
@@ -177,7 +179,7 @@ create table bank_callbacks (      -- the state of one connect attempt (section 
   - the FinTS login, PIN, system id and parked TAN state;
   - `bookings.raw`;
   - `import_runs.plan`.
-- **Each ciphertext is bound to its row**: the associated data names the table, the column and the row's id (the connection id, the booking id), not only the owner. So a ciphertext copied into another row does not open there.
+- **Each ciphertext is bound to its row**: the associated data names the table, the column and the row's id (the connection id, the booking id), not only the owner. So a ciphertext copied into another row does not open there. The base's `SecretBox` takes one id as associated data, so `RowSecret` (slice 1c) gives it the first 16 bytes of SHA-256 over `table.column:<row id>`.
 - **The IBAN token** is an HMAC-SHA256 with a key derived from the server key by HKDF (`info = "finance/iban"`). Both are primitives of .NET (CODE-03).
 - **`secret.key` lies in the volume `data`, the database in the volume `db`** (base 0.4.3). A backup of both together is a secret: whoever has both can read the encrypted columns.
 - **Changing the private key or the FinTS PIN needs the current password**, as a password change does (AUTH-10).
@@ -243,6 +245,19 @@ Both rules are ported as pure functions, with FullWorth's tests (`PendingSuperse
 - The capability's lookup by id answers the booking, or `replaced_by: <id>`, or `gone`. It never returns an empty 404 for an id that once existed.
 
 The table comes with milestone 2, together with the pending pairing.
+
+### 3.3 What slice 1c decided
+
+Built in `src/Finance/Imports/` (`Candidate`, the pure `Ingest`, `ImportStore`, `ImportEndpoints`). What this section did not say and the build had to decide:
+
+- **The file key material** is the Finanzen account id, the day (`booking_day`, else `value_day`, else empty), the amount without trailing zeros, the currency, the counterparty normalised (inv. data 2.6) and the purpose with every run of white space as one space, one per line, then SHA-256. A test pins one key computed outside .NET.
+- **The edge rule** compares a new row of a CSV, MT940 or CAMT file on its first or last day with the stored bookings of the same meaning that no key of the file already claimed. A Finanzguru row is compared the same way on any day, by the one-to-one rule.
+- **Enriching** adds split lines to a booking that has none. A one-to-one match with nothing to add is `same`. A probably-same row the person chooses becomes a new booking with its own key, so the next run of the file finds it as `same`.
+- **The balance check** (section 4): the reader hands the rows oldest first, and a reported balance is the one after its row. The newest becomes an anchor (type `CLBD`, source `file`) only when there are at least two and each is the one before plus the rows between, in its currency. A single figure has nothing to be checked against and is not believed.
+- **The digest** is SHA-256 of the plan as JSON: keys, outcomes, reason codes and the ids of the matched bookings, no amount and no text, so it changes exactly when an outcome does. A refused apply answers `409 import.changed` with the new plan, which is stored on the run, so the person can apply that one.
+- **The lock** is `pg_advisory_xact_lock(hashtextextended('account:' || account_id, 0))`; a sync takes the same one in milestone 2.
+- **The rollback** keeps every booking of the run a person changed since, the created ones too: a note would go with a deleted booking. "Changed since" is `updated_at` differing from the run's `applied_at`; the apply writes both with one moment.
+- **Expiry** sets `expired` and clears the plan and digest. It runs per person (DATA-03) at the start of every plan and every apply, so a plan older than 24 hours can never be applied, whether the background runner has run or not.
 
 ## 4. Balances
 

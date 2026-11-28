@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Base.Core;
 
 namespace Finance;
@@ -23,4 +25,22 @@ public static class MoneyJson
     public static string Currency(Validator v, string? currency) => Read(v, 0m, currency)?.Currency ?? "";
 
     public static string Text(decimal amount) => amount.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// <see cref="Money"/> as JSON, wherever it is written whole (the candidates of a stored plan): the amount as a JSON number, which
+    /// System.Text.Json writes and reads as a decimal with its digits, beside its currency; read back through <see cref="Money.Of"/>, so a stored
+    /// amount is checked like a new one.
+    /// </summary>
+    public sealed class Converter : JsonConverter<Money>
+    {
+        private sealed record Pair(decimal Amount, string Currency);
+
+        public override Money Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonSerializer.Deserialize<Pair>(ref reader, options) is { } pair && Money.Of(pair.Amount, pair.Currency) is { Ok: true } money
+                ? money.Value
+                : throw new JsonException("Not an amount with its currency.");
+
+        public override void Write(Utf8JsonWriter writer, Money value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, new Pair(value.Amount, value.Currency), options);
+    }
 }

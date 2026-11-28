@@ -16,4 +16,17 @@ export default {
   'err.booking.not_manual': 'Only a booking made by hand can be deleted. You can ignore this one.',
   'err.booking.zero': 'A booking of 0 moves no money.',
   'err.booking.future': 'A booking by hand cannot lie in the future.',
+  'err.import.changed': 'The account changed since the preview. Look at the new preview.',
+  'err.import.not_open': 'This import can no longer be applied.',
+  'err.import.expired': 'The preview is older than 24 hours. Read the file in again.',
+  'err.import.not_applied': 'Only an applied import can be rolled back.',
+  'err.import.keep_invalid': 'Only rows that are probably there already can be chosen.',
+  // why a row of a dry run is refused or only probably already there (import.reason.<code>)
+  'import.reason.no_id': 'The row has no booking id.',
+  'import.reason.duplicate_id': 'This booking id stands twice in the file.',
+  'import.reason.split_mismatch': 'The split lines do not add up to the amount.',
+  'import.reason.ambiguous': 'Several bookings match. You decide which one is meant.',
+  'import.reason.edge_day': 'On the first or last day of the file there is such a booking already.',
+  'import.reason.balance_mismatch': 'The balance in the file does not add up with the bookings.',
+  'import.reason.balance_single': 'A single balance cannot be recomputed.',
 };

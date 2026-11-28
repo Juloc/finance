@@ -1,0 +1,259 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Base.Accounts;
+using Base.Data;
+using Finance.Imports;
+using Microsoft.Extensions.DependencyInjection;
+using static Finance.Tests.Rows;
+
+namespace Finance.Tests;
+
+/// <summary>Plan, apply and rollback on a real PostgreSQL (ARCHITECTURE 3.1, TEST-01). Plans are made through the store; the upload comes with slice 1d.</summary>
+public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    private ImportStore Imports => app.Services.GetRequiredService<ImportStore>();
+
+    private async Task<PlannedRun> PlanAsync(Person person, Guid account, string format, params Candidate[] rows) =>
+        (await Imports.PlanAsync(person.Id, account, format, "konto." + format, SHA256.HashData(Encoding.UTF8.GetBytes(format + rows.Length)), rows, None)).Value;
+
+    private static Task<JsonElement> ApplyAsync(Person person, PlannedRun run, params int[] keep) =>
+        person.OkAsync(person.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest, keep }));
+
+    /// <summary>Everything stored on an account (bookings with their lines, balances), as text to compare before and after.</summary>
+    private async Task<string> AccountStateAsync(Guid userId, Guid account)
+    {
+        var rows = new List<string>();
+        foreach (var sql in new[]
+        {
+            "select row_to_json(b)::text from bookings b where user_id = $1 and account_id = $2",
+            "select row_to_json(l)::text from booking_lines l join bookings b on b.id = l.booking_id where l.user_id = $1 and b.account_id = $2",
+            "select row_to_json(x)::text from balances x where user_id = $1 and account_id = $2",
+        })
+            rows.AddRange((await app.Db.QueryAsync(sql, r => r.GetString(0), None, userId, account)).Order(StringComparer.Ordinal));
+        return string.Join("\n", rows);
+    }
+
+    private static string[] Outcomes(PlannedRun run) => [.. run.Plan.Rows.Select(r => r.Outcome)];
+
+    [Theory]
+    [InlineData("csv")]
+    [InlineData(Ingest.Finanzguru)]
+    public async Task Applying_the_same_file_twice_changes_nothing_the_second_time(string format)
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Zweimal " + format);
+        string? Id(string id) => format == Ingest.Finanzguru ? id : null;
+        Candidate[] file =
+        [
+            Row("2026-10-02", -4.5m, id: Id("fg-1"), balance: 95.5m),
+            Row("2026-10-02", -4.5m, id: Id("fg-2"), balance: 91m),        // the same payment twice on one day: two bookings
+            Row("2026-10-03", 10m, "Arbeitgeber Beispiel", "Lohn", id: Id("fg-3"), lines: [new(6m, "Lohn"), new(4m, "Zulage")], balance: 101m),
+        ];
+
+        var first = await PlanAsync(anna, account, format, file);
+        var applied = await ApplyAsync(anna, first);
+        var afterFirst = await AccountStateAsync(anna.Id, account);
+        var second = await PlanAsync(anna, account, format, file);
+        var again = await ApplyAsync(anna, second);
+
+        Assert.Equal(["new", "new", "new"], Outcomes(first));
+        Assert.Equal(3, applied.GetProperty("new").GetInt32());
+        Assert.Equal(1, applied.GetProperty("balances").GetInt32());
+        Assert.Equal(["same", "same", "same"], Outcomes(second));
+        Assert.Equal(Ingest.Same, second.Plan.Balance!.Outcome);
+        Assert.Equal((0, 0), (again.GetProperty("new").GetInt32(), again.GetProperty("balances").GetInt32()));
+        Assert.Equal(afterFirst, await AccountStateAsync(anna.Id, account));
+        Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from booking_lines l join bookings b on b.id = l.booking_id where b.user_id = $1 and b.account_id = $2", None, anna.Id, account));
+        Assert.Equal(101m, await app.Db.ScalarAsync<decimal>("select amount from balances where user_id = $1 and account_id = $2 and source = 'file' and as_of = '2026-10-03'", None, anna.Id, account));
+        // an applied run keeps no plan, and cannot be applied a second time
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from import_runs where user_id = $1 and id = any($2) and (plan is not null or plan_digest is not null)", None, anna.Id, new[] { first.Id, second.Id }));
+        var (status, body) = await anna.Post($"/api/imports/{first.Id}/apply", new { digest = first.Digest });
+        Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
+    }
+
+    [Fact]
+    public async Task A_changed_account_between_plan_and_apply_is_refused_with_the_new_plan()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Geändert");
+        var run = await PlanAsync(anna, account, "csv", Row("2026-10-01", -3m, "Kiosk Beispiel"), Row("2026-10-02", -7m), Row("2026-10-03", -9m));
+        var empty = await AccountStateAsync(anna.Id, account);
+        // meanwhile a booking of the same meaning appears on the file's first day: that row is now only probably new
+        await anna.BookingAsync(account, "2026-10-01", -3m, "Kiosk Beispiel");
+        var withManual = await AccountStateAsync(anna.Id, account);
+
+        var (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest });
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("import.changed", body.GetProperty("error").GetString());
+        var plan = body.GetProperty("plan");
+        Assert.Equal(["probably_same", "new", "new"], plan.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("outcome").GetString()));
+        Assert.Equal("edge_day", plan.GetProperty("rows")[0].GetProperty("reason").GetString());
+        Assert.NotEqual(empty, withManual);
+        Assert.Equal(withManual, await AccountStateAsync(anna.Id, account));          // nothing was written
+
+        // the new plan is the run's plan now: applied with its digest, it goes through
+        var applied = await anna.OkAsync(anna.Post($"/api/imports/{run.Id}/apply", new { digest = plan.GetProperty("digest").GetString() }));
+        Assert.Equal((2, 1), (applied.GetProperty("new").GetInt32(), applied.GetProperty("probablySame").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Rollback_deletes_what_it_created_restores_what_it_enriched_and_keeps_what_a_person_changed()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Zurück");
+        var market = await anna.BookingAsync(account, "2026-10-05", -20m, "Markt Beispiel");
+        var fuel = await anna.BookingAsync(account, "2026-10-06", -30m, "Tankstelle Beispiel");
+        var before = await AccountStateAsync(anna.Id, account);
+        var run = await PlanAsync(anna, account, Ingest.Finanzguru,
+            Row("2026-10-05", -20m, "MARKT-BEISPIEL", id: "fg-1", lines: [new(-15m, "Essen"), new(-5m, "Haushalt")], balance: 80m),
+            Row("2026-10-06", -30m, "Tankstelle Beispiel", id: "fg-2", lines: [new(-25m, "Benzin"), new(-5m, "Kaffee")], balance: 50m),
+            Row("2026-10-07", -1m, "Neu Beispiel", id: "fg-3", balance: 49m));
+        Assert.Equal(["enriches", "enriches", "new"], Outcomes(run));
+        await ApplyAsync(anna, run);
+        // the person writes a note on one of the enriched bookings: that booking is theirs to keep
+        await anna.OkAsync(anna.Put($"/api/bookings/{fuel}", new { note = "Urlaubsfahrt" }));
+
+        var result = await anna.OkAsync(anna.Post($"/api/imports/{run.Id}/rollback"));
+
+        Assert.Equal(1, result.GetProperty("deleted").GetInt32());
+        Assert.Equal(1, result.GetProperty("restored").GetInt32());
+        Assert.Equal([fuel], result.GetProperty("kept").EnumerateArray().Select(e => e.GetGuid()));
+        var rows = await app.Db.QueryAsync("select row_to_json(b)::text from bookings b where user_id = $1 and id = $2", r => r.GetString(0), None, anna.Id, market);
+        Assert.Contains(rows.Single(), before);                                         // put back exactly as it was, its moment of change too
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from booking_lines where user_id = $1 and booking_id = $2", None, anna.Id, market));
+        Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from booking_lines where user_id = $1 and booking_id = $2", None, anna.Id, fuel));
+        Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, anna.Id, account));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from balances where user_id = $1 and account_id = $2", None, anna.Id, account));
+        Assert.Equal("rolled_back", await app.Db.ScalarAsync<string>("select state from import_runs where user_id = $1 and id = $2", None, anna.Id, run.Id));
+        // the audit has both steps with counts, never an amount (ARCHITECTURE 8)
+        var details = await app.Db.QueryAsync("select action, detail::text from app_audit where user_id = $1 and subject = $2 order by at", r => (r.GetString(0), r.GetString(1)), None, anna.Id, run.Id);
+        Assert.Equal(["import.applied", "import.rolled_back"], details.Select(d => d.Item1));
+        Assert.All(details, d => Assert.DoesNotContain("-20", d.Item2));
+        var (status, body) = await anna.Post($"/api/imports/{run.Id}/rollback");
+        Assert.Equal((HttpStatusCode.Conflict, "import.not_applied"), (status, body.GetProperty("error").GetString()));
+    }
+
+    /// <summary>
+    /// Two dry runs of the same file on one account, applied at the same moment. The test holds the account's lock, so both applies are seen waiting
+    /// for it; then the first writes, and the second, planning again inside the lock, finds the rows there and refuses instead of writing them twice.
+    /// </summary>
+    [Fact]
+    public async Task Two_applies_on_one_account_are_serialised_by_the_lock()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Wettlauf");
+        Candidate[] file = [Row("2026-10-02", -5m), Row("2026-10-03", -6m)];
+        var first = await PlanAsync(anna, account, "csv", file);
+        var second = await PlanAsync(anna, account, "csv", file);
+
+        Task<Base.Core.Result<ApplyOutcome>>[] applies;
+        await using (var holder = await app.Db.OpenConnectionAsync())
+        await using (var tx = await holder.BeginTransactionAsync())
+        {
+            await holder.ExecAsync(tx, $"select pg_advisory_xact_lock({ImportStore.AccountLockKey})", None, account);
+            applies = [.. new[] { first, second }.Select(run => Task.Run(() => Imports.ApplyAsync(anna.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), None)))];
+            var waiting = 0L;
+            for (var i = 0; i < 500 && waiting < 2; i++)
+            {
+                await Task.Delay(20);
+                waiting = await app.Db.ScalarAsync<long>(
+                    $"""
+                     select count(*) from pg_locks l, (select {ImportStore.AccountLockKey} as k) key
+                     where l.locktype = 'advisory' and not l.granted and l.objsubid = 1
+                       and l.classid::bigint = ((key.k >> 32) & 4294967295) and l.objid::bigint = (key.k & 4294967295)
+                     """, None, account);
+            }
+            Assert.Equal(2, waiting);
+            await tx.CommitAsync();
+        }
+        var outcomes = await Task.WhenAll(applies);
+
+        Assert.All(outcomes, o => Assert.True(o.Ok));
+        Assert.Single(outcomes, o => o.Value is Applied);
+        Assert.Single(outcomes, o => o.Value is Changed { Run.Plan.Rows: var rows } && rows.All(r => r.Outcome == Ingest.Same));
+        Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, anna.Id, account));
+    }
+
+    [Fact]
+    public async Task The_stored_plan_and_the_raw_row_are_encrypted_and_open_only_in_their_own_row()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var box = app.Services.GetRequiredService<SecretBox>();
+        var account = await anna.AccountAsync("Verschlossen");
+        var run = await PlanAsync(anna, account, "csv", Row("2026-10-04", -2m, "Geheimladen Beispiel", "Zweck Beispiel"));
+        var other = await PlanAsync(anna, account, "csv", Row("2026-10-05", -3m));
+        var sealedPlan = await app.Db.ScalarAsync<byte[]>("select plan from import_runs where user_id = $1 and id = $2", None, anna.Id, run.Id);
+
+        Assert.DoesNotContain("Geheimladen", Encoding.Latin1.GetString(sealedPlan!));
+        Assert.DoesNotContain("Geheimladen", Encoding.UTF8.GetString(sealedPlan!));
+        Assert.Contains("Geheimladen", box.Open("import_runs", "plan", run.Id, sealedPlan!));
+        Assert.Null(box.Open("import_runs", "plan", other.Id, sealedPlan!));
+        Assert.Null(box.Open("bookings", "raw", run.Id, sealedPlan!));
+
+        // copied into the other run, with its digest, the plan does not open there and nothing is applied
+        await app.Db.ExecAsync("update import_runs set plan = $3, plan_digest = $4 where user_id = $1 and id = $2", None, anna.Id, other.Id, sealedPlan, Convert.FromHexString(run.Digest));
+        var (status, body) = await anna.Post($"/api/imports/{other.Id}/apply", new { digest = run.Digest });
+        Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
+
+        await ApplyAsync(anna, run);
+        var (bookingId, raw) = (await app.Db.QueryAsync("select id, raw from bookings where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetFieldValue<byte[]>(1)), None, anna.Id, account)).Single();
+        Assert.DoesNotContain("Geheimladen", Encoding.UTF8.GetString(raw));
+        Assert.Equal("2026-10-04;-2;Geheimladen Beispiel;Zweck Beispiel", Encoding.UTF8.GetString(Convert.FromBase64String(box.Open("bookings", "raw", bookingId, raw)!)));
+        Assert.Null(box.Open("bookings", "raw", Guid.CreateVersion7(), raw));
+        // the bookings answer never carries it
+        var listed = await anna.OkAsync(anna.Get($"/api/bookings?accountId={account}"));
+        Assert.False(listed.GetProperty("items")[0].TryGetProperty("raw", out _));
+    }
+
+    [Fact]
+    public async Task A_plan_older_than_24_hours_is_cleared_and_cannot_be_applied()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Alt");
+        var old = await PlanAsync(anna, account, "csv", Row("2026-10-04", -2m));
+        var fresh = await PlanAsync(anna, account, "csv", Row("2026-10-05", -2m));
+        await app.Db.ExecAsync("update import_runs set created_at = created_at - interval '24 hours 1 second' where user_id = $1 and id = $2", None, anna.Id, old.Id);
+
+        var cleared = await Imports.ExpireAsync(anna.Id, None);
+        var (status, body) = await anna.Post($"/api/imports/{old.Id}/apply", new { digest = old.Digest });
+
+        Assert.Equal(1, cleared);
+        Assert.Equal((HttpStatusCode.Conflict, "import.expired"), (status, body.GetProperty("error").GetString()));
+        var runs = await app.Db.QueryAsync("select id, state, plan is null from import_runs where user_id = $1 and id = any($2)", r => (r.GetGuid(0), r.GetString(1), r.GetBoolean(2)), None, anna.Id, new[] { old.Id, fresh.Id });
+        Assert.Contains((old.Id, "expired", true), runs);
+        Assert.Contains((fresh.Id, "previewed", false), runs);
+    }
+
+    [Fact]
+    public async Task Apply_needs_the_digest_and_keeps_only_rows_that_are_probably_the_same()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var account = await anna.AccountAsync("Auswahl");
+        await anna.BookingAsync(account, "2026-10-01", -3m, "Kiosk Beispiel");
+        var run = await PlanAsync(anna, account, "csv", Row("2026-10-01", -3m, "Kiosk Beispiel", "anders geschrieben"), Row("2026-10-02", -4m));
+
+        var missing = await anna.Post($"/api/imports/{run.Id}/apply", new { keep = new[] { 0 } });
+        var notProbable = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest, keep = new[] { 1 } });
+        var kept = await ApplyAsync(anna, run, 0);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "required"), (missing.Status, missing.Body.GetProperty("fields").GetProperty("digest").GetString()));
+        Assert.Equal((HttpStatusCode.BadRequest, "import.keep_invalid"), (notProbable.Status, notProbable.Body.GetProperty("fields").GetProperty("keep").GetString()));
+        Assert.Equal((1, 1, 0), (kept.GetProperty("new").GetInt32(), kept.GetProperty("kept").GetInt32(), kept.GetProperty("probablySame").GetInt32()));
+        Assert.Equal(3, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, anna.Id, account));
+        var listed = (await anna.OkAsync(anna.Get("/api/imports?limit=200"))).GetProperty("items").EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == run.Id);
+        Assert.Equal("applied", listed.GetProperty("state").GetString());
+        Assert.False(listed.TryGetProperty("plan", out _));
+    }
+}

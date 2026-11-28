@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.Json.Serialization;
 using Base.Core;
 
 // The money types live in the root namespace: a namespace Finance.Money would hide the type Money everywhere inside Finance.
@@ -9,6 +10,7 @@ namespace Finance;
 /// currency has: a refused amount shows the person a wrong row, a rounded one would hide it. Amount and currency never change once made, so an
 /// original amount cannot be overwritten by a conversion (SCOPE, money rules).
 /// </summary>
+[JsonConverter(typeof(MoneyJson.Converter))]
 public sealed record Money
 {
     public decimal Amount { get; }

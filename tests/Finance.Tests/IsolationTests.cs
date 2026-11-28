@@ -25,6 +25,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
         "GET /api/bookings?accountId&limit&cursor", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
     ];
 
     [Fact]
@@ -57,17 +58,22 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var annaBooking = await anna.BookingAsync(annaAccount, "2026-11-01", -12.34m);
         var annaOlder = await anna.BookingAsync(annaAccount, "2026-10-01", -2m);      // a second one, so her list has a cursor to steal
         await anna.OkAsync(anna.Post($"/api/accounts/{annaAccount}/balances", new { amount = 500m, currency = "EUR", asOf = "2026-11-01" }));
+        // two runs of hers: one applied (it can be rolled back), one only planned (it can be applied)
+        var annaApplied = await PlanAsync(anna, annaAccount, Rows.Row("2026-10-20", -7m));
+        await anna.OkAsync(anna.Post($"/api/imports/{annaApplied.Id}/apply", new { digest = annaApplied.Digest }));
+        var annaPlanned = await PlanAsync(anna, annaAccount, Rows.Row("2026-10-21", -8m));
         var benAccount = await ben.AccountAsync("Bens Konto");
         var benBooking = await ben.BookingAsync(benAccount, "2026-11-01", -1m);
+        var benRun = await PlanAsync(ben, benAccount, Rows.Row("2026-10-21", -8m));
         // what he makes himself is his: a new group is not one of hers
         var benGroup = (await ben.OkAsync(ben.Post("/api/groups", new { name = "Bens Gruppe" }))).GetProperty("id").GetGuid();
         Assert.Equal(ben.Id, await app.Db.ScalarAsync<Guid>("select user_id from account_groups where id = $1", CancellationToken.None, benGroup));
         var before = (await SnapshotAsync(anna.Id), await SnapshotAsync(ben.Id));
 
         // reading: nothing of Anna's on any page of his lists, also when he continues from one of her cursors; her account as a filter is not found
-        Guid[] hers = [annaGroup, annaDefault, annaAccount, annaEmpty, annaBooking, annaOlder];
+        Guid[] hers = [annaGroup, annaDefault, annaAccount, annaEmpty, annaBooking, annaOlder, annaApplied.Id, annaPlanned.Id];
         var listed = new List<Guid>();
-        foreach (var list in new[] { "/api/groups", "/api/accounts", "/api/bookings" })
+        foreach (var list in new[] { "/api/groups", "/api/accounts", "/api/bookings", "/api/imports" })
         {
             listed.AddRange(await WalkAsync(ben, list, null));
             var annasCursor = (await anna.OkAsync(anna.Get($"{list}?limit=1"))).GetProperty("next").GetString();
@@ -76,6 +82,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains(benGroup, listed);
         Assert.Contains(benAccount, listed);
         Assert.Contains(benBooking, listed);
+        Assert.Contains(benRun.Id, listed);
         Assert.Empty(listed.Intersect(hers));
         await NotFound(ben.Get($"/api/bookings?accountId={annaAccount}"));
         await NotFound(ben.Get($"/api/bookings?accountId={annaAccount}&limit=1&cursor=" + Uri.EscapeDataString(
@@ -94,6 +101,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Post("/api/bookings", new { accountId = annaAccount, day = "2026-11-02", amount = -1m, currency = "EUR" }));
         await NotFound(ben.Put($"/api/bookings/{annaBooking}", new { note = "taken", isIgnored = true }));
         await NotFound(ben.Delete($"/api/bookings/{annaBooking}"));
+        await NotFound(ben.Post($"/api/imports/{annaPlanned.Id}/apply", new { digest = annaPlanned.Digest }));
+        await NotFound(ben.Post($"/api/imports/{annaApplied.Id}/rollback"));
 
         // her rows named from his own: the composite keys refuse them
         await NotFound(ben.Post("/api/accounts", new { name = "x", kind = "current", currency = "EUR", groupId = annaGroup }));
@@ -102,6 +111,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Put($"/api/accounts/{benAccount}", new { name = "x", kind = "current", countsAsId = annaAccount }));
         await NotFound(ben.Post("/api/bookings", new { accountId = benAccount, day = "2026-11-02", amount = 1m, currency = "EUR", refundOfId = annaBooking }));
         await NotFound(ben.Put($"/api/bookings/{benBooking}", new { refundOfId = annaBooking }));
+        var import = await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(ben.Id, annaAccount, "csv", "konto.csv", new byte[32], [Rows.Row("2026-10-22", -1m)]);
+        Assert.Equal(Base.Core.ErrorKind.NotFound, import.Error?.Kind);              // a dry run onto her account: refused by the composite key
 
         // nothing changed on either side: her rows are untouched, and none of his calls left a row or a pointer behind
         Assert.Equal(before, (await SnapshotAsync(anna.Id), await SnapshotAsync(ben.Id)));
@@ -129,6 +140,10 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, e.SqlState);
     }
 
+    /// <summary>A dry run of a file through the store: the upload that makes one from a file comes with slice 1d.</summary>
+    private async Task<Finance.Imports.PlannedRun> PlanAsync(Person person, Guid account, params Finance.Imports.Candidate[] rows) =>
+        (await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(person.Id, account, "csv", "konto.csv", new byte[32], rows)).Value;
+
     /// <summary>Every id on every page of a list, one row per page, starting after <paramref name="cursor"/>.</summary>
     private static async Task<List<Guid>> WalkAsync(Person person, string list, string? cursor)
     {
@@ -154,8 +169,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task<string> SnapshotAsync(Guid userId)
     {
         var rows = new List<string>();
-        foreach (var table in new[] { "account_groups", "accounts", "balances", "bookings" })
-            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by id", r => r.GetString(0), CancellationToken.None, userId));
+        foreach (var table in new[] { "account_groups", "accounts", "balances", "bookings", "booking_lines", "import_runs", "import_effects" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
         return string.Join("\n", rows);
     }
 }

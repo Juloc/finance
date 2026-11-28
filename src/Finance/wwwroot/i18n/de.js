@@ -16,4 +16,17 @@ export default {
   'err.booking.not_manual': 'Nur eine Buchung von Hand kann gelöscht werden. Diese kannst du ignorieren.',
   'err.booking.zero': 'Eine Buchung über 0 bewegt kein Geld.',
   'err.booking.future': 'Eine Buchung von Hand kann nicht in der Zukunft liegen.',
+  'err.import.changed': 'Das Konto hat sich seit der Vorschau geändert. Sieh dir die neue Vorschau an.',
+  'err.import.not_open': 'Dieser Import kann nicht mehr übernommen werden.',
+  'err.import.expired': 'Die Vorschau ist älter als 24 Stunden. Lies die Datei noch einmal ein.',
+  'err.import.not_applied': 'Nur ein übernommener Import kann zurückgenommen werden.',
+  'err.import.keep_invalid': 'Auswählen lassen sich nur Zeilen, die wahrscheinlich schon da sind.',
+  // why a row of a dry run is refused or only probably already there (import.reason.<code>)
+  'import.reason.no_id': 'Die Zeile hat keine Buchungs-ID.',
+  'import.reason.duplicate_id': 'Diese Buchungs-ID steht zweimal in der Datei.',
+  'import.reason.split_mismatch': 'Die Teilbuchungen ergeben nicht den Betrag.',
+  'import.reason.ambiguous': 'Mehrere Buchungen passen. Welche gemeint ist, entscheidest du.',
+  'import.reason.edge_day': 'Am ersten oder letzten Tag der Datei gibt es schon eine solche Buchung.',
+  'import.reason.balance_mismatch': 'Der Kontostand der Datei geht mit den Buchungen nicht auf.',
+  'import.reason.balance_single': 'Ein einzelner Kontostand lässt sich nicht nachrechnen.',
 };

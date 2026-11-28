@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Base.Core;
 using Base.Data;
 using Finance.Audit;
@@ -73,7 +72,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
                  insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, refund_of_id, first_seen_at, updated_at)
                  select $1, $2, a.id, $4, 'booked', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13 from accounts a where a.user_id = $2 and a.id = $3 and a.source = 'manual'
                  returning {Columns}
-                 """, Read, ct, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Normalise(counterparty), purpose, note, refundOfId, now);
+                 """, Read, ct, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Counterparty.Normalise(counterparty), purpose, note, refundOfId, now);
             if (booking is not null) return booking;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
@@ -112,16 +111,4 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
             await audit.AddAsync(conn, tx, userId, "booking.deleted", id, new Dictionary<string, string> { ["account"] = accountId.ToString() }, ct);
             return Result.Success;
         }, ct);
-
-    /// <summary>Upper case, every run of characters that are not letters or digits as one space (inv. data 2.6): what rules and matching compare.</summary>
-    private static string Normalise(string counterparty)
-    {
-        var s = new StringBuilder(counterparty.Length);
-        foreach (var c in counterparty.ToUpperInvariant())
-        {
-            if (char.IsLetterOrDigit(c)) s.Append(c);
-            else if (s.Length > 0 && s[^1] != ' ') s.Append(' ');
-        }
-        return s.ToString().TrimEnd();
-    }
 }

@@ -6,6 +6,7 @@ using Finance.Accounts;
 using Finance.Audit;
 using Finance.Balances;
 using Finance.Bookings;
+using Finance.Imports;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -32,6 +33,7 @@ builder.Services.AddSingleton<AccountGroupStore>();
 builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<BalanceStore>();
 builder.Services.AddSingleton<BookingStore>();
+builder.Services.AddSingleton<ImportStore>();
 
 var app = builder.Build();
 await app.StartBaseAsync();
@@ -39,6 +41,7 @@ app.UseBase();
 app.MapBase();
 app.MapAccounts();
 app.MapBookings();
+app.MapImports();
 app.Run();
 return 0;
 
