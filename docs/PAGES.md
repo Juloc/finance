@@ -142,7 +142,9 @@ The three drafts:
 | A merchant's picture or logo as a round image with fallbacks (symbol, initial) | yes, as an avatar part |
 | A merchant's picture or logo itself | no: it is the person's data |
 
-**Round symbols** (owner, 2026-11-28): every symbol and logo in front of a row is a circle, also logos and own pictures.
+**The base's answer** (2026-11-28, its decision 88, CODE-07 in 0.4.4): parts of the interface are made in the base; server parts still wait for two apps. The four parts above come with **base 0.4.5**, and Finanzen does not build them itself; the drafts' stand-ins do until then.
+
+**Round symbols** (owner, 2026-11-28): every symbol and logo in front of a row in Finanzen is a circle, also logos and own pictures. The owner to the base: the shape may differ per app and part, but never mixed in one place, so no round mark beside a square one in the same list.
 
 **Wishes for the base**, now and not later:
 - a colour without chroma must give surfaces without a tint;
