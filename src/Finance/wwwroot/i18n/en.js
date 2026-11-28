@@ -265,6 +265,18 @@ export default {
   'err.bank.sync_running': 'This bank is being read right now. Wait a moment.',
   'err.bank.resting': 'The bank asked to be left alone for a while. You can update again later.',
   'err.bank.not_linked': 'No bank fills this account.',
+  // FinTS (ARCHITECTURE 6.9)
+  'err.bank.fints_off': 'FinTS is not set up on this installation: the product id is missing. An administrator enters it in the settings.',
+  'err.bank.fints_exists': 'A FinTS bank is connected already. Remove it before you connect another login.',
+  'err.bank.fints_pin_wrong': 'The bank refused the login. Check the login and the PIN: three wrong PINs lock the access. Set a new PIN and it is read again.',
+  'err.bank.fints_access_locked': 'The bank has locked the access. Unlock it at the bank, then set the PIN again.',
+  'err.bank.fints_bank_error': 'The bank answered the request with an error.',
+  'err.bank.fints_sync_failed': 'Reading the bank failed.',
+  'err.bank.fints_secret_missing': 'The login of this connection cannot be read. Remove the bank and connect it again.',
+  'err.bank.tan_needed': 'The bank wants a TAN. Enter it, or approve in the bank\'s app.',
+  'err.bank.tan_pending': 'A TAN is waiting for your answer.',
+  'err.bank.no_tan_pending': 'No TAN is waiting for an answer.',
+  'err.bank.tan_refused': 'The bank did not accept the TAN or the approval. A wrong TAN may be tried again; after a refusal or a timeout, update for a new request.',
   // why a read of the bank was only partial (bank.flag.<code>)
   'bank.flag.history_page_limit': 'The bank delivered more pages than are read at once. The rest follows at the next read.',
   'bank.flag.balance_unreadable': 'A balance of the bank could not be read.',

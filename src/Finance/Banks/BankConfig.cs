@@ -25,6 +25,12 @@ public sealed class BankConfig(SettingsStore settings)
     /// <summary>The days re-read behind the newest booked day (<c>bank.overlap_days</c>).</summary>
     public async Task<int> OverlapDaysAsync(CancellationToken ct) => await NumberAsync(BankSettings.OverlapDays, 7, ct);
 
+    /// <summary>The registered product id FinTS identifies the installation with (<c>bank.fints_product_id</c>); empty means FinTS is off.</summary>
+    public async Task<string> FintsProductIdAsync(CancellationToken ct) => (await TextAsync(BankSettings.FintsProductId, ct)).Trim();
+
+    /// <summary>The days a FinTS read asks for, re-read on every sync (<c>bank.fints_history_days</c>).</summary>
+    public async Task<int> FintsHistoryDaysAsync(CancellationToken ct) => await NumberAsync(BankSettings.FintsHistoryDays, 90, ct);
+
     private async Task<int> NumberAsync(string key, int fallback, CancellationToken ct) =>
         (await settings.GetInstanceAsync(ct)).TryGetValue(key, out var json) && JsonSerializer.Deserialize<int?>(json) is { } n ? n : fallback;
 

@@ -8,6 +8,10 @@
     <EmbeddedResource Include="Migrations\*.sql" LogicalName="migrations/app/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the tests of the FinTS stack take its messages apart (FinTsMessages, FinTsResponseParser are internal) -->
+    <InternalsVisibleTo Include="Finance.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\base\src\Base.Web\Base.Web.csproj" />
   </ItemGroup>
 </Project>

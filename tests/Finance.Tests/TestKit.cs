@@ -34,6 +34,8 @@ public sealed class FinanceApp : IAsyncLifetime
     public IServiceProvider Services => _factory!.Services;
     /// <summary>The provider's side of every call the app makes to Enable Banking: nothing real is ever called.</summary>
     public FakeBank Bank { get; } = new();
+    /// <summary>The bank's side of FinTS: the app's HTTP transport to the one FinTS bank is this, so nothing real is ever called.</summary>
+    public FakeFinTsBank FinTs { get; } = new();
     /// <summary>Every line the app logged during the test.</summary>
     public LogCapture Logs { get; } = new();
 
@@ -46,7 +48,7 @@ public sealed class FinanceApp : IAsyncLifetime
         // small, short-lived pools: many test classes side by side must not use up the connections of the test database
         var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         Db = NpgsqlDataSource.Create(connection);
-        _factory = new Factory(connection, Bank, Logs);
+        _factory = new Factory(connection, Bank, FinTs, Logs);
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }
@@ -86,7 +88,7 @@ public sealed class FinanceApp : IAsyncLifetime
 
     private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
 
-    private sealed class Factory(string connection, FakeBank bank, LogCapture logs) : WebApplicationFactory<Program>
+    private sealed class Factory(string connection, FakeBank bank, FakeFinTsBank fints, LogCapture logs) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -101,6 +103,7 @@ public sealed class FinanceApp : IAsyncLifetime
                 // the provider is the fake, and the pace of a second between calls is the client's own test (EbClientTests)
                 services.AddHttpClient<Finance.Banks.EnableBanking.EbClient>().ConfigurePrimaryHttpMessageHandler(() => bank);
                 services.AddSingleton(new Finance.Banks.EnableBanking.EbPace(TimeProvider.System, TimeSpan.Zero));
+                services.AddSingleton<Finance.Banks.FinTs.IFinTsTransport>(fints);
             });
         }
     }

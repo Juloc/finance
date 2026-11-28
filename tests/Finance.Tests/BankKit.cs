@@ -106,7 +106,7 @@ internal static class BankKit
     {
         var s = app.Services;
         store = new BankSyncStore(app.Db, s.GetRequiredService<SecretBox>(), new AppAuditStore(time), time);
-        return new(s.GetRequiredService<BankStore>(), store, s.GetRequiredService<EbClient>(), s.GetRequiredService<IbanToken>(), s.GetRequiredService<BankConfig>(), time,
+        return new(s.GetRequiredService<BankStore>(), store, s.GetRequiredService<EbClient>(), s.GetRequiredService<IbanToken>(), s.GetRequiredService<BankConfig>(), s.GetRequiredService<Finance.Banks.FinTs.FinTsSyncService>(), time,
             s.GetRequiredService<ILogger<BankSyncService>>());
     }
 

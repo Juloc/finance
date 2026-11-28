@@ -3,6 +3,7 @@ using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
 using Finance.Banks.EnableBanking;
+using Finance.Banks.FinTs;
 
 namespace Finance.Banks;
 
@@ -15,6 +16,7 @@ internal static class BankEndpoints
     public static void MapBank(this IEndpointRouteBuilder app)
     {
         var bank = app.MapGroup("/api/bank");
+        bank.MapFinTs();
 
         bank.MapGet("/profile", async (HttpContext ctx, BankService banks) => await banks.GetProfileAsync(ctx.Person().UserId, ctx.RequestAborted));
         bank.MapPut("/profile", async (ProfileRequest body, HttpContext ctx, BankService banks) =>

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Base.Core;
 using Finance.Banks.EnableBanking;
+using Finance.Banks.FinTs;
 using Finance.Imports;
 
 namespace Finance.Banks;
@@ -16,7 +17,7 @@ public sealed record SyncSummary(string Result, string? ErrorCode, JsonElement C
 /// read), pending that a booking replaced paired, the balances written last. <b>An incomplete read resolves nothing</b>: a truncated history may simply
 /// not have reached the row. A page that was applied stays applied whatever happens later in the same read.
 /// </summary>
-public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClient client, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<BankSyncService> log)
+public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, TimeProvider time, ILogger<BankSyncService> log)
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
@@ -28,12 +29,14 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
 
     public async Task<Result<SyncSummary>> SyncAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct)
     {
+        // the one entry for every provider: a FinTS connection is read by its own service, with the same lock, store and runs
+        if (await store.ProviderOfAsync(userId, connectionId, ct) == "fints") return await fints.SyncAsync(userId, connectionId, trigger, onlyBankAccount, ct);
         var manual = trigger == "manual";
-        if (await store.LoadTargetAsync(userId, connectionId, ct) is not { State: "active" or "failing" or "consent_ended" }) return Error.NotFound();
+        if (await store.LoadTargetAsync(userId, connectionId, "enable_banking", ct) is not { State: "active" or "failing" or "consent_ended" }) return Error.NotFound();
         await using var lease = await store.TryLockAsync(connectionId, ct);
         if (lease is null) return Error.Conflict("bank.sync_running", "This bank is being read right now.");
         // looked at again inside the lock: another run may just have ended it
-        var target = await store.LoadTargetAsync(userId, connectionId, ct);
+        var target = await store.LoadTargetAsync(userId, connectionId, "enable_banking", ct);
         var now = time.GetUtcNow();
         if (target is null || target.State is not ("active" or "failing" or "consent_ended")) return Error.NotFound();
         if (target.State != "consent_ended" && target.ValidUntil <= now) await store.EndExpiredConsentsAsync(now, ct);
@@ -133,7 +136,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         counts.Add("superseded", superseded);
         counts.Add("ended", endedBy);
         // the figures come after the rows of the same read, so a figure is never ahead of its bookings; a read that failed writes none
-        if (failure is null && balances is not null) counts.Add("balances", await store.AddBalancesAsync(userId, account.AccountId, balances.Balances, today, ct));
+        if (failure is null && balances is not null) counts.Add("balances", await store.AddBalancesAsync(userId, account.AccountId, "enable_banking", balances.Balances, today, ct));
         await store.FinishAccountAsync(userId, account.Id, complete, newest, failure?.Code, ct);
         return new(complete, null, failure);
     }

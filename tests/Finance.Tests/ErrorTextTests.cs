@@ -46,7 +46,7 @@ public class ErrorTextTests
     [Fact]
     public void Every_code_of_the_bank_client_and_flow_has_a_text_in_both_languages()
     {
-        string[] codes = [.. Finance.Banks.EnableBanking.EbFailure.Codes, "bank.session_unreadable", "bank.empty_list", "bank.profile_inactive", "bank.resting", .. Finance.Banks.SyncCounts.AllFlags.Select(f => "flag." + f)];
+        string[] codes = [.. Finance.Banks.EnableBanking.EbFailure.Codes, "bank.session_unreadable", "bank.empty_list", "bank.profile_inactive", "bank.resting", .. Finance.Banks.FinTs.FinTsFailure.Codes, .. Finance.Banks.SyncCounts.AllFlags.Select(f => "flag." + f)];
         foreach (var language in new[] { "de", "en" })
         {
             var keys = Keys(language);

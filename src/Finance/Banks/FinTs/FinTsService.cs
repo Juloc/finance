@@ -1,0 +1,206 @@
+using Base.Accounts;
+using Base.Core;
+using Base.Web;
+
+namespace Finance.Banks.FinTs;
+
+public sealed record FinTsConnectRequest(string? Login, string? Pin, string? TanMedium);
+public sealed record TanRequest(string? Tan);
+public sealed record PinRequest(string? Pin, string? Current);
+
+/// <summary>What the person is asked to do at the bank: the bank's text, the medium it announced, whether the answer is an approval in the bank's app (to be polled), and how long to wait before the first poll.</summary>
+public sealed record ChallengeView(string Text, string? Medium, bool Decoupled, int? PollSeconds);
+
+/// <summary>The answer of every FinTS flow: the connection, its state, and the challenge when a TAN is parked. The connection is missing while it is only being made.</summary>
+public sealed record FinTsAnswer(Guid Id, string State, ChallengeView? Challenge, BankConnection? Connection);
+
+/// <summary>
+/// The flows of a FinTS connection that a person is present for (ARCHITECTURE 6.9): connecting with a login and a PIN, answering a TAN, and a new PIN.
+/// The login and the PIN go from the request into the sealed secret and into the client of the bank and nowhere else: not into an answer, a log, the
+/// audit or a message. Every call that talks to the bank takes the connection's lock, so two dialogs with the same login never run at once (the bank
+/// breaks the second), and so a read in the background is never overwritten by a flow that began before it.
+/// </summary>
+public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStore syncStore, Func<FinTsClient> clients, BankConfig config, PasswordStepUp stepUp, IbanToken tokens,
+    RateLimit limit, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
+{
+    private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
+    private static readonly Error Running = Error.Conflict("bank.sync_running", "This bank is being read right now.");
+    private static readonly Error NoTan = Error.Conflict(FinTsFailure.NoTanPending, "No TAN is waiting for an answer.");
+
+    // ---- connecting
+
+    /// <summary>
+    /// <c>HKIDN + HKVVB + HKSYN</c> with the login gets the bank's data and the accounts and fetches no bookings; a dialog with a TAN step follows, as
+    /// the person is here to approve it, so the first read of the runner does not need one. A bank that wants the TAN leaves the connection
+    /// <c>connecting</c> with the challenge parked; otherwise it is <c>active</c> with nothing due before the person has chosen (6.1).
+    /// </summary>
+    public async Task<Result<FinTsAnswer>> ConnectAsync(Guid userId, FinTsConnectRequest r, CancellationToken ct)
+    {
+        var v = new Validator();
+        var login = v.Text("login", r.Login, 100);
+        var pin = Pin(v, "pin", r.Pin);
+        var medium = v.OptionalText("tanMedium", r.TanMedium, 100);
+        if (v.Error is { } invalid) return invalid;
+        if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
+        if (await fints.ExistsAsync(userId, ct)) return Error.Conflict(FinTsFailure.Exists, "A FinTS bank is connected already.");
+        // three wrong PINs lock the access at the bank, so a person cannot press this faster than a few times a minute
+        if (!limit.Allow("bank.fints_connect", userId.ToString(), 5, out var wait)) return Error.TooMany(wait);
+
+        var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(login, pin, productId));
+        FinTsOpenResult opened;
+        try
+        {
+            var parameters = await client.SynchronizeAsync(bank, credentials, ct);
+            if (medium.Length > 0) parameters = parameters with { TanMedium = medium };
+            opened = await client.OpenAsync(bank, credentials, parameters, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { return FinTsFailure.Of(e, log, "connect", login, pin).ToError(); }
+
+        var listed = opened.Session.Parameters.Accounts;
+        var accounts = listed.Where(FinTsRows.CanBeKeyed).Select(ToStored).ToArray();
+        if (accounts.Length < listed.Count) log.LogWarning("FinTS: {Count} account(s) the bank listed have no IBAN and no number and cannot be told apart: left out", listed.Count - accounts.Length);
+        var secret = new FinTsSecret(login, pin, opened.Session.Parameters, opened.IsOpen ? null : new FinTsParked(opened.Session, opened.Challenge!));
+        var added = await fints.AddConnectionAsync(userId, secret, opened.IsOpen, accounts, ct);
+        if (!added.Ok) { await client.EndAsync(bank, credentials, opened.Session, ct); return added.Error!; }
+        if (opened.IsOpen) await client.EndAsync(bank, credentials, opened.Session, ct);
+        log.LogInformation("Bank: a FinTS connection was made with {Accounts} account(s)", accounts.Length);
+        return await AnswerAsync(userId, added.Value, ct);
+    }
+
+    /// <summary>The IBAN, or a depot's number, becomes its token and its last four characters here, in memory, and is not stored in the clear anywhere (1.3).</summary>
+    private NewBankAccount ToStored(FinTsAccount a)
+    {
+        var reference = !string.IsNullOrWhiteSpace(a.Iban) ? IbanToken.Normalise(a.Iban) : null;
+        var shown = reference ?? IbanToken.Normalise(a.AccountNumber ?? "");
+        var name = a.ProductName?.Trim() is { Length: > 0 } product ? product : a.IsDepot ? "Depot" : "Konto";
+        var currency = a.Currency?.ToUpperInvariant() is { Length: 3 } c && c.All(char.IsAsciiLetterUpper) ? c : null;
+        return new("", FinTsRows.Identity(tokens, a), name.Length <= 100 ? name : name[..100], currency, a.IsDepot ? "DEPOT" : "CACC",
+            reference is null ? null : Convert.FromHexString(tokens.Of(reference)), shown.Length >= 4 ? shown[^4..] : null);
+    }
+
+    // ---- the TAN
+
+    /// <summary>The challenge a connection waits on, so a TAN can be answered later and from another device than the one that started it. Not found when none is parked.</summary>
+    public async Task<Result<ChallengeView>> ChallengeAsync(Guid userId, Guid id, CancellationToken ct) =>
+        await fints.FindAsync(userId, id, ct) is { State: "connecting" or "tan_needed", Secret.Parked: { } parked } found ? View(found.Secret!.Parameters, parked.Challenge) : Error.NotFound();
+
+    /// <summary>The person's TAN, handed to the bank's open dialog. Accepted: the dialog ends and the connection is read next (<c>tan_needed</c>), or waits for the person's choice (<c>connecting</c>).</summary>
+    public async Task<Result<FinTsAnswer>> SubmitTanAsync(Guid userId, Guid id, TanRequest r, CancellationToken ct)
+    {
+        var v = new Validator();
+        var tan = v.Text("tan", r.Tan, 40);
+        if (v.Error is { } invalid) return invalid;
+        return await ContinueAsync(userId, id, tan, poll: false, ct);
+    }
+
+    /// <summary>One round trip asking the bank whether the person approved in its app; the person's page asks again after the wait the bank announced.</summary>
+    public Task<Result<FinTsAnswer>> PollAsync(Guid userId, Guid id, CancellationToken ct) => ContinueAsync(userId, id, null, poll: true, ct);
+
+    private async Task<Result<FinTsAnswer>> ContinueAsync(Guid userId, Guid id, string? tan, bool poll, CancellationToken ct)
+    {
+        if (await fints.FindAsync(userId, id, ct) is not { } first) return Error.NotFound();
+        if (first.Secret?.Parked is null || first.State is not ("connecting" or "tan_needed")) return NoTan;
+        await using var lease = await syncStore.TryLockAsync(id, ct);
+        if (lease is null) return Running;
+        // looked at again inside the lock
+        if (await fints.FindAsync(userId, id, ct) is not { Secret: { Parked: { } parked } secret } stored || stored.State is not ("connecting" or "tan_needed")) return NoTan;
+        if (poll && !parked.Challenge.IsDecoupled) return NoTan;
+        if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
+
+        var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(secret.Login, secret.Pin, productId));
+        FinTsOpenResult result;
+        try
+        {
+            result = poll ? await client.PollDialogTanAsync(bank, credentials, parked.Session, parked.Challenge, ct)
+                : await client.SubmitDialogTanAsync(bank, credentials, parked.Session, parked.Challenge, tan!, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            var failure = FinTsFailure.Of(e, log, poll ? "poll" : "submit-tan", secret.Login, secret.Pin);
+            // a wrong PIN or a locked access leaves nothing to try; an approval that was refused or timed out ends the dialog and drops the challenge
+            // (a connection that was only being made goes with it, one that exists stays in tan_needed and the next refresh makes a new challenge)
+            if (failure.NeedsPerson || poll)
+            {
+                if (stored.State == "connecting") await fints.DeleteConnectingAsync(userId, id, ct);
+                else if (failure.NeedsPerson) await fints.SetFailingAsync(userId, id, failure.Code, ct);
+                else await fints.SaveSecretAsync(userId, id, secret with { Parked = null }, ct);
+            }
+            // a wrong TAN leaves the dialog and its challenge as they were: the person may try again
+            return failure.Kind is "bank_error" ? Error.Conflict(FinTsFailure.TanRefused, "The bank did not accept the TAN.") : failure.ToError();
+        }
+
+        if (!result.IsOpen)
+        {
+            // still waiting (a decoupled approval not given yet), or the bank asks again: the challenge is the bank's latest
+            await fints.SaveSecretAsync(userId, id, secret with { Parameters = result.Session.Parameters, Parked = new(result.Session, result.Challenge!) }, ct);
+            return await AnswerAsync(userId, id, ct);
+        }
+        await client.EndAsync(bank, credentials, result.Session, ct);
+        // a connection that was only being made waits for the person's choice; one that a read had stopped is read at once (the runner, woken)
+        await fints.ActivateAsync(userId, id, secret with { Parameters = result.Session.Parameters, Parked = null }, stored.State == "connecting" ? null : time.GetUtcNow(), ct);
+        if (stored.State != "connecting") wake.Wake();
+        return await AnswerAsync(userId, id, ct);
+    }
+
+    /// <summary>Gives the challenge up. A connection that was only being made goes; one that exists stays in <c>tan_needed</c> without a challenge.</summary>
+    public async Task<Result<FinTsAnswer>> CancelAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        if (await fints.FindAsync(userId, id, ct) is not { State: "connecting" or "tan_needed", Secret.Parked: not null } stored) return Error.NotFound();
+        await using var lease = await syncStore.TryLockAsync(id, ct);
+        if (lease is null) return Running;
+        if (await fints.FindAsync(userId, id, ct) is not { State: "connecting" or "tan_needed", Secret: { Parked: { } parked } secret } current) return Error.NotFound();
+        // the bank's dialog is closed, best effort: it ends by itself after a while otherwise
+        await clients().EndAsync(FinTsBanks.Default, new(secret.Login, secret.Pin, await config.FintsProductIdAsync(ct)), parked.Session, ct);
+        if (current.State == "connecting") { await fints.DeleteConnectingAsync(userId, id, ct); return new FinTsAnswer(id, "removed", null, null); }
+        await fints.SaveSecretAsync(userId, id, secret with { Parked = null }, ct);
+        return await AnswerAsync(userId, id, ct);
+    }
+
+    // ---- the PIN
+
+    /// <summary>
+    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the current password (AUTH-10, ARCHITECTURE 1.3): a session alone is
+    /// not enough to change what lets the app into a bank. It asks the bank nothing: the connection is due at once, and a wrong PIN shows there.
+    /// </summary>
+    public async Task<Result<FinTsAnswer>> ChangePinAsync(SessionIdentity who, string ip, Guid id, PinRequest r, CancellationToken ct)
+    {
+        var v = new Validator();
+        var pin = Pin(v, "pin", r.Pin);
+        if (v.Error is { } invalid) return invalid;
+        if (await stepUp.CheckAsync(who, r.Current, ip, ct) is { Ok: false } refused) return refused.Error!;
+        if (await fints.FindAsync(who.UserId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
+        await using var lease = await syncStore.TryLockAsync(id, ct);
+        if (lease is null) return Running;
+        if (await fints.FindAsync(who.UserId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");
+        // a parked TAN belongs to a dialog the old PIN opened
+        await fints.ActivateAsync(who.UserId, id, secret with { Pin = pin, Parked = null }, time.GetUtcNow(), ct);
+        await fints.AuditPinChangedAsync(who.UserId, id, ct);
+        wake.Wake();
+        return await AnswerAsync(who.UserId, id, ct);
+    }
+
+    // ---- answers
+
+    private async Task<FinTsAnswer> AnswerAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var stored = (await fints.FindAsync(userId, id, ct))!;
+        var challenge = stored.Secret?.Parked is { } parked ? View(stored.Secret.Parameters, parked.Challenge) : null;
+        return new(id, stored.State, challenge, stored.State == "connecting" ? null : await banks.FindAsync(userId, id, ct));
+    }
+
+    private static ChallengeView View(FinTsBankParameters p, FinTsTanChallenge c)
+    {
+        var method = p.TanMethods.FirstOrDefault(m => m.SecurityFunction == p.SecurityFunction);
+        var text = c.Challenge.Length <= 2000 ? c.Challenge : c.Challenge[..2000];
+        return new(text, p.TanMedium, c.IsDecoupled, method is { WaitBeforeFirstPollSeconds: > 0 } ? method.WaitBeforeFirstPollSeconds : null);
+    }
+
+    /// <summary>A PIN as typed: not trimmed (a bank's PIN may hold anything), not empty, not too long, no control characters.</summary>
+    private static string Pin(Validator v, string field, string? pin)
+    {
+        if (string.IsNullOrEmpty(pin)) v.Fail(field, Validator.Required);
+        else if (pin.Length > 100) v.Fail(field, Validator.TooLong);
+        else if (pin.Any(char.IsControl)) v.Fail(field, Validator.NotValid);
+        return pin ?? "";
+    }
+}

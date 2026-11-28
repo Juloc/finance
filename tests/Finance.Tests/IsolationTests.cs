@@ -31,6 +31,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "POST /api/bank/connect", "POST /api/bank/connect/finish", "GET /api/bank/connections?limit&cursor", "GET /api/bank/connections/{id:guid}",
         "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}", "GET /bank/callback",
         "POST /api/bank/connections/{id:guid}/sync", "GET /api/bank/connections/{id:guid}/runs?limit", "POST /api/accounts/{id:guid}/refresh",
+        "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
+        "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];
 
     [Fact]
@@ -219,6 +221,52 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((asked, runs), (app.Bank.Calls.Length, await app.Db.ScalarAsync<long>("select count(*) from bank_sync_runs where user_id = $1", CancellationToken.None, anna.Person.Id)));
         Assert.Equal(before, await BankSnapshotAsync(anna.Person.Id));
         Assert.Equal(1, (await anna.Person.OkAsync(anna.Person.Get($"/api/bank/connections/{anna.ConnectionId}/runs"))).GetProperty("items").GetArrayLength());       // hers, still
+    }
+
+    /// <summary>
+    /// The FinTS routes from Ben's side (ARCHITECTURE 6.9): Anna's connection waits for a TAN with its challenge parked, and Ben, with a password of his own,
+    /// gets "not found" for the challenge, a TAN, a poll, a cancel and a new PIN, and for a read of it. Nothing is asked of the bank, and her secret and her
+    /// parked challenge are the same afterwards. His own FinTS bank is his: it is not hers to see either.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_FinTS_bank_and_cannot_answer_her_TAN()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        app.FinTs.Reset();
+        app.FinTs.TanAtTransactions = true;
+        Assert.Equal(HttpStatusCode.NoContent, (await anna.Put("/api/instance-settings/bank.fints_product_id", new { value = "TEST-PRODUCT-ID" })).Status);
+        var hash = await new Base.Accounts.PasswordHasher().HashAsync(FinanceApp.Password);
+        await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", CancellationToken.None, ben.Id, hash);
+        var connect = await anna.OkAsync(anna.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }));
+        var id = connect.GetProperty("id").GetGuid();
+        var bankAccounts = connect.GetProperty("connection").GetProperty("accounts").EnumerateArray().Select(a => new { bankAccountId = a.GetProperty("id").GetGuid(), choice = "new" }).ToArray();
+        await anna.OkAsync(anna.Put($"/api/bank/connections/{id}/accounts", new { accounts = bankAccounts }));
+        await anna.OkAsync(anna.Post($"/api/bank/connections/{id}/sync"));                    // stops at a TAN: the challenge is parked
+        var (before, asked) = (await BankSnapshotAsync(anna.Id), app.FinTs.Requests.Count);
+
+        await NotFound(ben.Get($"/api/bank/connections/{id}/challenge"));
+        await NotFound(ben.Post($"/api/bank/connections/{id}/tan", new { tan = FakeFinTsBank.TanCode }));
+        await NotFound(ben.Post($"/api/bank/connections/{id}/poll"));
+        await NotFound(ben.Post($"/api/bank/connections/{id}/cancel"));
+        await NotFound(ben.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = FinanceApp.Password }));
+        await NotFound(ben.Post($"/api/bank/connections/{id}/sync"));
+        await NotFound(ben.Delete($"/api/bank/connections/{id}"));
+        // an Enable Banking connection is not a FinTS one: its id is "not found" on the FinTS routes, for its own person too
+        var other = await BankKit.LinkedAsync(app);
+        await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", CancellationToken.None, other.Person.Id, hash);
+        await NotFound(other.Person.Get($"/api/bank/connections/{other.ConnectionId}/challenge"));
+        await NotFound(other.Person.Post($"/api/bank/connections/{other.ConnectionId}/tan", new { tan = "123456" }));
+        await NotFound(other.Person.Put($"/api/bank/connections/{other.ConnectionId}/pin", new { pin = "99999", current = FinanceApp.Password }));
+
+        Assert.Equal((before, asked), (await BankSnapshotAsync(anna.Id), app.FinTs.Requests.Count));
+        Assert.Contains("TAN", (await anna.OkAsync(anna.Get($"/api/bank/connections/{id}/challenge"))).GetProperty("text").GetString());       // hers, still
+        // the one FinTS bank a person has is theirs: Ben's own connection is not Anna's, and hers does not count as his
+        app.FinTs.TanAtTransactions = false;
+        var bens = await ben.OkAsync(ben.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }));
+        Assert.NotEqual(id, bens.GetProperty("id").GetGuid());
+        await NotFound(anna.Post($"/api/bank/connections/{bens.GetProperty("id").GetGuid()}/cancel"));
+        await app.Db.ExecAsync("delete from bank_connections where user_id = $1", CancellationToken.None, ben.Id);
     }
 
     private async Task<string> BankSnapshotAsync(Guid userId)

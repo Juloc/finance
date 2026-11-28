@@ -265,6 +265,18 @@ export default {
   'err.bank.sync_running': 'Diese Bank wird gerade gelesen. Warte einen Moment.',
   'err.bank.resting': 'Die Bank möchte eine Weile in Ruhe gelassen werden. Du kannst später wieder aktualisieren.',
   'err.bank.not_linked': 'Dieses Konto wird von keiner Bank gefüllt.',
+  // FinTS (ARCHITECTURE 6.9)
+  'err.bank.fints_off': 'FinTS ist auf dieser Installation nicht eingerichtet: Die Produktkennung fehlt. Eine Administratorin trägt sie in den Einstellungen ein.',
+  'err.bank.fints_exists': 'Eine FinTS-Bank ist schon verbunden. Entferne sie, bevor du eine andere Kennung verbindest.',
+  'err.bank.fints_pin_wrong': 'Die Bank hat die Anmeldung abgelehnt. Prüfe Kennung und PIN, drei falsche PINs sperren den Zugang. Setze eine neue PIN, dann wird wieder gelesen.',
+  'err.bank.fints_access_locked': 'Die Bank hat den Zugang gesperrt. Entsperre ihn bei der Bank und setze danach die PIN neu.',
+  'err.bank.fints_bank_error': 'Die Bank hat die Anfrage mit einem Fehler beantwortet.',
+  'err.bank.fints_sync_failed': 'Das Lesen der Bank ist fehlgeschlagen.',
+  'err.bank.fints_secret_missing': 'Die Zugangsdaten dieser Verbindung lassen sich nicht lesen. Entferne die Bank und verbinde sie neu.',
+  'err.bank.tan_needed': 'Die Bank möchte eine TAN. Gib sie ein oder bestätige in der App der Bank.',
+  'err.bank.tan_pending': 'Eine TAN wartet auf deine Antwort.',
+  'err.bank.no_tan_pending': 'Es wartet keine TAN auf eine Antwort.',
+  'err.bank.tan_refused': 'Die Bank hat die TAN oder die Bestätigung nicht angenommen. Eine falsche TAN kannst du noch einmal versuchen; nach einer Ablehnung oder einem Zeitablauf aktualisiere für eine neue Aufforderung.',
   // why a read of the bank was only partial (bank.flag.<code>)
   'bank.flag.history_page_limit': 'Die Bank hat mehr Seiten geliefert, als gelesen werden. Der Rest folgt beim nächsten Lesen.',
   'bank.flag.balance_unreadable': 'Ein Kontostand der Bank war nicht lesbar.',

@@ -90,9 +90,13 @@ public static class EbData
         return new(uid, identity, name.Length <= 100 ? name : name[..100], currency, Text(item, "cash_account_type"), iban);
     }
 
-    /// <summary>The kind of account the bank's <c>cash_account_type</c> says [unconfirmed]; anything else is "other".</summary>
+    /// <summary>
+    /// The kind of account the bank's <c>cash_account_type</c> says [unconfirmed]; anything else is "other". <c>DEPOT</c> is not the provider's word: it
+    /// is what a FinTS depot is stored as, since FinTS says nothing of the kind.
+    /// </summary>
     public static string KindOf(string? cashAccountType) => cashAccountType?.ToUpperInvariant() switch
     {
+        "DEPOT" => "depot",
         "CACC" => "current", "SVGS" => "savings", "CARD" => "credit_card", "LOAN" => "loan", _ => "other",
     };
 

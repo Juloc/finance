@@ -11,7 +11,7 @@ using Npgsql;
 namespace Finance.Banks;
 
 /// <summary>A bank account the sync reads: the bank's id of it in this session and the account of the person it fills.</summary>
-public sealed record SyncAccount(Guid Id, string Uid, Guid AccountId, string AccountCurrency, DateOnly? LatestBookingDay);
+public sealed record SyncAccount(Guid Id, string Uid, string Identity, Guid AccountId, string AccountCurrency, DateOnly? LatestBookingDay);
 
 /// <summary>A connection as a sync needs it: where it stands and which of its bank accounts are read.</summary>
 public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders, bool HasRun,
@@ -60,23 +60,27 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
 
     // ---- the connection
 
-    /// <summary>The connection of the person and the bank accounts a read covers: those the person linked to an account and did not skip. Null when it is not theirs, or not Enable Banking's.</summary>
-    public async Task<SyncTarget?> LoadTargetAsync(Guid userId, Guid connectionId, CancellationToken ct)
+    /// <summary>The provider of the person's connection (<c>enable_banking</c> or <c>fints</c>), which says who reads it. Null when it is not theirs.</summary>
+    public Task<string?> ProviderOfAsync(Guid userId, Guid connectionId, CancellationToken ct) =>
+        db.ScalarAsync<string?>("select provider from bank_connections where user_id = $1 and id = $2", ct, userId, connectionId);
+
+    /// <summary>The connection of the person and the bank accounts a read covers: those the person linked to an account and did not skip. Null when it is not theirs, or not of this <paramref name="provider"/>.</summary>
+    public async Task<SyncTarget?> LoadTargetAsync(Guid userId, Guid connectionId, string provider, CancellationToken ct)
     {
         var head = await db.QueryAsync(
             """
             select c.id, c.state, c.valid_until, c.rest_until, c.failures, c.error_code, c.required_psu_headers,
               exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
-            from bank_connections c where c.user_id = $1 and c.id = $2 and c.provider = 'enable_banking'
+            from bank_connections c where c.user_id = $1 and c.id = $2 and c.provider = $3
             """, r => (Id: r.GetGuid(0), State: r.GetString(1), ValidUntil: r.IsDBNull(2) ? (DateTimeOffset?)null : r.Time(2), RestUntil: r.IsDBNull(3) ? (DateTimeOffset?)null : r.Time(3),
-                Failures: r.GetInt32(4), Error: r.TextOrNull(5), Headers: r.GetFieldValue<string[]>(6), HasRun: r.GetBoolean(7)), ct, userId, connectionId);
+                Failures: r.GetInt32(4), Error: r.TextOrNull(5), Headers: r.GetFieldValue<string[]>(6), HasRun: r.GetBoolean(7)), ct, userId, connectionId, provider);
         if (head.Count == 0) return null;
         var accounts = await db.QueryAsync(
             """
-            select b.id, b.provider_uid, b.account_id, a.currency, b.latest_booking_day
+            select b.id, b.provider_uid, b.identity, b.account_id, a.currency, b.latest_booking_day
             from bank_accounts b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.connection_id = $2 and b.sync order by b.display_name, b.id
-            """, r => new SyncAccount(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4)), ct, userId, connectionId);
+            """, r => new SyncAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5)), ct, userId, connectionId);
         var h = head[0];
         return new(h.Id, h.State, h.ValidUntil, h.RestUntil, h.Failures, h.Error, h.Headers, h.HasRun, accounts);
     }
@@ -102,14 +106,17 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
         }
     }
 
-    /// <summary>The runner's question: which connections are due, oldest first. Not resting, with their person's switch not off and their application there.</summary>
+    /// <summary>
+    /// The runner's question: which connections are due, oldest first. Not resting, with their person's switch not off, and for Enable Banking their
+    /// application there. A FinTS connection has no application, and one in <c>tan_needed</c> or after a wrong PIN has no time: it is never due.
+    /// </summary>
     public Task<List<(Guid UserId, Guid Id, bool First)>> DueAsync(DateTimeOffset now, int limit, CancellationToken ct) =>
         db.QueryAsync(
             """
             select c.user_id, c.id, not exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
             from bank_connections c
-            where c.provider = 'enable_banking' and c.state in ('active', 'failing') and c.next_run_at <= $1 and (c.rest_until is null or c.rest_until <= $1)
-              and exists (select 1 from bank_profiles p where p.user_id = c.user_id)
+            where c.state in ('active', 'failing') and c.next_run_at <= $1 and (c.rest_until is null or c.rest_until <= $1)
+              and (c.provider = 'fints' or exists (select 1 from bank_profiles p where p.user_id = c.user_id))
               and coalesce((select s.value from user_settings s where s.user_id = c.user_id and s.key = 'bank.auto_sync'), 'true'::jsonb) = 'true'::jsonb
             order by c.next_run_at, c.id limit $2
             """, r => (r.GetGuid(0), r.GetGuid(1), r.GetBoolean(2)), ct, now, limit);
@@ -276,7 +283,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// Appends the bank's figures as it sent them (ARCHITECTURE 6.7), after the rows of the read: a figure is written only when the latest one of the
     /// same account, currency and type differs in amount or day, so a sync every six hours does not write four rows a day for an account that did not move.
     /// </summary>
-    public Task<int> AddBalancesAsync(Guid userId, Guid accountId, IReadOnlyList<BankBalance> balances, DateOnly today, CancellationToken ct) =>
+    public Task<int> AddBalancesAsync(Guid userId, Guid accountId, string source, IReadOnlyList<BankBalance> balances, DateOnly today, CancellationToken ct) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
@@ -287,8 +294,8 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                     r => (r.GetDecimal(0), r.GetFieldValue<DateOnly>(1)), userId, accountId, b.Money.Currency, b.Type);
                 var asOf = b.AsOf ?? today;
                 if (latest.Count == 1 && latest[0] == (b.Money.Amount, asOf)) continue;
-                await conn.ExecAsync(tx, "insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values ($1, $2, $3, $4, $5, $6, 'enable_banking', $7, $8)", ct,
-                    Ids.New(), userId, accountId, b.Money.Amount, b.Money.Currency, b.Type, asOf, now);
+                await conn.ExecAsync(tx, "insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values ($1, $2, $3, $4, $5, $6, $9, $7, $8)", ct,
+                    Ids.New(), userId, accountId, b.Money.Amount, b.Money.Currency, b.Type, asOf, now, source);
                 written++;
             }
             return written;

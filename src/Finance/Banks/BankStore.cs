@@ -252,11 +252,15 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         var group = (await groups.DefaultAsync(userId, ct)).Id;
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
-        var institution = (string?)await conn.Cmd(tx, "select institution from bank_connections where user_id = $1 and id = $2 and state not in ('connecting','removed') for update", userId, connectionId).ExecuteScalarAsync(ct);
-        if (institution is null) return Error.NotFound();
+        (string Institution, string Provider)? found = null;
+        await using (var find = conn.Cmd(tx, "select institution, provider from bank_connections where user_id = $1 and id = $2 and state not in ('connecting','removed') for update", userId, connectionId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+            if (await r.ReadAsync(ct)) found = (r.GetString(0), r.GetString(1));
+        if (found is null) return Error.NotFound();
+        var (institution, provider) = found.Value;
         foreach (var choice in choices)
             // a refusal leaves without a commit: nothing of the earlier choices stays
-            if (await ApplyChoiceAsync(conn, tx, userId, connectionId, institution, group, choice, ct) is { } refused) return refused;
+            if (await ApplyChoiceAsync(conn, tx, userId, connectionId, institution, provider, group, choice, ct) is { } refused) return refused;
         await conn.ExecAsync(tx,
             """
             update bank_connections set next_run_at = $3, updated_at = $3 where user_id = $1 and id = $2 and state = 'active'
@@ -266,7 +270,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         return Result.Success;
     }
 
-    private async Task<Error?> ApplyChoiceAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid connectionId, string institution, Guid group, AccountChoice choice, CancellationToken ct)
+    private async Task<Error?> ApplyChoiceAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid connectionId, string institution, string provider, Guid group, AccountChoice choice, CancellationToken ct)
     {
         (string Name, string? Currency, string? Type, byte[]? Token, string? Last4, Guid? Linked) bank;
         await using (var find = conn.Cmd(tx, "select display_name, currency, cash_account_type, iban_token, iban_last4, account_id from bank_accounts where user_id = $1 and connection_id = $2 and id = $3 for update",
@@ -288,7 +292,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
             // never EUR as a guess: a bank that states no currency leaves nothing to make the account with (the declared currency is not optional yet)
             if (bank.Currency is null) return Error.Conflict("bank.currency_unknown", "The bank states no currency for this account, so no account can be made for it.");
             target = Ids.New();
-            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), bank.Currency, bank.Token, bank.Last4, ct);
+            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), bank.Currency, bank.Token, bank.Last4, provider, ct);
         }
         else
         {
@@ -313,9 +317,12 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     public Task<Result> MarkRemovedAsync(Guid userId, Guid id, CancellationToken ct) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            if (await conn.ExecAsync(tx, "update bank_connections set state = 'removed', next_run_at = null, updated_at = $3 where user_id = $1 and id = $2 and state not in ('connecting','removed')", ct, userId, id, time.GetUtcNow()) == 0)
-                return Error.NotFound();
-            await audit.AddAsync(conn, tx, userId, "bank.removed", id, new Dictionary<string, string> { ["provider"] = "enable_banking" }, ct);
+            var provider = (string?)await conn.Cmd(tx, "update bank_connections set state = 'removed', next_run_at = null, updated_at = $3 where user_id = $1 and id = $2 and state not in ('connecting','removed') returning provider",
+                userId, id, time.GetUtcNow()).ExecuteScalarAsync(ct);
+            if (provider is null) return Error.NotFound();
+            // FinTS has no consent at the bank to close (6.9): the row goes at once, with its sealed login and PIN
+            if (provider == "fints") await conn.ExecAsync(tx, "delete from bank_connections where user_id = $1 and id = $2", ct, userId, id);
+            await audit.AddAsync(conn, tx, userId, "bank.removed", id, new Dictionary<string, string> { ["provider"] = provider }, ct);
             return Result.Success;
         }, ct);
 
@@ -338,14 +345,16 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     // ---- housekeeping and health (the runner's jobs; none of them has a person)
 
     /// <summary>
-    /// Deletes the states of connect attempts a day after they were used or ran out, and the connections that were only being made and have no state
-    /// and no session left. Like the base's purge of sessions, it works on time alone and reads no content of anybody.
+    /// Deletes the states of connect attempts a day after they were used or ran out, the connections that were only being made and have no state
+    /// and no session left, and a FinTS attempt that has waited a day for a TAN. Like the base's purge of sessions, it works on time alone and reads no content of anybody.
     /// </summary>
     public async Task PurgeCallbacksAsync(CancellationToken ct)
     {
         var before = time.GetUtcNow() - CallbackKept;
         await db.ExecAsync("delete from bank_callbacks where used_at < $1 or expires_at < $1", ct, before);
         await db.ExecAsync("delete from bank_connections c where c.state = 'connecting' and c.secret is null and not exists (select 1 from bank_callbacks b where b.connection_id = c.id)", ct);
+        // a FinTS attempt waits for a TAN, not for a callback: one nobody answered for a day goes with its sealed login and PIN
+        await db.ExecAsync("delete from bank_connections where provider = 'fints' and state = 'connecting' and updated_at < $1", ct, before);
     }
 
     /// <summary>Some connection keeps failing on its own (state <c>failing</c> with a time to try again): the installation, not the person, has a problem (6.3).</summary>

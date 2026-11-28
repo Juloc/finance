@@ -4,6 +4,7 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 | # | Phase | Question | Proposal (used until answered) |
 |---|---|---|---|
+| 3 | B5 | May the FinTS bank's real name be shown as the institution of its accounts? The docs and the code name it generically (`FinTS-Bank`) | Stays generic until he says; it is one constant (`FinTsBanks.Default.Name`) and one text in the person's own accounts, the person renames an account freely |
 | 2 | F | The forecast's seven open questions in FullWorth #223 | Built with the issue's own proposals; asked when the forecast page is designed (owner, 2026-11-28) |
 
 ## Answered (2026-11-28, by form; to be moved into ARCHITECTURE 6 and the phases' designs)

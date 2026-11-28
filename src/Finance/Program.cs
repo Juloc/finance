@@ -9,6 +9,7 @@ using Finance.Audit;
 using Finance.Balances;
 using Finance.Banks;
 using Finance.Banks.EnableBanking;
+using Finance.Banks.FinTs;
 using Finance.Bookings;
 using Finance.Imports;
 
@@ -59,6 +60,15 @@ builder.Services.AddHttpClient<EbClient>(c => { c.Timeout = TimeSpan.FromSeconds
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 // the log of the HTTP client would write every address it calls, and the address of closing a session holds the session
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+// FinTS (ARCHITECTURE 6.9): the one HTTP client of the bank (five minutes, no redirects), a client per dialog (it remembers the shape of its last message for the log), the flows and the read
+builder.Services.AddHttpClient("fints", c => { c.Timeout = TimeSpan.FromMinutes(5); c.MaxResponseContentBufferSize = 16 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<IFinTsTransport>(sp => new FinTsHttpTransport(sp.GetRequiredService<IHttpClientFactory>().CreateClient("fints")));
+builder.Services.AddTransient<FinTsClient>();
+builder.Services.AddSingleton<Func<FinTsClient>>(sp => () => sp.GetRequiredService<FinTsClient>());
+builder.Services.AddSingleton<FinTsStore>();
+builder.Services.AddSingleton<FinTsService>();
+builder.Services.AddSingleton<FinTsSyncService>();
 builder.Services.AddSingleton<BankStore>();
 builder.Services.AddSingleton<PasswordStepUp>();
 builder.Services.AddSingleton<BankService>();
