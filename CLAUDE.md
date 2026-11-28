@@ -1,6 +1,6 @@
 # Finanzen: working rules
 
-Built on the shared base of the app family. base version: **0.4.5** (the copy in `base/`).
+Built on the shared base of the app family. base version: **0.4.6** (the copy in `base/`).
 
 0. **Scope first.** Read [docs/SCOPE.md](docs/SCOPE.md) before starting: one milestone is open at a time, the design is in `docs/ARCHITECTURE.md` before any feature code, new ideas go into [docs/IDEAS.md](docs/IDEAS.md), and [docs/STATE.md](docs/STATE.md) is updated at the end of every session. Development touches only test data and test banks: the real FullWorth, the real bank accounts and the server are production.
 1. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A SHOULD rule that this app does not follow is written down with its reason in `docs/DECISIONS.md`.

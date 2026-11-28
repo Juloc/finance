@@ -1,6 +1,6 @@
 # Finanzen
 
-One container plus PostgreSQL, built on the shared base (version 0.4.5, a copy in `base/`).
+One container plus PostgreSQL, built on the shared base (version 0.4.6, a copy in `base/`).
 
 ## Start
 
