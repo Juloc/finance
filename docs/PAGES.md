@@ -31,6 +31,13 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 - **Hidden accounts are a group of their own at the end**, "Ausgeblendet", folded at first and greyed when open, so an account can be shown again quickly.
 - **An account without a figure** shows the button "Stand eintragen" where the amount would be.
 
+### Konten in the chosen look (2026-11-28)
+
+- **Every group is a white card** on the same soft shadow as a day in Buchungen. Its head sits inside: chevron, name, "3 Konten" and, proposed, **the group's sum per currency** at the right (no sum across currencies before rates exist; a group without any figure shows none).
+- "Ausgeblendet" is a quieter card (translucent, a hair line instead of the shadow).
+- **Every account has a round mark:** the kind's symbol in its colour (bank, card, coins, safe, wallet; stand-ins until base 0.4.4).
+- Rows are soft tiles inside the card, as in Buchungen.
+
 ## Konto becomes "Buchungen" with an account filter (owner, 2026-11-27)
 
 The owner: the page of an account is really the booking list, filtered. So:
