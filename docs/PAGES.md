@@ -103,9 +103,25 @@ The three drafts:
   - The list has the base's large radius, and rows are soft tiles with a fine line between them.
   - The second line is a darker grey (`oklch(0.38 0 0)` light).
 - **Day heads look like the chosen place of the side menu:** a grey pill inside the list (date left, balance right, normal case); today's pill is black; future pills lighter.
-- **The bar at the top: three proposals** (open):
-  - **T1 · Suche + Chips:** the search field, the account as a chip, Filter, and "Auswählen" at the right.
-  - **T2 · Kapsel:** one white capsule holding the account (a menu), the search, Filter, ⋯ and the tick.
-  - **T3 · Konto-Reiter:** the accounts as the base's tabs (Alle, Girokonto …); search, filter and tick as icons at the right; the search opens below.
+- **The bar at the top (decided: T1, refined):**
+  - It is exactly as wide as the list.
+  - A big search field, and at the far right "Filter" and the ⋯ of the account.
+  - Below the search, the active filters as chips you can remove ("Girokonto ✕"), and "Heute" when today is out of sight.
+  - **"Auswählen" is in the floating bar** beside "+ Buchung", not at the top.
 
-**Still to discuss:** which bar at the top, then the Import page in detail.
+## What these pages need from the base
+
+The base rule: what a second app would need belongs in the base, but it is built in a real app first and moves when a second app uses it (base `CLAUDE.md`, rule 2). So Finanzen builds the following as its own parts, written so they can move:
+
+| Part | Built here first | Moves to the base when |
+|---|---|---|
+| The endless timeline list: day bands with a value, sticky under the bar, loading in both directions | yes | another app shows dated rows (calendar, Belege) |
+| Choosing several with a round tick after "Auswählen" | yes | the base's `table()` takes it over |
+| Columns that depend on the list's width (container query), not the window's | yes | the base's `table()` takes it over |
+| A wider page for one page (1360 px instead of 920 px) | a setting of the page | the base offers a page width |
+
+**Wishes for the base**, now and not later:
+- a colour without chroma must give surfaces without a tint;
+- a check box of its own.
+
+**Still to discuss:** the Import page in detail.
