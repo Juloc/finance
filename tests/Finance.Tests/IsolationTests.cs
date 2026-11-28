@@ -27,6 +27,9 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/bookings?accountId&q&direction&from&to&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
+        "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
+        "POST /api/bank/connect", "POST /api/bank/connect/finish", "GET /api/bank/connections?limit&cursor", "GET /api/bank/connections/{id:guid}",
+        "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}", "GET /bank/callback",
     ];
 
     [Fact]
@@ -132,6 +135,75 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         // nothing changed on either side: her rows are untouched, and none of his calls left a row or a pointer behind
         Assert.Equal(before, (await SnapshotAsync(anna.Id), await SnapshotAsync(ben.Id)));
+    }
+
+    /// <summary>
+    /// Every route of the bank, from Ben's side: Anna's profile, connections, bank accounts and the state of her connect are not his, also where he
+    /// names them from his own rows. Nothing of hers changes, and her state is still hers to use.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_bank_connection()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        app.Bank.Reset();
+        await anna.Put("/api/instance-settings/bank.redirect_url", new { value = app.Bank.Redirect });
+        await anna.Put("/api/instance-settings/bank.base_url", new { value = "http://fake-bank:8090" });
+        var banks = app.Services.GetRequiredService<Finance.Banks.BankStore>();
+        await banks.SaveProfileAsync(anna.Id, app.Bank.AppId, app.Bank.PrivateKeyPem, "sandbox", true, CancellationToken.None);
+        await anna.OkAsync(anna.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var annasState = app.Bank.LastState!;                                      // a connect of hers that is still open
+        await anna.OkAsync(anna.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var connection = await anna.OkAsync(anna.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var annaConnection = connection.GetProperty("id").GetGuid();
+        var annaBankAccount = connection.GetProperty("accounts")[0].GetProperty("id").GetGuid();
+        var annaAccount = await anna.AccountAsync("Annas leeres Konto");
+        var benAccount = await ben.AccountAsync("Bens Konto");
+        var before = await BankSnapshotAsync(anna.Id);
+
+        // Ben has no application of his own: he sees none of hers, and can do nothing with hers
+        Assert.False((await ben.OkAsync(ben.Get("/api/bank/profile"))).TryGetProperty("appId", out _));
+        await NotFound(ben.Post("/api/bank/profile/verify"));
+        await NotFound(ben.Delete("/api/bank/profile"));
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await ben.Get("/api/bank/institutions?country=DE")).Status);
+        Assert.Equal("bank.no_profile", (await ben.Get("/api/bank/institutions?country=DE")).Body.GetProperty("error").GetString());
+        Assert.Equal("bank.no_profile", (await ben.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" })).Body.GetProperty("error").GetString());
+        // her connection: not in his lists (also from her cursor), not by id, not changed, not removed
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/bank/connections"))).GetProperty("items").EnumerateArray());
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/bank/connections?cursor=" + Uri.EscapeDataString(Base.Core.Cursor.Encode(Guid.Empty.ToString()))))).GetProperty("items").EnumerateArray());
+        await NotFound(ben.Get($"/api/bank/connections/{annaConnection}"));
+        await NotFound(ben.Put($"/api/bank/connections/{annaConnection}/accounts", new { accounts = new object[] { new { bankAccountId = annaBankAccount, choice = "skip" } } }));
+        await NotFound(ben.Delete($"/api/bank/connections/{annaConnection}"));
+        // her bank account or her account named from his own side
+        await banks.SaveProfileAsync(ben.Id, app.Bank.AppId, app.Bank.PrivateKeyPem, "sandbox", true, CancellationToken.None);
+        await ben.OkAsync(ben.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var bensState = app.Bank.LastState!;
+        var bens = await ben.OkAsync(ben.Post("/api/bank/connect/finish", new { state = bensState, code = FakeBank.Code }));
+        var benConnection = bens.GetProperty("id").GetGuid();
+        var benBankAccount = bens.GetProperty("accounts")[0].GetProperty("id").GetGuid();
+        await NotFound(ben.Put($"/api/bank/connections/{benConnection}/accounts", new { accounts = new object[] { new { bankAccountId = annaBankAccount, choice = "new" } } }));
+        await NotFound(ben.Put($"/api/bank/connections/{benConnection}/accounts", new { accounts = new object[] { new { bankAccountId = benBankAccount, choice = "existing", accountId = annaAccount } } }));
+        await NotFound(ben.Put($"/api/bank/connections/{annaConnection}/accounts", new { accounts = new object[] { new { bankAccountId = benBankAccount, choice = "skip" } } }));
+        // her open state: he cannot use it, and it does not tell him that it exists
+        var refused = await ben.Post("/api/bank/connect/finish", new { state = annasState, code = FakeBank.Code });
+        Assert.Equal((System.Net.HttpStatusCode.BadRequest, "bank.state_invalid"), (refused.Status, refused.Body.GetProperty("error").GetString()));
+        Assert.Equal(before, await BankSnapshotAsync(anna.Id));
+        var hers = await anna.OkAsync(anna.Post("/api/bank/connect/finish", new { state = annasState, code = FakeBank.Code }));
+        Assert.Equal("active", hers.GetProperty("state").GetString());           // still hers to use
+        Assert.NotEqual(benAccount, annaAccount);
+        // the removal of his own profile touches nothing of hers
+        await ben.Delete($"/api/bank/connections/{benConnection}");
+        await app.Db.ExecAsync("delete from bank_connections where user_id = $1", CancellationToken.None, ben.Id);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await ben.Delete("/api/bank/profile")).Status);
+        Assert.Equal(app.Bank.AppId, (await anna.OkAsync(anna.Get("/api/bank/profile"))).GetProperty("appId").GetString());
+    }
+
+    private async Task<string> BankSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "bank_profiles", "bank_connections", "bank_accounts", "bank_callbacks", "accounts" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
     }
 
     [Theory]

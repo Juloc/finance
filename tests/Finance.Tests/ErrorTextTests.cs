@@ -41,4 +41,17 @@ public class ErrorTextTests
             Assert.True(missing.Length == 0, $"reasons without a text import.reason.<code> in {language}: {string.Join(", ", missing)}");
         }
     }
+
+    /// <summary>The codes a failure of the provider can carry are made in <c>EbFailure</c> and a few places that build an <c>Error</c> by hand, so the scan above does not see them.</summary>
+    [Fact]
+    public void Every_code_of_the_bank_client_and_flow_has_a_text_in_both_languages()
+    {
+        string[] codes = [.. Finance.Banks.EnableBanking.EbFailure.Codes, "bank.session_unreadable", "bank.empty_list", "bank.profile_inactive"];
+        foreach (var language in new[] { "de", "en" })
+        {
+            var keys = Keys(language);
+            var missing = codes.Where(c => !keys.Contains("err." + c)).ToArray();
+            Assert.True(missing.Length == 0, $"bank codes without a text in {language}: {string.Join(", ", missing)}");
+        }
+    }
 }

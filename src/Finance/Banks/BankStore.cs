@@ -1,0 +1,294 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Finance.Accounts;
+using Finance.Audit;
+using Finance.Banks.EnableBanking;
+using Npgsql;
+
+namespace Finance.Banks;
+
+/// <summary>What the person's own Enable Banking application looks like from outside: never its key.</summary>
+public sealed record BankProfile(string AppId, string Environment, bool Active, DateTimeOffset VerifiedAt);
+
+/// <summary>A bank's account as the person sees it in the choice: what the bank calls it, and where it goes (an account of theirs, or none yet).</summary>
+public sealed record BankAccountView(Guid Id, string DisplayName, string? IbanLast4, string? Currency, Guid? AccountId, bool Sync);
+
+/// <summary>A connection with its bank accounts. The session, the secret and the state of the connect are never part of it.</summary>
+public sealed record BankConnection(Guid Id, string Provider, string Institution, string Country, string PsuType, string State, DateTimeOffset? ValidUntil,
+    DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, DateTimeOffset? LastOkAt, IReadOnlyList<BankAccountView> Accounts);
+
+/// <summary>One bank account of a session as it is stored: <see cref="EbAccount"/> with its IBAN already turned into a token and its last four characters.</summary>
+public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4);
+
+/// <summary>What the person chose for one bank account of a connection: <c>new</c> (make an account), <c>existing</c> (this account of theirs) or <c>skip</c>.</summary>
+public sealed record AccountChoice(Guid BankAccountId, string Choice, Guid? AccountId);
+
+/// <summary>
+/// The bank profile, the connections, their bank accounts and the states of the connect flow (ARCHITECTURE 1.2, 6.1). Every statement names the owner
+/// (DATA-03) and a pointer to another row carries it too, so an id of somebody else ends as "not found". The key, the session and the state never leave:
+/// the first two are sealed to their row (1.3), the third is stored only as its SHA-256.
+/// </summary>
+public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, TimeProvider time)
+{
+    /// <summary>The state of a connect attempt is valid this long (15 minutes): the person is at the bank's page meanwhile.</summary>
+    public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(15);
+
+    private static readonly TimeSpan CallbackKept = TimeSpan.FromDays(1);
+
+    public static byte[] HashState(string state) => SHA256.HashData(Encoding.UTF8.GetBytes(state));
+
+    // ---- the person's application
+
+    private static BankProfile ReadProfile(NpgsqlDataReader r) => new(r.GetString(0), r.GetString(1), r.GetBoolean(2), r.Time(3));
+
+    public Task<BankProfile?> FindProfileAsync(Guid userId, CancellationToken ct) =>
+        db.FirstAsync("select app_id, environment, active, verified_at from bank_profiles where user_id = $1", ReadProfile, ct, userId);
+
+    /// <summary>The application with its key opened, for a call to the provider. Null when there is none, or the key does not open (it was moved to another row, or the server key changed).</summary>
+    public async Task<(BankProfile Profile, EbApp App)?> LoadAppAsync(Guid userId, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select app_id, environment, active, verified_at, private_key from bank_profiles where user_id = $1", r => (Profile: ReadProfile(r), Key: r.GetFieldValue<byte[]>(4)), ct, userId);
+        return rows.Count == 1 && box.Open("bank_profiles", "private_key", userId, rows[0].Key) is { } pem ? (rows[0].Profile, new EbApp(rows[0].Profile.AppId, pem)) : null;
+    }
+
+    /// <summary>Sets or changes the application, sealing the key to the person's row, and writes it to the audit (a new or a changed key; never the key).</summary>
+    public Task<BankProfile> SaveProfileAsync(Guid userId, string appId, string privateKeyPem, string environment, bool active, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            var now = time.GetUtcNow();
+            var existed = (bool)(await conn.Cmd(tx, "select exists (select 1 from bank_profiles where user_id = $1)", userId).ExecuteScalarAsync(ct))!;
+            await conn.ExecAsync(tx,
+                """
+                insert into bank_profiles (user_id, app_id, private_key, environment, active, verified_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $6, $6)
+                on conflict (user_id) do update set app_id = excluded.app_id, private_key = excluded.private_key, environment = excluded.environment,
+                  active = excluded.active, verified_at = excluded.verified_at, updated_at = excluded.updated_at
+                """, ct, userId, appId, box.Seal("bank_profiles", "private_key", userId, privateKeyPem), environment, active, now);
+            await audit.AddAsync(conn, tx, userId, existed ? "bank.profile_changed" : "bank.profile_set", null, new Dictionary<string, string> { ["environment"] = environment }, ct);
+            return new BankProfile(appId, environment, active, now);
+        }, ct);
+
+    /// <summary>What a check at the provider found out: the application is active or not, as of now.</summary>
+    public Task<int> SetProfileCheckedAsync(Guid userId, bool active, CancellationToken ct) =>
+        db.ExecAsync("update bank_profiles set active = $2, verified_at = $3 where user_id = $1", ct, userId, active, time.GetUtcNow());
+
+    /// <summary>Removes the application, unless a connection of the person still lives by it (the remote sessions are signed with its key).</summary>
+    public Task<Result> DeleteProfileAsync(Guid userId, CancellationToken ct) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            if (await conn.ExecAsync(tx, "delete from bank_profiles where user_id = $1 and not exists (select 1 from bank_connections where user_id = $1)", ct, userId) == 1)
+            {
+                await audit.AddAsync(conn, tx, userId, "bank.profile_removed", null, null, ct);
+                return Result.Success;
+            }
+            return (bool)(await conn.Cmd(tx, "select exists (select 1 from bank_profiles where user_id = $1)", userId).ExecuteScalarAsync(ct))!
+                ? Error.Conflict("bank.has_connections", "A bank is still connected through this application; remove the connection first.")
+                : Error.NotFound();
+        }, ct);
+
+    // ---- connecting
+
+    /// <summary>
+    /// A connection that is only being made, and the state of its attempt, in one transaction. The state is given as its hash: the state itself is never
+    /// stored, so nothing in the database can finish somebody's connect.
+    /// </summary>
+    public Task<Guid> AddConnectingAsync(Guid userId, EbBank bank, string country, string psuType, byte[] stateHash, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            var (id, now) = (Ids.New(), time.GetUtcNow());
+            await conn.ExecAsync(tx,
+                """
+                insert into bank_connections (id, user_id, provider, institution, country, psu_type, state, required_psu_headers, created_at, updated_at)
+                values ($1, $2, 'enable_banking', $3, $4, $5, 'connecting', $6, $7, $7)
+                """, ct, id, userId, bank.Name, country, psuType, bank.RequiredPsuHeaders.ToArray(), now);
+            await conn.ExecAsync(tx, "insert into bank_callbacks (state_hash, user_id, connection_id, expires_at) values ($1, $2, $3, $4)", ct, stateHash, userId, id, now + StateLifetime);
+            return id;
+        }, ct);
+
+    /// <summary>
+    /// Takes the state of a connect for this person: it must exist, be unused and not have expired. It is marked used in the same statement, <i>before</i>
+    /// the bank is asked anything, so it works once even for two calls at the same moment. Null for every way it can be wrong (unknown, used, expired,
+    /// another person's), so the answer does not tell which.
+    /// </summary>
+    public Task<Guid?> UseStateAsync(Guid userId, byte[] stateHash, CancellationToken ct) =>
+        db.ScalarAsync<Guid?>("update bank_callbacks set used_at = $3 where user_id = $1 and state_hash = $2 and used_at is null and expires_at > $3 returning connection_id", ct, userId, stateHash, time.GetUtcNow());
+
+    /// <summary>The connection a state belongs to, while it is only being made: its bank and the headers the bank wants.</summary>
+    public async Task<(string Institution, string[] RequiredHeaders)?> FindConnectingAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select institution, required_psu_headers from bank_connections where user_id = $1 and id = $2 and state = 'connecting'",
+            r => (r.GetString(0), r.GetFieldValue<string[]>(1)), ct, userId, id);
+        return rows.Count == 1 ? rows[0] : null;
+    }
+
+    /// <summary>A connect that ended without a session (the person said no, the bank failed): the connection that was only being made goes, with its state.</summary>
+    public Task<int> DeleteConnectingAsync(Guid userId, Guid id, CancellationToken ct) =>
+        db.ExecAsync("delete from bank_connections where user_id = $1 and id = $2 and state = 'connecting'", ct, userId, id);
+
+    /// <summary>The session is there: it is sealed to the connection, the consent's end is kept, the bank's accounts are stored for the choice, and nothing is due before the person has chosen.</summary>
+    public Task<Result> ActivateAsync(Guid userId, Guid id, string sessionId, DateTimeOffset validUntil, IReadOnlyList<NewBankAccount> bankAccounts, CancellationToken ct) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            var now = time.GetUtcNow();
+            if (await conn.ExecAsync(tx, "update bank_connections set state = 'active', secret = $3, valid_until = $4, next_run_at = null, updated_at = $5 where user_id = $1 and id = $2 and state = 'connecting'", ct,
+                    userId, id, box.Seal("bank_connections", "secret", id, JsonSerializer.Serialize(new { session_id = sessionId })), validUntil, now) == 0) return Error.NotFound();
+            foreach (var a in bankAccounts)
+                await conn.ExecAsync(tx,
+                    """
+                    insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, cash_account_type, iban_token, iban_last4)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (connection_id, identity) do nothing
+                    """, ct, Ids.New(), userId, id, a.Identity, a.Uid, a.DisplayName, a.Currency, a.CashAccountType, a.IbanToken, a.IbanLast4);
+            await audit.AddAsync(conn, tx, userId, "bank.connected", id, new Dictionary<string, string> { ["provider"] = "enable_banking", ["accounts"] = bankAccounts.Count.ToString() }, ct);
+            return Result.Success;
+        }, ct);
+
+    // ---- reading
+
+    private const string ConnectionColumns = "id, provider, institution, country, psu_type, state, valid_until, next_run_at, rest_until, failures, error_code, last_ok_at";
+
+    /// <summary>
+    /// The person's connections, oldest first, page by page (LIST-01): ids are UUID version 7, so the id alone is the cursor. One that is only being
+    /// made, or is being removed, is not theirs to see.
+    /// </summary>
+    public async Task<Page<BankConnection>> ListAsync(Guid userId, PageRequest page, CancellationToken ct)
+    {
+        Guid? after = Cursor.TryDecode(page.Cursor, 1, out var parts) && Guid.TryParse(parts[0], out var id) ? id : null;
+        var rows = await LoadAsync(userId, null, after, page.Limit + 1, ct);
+        return Page<BankConnection>.From(rows, page.Limit, c => Cursor.Encode(c.Id.ToString()));
+    }
+
+    public async Task<BankConnection?> FindAsync(Guid userId, Guid id, CancellationToken ct) => (await LoadAsync(userId, id, null, 1, ct)).FirstOrDefault();
+
+    private async Task<List<BankConnection>> LoadAsync(Guid userId, Guid? only, Guid? after, int limit, CancellationToken ct)
+    {
+        var connections = await db.QueryAsync(
+            $"""
+             select {ConnectionColumns} from bank_connections
+             where user_id = $1 and state not in ('connecting','removed') and ($2::uuid is null or id = $2) and ($3::uuid is null or id > $3) order by id limit $4
+             """, ReadConnection, ct, userId, only, after, limit);
+        var ids = connections.Select(c => c.Id).ToArray();
+        var accounts = (await db.QueryAsync("select connection_id, id, display_name, iban_last4, currency, account_id, sync from bank_accounts where user_id = $1 and connection_id = any($2) order by display_name, id",
+            r => (Connection: r.GetGuid(0), Account: new BankAccountView(r.GetGuid(1), r.GetString(2), r.TextOrNull(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6))), ct, userId, ids))
+            .ToLookup(x => x.Connection, x => x.Account);
+        return [.. connections.Select(c => c with { Accounts = [.. accounts[c.Id]] })];
+    }
+
+    private static BankConnection ReadConnection(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5),
+        r.IsDBNull(6) ? null : r.Time(6), r.IsDBNull(7) ? null : r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.GetInt32(9), r.TextOrNull(10), r.IsDBNull(11) ? null : r.Time(11), []);
+
+    // ---- the choice
+
+    /// <summary>
+    /// Applies the person's choice for the bank accounts of a connection, all or nothing: <c>new</c> makes an account of Finanzen for the bank account,
+    /// <c>existing</c> links an account of the person's own that has no bank link and <b>no bookings</b> (a sync applies without asking, and a file's rows
+    /// have other keys, so a bank read into an account with history would double it silently), <c>skip</c> keeps the row and reads nothing of it. Then
+    /// the connection is due at once (the caller wakes the runner).
+    /// </summary>
+    public async Task<Result> ChooseAsync(Guid userId, Guid connectionId, IReadOnlyList<AccountChoice> choices, CancellationToken ct)
+    {
+        var group = (await groups.DefaultAsync(userId, ct)).Id;
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var institution = (string?)await conn.Cmd(tx, "select institution from bank_connections where user_id = $1 and id = $2 and state not in ('connecting','removed') for update", userId, connectionId).ExecuteScalarAsync(ct);
+        if (institution is null) return Error.NotFound();
+        foreach (var choice in choices)
+            // a refusal leaves without a commit: nothing of the earlier choices stays
+            if (await ApplyChoiceAsync(conn, tx, userId, connectionId, institution, group, choice, ct) is { } refused) return refused;
+        await conn.ExecAsync(tx,
+            """
+            update bank_connections set next_run_at = $3, updated_at = $3 where user_id = $1 and id = $2 and state = 'active'
+              and exists (select 1 from bank_accounts where user_id = $1 and connection_id = $2 and account_id is not null and sync)
+            """, ct, userId, connectionId, time.GetUtcNow());
+        await tx.CommitAsync(ct);
+        return Result.Success;
+    }
+
+    private async Task<Error?> ApplyChoiceAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid connectionId, string institution, Guid group, AccountChoice choice, CancellationToken ct)
+    {
+        (string Name, string? Currency, string? Type, byte[]? Token, string? Last4, Guid? Linked) bank;
+        await using (var find = conn.Cmd(tx, "select display_name, currency, cash_account_type, iban_token, iban_last4, account_id from bank_accounts where user_id = $1 and connection_id = $2 and id = $3 for update",
+            userId, connectionId, choice.BankAccountId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return Error.NotFound();
+            bank = (r.GetString(0), r.TextOrNull(1), r.TextOrNull(2), r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetGuid(5));
+        }
+        if (choice.Choice == "skip")
+        {
+            await conn.ExecAsync(tx, "update bank_accounts set sync = false where user_id = $1 and id = $2", ct, userId, choice.BankAccountId);
+            return null;
+        }
+        if (bank.Linked is not null) return Error.Conflict("bank.already_linked", "This bank account already fills an account.");
+        Guid target;
+        if (choice.Choice == "new")
+        {
+            // never EUR as a guess: a bank that states no currency leaves nothing to make the account with (the declared currency is not optional yet)
+            if (bank.Currency is null) return Error.Conflict("bank.currency_unknown", "The bank states no currency for this account, so no account can be made for it.");
+            target = Ids.New();
+            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), bank.Currency, bank.Token, bank.Last4, ct);
+        }
+        else
+        {
+            target = choice.AccountId!.Value;
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, target);
+            if (!(bool)(await conn.Cmd(tx, "select exists (select 1 from accounts where user_id = $1 and id = $2)", userId, target).ExecuteScalarAsync(ct))!) return Error.NotFound();
+            if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
+                return Error.Conflict("bank.account_has_bookings", "An account that has bookings cannot be filled by a bank: its rows would be read twice.");
+            if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bank_accounts where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
+                return Error.Conflict("bank.account_taken", "Another bank account already fills this account.");
+        }
+        await conn.ExecAsync(tx, "update bank_accounts set account_id = $3, sync = true where user_id = $1 and id = $2", ct, userId, choice.BankAccountId, target);
+        return null;
+    }
+
+    // ---- removing
+
+    /// <summary>
+    /// Marks a connection removed. Its accounts and bookings stay (deleting data is the account's own action); the runner closes the session at the bank
+    /// and then deletes the row (6.8). Not found for one that is only being made, or already removed.
+    /// </summary>
+    public Task<Result> MarkRemovedAsync(Guid userId, Guid id, CancellationToken ct) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            if (await conn.ExecAsync(tx, "update bank_connections set state = 'removed', next_run_at = null, updated_at = $3 where user_id = $1 and id = $2 and state not in ('connecting','removed')", ct, userId, id, time.GetUtcNow()) == 0)
+                return Error.NotFound();
+            await audit.AddAsync(conn, tx, userId, "bank.removed", id, new Dictionary<string, string> { ["provider"] = "enable_banking" }, ct);
+            return Result.Success;
+        }, ct);
+
+    /// <summary>The connections waiting for their session to be closed, and since when. The runner's own question: it has no person, and only learns whose row to work on.</summary>
+    public Task<List<(Guid UserId, Guid Id, DateTimeOffset Since)>> RemovedAsync(CancellationToken ct) =>
+        db.QueryAsync("select user_id, id, updated_at from bank_connections where state = 'removed' order by updated_at", r => (r.GetGuid(0), r.GetGuid(1), r.Time(2)), ct);
+
+    /// <summary>The session of a connection, opened. Null when it has none, or it does not open.</summary>
+    public async Task<string?> SessionIdAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var secret = await db.ScalarAsync<byte[]>("select secret from bank_connections where user_id = $1 and id = $2", ct, userId, id);
+        if (secret is null || box.Open("bank_connections", "secret", id, secret) is not { } json) return null;
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("session_id", out var s) ? s.GetString() : null;
+    }
+
+    public Task<int> DeleteRemovedAsync(Guid userId, Guid id, CancellationToken ct) =>
+        db.ExecAsync("delete from bank_connections where user_id = $1 and id = $2 and state = 'removed'", ct, userId, id);
+
+    // ---- housekeeping and health (the runner's jobs; none of them has a person)
+
+    /// <summary>
+    /// Deletes the states of connect attempts a day after they were used or ran out, and the connections that were only being made and have no state
+    /// and no session left. Like the base's purge of sessions, it works on time alone and reads no content of anybody.
+    /// </summary>
+    public async Task PurgeCallbacksAsync(CancellationToken ct)
+    {
+        var before = time.GetUtcNow() - CallbackKept;
+        await db.ExecAsync("delete from bank_callbacks where used_at < $1 or expires_at < $1", ct, before);
+        await db.ExecAsync("delete from bank_connections c where c.state = 'connecting' and c.secret is null and not exists (select 1 from bank_callbacks b where b.connection_id = c.id)", ct);
+    }
+
+    /// <summary>Some connection keeps failing on its own (state <c>failing</c> with a time to try again): the installation, not the person, has a problem (6.3).</summary>
+    public async Task<bool> AnyFailingAsync(CancellationToken ct) =>
+        await db.ScalarAsync<bool>("select exists (select 1 from bank_connections where state = 'failing' and next_run_at is not null)", ct);
+}

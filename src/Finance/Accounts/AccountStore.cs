@@ -101,6 +101,22 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = "current", ["source"] = "file" }, ct);
     }
 
+    /// <summary>
+    /// An account a person chose to have made for a bank account (ARCHITECTURE 6.1, "new"), inside the choice's transaction. It lands in the default
+    /// group; its name is what the bank calls the account, which the person can change at once, and a sync never does (owner field).
+    /// </summary>
+    public async Task AddFromBankAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, Guid groupId, string name, string institution, string kind, string currency,
+        byte[]? ibanToken, string? ibanLast4, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        await conn.ExecAsync(tx,
+            """
+            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_token, iban_last4, source, created_at, updated_at)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'enable_banking', $10, $10)
+            """, ct, id, userId, groupId, kind, name, institution, currency, ibanToken, ibanLast4, now);
+        await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = kind, ["source"] = "enable_banking" }, ct);
+    }
+
     /// <summary>Deletes an account an import made once its rollback left nothing on it (no booking, no balance); one with anything on it stays.</summary>
     public async Task<bool> DeleteIfEmptyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
     {

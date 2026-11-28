@@ -8,6 +8,7 @@ using Finance.Accounts;
 using Finance.Audit;
 using Finance.Balances;
 using Finance.Banks;
+using Finance.Banks.EnableBanking;
 using Finance.Bookings;
 using Finance.Imports;
 
@@ -46,7 +47,20 @@ builder.Services.AddSingleton<DryRunLists>();
 builder.Services.AddSingleton<JobStateStore>();
 builder.Services.AddSingleton<RunnerWake>();
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
+builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
+builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredService<BankService>()));
+builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
 builder.Services.AddHostedService<BankRunner>();
+// bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds), the store and the flows
+builder.Services.AddSingleton<BankConfig>();
+builder.Services.AddSingleton<EbPace>();
+builder.Services.AddHttpClient<EbClient>(c => { c.Timeout = TimeSpan.FromSeconds(90); c.MaxResponseContentBufferSize = 16 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+// the log of the HTTP client would write every address it calls, and the address of closing a session holds the session
+builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+builder.Services.AddSingleton<BankStore>();
+builder.Services.AddSingleton<PasswordStepUp>();
+builder.Services.AddSingleton<BankService>();
 // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
 builder.Services.AddSingleton(new IbanToken(SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data")));
 
@@ -58,6 +72,7 @@ app.MapAccounts();
 app.MapBalances();
 app.MapBookings();
 app.MapImports();
+app.MapBank();
 app.Run();
 return 0;
 

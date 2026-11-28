@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Finance.Tests;
@@ -21,7 +22,8 @@ public sealed class FinanceApp : IAsyncLifetime
 {
     private static readonly string? Admin = Environment.GetEnvironmentVariable("FINANCE_TEST_DB");
     public const string Origin = "http://localhost";
-    private const string SetupCode = "TEST-CODE-0000", Password = "correct horse battery";
+    private const string SetupCode = "TEST-CODE-0000";
+    public const string Password = "correct horse battery";
 
     private readonly string _schema = "t_" + Guid.NewGuid().ToString("N");
     private Factory? _factory;
@@ -30,6 +32,10 @@ public sealed class FinanceApp : IAsyncLifetime
     public Person Anna { get; private set; } = null!;
     public Person Ben { get; private set; } = null!;
     public IServiceProvider Services => _factory!.Services;
+    /// <summary>The provider's side of every call the app makes to Enable Banking: nothing real is ever called.</summary>
+    public FakeBank Bank { get; } = new();
+    /// <summary>Every line the app logged during the test.</summary>
+    public LogCapture Logs { get; } = new();
 
     public static void SkipIfMissing() => Assert.SkipWhen(Admin is null, "FINANCE_TEST_DB is not set (use scripts/test.sh)");
 
@@ -40,7 +46,7 @@ public sealed class FinanceApp : IAsyncLifetime
         // small, short-lived pools: many test classes side by side must not use up the connections of the test database
         var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         Db = NpgsqlDataSource.Create(connection);
-        _factory = new Factory(connection);
+        _factory = new Factory(connection, Bank, Logs);
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }
@@ -69,6 +75,8 @@ public sealed class FinanceApp : IAsyncLifetime
     }
 
     /// <summary>The base tests its own sign-in; here the second person only needs a row and a session.</summary>
+    public async Task<Person> NewPersonAsync(string name) => await SecondPersonAsync(name, Anna.Cookie.Split('=')[0]);
+
     private async Task<Person> SecondPersonAsync(string name, string cookieName)
     {
         var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], ["member"], replacePending: false);
@@ -78,7 +86,7 @@ public sealed class FinanceApp : IAsyncLifetime
 
     private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
 
-    private sealed class Factory(string connection) : WebApplicationFactory<Program>
+    private sealed class Factory(string connection, FakeBank bank, LogCapture logs) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -86,7 +94,14 @@ public sealed class FinanceApp : IAsyncLifetime
             builder.UseSetting("BASE_SETUP_CODE", SetupCode);
             builder.UseSetting("BASE_SECRET_KEY", Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()));
             // the runner must not tick under a test on its own: a test that wants one makes it (RunnerTests) and moves its clock itself
-            builder.ConfigureTestServices(services => services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(Finance.Banks.BankRunner))));
+            builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
+            builder.ConfigureTestServices(services =>
+            {
+                services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(Finance.Banks.BankRunner)));
+                // the provider is the fake, and the pace of a second between calls is the client's own test (EbClientTests)
+                services.AddHttpClient<Finance.Banks.EnableBanking.EbClient>().ConfigurePrimaryHttpMessageHandler(() => bank);
+                services.AddSingleton(new Finance.Banks.EnableBanking.EbPace(TimeProvider.System, TimeSpan.Zero));
+            });
         }
     }
 }
@@ -124,6 +139,9 @@ public sealed class Person(HttpClient http, Guid id, string cookie)
         var text = await res.Content.ReadAsStringAsync();
         return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
     }
+
+    /// <summary>A plain GET as a browser sends it, with the cookie or without (the bank sends the browser back from another site, so none arrives).</summary>
+    public Task<HttpResponseMessage> RawGetAsync(string url, bool withCookie) => http.SendAsync(Request(HttpMethod.Get, url, null, withCookie ? Cookie : null));
 
     public Task<(HttpStatusCode Status, JsonElement Body)> Get(string url) => SendAsync(HttpMethod.Get, url);
     public Task<(HttpStatusCode Status, JsonElement Body)> Post(string url, object? body = null) => SendAsync(HttpMethod.Post, url, body ?? new { });
