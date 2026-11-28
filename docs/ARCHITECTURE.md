@@ -189,7 +189,7 @@ create table bank_callbacks (      -- the state of one connect attempt (section 
 |---|---|---|
 | `Money(decimal Amount, string Currency)` | the pair. More digits than the currency's minor unit (ISO 4217: EUR 2, JPY 0, KWD 3 …) are **refused, never rounded**. Two currencies never add up to one sum | new |
 | `ImportNumber.Parse(text, ThreeDigitTail)` | separators decide, never a culture. Both present: the last one is the decimal mark. One repeated: grouping. One with exactly three digits after it: the caller decides (money = grouping, price and quantity = decimal). A trailing minus is a debit. Malformed text fails and names the text | FullWorth `Validation/ImportNumber.cs`, with its tests |
-| `ImportDate.Parse(text)` | `dd.MM.yyyy`, `yyyy-MM-dd`, `dd.MM.yy`, invariant; the Finanzguru reader uses it too (in FullWorth it still used a culture, inv. bank 6) | FullWorth `ImportDate` |
+| `ImportDate.Parse(text)` | `dd.MM.yyyy`, `yyyy-MM-dd`, invariant; no two-digit years (FullWorth read none, and they need a century rule); the Finanzguru reader uses it too (in FullWorth it still used a culture, inv. bank 6) | FullWorth `ImportDate` |
 | `Fx.Convert` (milestone 5) | `Converted(amount, rate, fixingDay)` or `Missing(currency)`. Cross rates through EUR give the **older** fixing day. Up to 14 days back; older than 4 days counts as *stale* | FullWorth `FxSnapshot` (inv. data 2.1) |
 | `Sum` (milestone 5) | a total of converted parts is `Complete` or `Incomplete(missing currencies)`. A day that cannot be converted is **unknown**, never a smaller total (P1-12) | new, after P2 "subtotals" |
 
