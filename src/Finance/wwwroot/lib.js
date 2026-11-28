@@ -15,7 +15,7 @@ export function fmtMoney(amount, currency, { sign = false } = {}) {
 }
 /** The amount of a booking: with its sign, and the class that says incoming money. */
 export const moneyNode = (amount, currency, { sign = true } = {}) =>
-  h('span', { class: 'money' + (Number(amount) > 0 && sign ? ' in' : '') }, fmtMoney(amount, currency, { sign }));
+  h('span', { class: 'money' + (Number(amount) > 0 && sign ? ' income' : '') }, fmtMoney(amount, currency, { sign }));
 /** The amount a person typed ("1.234,56" or "1234.56") as a number for the API, or null when it is none. */
 export function readAmount(text) {
   const plain = String(text).trim().replace(/\s/g, '');

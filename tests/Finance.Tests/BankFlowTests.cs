@@ -55,7 +55,9 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var good = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox", current = FinanceApp.Password };
 
         await ErrorIs(anna.Put("/api/bank/profile", good with { current = "wrong password here" }), HttpStatusCode.Forbidden, "password.current");
-        await ErrorIs(anna.Put("/api/bank/profile", new { good.appId, good.privateKey, good.environment }), HttpStatusCode.BadRequest, "input");
+        // without a proof the key passes only while the session was confirmed in the last five minutes (AUTH-15)
+        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
+        await ErrorIs(anna.Put("/api/bank/profile", new { good.appId, good.privateKey, good.environment }), HttpStatusCode.Forbidden, "stepup.needed");
         var (_, shape) = await anna.Put("/api/bank/profile", new { appId = "", privateKey = "no key", environment = "moon", current = FinanceApp.Password });
         Assert.Equal(["appId", "environment", "privateKey"], shape.GetProperty("fields").EnumerateObject().Select(f => f.Name).Order());      // every wrong field at once
         using (var rsa = RSA.Create(2048))

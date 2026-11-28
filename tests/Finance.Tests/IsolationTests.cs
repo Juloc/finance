@@ -238,7 +238,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NoContent, (await anna.Put("/api/instance-settings/bank.fints_product_id", new { value = "TEST-PRODUCT-ID" })).Status);
         var hash = await new Base.Accounts.PasswordHasher().HashAsync(FinanceApp.Password);
         await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", CancellationToken.None, ben.Id, hash);
-        var connect = await anna.OkAsync(anna.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }));
+        var connect = await anna.OkAsync(anna.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin, current = FinanceApp.Password }));
         var id = connect.GetProperty("id").GetGuid();
         var bankAccounts = connect.GetProperty("connection").GetProperty("accounts").EnumerateArray().Select(a => new { bankAccountId = a.GetProperty("id").GetGuid(), choice = "new" }).ToArray();
         await anna.OkAsync(anna.Put($"/api/bank/connections/{id}/accounts", new { accounts = bankAccounts }));
@@ -263,7 +263,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("TAN", (await anna.OkAsync(anna.Get($"/api/bank/connections/{id}/challenge"))).GetProperty("text").GetString());       // hers, still
         // the one FinTS bank a person has is theirs: Ben's own connection is not Anna's, and hers does not count as his
         app.FinTs.TanAtTransactions = false;
-        var bens = await ben.OkAsync(ben.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }));
+        var bens = await ben.OkAsync(ben.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin, current = FinanceApp.Password }));
         Assert.NotEqual(id, bens.GetProperty("id").GetGuid());
         await NotFound(anna.Post($"/api/bank/connections/{bens.GetProperty("id").GetGuid()}/cancel"));
         await app.Db.ExecAsync("delete from bank_connections where user_id = $1", CancellationToken.None, ben.Id);

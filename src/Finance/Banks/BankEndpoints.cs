@@ -13,14 +13,21 @@ namespace Finance.Banks;
 /// </summary>
 internal static class BankEndpoints
 {
+    /// <summary>What a confirmation is for (AUTH-15): the Enable Banking key and a bank's login or PIN.</summary>
+    internal const string BankKeyPurpose = "bank.key";
+
     public static void MapBank(this IEndpointRouteBuilder app)
     {
         var bank = app.MapGroup("/api/bank");
         bank.MapFinTs();
 
         bank.MapGet("/profile", async (HttpContext ctx, BankService banks) => await banks.GetProfileAsync(ctx.Person().UserId, ctx.RequestAborted));
-        bank.MapPut("/profile", async (ProfileRequest body, HttpContext ctx, BankService banks) =>
-            (await banks.SetProfileAsync(ctx.Person(), ctx.ClientIp(), body, ctx.RequestAborted)).ToHttp(p => Results.Ok(p)));
+        bank.MapPut("/profile", async (ProfileRequest body, HttpContext ctx, StepUp stepUp, BankService banks) =>
+        {
+            // the person confirms before anything of the key is read (AUTH-15)
+            if (await stepUp.RequireAsync(ctx, BankKeyPurpose, body.Current) is { Ok: false } refused) return refused.Error!.ToHttp();
+            return (await banks.SetProfileAsync(ctx.Person().UserId, body, ctx.RequestAborted)).ToHttp(p => Results.Ok(p));
+        });
         bank.MapPost("/profile/verify", async (HttpContext ctx, BankService banks) =>
             (await banks.VerifyProfileAsync(ctx.Person().UserId, ctx.RequestAborted)).ToHttp(p => Results.Ok(p)));
         bank.MapDelete("/profile", async (HttpContext ctx, BankService banks) => (await banks.DeleteProfileAsync(ctx.Person().UserId, ctx.RequestAborted)).ToHttp());

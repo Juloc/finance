@@ -2,9 +2,8 @@
  * The colour of the app is ONE variable (COLOR-01): FullWorth's graphite on white, light and dark; the same colour is AccentColor in Program.cs. */
 :root { --accent-color: light-dark(#272727, #e8e8e8); }
 
-/* money: the figure is tabular; incoming money has the base's green (a stronger one is asked of the base) */
+/* money: the figure is tabular; incoming money has the base's class .income */
 .money { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.money.in { color: var(--ok); }
 
 /* Konten: an account's row has its link (mark and text) and, beside it, its balance and ⋯; a group's sum stands in its head */
 .row-link { display: flex; align-items: center; gap: var(--s3); flex: 1 1 auto; min-width: 0; color: inherit; text-decoration: none; }

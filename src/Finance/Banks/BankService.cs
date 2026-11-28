@@ -24,7 +24,7 @@ public sealed record InstitutionList(IReadOnlyList<InstitutionView> Items, strin
 /// accounts. It joins the store, the settings and the client, and holds the rules of the order: what is checked before the bank is asked anything,
 /// what is undone when the bank fails, and that nothing of a secret is ever in an answer, a log or the audit.
 /// </summary>
-public sealed class BankService(BankStore store, EbClient client, BankConfig config, PasswordStepUp stepUp, IbanToken tokens, RateLimit limit, RunnerWake wake,
+public sealed class BankService(BankStore store, EbClient client, BankConfig config, IbanToken tokens, RateLimit limit, RunnerWake wake,
     TimeProvider time, ILogger<BankService> log)
 {
     private static readonly string[] Environments = ["sandbox", "production"];
@@ -45,10 +45,10 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
     }
 
     /// <summary>
-    /// Sets or changes the application. The key must be a private key, the current password must be right (AUTH-10), and the provider must know the
+    /// Sets or changes the application. The key must be a private key, the person must confirm (AUTH-15, asked by the endpoint), and the provider must know the
     /// application under this id and environment, with the address of this installation registered: only then it is stored, sealed.
     /// </summary>
-    public async Task<Result<ProfileView>> SetProfileAsync(SessionIdentity who, string ip, ProfileRequest r, CancellationToken ct)
+    public async Task<Result<ProfileView>> SetProfileAsync(Guid userId, ProfileRequest r, CancellationToken ct)
     {
         var v = new Validator();
         var appId = v.Text("appId", r.AppId, 100);
@@ -57,13 +57,12 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
         var environment = v.OneOf("environment", r.Environment, Environments);
         if (pem.Length > 0) { using var key = EbJwt.ParsePrivateKey(pem); if (key is null) v.Fail("privateKey", Validator.NotValid); }
         if (v.Error is { } invalid) return invalid;
-        if (await stepUp.CheckAsync(who, r.Current, ip, ct) is { Ok: false } refused) return refused.Error!;
 
         var app = new EbApp(appId, pem);
-        var found = await CheckApplicationAsync(who.UserId, app, environment, ct);
+        var found = await CheckApplicationAsync(userId, app, environment, ct);
         if (!found.Ok) return found.Error!;
-        await store.SaveProfileAsync(who.UserId, appId, pem, environment, found.Value.Active, ct);
-        return await GetProfileAsync(who.UserId, ct);
+        await store.SaveProfileAsync(userId, appId, pem, environment, found.Value.Active, ct);
+        return await GetProfileAsync(userId, ct);
     }
 
     /// <summary>Asks the provider again about the stored application (a production application becomes active only after the person has linked their own accounts there).</summary>

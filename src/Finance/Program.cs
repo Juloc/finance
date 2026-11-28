@@ -70,7 +70,6 @@ builder.Services.AddSingleton<FinTsStore>();
 builder.Services.AddSingleton<FinTsService>();
 builder.Services.AddSingleton<FinTsSyncService>();
 builder.Services.AddSingleton<BankStore>();
-builder.Services.AddSingleton<PasswordStepUp>();
 builder.Services.AddSingleton<BankService>();
 builder.Services.AddSingleton<BankSyncStore>();
 builder.Services.AddSingleton<BankSyncService>();

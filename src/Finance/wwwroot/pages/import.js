@@ -2,7 +2,7 @@
  * with its four counts and the coming bookings as day cards like Buchungen. Nothing is written before "übernehmen"; the plan is the server's (ARCHITECTURE 3, 5). */
 import { t, fmtDate, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openMenu, confirmDialog, field, badge, loading, toast, errorText, ApiError } from '/base/base.js';
-import { tabs, numberBox, numberStrip, dayList, avatar } from '/base/parts.js';
+import { tabs, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, accountMark, accountDialog, loadAll } from '/lib.js';
 
 const NO_DAY = '0001-01-01';
@@ -184,7 +184,7 @@ export async function importPage(app, { accountId }) {
       load: ({ dir, cursor, limit }) => (dir === 'newer' ? { items: [], next: null }
         : cursor ? api('GET', `/api/imports/${dry.id}/rows?show=coming&limit=${limit}&cursor=${encodeURIComponent(cursor)}`) : dry.coming),
       day: (r) => r.day || NO_DAY,
-      dayLabel: (key) => (key === NO_DAY ? t('bookings.noDay') : fmtDay(key, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+      dayLabel: (key) => (key === NO_DAY ? t('bookings.noDay') : dayLabelOf(key)),
       rowKey: keyOf,
       row: (r) => ({
         lead: avatar({ name: r.counterparty || r.purpose || '?' }),

@@ -12,8 +12,12 @@ internal static class FinTsEndpoints
 {
     public static void MapFinTs(this RouteGroupBuilder bank)
     {
-        bank.MapPost("/fints/connect", async (FinTsConnectRequest body, HttpContext ctx, FinTsService fints) =>
-            (await fints.ConnectAsync(ctx.Person().UserId, body, ctx.RequestAborted)).ToHttp(a => Results.Ok(a)));
+        // connecting hands the bank's login and PIN to the app: removing the bank and connecting it again must not skip the confirmation
+        bank.MapPost("/fints/connect", async (FinTsConnectRequest body, HttpContext ctx, StepUp stepUp, FinTsService fints) =>
+        {
+            if (await stepUp.RequireAsync(ctx, BankEndpoints.BankKeyPurpose, body.Current) is { Ok: false } refused) return refused.Error!.ToHttp();
+            return (await fints.ConnectAsync(ctx.Person().UserId, body, ctx.RequestAborted)).ToHttp(a => Results.Ok(a));
+        });
         bank.MapGet("/connections/{id:guid}/challenge", async (Guid id, HttpContext ctx, FinTsService fints) =>
             (await fints.ChallengeAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp(c => Results.Ok(c)));
         bank.MapPost("/connections/{id:guid}/tan", async (Guid id, TanRequest body, HttpContext ctx, FinTsService fints) =>
@@ -22,7 +26,10 @@ internal static class FinTsEndpoints
             (await fints.PollAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp(a => Results.Ok(a)));
         bank.MapPost("/connections/{id:guid}/cancel", async (Guid id, HttpContext ctx, FinTsService fints) =>
             (await fints.CancelAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp(a => Results.Ok(a)));
-        bank.MapPut("/connections/{id:guid}/pin", async (Guid id, PinRequest body, HttpContext ctx, FinTsService fints) =>
-            (await fints.ChangePinAsync(ctx.Person(), ctx.ClientIp(), id, body, ctx.RequestAborted)).ToHttp(a => Results.Ok(a)));
+        bank.MapPut("/connections/{id:guid}/pin", async (Guid id, PinRequest body, HttpContext ctx, StepUp stepUp, FinTsService fints) =>
+        {
+            if (await stepUp.RequireAsync(ctx, BankEndpoints.BankKeyPurpose, body.Current) is { Ok: false } refused) return refused.Error!.ToHttp();
+            return (await fints.ChangePinAsync(ctx.Person().UserId, id, body, ctx.RequestAborted)).ToHttp(a => Results.Ok(a));
+        });
     }
 }

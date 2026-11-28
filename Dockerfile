@@ -31,6 +31,7 @@ ENV DOTNET_gcServer=0 DOTNET_gcConcurrent=0 DOTNET_GCConserveMemory=7 DOTNET_GCH
 RUN mkdir /data && chown $APP_UID /data
 USER $APP_UID
 EXPOSE 8080
-# the server asks itself (the runtime image has no curl): healthy means the server answers and the database too
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["dotnet", "Finance.dll", "health"]
+# healthy means the server answers /api/health with 200, which needs the database too (OPS-04). The runtime image has no curl or wget, so bash asks over
+# its /dev/tcp (base 0.4.7): a few milliseconds of CPU, where "dotnet Finance.dll health" started a whole runtime every 30 seconds.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r -t 5 _ status _ <&3 && [ \"$status\" = 200 ]"]
 ENTRYPOINT ["dotnet", "Finance.dll"]

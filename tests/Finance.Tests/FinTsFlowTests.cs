@@ -32,7 +32,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         return person;
     }
 
-    private static object Credentials(string pin = FakeFinTsBank.FirstPin) => new { login = FakeFinTsBank.Login, pin };
+    private static object Credentials(string pin = FakeFinTsBank.FirstPin) => new { login = FakeFinTsBank.Login, pin, current = FinanceApp.Password };
 
     private static bool Has(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
 
@@ -109,6 +109,10 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var asked = Bank.Requests.Count;
 
         await ErrorIs(person.Post("/api/bank/fints/connect", Credentials()), HttpStatusCode.Conflict, "bank.fints_exists");
+        // connecting needs the confirmation too, or removing the bank would be a way round the PIN's (review finding 11)
+        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
+        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }), HttpStatusCode.Forbidden, "stepup.needed");
+        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin, current = "wrong password here" }), HttpStatusCode.Forbidden, "password.current");
 
         Assert.Equal(asked, Bank.Requests.Count);
     }
@@ -421,7 +425,8 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, Bank.WrongPins);
 
         // a new PIN needs the current password, and sets the connection due at once
-        await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }), HttpStatusCode.BadRequest, "input");
+        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
+        await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }), HttpStatusCode.Forbidden, "stepup.needed");
         await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = "wrong password here" }), HttpStatusCode.Forbidden, "password.current");
         Assert.Equal(1, Bank.WrongPins);
         var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = FinanceApp.Password }));

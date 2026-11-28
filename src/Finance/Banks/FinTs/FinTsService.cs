@@ -4,7 +4,7 @@ using Base.Web;
 
 namespace Finance.Banks.FinTs;
 
-public sealed record FinTsConnectRequest(string? Login, string? Pin, string? TanMedium);
+public sealed record FinTsConnectRequest(string? Login, string? Pin, string? TanMedium, string? Current);
 public sealed record TanRequest(string? Tan);
 public sealed record PinRequest(string? Pin, string? Current);
 
@@ -20,7 +20,7 @@ public sealed record FinTsAnswer(Guid Id, string State, ChallengeView? Challenge
 /// audit or a message. Every call that talks to the bank takes the connection's lock, so two dialogs with the same login never run at once (the bank
 /// breaks the second), and so a read in the background is never overwritten by a flow that began before it.
 /// </summary>
-public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStore syncStore, Func<FinTsClient> clients, BankConfig config, PasswordStepUp stepUp, IbanToken tokens,
+public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStore syncStore, Func<FinTsClient> clients, BankConfig config, IbanToken tokens,
     RateLimit limit, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
 {
     private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
@@ -159,24 +159,23 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     // ---- the PIN
 
     /// <summary>
-    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the current password (AUTH-10, ARCHITECTURE 1.3): a session alone is
+    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the person's confirmation (AUTH-15, ARCHITECTURE 1.3, asked by the endpoint): a session alone is
     /// not enough to change what lets the app into a bank. It asks the bank nothing: the connection is due at once, and a wrong PIN shows there.
     /// </summary>
-    public async Task<Result<FinTsAnswer>> ChangePinAsync(SessionIdentity who, string ip, Guid id, PinRequest r, CancellationToken ct)
+    public async Task<Result<FinTsAnswer>> ChangePinAsync(Guid userId, Guid id, PinRequest r, CancellationToken ct)
     {
         var v = new Validator();
         var pin = Pin(v, "pin", r.Pin);
         if (v.Error is { } invalid) return invalid;
-        if (await stepUp.CheckAsync(who, r.Current, ip, ct) is { Ok: false } refused) return refused.Error!;
-        if (await fints.FindAsync(who.UserId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
+        if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
         await using var lease = await syncStore.TryLockAsync(id, ct);
         if (lease is null) return Running;
-        if (await fints.FindAsync(who.UserId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");
+        if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");
         // a parked TAN belongs to a dialog the old PIN opened
-        await fints.ActivateAsync(who.UserId, id, secret with { Pin = pin, Parked = null }, time.GetUtcNow(), ct);
-        await fints.AuditPinChangedAsync(who.UserId, id, ct);
+        await fints.ActivateAsync(userId, id, secret with { Pin = pin, Parked = null }, time.GetUtcNow(), ct);
+        await fints.AuditPinChangedAsync(userId, id, ct);
         wake.Wake();
-        return await AnswerAsync(who.UserId, id, ct);
+        return await AnswerAsync(userId, id, ct);
     }
 
     // ---- answers

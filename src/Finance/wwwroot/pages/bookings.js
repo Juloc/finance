@@ -2,22 +2,12 @@
  * The bar with the search stays at the top; an account is a filter chip (#/bookings/<accountId>); choosing several only after "Auswählen". */
 import { t, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, openMenu, confirmDialog, field, switchField, formValues, badge, toast, errorText, ApiError } from '/base/base.js';
-import { dayList, avatar } from '/base/parts.js';
+import { dayList, dayLabelOf, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll } from '/lib.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
 const kept = { q: '', direction: '', from: '', to: '' };
-
-function dayLabel(key) {
-  if (key === NO_DAY) return t('bookings.noDay');
-  const [y, m, d] = key.split('-').map(Number);
-  const date = new Date(y, m - 1, d), now = new Date();
-  const diff = Math.round((date - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
-  if (diff === 0) return t('day.today');
-  if (diff === -1) return t('day.yesterday');
-  return fmtDay(date, { weekday: 'long', day: 'numeric', month: 'long', ...(y !== now.getFullYear() ? { year: 'numeric' } : {}) });
-}
 
 export async function bookingsPage(app, { accountId }) {
   const [groups, accounts] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts')]);
@@ -119,7 +109,8 @@ export async function bookingsPage(app, { accountId }) {
     label: t('bookings.label'),
     load,
     day: (b) => b.day || NO_DAY,
-    dayLabel,
+    dayLabel: (key) => (key === NO_DAY ? t('bookings.noDay') : dayLabelOf(key)),
+    onChoose: paintBar,
     dayValue,
     row: (b) => ({
       lead: avatar({ name: b.counterparty || b.purpose || '?' }),
@@ -178,9 +169,13 @@ export async function bookingsPage(app, { accountId }) {
     });
   }
 
-  app.bar([
-    { label: t('bookings.choose'), icon: 'check-circle', kind: 'ghost', run: () => { list.choose(!list.choosing()); return false; } },
-    ...(manual.length ? [{ label: t('bookings.new'), icon: 'plus', kind: 'primary', run: () => { manualBookingDialog({ account, accounts, onDone: app.refresh }); return false; } }] : []),
-  ]);
+  // the button reads "Auswählen" until choosing starts and "Fertig" while it runs (dayList's onChoose)
+  function paintBar(choosing) {
+    app.bar([
+      { label: t(choosing ? 'table.selectDone' : 'bookings.choose'), icon: 'check-circle', kind: 'ghost', run: () => { list.choose(!list.choosing()); return false; } },
+      ...(manual.length ? [{ label: t('bookings.new'), icon: 'plus', kind: 'primary', run: () => { manualBookingDialog({ account, accounts, onDone: app.refresh }); return false; } }] : []),
+    ]);
+  }
+  paintBar(false);
   return { title: '', body: h('div', { class: 'page bk-page' }, barEl, list.el) };
 }
