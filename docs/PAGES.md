@@ -149,7 +149,7 @@ The three drafts:
   - four number cards (neu, ergänzt, wahrscheinlich gleich, abgelehnt);
   - a card "Abgelehnt" with the row and its reason;
   - a card "Wahrscheinlich gleich" in which a tap ticks a row as new anyway;
-  - then the bookings that come, open: as tabs (Neu, Ergänzt) or as day cards like Buchungen.
+  - then the bookings that come **as day cards like Buchungen** (owner, 2026-11-28), each with "neu" or "ergänzt" and what is added.
 - **The floating bar** carries the step's action: "Probelauf ansehen", then "Zurück" and "412 übernehmen".
 
 ## What these pages need from the base
