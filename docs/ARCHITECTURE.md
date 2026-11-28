@@ -149,29 +149,134 @@ Milestone 1 has **no exchange rates**. Totals across currencies come with wealth
 
 ### 1.2 Bank connections (milestone 2)
 
+Designed in B0 (2026-11-28). The scripts come in the slice that needs them: `009_jobs.sql` (B1), `010_banks.sql` (B2), `011_bank_sync.sql` (B4), `012_bank_reports.sql` (B5). Every table that belongs to a person follows the pattern of the head of section 1. The one that does not is named, with its reason.
+
 ```sql
-create table bank_profiles (       -- a person's own Enable Banking application (owner, 2026-11-27)
+-- 009_jobs.sql (B1): the runner's own jobs; they belong to no person (section 6.3)
+create table job_state (        -- no user_id: only a job's name and its times, never data of a person
+  job text primary key,
+  next_run_at timestamptz not null,
+  last_started_at timestamptz, last_finished_at timestamptz,
+  failures int not null default 0, error_code text
+);
+
+-- 010_banks.sql (B2)
+create table bank_profiles (    -- a person's own Enable Banking application (owner, 2026-11-27)
   user_id uuid primary key references users (id) on delete cascade,
-  app_id text not null, private_key bytea not null,       -- encrypted, bound to user_id (section 1.3)
+  app_id text not null,
+  private_key bytea not null,   -- RowSecret('bank_profiles', 'private_key', user_id)
   environment text not null check (environment in ('sandbox','production')),
+  active boolean not null,      -- what "GET /application" said at the last check; a production application that is not active blocks a new connect
+  verified_at timestamptz not null,
   created_at timestamptz not null, updated_at timestamptz not null
 );
+
 create table bank_connections (
-  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  id uuid primary key,
+  user_id uuid not null references users (id) on delete cascade,
   provider text not null check (provider in ('enable_banking','fints')),
+  institution text not null,    -- the bank's name as the provider lists it (FinTS: the one bank's name from its profile)
+  country char(2) not null,
+  psu_type text not null default 'personal' check (psu_type in ('personal','business')),
   state text not null check (state in ('connecting','active','tan_needed','consent_ended','failing','removed')),
-  secret bytea,                    -- encrypted, bound to this connection's id: EB session_id; FinTS login, PIN, system id, parked TAN state
-  valid_until timestamptz,         -- end of the consent
-  next_run_at timestamptz, rest_until timestamptz, failures int not null default 0, error_code text,
+  secret bytea,                 -- RowSecret('bank_connections', 'secret', id): EB {session_id}; FinTS {login, pin, system_id, tan_medium, bank data cache, parked TAN}
+  valid_until timestamptz,      -- end of the consent (Enable Banking only)
+  required_psu_headers text[] not null default '{}',  -- what the bank wants to see of the person's browser (section 6.2)
+  renews_id uuid,               -- set on a connection made to replace another one (section 6.8)
+  next_run_at timestamptz,      -- null: nothing is due, a person has to act (state tan_needed, consent_ended, or failing without a time)
+  rest_until timestamptz,       -- a rate limit: nothing is asked of this bank before this moment
+  failures int not null default 0, error_code text,
+  last_attempt_at timestamptz, last_ok_at timestamptz,
   created_at timestamptz not null, updated_at timestamptz not null,
-  unique (id, user_id)
+  unique (id, user_id),
+  foreign key (renews_id, user_id) references bank_connections (id, user_id) on delete set null (renews_id)
 );
-create table bank_callbacks (      -- the state of one connect attempt (section 6.1)
-  state_hash bytea primary key, user_id uuid not null references users (id) on delete cascade,
+create index bank_connections_due_idx on bank_connections (next_run_at) where state in ('active','failing') and next_run_at is not null;
+
+create table bank_accounts (    -- the bank's account and the Finanzen account it fills; the link is the person's choice (section 6.1)
+  id uuid primary key,
+  user_id uuid not null references users (id) on delete cascade,
+  connection_id uuid not null,
+  identity text not null,       -- EB: the bank's identification_hash (stable across sessions); FinTS: IbanToken over bank and account number
+  provider_uid text not null,   -- EB: the account's uid in this session (it changes with a new session); FinTS: ''
+  display_name text not null,   -- what the bank calls it, for the choice step only; the account's own name is the person's (section 0)
+  account_id uuid,              -- null until the person chose
+  sync boolean not null default true,        -- false: the person chose "not this one"
+  latest_booking_day date,      -- the newest booked day of a COMPLETE read; the next window starts here minus the overlap
+  last_complete_at timestamptz, last_attempt_at timestamptz, error_code text,
+  unique (id, user_id), unique (connection_id, identity),
+  foreign key (connection_id, user_id) references bank_connections (id, user_id) on delete cascade,
+  foreign key (account_id, user_id)    references accounts (id, user_id) on delete set null (account_id)
+);
+create unique index bank_accounts_one_per_account on bank_accounts (account_id) where account_id is not null;
+create index accounts_iban_idx on accounts (user_id, iban_token) where iban_token is not null;
+
+create table bank_callbacks (   -- the state of one connect attempt (section 6.1)
+  state_hash bytea primary key, -- sha256 of the state; the state itself is never stored
+  user_id uuid not null references users (id) on delete cascade,
   connection_id uuid not null, expires_at timestamptz not null, used_at timestamptz,
   foreign key (connection_id, user_id) references bank_connections (id, user_id) on delete cascade
 );
+
+create table bank_sync_runs (   -- every attempt, so "why is it old" has an answer; the last 50 per connection are kept (pruned when a run is written)
+  id uuid primary key,
+  user_id uuid not null references users (id) on delete cascade,
+  connection_id uuid not null, bank_account_id uuid,
+  trigger text not null check (trigger in ('auto','manual','connect')),
+  started_at timestamptz not null, finished_at timestamptz,
+  result text check (result in ('success','partial','failed')),
+  error_code text,              -- our code, with a text (I18N-02)
+  provider_code text,           -- the bank's error code, cut to A-Z, 0-9 and _ and 80 characters; never a body
+  counts jsonb not null default '{}',   -- new, updated, same, upgraded, superseded, resolved, ended, held_back, refused (reason codes), pages
+  foreign key (connection_id, user_id)   references bank_connections (id, user_id) on delete cascade,
+  foreign key (bank_account_id, user_id) references bank_accounts (id, user_id) on delete set null (bank_account_id)
+);
+create index bank_sync_runs_idx on bank_sync_runs (connection_id, started_at desc);
+
+-- 011_bank_sync.sql (B4)
+alter table bookings
+  add column ended_at timestamptz,   -- a pending row a person had worked on: the bank no longer reports it (complete sync) ...
+  add column ended_by_id uuid,       -- ... or this booking replaced it (the pairing rule matched, but the row is not untouched)
+  add foreign key (ended_by_id, user_id) references bookings (id, user_id) on delete set null (ended_by_id);
+
+create table booking_successors (   -- an id that once existed never answers an empty 404 (section 3.2)
+  user_id uuid not null references users (id) on delete cascade,
+  old_id uuid not null,
+  new_id uuid,                      -- the booking that replaced it; null: it is gone (deleted, rolled back, or a pending row the bank dropped)
+  account_id uuid,
+  old_key text,                     -- a replaced PENDING key: the sync skips a pending row of this key again for 90 days (section 6.6)
+  at timestamptz not null,
+  primary key (user_id, old_id),
+  foreign key (new_id, user_id)     references bookings (id, user_id) on delete set null (new_id),
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete set null (account_id)
+);
+create index booking_successors_key_idx on booking_successors (account_id, old_key) where old_key is not null;
+
+-- 012_bank_reports.sql (B5)
+create table bank_raw_reports (     -- a FinTS depot report (MT535), kept as the bank sent it for phase E; nothing reads it before
+  id uuid primary key,
+  user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null,
+  kind text not null check (kind in ('mt535')),
+  body bytea not null,              -- RowSecret('bank_raw_reports', 'body', id)
+  body_sha256 bytea not null, captured_at timestamptz not null,
+  unique (account_id, body_sha256),
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade
+);
 ```
+
+**What is sealed with `RowSecret`** (the list of section 1.3, now with its columns):
+
+| Column | Bound to | Holds |
+|---|---|---|
+| `bank_profiles.private_key` | the person's id | the PEM of the application's key |
+| `bank_connections.secret` | the connection's id | EB: the `session_id`. FinTS: login, PIN, system id, TAN medium, the bank's data cache and a parked TAN (section 6.9) |
+| `bookings.raw` | the booking's id | the bank's transaction as JSON, or the MT940 text (exists since 1c) |
+| `bank_raw_reports.body` | the report's id | an MT535 text |
+
+**What is not sealed, and why:** `provider_uid` and `identity` (a handle that works only with the session and the person's own key; the identity is the bank's own hash, or a keyed token); `institution` (a bank's name); every `error_code` (ours). **No IBAN is stored in the clear**, as in 1.1: the token and the last four characters.
+
+**Deleting a person** deletes all of it through `users` (AUTH-12); `DataErasure` has nothing special to know, except that the remote sessions of Enable Banking are not closed by it (the consent simply runs out at the bank). Said in the page that deletes a person.
 
 ### 1.3 Secrets at rest
 
@@ -229,14 +334,14 @@ Milestone 1 has the keys of files and of manual bookings. The bank keys come wit
 | CSV, MT940, CAMT | `file:<sha256(account, day, amount, currency, counterparty, purpose)>#<n>` | `n` counts identical rows **of the same day**, so two real equal payments are two bookings. An overlapping newer file reaches the same `n` when it holds the whole day, and a day cut off at a file's edge is marked as such (rows on a file's first and last day go to "probably same", not "new") |
 | By hand | `manual:<id>` | only on manual accounts |
 | Enable Banking with `entry_reference` (milestone 2) | `er:<entry_reference>` | the bank's `transaction_id` is never an identity (inv. data 3.3) [unconfirmed] |
-| Enable Banking without (milestone 2) | `fp:<sha256(account, booking day, amount, currency, counterparty)>` | without status and purpose, which banks change between pending and booked (FullWorth had both inside); re-keyed to `er:` when the reference appears later |
-| FinTS (milestone 2) | `fints:<sha256 of the exact material>` | the material is fixed once and pinned by a test: in FullWorth a changed newline made history double (inv. bank 5) |
+| Enable Banking without (milestone 2) | `fp:<sha256(account, booking day, amount, currency, counterparty)>#<n>` | without status and purpose, which banks change between pending and booked (FullWorth had both inside); `n` counts identical rows of a day in one read; re-keyed to `er:` in place when the reference appears later (6.5.2) |
+| FinTS (milestone 2) | `fints:<sha256 of the exact material>#<n>` | the material is fixed in 6.9 and pinned by a test: in FullWorth a changed newline made history double (inv. bank 5) |
 
 **The same payment from two sources.** A Finanzguru export read onto an account that a bank also fills is matched by its meaning: the same day, amount, currency and counterparty. **Only a one-to-one match enriches** the existing booking (category, transfer, split). When two rows on either side could match, all of them become "probably same", shown unselected, and nothing is enriched automatically (inv. data 2.7).
 
 **Pending and booked** (milestone 2, O-2, inv. data 2.3):
 1. On a *complete* sync, pending rows the bank no longer reports disappear. Rows with something a person added are kept and marked.
-2. When a bank keeps reporting a pending row after it booked, the pair is matched by the same amount to the cent and the same currency, the booking 0 to 10 days after the pending one (never before), and the same first word (at least three letters) of the counterparty. The replaced key is remembered, so it does not come back.
+2. When a bank keeps reporting a pending row after it booked, the pair is matched by the same amount to the cent and the same currency, the booking from 1 day before to 10 days after the pending one (6.6), and the same first word (at least three letters) of the counterparty. The replaced key is remembered, so it does not come back.
 
 Both rules are ported as pure functions, with FullWorth's tests (`PendingSupersession`).
 
@@ -246,7 +351,7 @@ Both rules are ported as pure functions, with FullWorth's tests (`PendingSuperse
 - A rollback or a delete writes `new_id = null`.
 - The capability's lookup by id answers the booking, or `replaced_by: <id>`, or `gone`. It never returns an empty 404 for an id that once existed.
 
-The table comes with milestone 2, together with the pending pairing.
+The table is `011_bank_sync.sql` (section 1.2), written in B4 together with the pending pairing (6.6).
 
 ### 3.3 What slice 1c decided
 
@@ -264,7 +369,7 @@ Built in `src/Finance/Imports/` (`Candidate`, the pure `Ingest`, `ImportStore`, 
 
 ## 4. Balances
 
-- **Which balance is current:** per (account, currency) the latest `as_of`, then the latest `captured_at`, then the type order `ITAV > CLAV > CLBD > ITBD > XPCD > entered > others`. Types are kept as the bank sends them (ISO 20022 codes). FullWorth's order used names (`interimAvailable` …) that Enable Banking may not send (inv. bank 8). **Before milestone 2 this is checked once against FullWorth's real data, with the owner's yes.** The headline currency of an account is its declared one, otherwise the largest holding (P1-6).
+- **Which balance is current:** per (account, currency) the latest `as_of`, then the latest `captured_at`, then the type order `ITAV > CLAV > CLBD > ITBD > XPCD > entered > others`. Types are kept as the bank sends them (ISO 20022 codes). FullWorth's order used names (`interimAvailable` …) that Enable Banking may not send (inv. bank 8). The ranking is checked against what the sandbox sends in B4 (6.7); FullWorth's real data is not read. The headline currency of an account is its declared one, otherwise the largest holding (P1-6).
 - **What the figure means** (available, booked, expected, entered) is derived from the type in one place and shown beside it.
 - **History:** the latest booked balance is the anchor, and the history walks back through booked rows in the same currency. A measured balance of a past day is kept, and the walk re-anchors on it (P2 "history rewriting").
 - **The Finanzguru "balance check"** (inv. data, open question 4) is one thing:
@@ -302,43 +407,321 @@ Built in `src/Finance/Imports/Readers/` (`ImportFile`, `CsvReader`, `Mt940Reader
 - **A CSV takes two requests**: without roles the answer is the column step (encoding, separator, headers, the roles proposed from the header names or remembered for the layout, the first ten rows, the remembered account); with roles and an account it is the dry run.
 - **The lists of a dry run** (coming, probably the same, refused) come page by page from `GET /api/imports/{upload}/rows`. The cursor is the place of the last row (rank, run, row) and the digest of the plans it was cut from; the next page starts after that place, and a cursor of another digest is refused (`409 import.cursor_stale`). The lists are kept in memory for a minute (three uploads at most, `DryRunLists`), valid for a digest: a page after the first does not open the plans again, and after the minute the lists are made again from the stored plan, piece by piece.
 
-## 6. Bank connections (milestone 2; outline, details before the milestone)
+## 6. Bank connections (milestone 2)
+
+Designed in B0 (2026-11-28) from FullWorth's code at 0.90.0, [inventory/bank-and-import.md](inventory/bank-and-import.md) and FullWorth #210 (which has no answers yet: its questions are answered here or in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)). A figure that was read from FullWorth and not proven against the provider is **[unconfirmed]**; B3 proves each against the sandbox with the fake in front, and the owner's sandbox application once.
+
+**The shape.**
+- Two providers, one account model: Enable Banking for what has a PSD2 interface, FinTS for the one bank that does not give it for the depot. Both write through the same candidates, the same lock and the same writer as a file (section 3.1).
+- **One difference, and why:** a file only adds. A bank is the authority on what it reports, so a sync also *updates* the bank's fields of a row it already knows (status, days, amount, text). It never touches an owner field (section 0). That is why a bank sync has its own plan, `BankIngest.Plan`, a pure function next to `Ingest.Plan`, and no dry run.
+- Code lives in `src/Finance/Banks/` (`BankStore`, `BankEndpoints`, `BankRunner`, `BankSyncService`, `BankIngest`, `EnableBanking/`, `FinTs/`). FinTS is a folder, not a project: the Dockerfile copies one project, and the stack has no dependency to keep out (FullWorth kept it out for the browser; Finanzen has no browser build of it).
+- Nothing here is shown to the owner as a page before he has seen it (BUILD-PLAN). The callback page is the one exception: it has one line of text and no design.
 
 ### 6.1 Connecting: the callback
 
 Enable Banking sends the browser back from another site, so the session cookie (`SameSite=Strict`, AUTH-02) does not arrive, and a GET may change nothing (SEC-04).
 
-1. "Connect" (POST, with the session) creates a `bank_connections` row (`connecting`) and a state: 256 random bits, used once, bound to the person and the connection, **stored only as its hash**, valid for 15 minutes.
-2. The bank sends the browser to the **callback page**. The page changes nothing. It is a static page of the app that reads `code` and `state` from the address.
-3. That page POSTs `code` and `state` to `/api/bank/connect/finish` with the session, which arrives now that the browser is on the app's own site. The server checks the state (hash, person, not used, not expired), marks it used, fetches the session from Enable Banking, and stores it encrypted.
-4. **The redirect address is a setting** (OPS-03) and is never taken from the Host header. It must be registered in the person's Enable Banking application. An empty bank list explains why (O-8).
+1. **Start.** `POST /api/bank/connect {institution, country, psu_type, renews?}` with the session. It needs a `bank_profiles` row that is verified and, in production, `active`, and the setting `bank.redirect_url` (6.4); otherwise it answers with the code that says which is missing (`bank.no_profile`, `bank.profile_inactive`, `bank.redirect_missing`). It looks the bank up by name in a fresh `GET /aspsps` (case-insensitive; the psu type must be one of the bank's), takes the **longest consent the bank allows, at most 365 days, 90 when the bank says nothing** (the person does not choose a length: fewer renewals), makes a `bank_connections` row (`connecting`) and a state of 256 random bits, valid 15 minutes, **stored only as its SHA-256** in `bank_callbacks`. Then `POST /auth` with `access {balances, transactions, valid_until}`, `aspsp`, `state`, `redirect_url`, `psu_type`. The answer is `{url}` for the browser.
+2. **The bank sends the browser back** to `<bank.redirect_url>?code=…&state=…` (or `?error=…&state=…`). The address is the static page `wwwroot/bank/callback.html`, a page of the app itself. **It changes nothing:** it reads the two values, removes them from the address bar (`history.replaceState`) and goes to step 3.
+3. **Finish.** The page POSTs `{state, code}` (or `{state, error}`) to `POST /api/bank/connect/finish`. The session cookie arrives now, because the browser is on the app's own site. The server hashes the state and looks it up for **this** person: it must exist, be unused and not expired. It marks it used **before** it calls the bank (a code works once at the bank anyway; a failure means "connect again"). Unknown, used, expired and another person's state all answer the same `400 bank.state_invalid` with no detail. At most 10 finish calls a minute and person (in memory).
+4. **With an error** (`access_denied`, anything): the connection that was only `connecting` is deleted; a renewal's new row too, and the old connection is not touched (FullWorth quirk 10).
+5. **With a code:** `POST /sessions {code}` must answer a `session_id` and a readable `access.valid_until`; otherwise the session is closed at the bank (best effort) and the connection deleted. The server seals the session in `secret`, sets `valid_until` and `required_psu_headers` (from the bank's listing), makes one `bank_accounts` row for every account of the session (6.5, "Which accounts"), and sets `state = active` with **`next_run_at = null`**: nothing is read before the person has chosen. The answer is the connection with its bank accounts, so the page can show the choice.
+6. **The choice.** `PUT /api/bank/connections/{id}/accounts` takes, per bank account, `new` (Finanzen makes an account), an `account_id` of the person's own, or `skip`. It sets `next_run_at = now` and wakes the runner, which makes the first read (`trigger = connect`), so the request stays short.
+   - **An existing account** is accepted only when it has no bank link and **no bookings** (a manual account that only has a balance). Why: a sync applies without asking, and a file's rows have `file:` keys, so a bank read into an account with history would double it silently. A bank account whose IBAN token equals an account that has bookings is offered as "new", with a note naming the other account; the Finanzguru file is then read *onto* the bank account, where the one-to-one rule of 3.2 enriches (owner question 6).
+   - `skip` keeps the row with `sync = false` (so a later sync does not ask again); the person can change it.
+7. **The redirect address is a setting** and is never taken from the Host header. It must be registered in the person's Enable Banking application character for character; a profile whose `redirect_urls` lack it is refused at setup with `bank.redirect_unregistered`. An empty bank list explains why (O-8).
 
-This needs no exception to AUTH-02, unlike Caddy's gate cookie (Caddy `docs/DECISIONS.md`): the app's own page carries the session.
+This needs no exception to AUTH-02, unlike Caddy's gate cookie (Caddy `docs/DECISIONS.md`): the app's own page carries the session. A person whose session ended meanwhile gets "sign in and connect again" from the page; the state is not kept in the browser.
 
-### 6.2 The providers
+**The application of the person** (`bank_profiles`):
+- `PUT /api/bank/profile {app_id, private_key, environment}` needs the **current password** (AUTH-10). The PEM is checked by `RSA.ImportFromPem` (PKCS#8 or PKCS#1, at least 2 048 bits, at most 16 000 characters). Then `GET /application` must answer `kid == app_id`, the environment, the service `AIS` and `redirect_urls` containing the setting. Only then it is stored, sealed. The answer never holds the key, and neither does any log.
+- `GET /api/bank/profile` answers app id, environment, `active`, `verified_at`; `POST /api/bank/profile/verify` asks again (a production application becomes active only after the person linked their own accounts at Enable Banking). `DELETE` is refused while a connection exists.
 
-**Enable Banking** is a client of its own: a JWT signed RS256 with .NET's `RSA` (CODE-03), one application per person (owner, 2026-11-27), its private key in `bank_profiles`. The client's behaviour is taken over with its numbers, **all [unconfirmed]** until the sandbox shows them (inv. bank 3, 7):
-- calls one after another, at least 1 000 ms apart;
-- a 429 is never retried, and the connection rests for 360 min;
-- a 408 or 5xx is retried at most twice, waiting up to 30 s;
-- the first read uses `strategy=longest`, later reads go 7 days back, at most 250 pages per account;
-- a consent lasts up to 365 days, or 90 when the bank names none.
+### 6.2 The Enable Banking client
 
-**FinTS (the depot)** reuses FullWorth's own code, with a `TimeProvider` instead of `DateTime.Now` (CODE-05). The login, PIN, system id and parked TAN state are kept in `bank_connections.secret`. History is at most 90 days per sync [unconfirmed]. A TAN request is a state of its own with its own action (P1-13).
+A client of its own over `HttpClient`, with no package. It talks to the person's application and to nothing else: the base address is the setting `bank.base_url` (6.4), redirects are **not followed**, the timeout is 90 s.
 
-**One account failing does not stop its connection.** Connection errors (rate limit, consent ended) do (P2).
+| Piece | Behaviour | |
+|---|---|---|
+| JWT | `{"typ":"JWT","alg":"RS256","kid":<app id>}` and `{"iss":"enablebanking.com","aud":"api.enablebanking.com","iat":now,"exp":now+3600}`, signed with `RSA.SignData(…, SHA256, Pkcs1)`; a fresh one per request. Own code of 15 lines, as BUILD-PLAN says (the allowed token library would also do; it brings a key ring and a validator this client never uses). A test checks the signature with the public key | [unconfirmed] claims and lifetime |
+| Calls | `GET /application`, `GET /aspsps?country&service=AIS`, `POST /auth`, `POST /sessions`, `GET /sessions/{id}`, `DELETE /sessions/{id}`, `GET /accounts/{uid}/details`, `…/balances`, `…/transactions?strategy&date_from&date_to&continuation_key`. **Not ported:** the single transaction's details, the status filter, the Control Panel, the bank status feed, the institution catalogue worker | |
+| Pace | **per person** (per application, since the limits are the application's): calls one after another and at least **1 000 ms** apart, held over the whole round trip. A constant, not a setting | [unconfirmed] |
+| Retry | 408, 500, 502, 503, 504 at most **twice**, waiting `Retry-After` if there is one, else `2^(attempt+1)` s plus up to 1 s, at most **30 s**. The wait uses `TimeProvider` (CODE-05) | [unconfirmed] |
+| 429 | **never retried** and not in the list above. The caller rests the connection (6.8) | |
+| Errors | a failure is a `Result` with an error class (6.8), never an exception (CODE-04). The bank's code is read from `error_code`, then `code`, then `error`, **cut to A-Z, 0-9, `_`, 80 characters**. The body is never stored, logged or returned | |
+| PSU headers | the allowed names: `Psu-Ip-Address, Psu-User-Agent, Psu-Referer, Psu-Accept, Psu-Accept-Charset, Psu-Accept-Encoding, Psu-Accept-Language`. **Send the bank's complete `required_psu_headers` or none** (a partial set gives `PSU_HEADER_NOT_PROVIDED`). A request of a person (manual refresh, the choice) carries the person's own values, cut to 64/1 024/2 048/1 024/512/512/512 characters; the address comes from the connection as the base resolved it (ProxyTrust). The runner sends none | |
+| Targets | https, or http to loopback or to a **single-label host** (a Compose service name such as the fake): such a name cannot be an internet address. No other http. Checked when the setting is written and again at each call | |
 
 ### 6.3 The background runner (in the app, not waiting for the base)
 
-- **One `BackgroundService`**, like Caddy's `DdnsRunner`, wakes every 15 minutes and takes a `pg_try_advisory_lock`, so only one instance runs.
-- **It picks due work from the database:** connections with `next_run_at <= now` and `rest_until` passed, and later the rate fetch and the notices.
-- **Each piece runs as its owner:** every statement names the connection's `user_id`.
-- **Its state lives only in the database:** next run, rest until, failures, error code. A restart loses nothing.
-- **Time comes from `TimeProvider`**, so tests move the clock.
-- **The limits live in the setting rules** (OPS-03): at least 360 min per connection, history at most 90 days. The form cannot accept a value the code would later ignore, which happened in FullWorth (inv. bank 2).
-- **A connection that keeps failing shows in `HealthState`** (CONTRACT-01) and on the person's page.
+- **One `BackgroundService`**, like Caddy's `DdnsRunner`. It waits for `ApplicationStarted` and one more minute, then wakes every **15 minutes** (a `PeriodicTimer` on the `TimeProvider`) or when `BankRunner.Wake()` is called (the choice step does). 15 minutes is only the grain: what is due is decided by the database.
+- **One lock per tick.** It takes `pg_try_advisory_lock(hashtextextended('finance.runner', 0))` on a connection of its own and gives it back at the end of the tick; without it the tick is skipped. So two instances never both run, and a restart in the middle loses nothing.
+- **The jobs of a tick, in this order,** each in its own `try`, so one failing job stops no other:
 
-Once Caddy and Finanzen both have such a runner, the base gets background jobs from the two (base CLAUDE.md, rule 2).
+  | Job | Due | What |
+  |---|---|---|
+  | `import_plans` | hourly | the per-person expiry of section 3.3, for every person that has an expired plan (B1, the first job) |
+  | `bank_callbacks` | daily | deletes used and expired states a day after they ended, and `connecting` connections with no state left and no session |
+  | `bank_removals` | every tick | a connection in `removed`: `DELETE /sessions/{id}` again; the row goes when the bank answered 200, 404 or 410, or after 7 days (6.8) |
+  | `bank_sync` | every tick | the due connections (below) |
+  | `bank_health` | every tick | sets the signals (below) from the database |
+
+  Later jobs (rates, notices) are rows of the same table and the same loop.
+- **What `bank_sync` picks:** `state in ('active','failing') and next_run_at <= now and (rest_until is null or rest_until <= now)`, the person's `bank.auto_sync` true and the person's profile present; oldest first, **at most 20 per tick** (the rest waits for the next one). A connection whose `valid_until` has passed becomes `consent_ended` **without a call**. One after another, never in parallel: the pace of 6.2 is per person and the app is small.
+- **Each piece runs as its owner:** every statement names the connection's `user_id`; the sync service gets `(userId, connectionId)` and nothing else.
+- **A connection is locked while it is read:** `pg_try_advisory_lock(hashtextextended('bankconn:' || id, 0))` on a connection of its own, held for the sync. A manual refresh meeting it answers `409 bank.sync_running`. The account lock of 3.3 is taken inside, per write, as before.
+- **State lives only in the database:** `job_state` for the jobs, the connection's columns for a sync (`next_run_at`, `rest_until`, `failures`, `error_code`). The clock is a `TimeProvider`, so a test moves a week in a line.
+- **Back-off** (a fault, not a rate limit): the `n`-th failure in a row sets `next_run_at = now + min(F × 2^(n−1), 24 h)`, with `F` the setting `bank.min_interval_minutes`: 6 h, 12 h, 24 h, 24 h. A later `Retry-After` wins. Success sets `failures = 0` and `next_run_at = now + F`. From the 3rd failure the state is `failing`.
+- **How a failure reaches the person and the health:**
+  - The person sees it on the page: the connection's `state`, `error_code` (a code with a text in German and English), `last_ok_at`, `next_run_at` and the last runs. The unattended failures that need the person (consent ended, TAN needed, PIN wrong) are *not* a fault of the installation and never degrade it; push for them comes with milestone 7.
+  - `HealthState` (CONTRACT-01) gets two named signals, set by the job `bank_health` from the database and by the runner: **`bank.failing`** (some connection is `failing` with a time, that is, it keeps failing on its own) and **`runner.job_failed`** (a job ended in an unexpected exception; cleared by the job's next success). Health says `degraded` and nothing else leaves the app without a session.
+- **Why not wait for the base:** Caddy and Finanzen are the two apps that need it; the base builds background jobs from the two (base CLAUDE.md, rule 2).
+
+### 6.4 Settings
+
+All of them are `SettingRule`s (OPS-03). The lower and upper bounds are the clamps FullWorth hid in code (inventory 7, quirk 29) moved into the rule: **a value the code would ignore cannot be stored.** Every constant that is not in this table is code, because nobody would reasonably change it ("nothing unnecessary").
+
+| Key | Scope | Rule | Default | Why this limit |
+|---|---|---|---|---|
+| `bank.auto_sync` | person | `Bool` | `true` | a person may stop unattended access to their accounts |
+| `bank.min_interval_minutes` | instance | `Int 360–10080` | 360 | PSD2 allows four unattended reads a day and account; 6 h is the floor, a higher value only slows down |
+| `bank.rate_limit_rest_minutes` | instance | `Int 360–10080` | 360 | how long a bank that said 429 is left alone |
+| `bank.overlap_days` | instance | `Int 0–90` | 7 | the window re-read behind the newest booked day (late bookings); 90 is the longest a bank lets a later read go back |
+| `bank.fints_history_days` | instance | `Int 1–90` | 90 | what a FinTS read asks for; the bank gives at most 90 without a TAN [unconfirmed] |
+| `bank.fints_product_id` | instance | `Text 64` | empty | the registered product id; **empty means FinTS is off** (owner question 4) |
+| `bank.redirect_url` | instance | own rule: https, or http to loopback; no query or fragment; path exactly `/bank/callback`; at most 200 characters | empty | the address the bank sends the browser back to; **empty means "connect" refuses** (`bank.redirect_missing`) |
+| `bank.base_url` | instance | own rule: https, or the dev hosts of 6.2; no path beyond `/`; at most 200 | empty = `https://api.enablebanking.com` | where the client talks; the fake in `dev/` is set here |
+
+**Left out as settings:** the runner's 15 minutes, the 1 000 ms pace, the retry count, the page fuses (250 and 50), the batch size (the apply writes in batches of 2 000 already), the consent length, the state's 15 minutes, the country and psu type (a connect's parameters), the registration and bank-status settings of the Control Panel.
+
+### 6.5 The sync (Enable Banking)
+
+`BankSyncService.SyncAsync(userId, connectionId, trigger, psuContext?, onlyBankAccountId?)` is the one place that reads. The runner calls it with `auto` and no headers; a person's refresh calls it with `manual`, the headers of their request and the one account they pressed ↻ on; the choice step wakes the runner with `connect`.
+
+**A run, step by step:**
+1. Lock the connection (6.3). Open the session: `GET /sessions/{id}`. A status other than `AUTHORIZED` ends the run in the state of 6.8 (`EXPIRED`, `REVOKED`, `CLOSED`, `CANCELLED`, `INVALID`). Otherwise keep `access.valid_until`.
+2. **Which accounts.** The session's accounts are the objects of `accounts_data` and the objects or bare uids of `accounts`, once per uid. One needs `uid` and `identification_hash`; a bare uid is resolved through `GET /accounts/{uid}/details`, and an account that cannot be resolved is **skipped** and the run is `partial` (`account_resolution_failed`). Every account of the session is a `bank_accounts` row (`identity` = the hash, found by `identity` first, then by an alias hash in `details`, so a renamed primary hash keeps its account). Only rows with an `account_id` and `sync` are read. No type filter: current, savings, card and wallet all come.
+3. **A new Finanzen account** (made by the choice step) takes: the name = `product`, else `details`, else the bank's name (a machine-like `WORD_WORD` name is refused, the holder's name is never a name); `institution` = the bank; `kind` from `cash_account_type` (`CACC` current, `SVGS` savings, `CARD` credit card, `LOAN` loan, else `other`) [unconfirmed]; `source = enable_banking`; `iban_token` and `iban_last4` (1.3). **The currency** is what the bank says; `XXX` ("none") is replaced by the first real currency among the balances; with none the account has **no declared currency** (`accounts.currency` is nullable) and says so. Never EUR as a guess (FullWorth's last resort). The credit limit has no column yet (it comes with the balance's meaning, milestone 5).
+4. **Per account:** read the balances (`GET …/balances`), then the transactions (6.5.1), apply them page by page, resolve pending (6.6), write the balances last (6.7), then set `latest_booking_day`, `last_complete_at` and `last_attempt_at`.
+5. **One account failing does not stop its connection.** Classes `transient`, `invalid_request`, `transactions_period` and `unknown` end *that account* (`partial`, `account_sync_failed`) and the loop goes on. Connection errors (rate limit, consent, application authentication, PSU context) end the run (6.8).
+6. Write the run (`bank_sync_runs`), update the connection (6.3), and **only then** release the lock. A write failing here is logged; the sync's data is already committed.
+
+**The result words:** `success` (every account complete), `partial` (something was skipped or cut: `account_resolution_failed`, `history_page_limit`, `balance_unreadable`, `rows_unreadable`, `account_sync_failed`), `failed` (the run ended on an error). A `partial` counts as a failure for the back-off (6.3), as in FullWorth, but **never loses what was written**.
+
+#### 6.5.1 The window
+
+| Case | Request |
+|---|---|
+| First read (`latest_booking_day` is null) | `strategy=longest`, **no dates**: the bank's whole history |
+| Later reads | `strategy=default`, `date_from = latest_booking_day − bank.overlap_days`, `date_to = today` (a `date_from` in the future is pulled back to `today − overlap`) |
+| `WRONG_TRANSACTIONS_PERIOD` on the first page of a later read with `date_from` older than 90 days | narrow **once** to `today − 90`, ask again once, never loop |
+| Pages | follow `continuation_key` one after another, through empty pages, **at most 250 pages** an account |
+| The cap is reached | the read is `partial` (`history_page_limit`), `latest_booking_day` is **not** advanced and pending is not resolved; what was written stays. A first read that hit the cap repeats as a first read next time (it would add nothing; the person sees the code) |
+| Pending | the default status set of the bank, which includes the pending rows |
+| Today | the day of `TimeProvider` in the server's zone (`TZ`) |
+
+[unconfirmed]: the order of the rows in a page (newest first?), the size of a page, and whether `date_from` cuts a day. The fp numbering below does not depend on the order.
+
+`latest_booking_day` is the newest `booking_day` of a **booked** row of a **complete** read, and it only ever moves forward.
+
+#### 6.5.2 A row of the bank becomes a candidate
+
+| Field | Rule |
+|---|---|
+| Amount | `transaction_amount.amount` through `ImportNumber` (a JSON number or a text), the sign from `credit_debit_indicator` (`DBIT` negative, `CRDT` positive; the sign of the number is ignored when there is an indicator). An amount that cannot be read is **a refused row** (`amount_unreadable`), never 0 |
+| Currency | the amount's own, else the account's; none: refused (`currency_missing`) |
+| Days | `booking_day` = `booking_date`, else `transaction_date`, else `value_date`; `value_day` = `value_date`. ISO date, or ISO date and time with `T` at the 11th character, through `ImportDate`; **no other format is guessed** (`date_unreadable`). A row with no date at all stays dateless (O-1) |
+| Status | `BOOK` is booked, `PDNG` pending; `HOLD`, `OTHR`, `SCHD` read as pending, `CNCL` and `RJCT` are **refused** (`status_refused`: a cancelled or rejected payment is not a booking) [unconfirmed] |
+| Counterparty | on a debit the creditor's name, the debtor's as fallback; on a credit the reverse; cut to the limits of 5.1 |
+| Purpose | `remittance_information` lines joined with ` | `, else `note`, else the transaction code's text, then the purpose normaliser of FullWorth (`TransactionPurpose.Normalize`, **ported with its tests**; it drops EREF, MREF, KREF, CRED, DEBT, ABWA, ABWE, PURP, COAM and the like, strips labels, prefers `SVWZ+`, joins at most two pieces) **cut to 500 characters, not 180**: 180 was a list's width, and a list cuts by itself |
+| MCC | `merchant_category_code` |
+| Counterparty IBAN | `debtor_account`/`creditor_account` `.iban` as `counter_iban_token` (never in the clear) |
+| `raw` | the transaction's JSON, sealed |
+
+**Keys** (3.2, fixed here):
+
+| | Key |
+|---|---|
+| With `entry_reference` | `er:<entry_reference>`; its **alternative key** is the `fp:` of the same row |
+| Without | `fp:<sha256(account id, booking day, amount without trailing zeros, currency, counterparty normalised)>#<n>` |
+
+- **No status, no purpose** in the `fp:` material: the bank changes both between pending and booked, and then the same payment keeps its key and is updated in place. FullWorth had both inside, which is why it needed so much clean-up.
+- **`#n` numbers identical rows of one day in one read:** a counter per `fp:` base, running across the pages of the read, **booked rows before pending ones** in the order the bank gives them. Two real equal payments are two bookings; identical rows are interchangeable, so a changed order moves no data. The `#n` is also why a read's window always starts on a whole day.
+- **`transaction_id` is never an identity.** It is not stored.
+- **Key upgrade.** A candidate with an `er:` key whose alternative `fp:#n` finds a stored row (and no row has the `er:` key yet) **re-keys that row in place**: the id stays, nothing replaces anything. If a row with the `er:` key exists already **and** one with the `fp:` key, the `fp:` row is a second copy: untouched, it is deleted and `booking_successors` gets `old_id → the er: row's id`; touched, it stays and is `ended` by the er: row (`ended_by_id`). The legacy adoption by `transaction_id` is **not** ported: there are no legacy rows.
+
+#### 6.5.3 What a page does
+
+`BankIngest.Plan(stored rows by key, candidates, remembered pending keys, today)` is pure and gives, per candidate: **insert**, **update**, **same**, **upgrade** (re-key), **skip** (a pending key that a booking replaced within the last 90 days, 6.6) or **held back**. The store applies one page in one transaction under the account lock (3.3), bookings through the same writer a file uses (`raw` sealed, the audit counts only).
+
+- **Update** changes the bank's fields: `status`, both days, `amount`, `currency`, `counterparty` (and its normal form), `purpose`, `mcc`, `counter_iban_token`, `raw`. It writes **only when something differs**, so the second sync of the same data changes nothing, not even `updated_at` (`dev/smoke-bank.sh` checks it).
+- **Never** in an update: `note`, `is_ignored`, `transfer_id`, `refund_of_id`, lines, and every owner field a later milestone adds (category, collection, contract). A test lists the owner columns of `bookings` and fails when a new one is not in this list: the one place it is forgotten becomes a red test.
+- **Held back:** a booking that has split lines and whose amount the bank now reports differently keeps its amount and its lines (they are the person's) and is counted `held_back`; the run is `partial`. A page may show it ("Die Bank meldet einen anderen Betrag").
+- **A booked row can become pending again?** It is updated as the bank says; the person's data stays. (A bank that does it is [unconfirmed].)
+- **An applied page is not undone** by a later failure of the same read. Nothing is rolled back; a sync has no `import_runs` row and no rollback, because the bank is the truth and the next read puts it right.
+
+### 6.6 Pending against booked
+
+Four things, in this order, inside one account.
+
+**What "untouched" means.** One definition, `BookingStore.Untouched`: a pending row with an empty `note`, not `is_ignored`, no `transfer_id`, no `refund_of_id`, no split lines, and no other booking pointing at it as its refund. **Every later milestone adds its owner fields to this one definition** (a category the person chose, a collection, a contract link); the guard test of 6.5.3 covers it. A row that is not untouched is never deleted by a sync.
+
+1. **A pending row the bank keeps reporting is updated in place** (the same key, a new status, 6.5.3). This is the normal case with an `er:` reference or an `fp:` key: the booking arrives under the **same key** and nothing needs pairing.
+2. **The complete-sync rule.** After a **complete** read of an account (no page fuse hit, no error, no refused page) the rows the read **did not see** are resolved: every pending row of the account whose day lies **inside the window** (`day >= date_from`; with no `date_from`, every pending row; **a pending row with no day is outside**, FullWorth's rule) and whose key is not among the keys seen:
+   - untouched: **deleted**, and `booking_successors (old_id, new_id = null, old_key)` written: the bank dropped it, it either booked under another key (step 3 pairs those first) or was cancelled;
+   - touched: kept and marked `ended_at = now`. It is not counted anywhere (a pending row never is) and the person decides.
+
+   An incomplete read resolves **nothing**: a truncated history may simply not have reached the row. A pending row that comes back clears its mark.
+3. **Supersession: pending that the bank keeps reporting although it booked.** Run after step 2's read, on stored rows (also after a partial read: it only looks at what is in the database). `PendingSupersession.Pair` is **ported unchanged with its tests**. A pending row `P` and a booked row `B` of one account match when **all** hold:
+   - the same amount **to the cent** and the same currency;
+   - `B.day − P.day` is from **−1 to +10** days. *(FullWorth's code and its tests say −1; the first text of this document said "0 to 10, never before". The code is right: a bank's pending day and booking day differ by one across midnight. Corrected here.)*
+   - `B.first_seen_at >= P.first_seen_at` (a booking that was already there cannot be the end of a pending row that came later: yesterday's coffee and today's);
+   - the **first word, at least three letters,** of `counterparty_norm` is equal; an empty or shorter word never matches.
+
+   One booking replaces **at most one** pending row. The pendings choose in the order oldest day, oldest `first_seen_at`, id; each takes the booking nearest in days, then the older `first_seen_at`, then the id: so two runs decide the same. **Better a duplicate than a lost payment:** when in doubt nothing is paired.
+   - `P` untouched: **deleted**, and `booking_successors (P.id → B.id, old_key = P.key)` written.
+   - `P` not untouched: kept, `ended_at = now`, `ended_by_id = B.id`.
+4. **The remembered key.** The next read may hand over `P`'s key again. A candidate that is **pending** and whose key is in `booking_successors.old_key` for this account within the last **90 days** is **skipped**. After 90 days the row is read as new; a bank does not repeat a pending entry that long.
+
+**A booking id stays valid** (3.2): every delete of a booking a person's data once had (by hand, rollback, the steps above) writes `booking_successors`. This changes the manual delete and the import rollback of milestone 1 in B4 (their tests get the line). `BookingStore.ResolveAsync(userId, id)` answers `Found`, `ReplacedBy(id)` (it follows the chain, at most 5 links), `Gone` or `NeverExisted`; the capability of milestone 8 reads it.
+
+### 6.7 Balances
+
+- Every balance the bank lists is stored **as it sends it**: the ISO 20022 code in `type` (`CLBD`, `ITBD`, `CLAV`, `ITAV`, `XPCD`, `OTHR`, `OPBD`, `PRCD`, `FWAV`, `INFO`, `VALU`: whatever comes; the order of section 4 ranks the known ones and leaves the rest last), `currency` its own, `source = enable_banking`, `as_of = reference_date`, else the day of the read. A reference date in the future is stored as today (a balance is true now); older than a year ahead is not possible by then.
+- **Append-only, but not noisy:** a figure is appended only when the latest balance of the same (account, currency, type) differs in amount or `as_of`. The sync every six hours does not write four rows a day for an unchanged account.
+- **A balance that cannot be read** (no amount, no currency on it and none on the account) is **counted, never 0**: the run is `partial` (`balance_unreadable`) and the account shows no wrong figure.
+- Balances are written **after** the rows of the same read, so a figure is never ahead of its bookings on the page. [A booking that arrives between the two calls shows in the next read.]
+- **FinTS** writes `CLBD` (FullWorth wrote `closingBooked`, a name the ranking of section 4 does not know: this is the mismatch of inventory risk 6, closed by writing the ISO code; FullWorth's real data is not read, the owner decided on 2026-11-27 that nothing is taken over).
+- **Pending rows never enter a history walk** (4): the walk uses booked rows only.
+
+### 6.8 Errors, rate limits, consent
+
+**Classes** (ported from `EnableBankingErrorClassifier`, 20 tests) and what the run does:
+
+| Signal | Our code | Class | Connection | Run |
+|---|---|---|---|---|
+| 429 or `ASPSP_RATE_LIMIT_EXCEEDED` | `bank.rate_limited` | rate limit | `rest_until = max(Retry-After, now + bank.rate_limit_rest_minutes)`, `next_run_at = rest_until`; `failures` **unchanged** (not a fault) | ends |
+| code with `CONSENT`, `SESSION`, `ACCESS_EXPIRED`, `TOKEN_EXPIRED`, `EXPIRED` (`REVOK` → revoked, `CLOSED` → closed) | `bank.consent_ended` | consent | `state = consent_ended`, `next_run_at = null` | ends |
+| `AUTHORIZATION_FAILED`, `AUTHORIZATION_REQUIRED`, `REAUTHORIZE` | `bank.consent_ended` | auth required | the same | ends |
+| 401/403 or `UNAUTHORIZED`/`FORBIDDEN` | `bank.app_auth_failed` | application | `state = failing`, `next_run_at = null`: **a person must look** (a bare 401 is not an expired consent, FullWorth quirk 9) | ends |
+| `PSU_HEADER_NOT_PROVIDED` | `bank.psu_context` | PSU | `failing` + back-off; a background read can never send the headers, so the code says "press refresh" | ends |
+| `WRONG_TRANSACTIONS_PERIOD` | `bank.history_period` | period | after the one narrowing of 6.5.1 | that account |
+| 408, 500, 502, 503, 504 (after the 2 retries) | `bank.provider_unavailable` | transient | back-off | that account |
+| 400, 404, 422 | `bank.request_rejected` (+ `provider_code`) | invalid | back-off | that account |
+| anything else | `bank.sync_failed` | unknown | back-off | that account |
+
+A manual refresh **bypasses `next_run_at` and never `rest_until`**: it answers `429 bank.resting {until}`. A manual refresh meeting a consent that has ended says so first (`bank.consent_ended`), before it asks anything.
+
+**Raw bodies are never returned** (FullWorth's `ProviderApiError` rule). The browser gets our code and, for a rest, the time.
+
+**Consent end.**
+- `valid_until` is stored; a person's page shows "endet in n Tagen" from **14 days** before (computed when read, not a state), and the push of milestone 7 uses the same figure.
+- The consent ends when the bank says so on a read, or when `valid_until` has passed (the runner marks it without a call).
+- **Renewal** is a connect (6.1) with `renews = <old id>`: a **new** connection row with its own state and `renews_id`. The old one is **not touched** until the new one has a session. On finish, the new session's accounts are matched to the old connection's `bank_accounts` by `identity` (the bank's hash is stable across sessions), their `account_id`, `sync` and `latest_booking_day` are **moved** to the new rows (so no duplicate, no new first read, and the choice step is skipped for those), the old connection's remote session is closed (best effort) and the old row deleted. An account the bank no longer lists keeps its Finanzen account and its history and has no bank link. A renewal that is abandoned leaves everything as it was; its `connecting` row goes away with its state.
+- A renewed consent does **not** read the whole history again: `latest_booking_day` came along.
+
+**Removing a connection.** `DELETE /api/bank/connections/{id}` sets `state = removed` and **keeps all accounts and bookings** (deleting data is the account's own action). The runner's job `bank_removals` closes the session at the bank until it answers 200, 404 or 410 (a refusal on a session that has already ended counts as done), then deletes the row (`bank_accounts` go with it; the accounts stay, with no bank link). After 7 days of trying it deletes the row anyway and the consent runs out at the bank. No route deletes a connection without this path.
+
+### 6.9 FinTS (one bank)
+
+**What is ported, with its tests:** the whole stack of `FullWorth.FinTs` (no package): wire codec and its escaping (`? + : ' @`), message builder, response and segment parser, HTTPS transport (POST of a Base64 body as `text/plain`, **5 minute** timeout, HTTPS enforced), the one bank's profile (id, bank code, BIC, endpoint, capabilities: accounts, balances, transactions, portfolio, TAN, decoupled TAN; **read-only: there is no payment segment**), the HITANS and TAN-method reading, the account element per version, the MT940 reading with `Mt940Information` (structured `:86:`: purpose pieces without a separator, hard wraps at 65 characters are not spaces, counterparty IBAN from `?31`), the MT535 reader, and the error classification (`9340`, `9942` → `pin_wrong`; `9930`, `9931` → `access_locked`; everything else `bank_error` with **all codes logged**, as `9800` hides the real one). About 85 tests; the 17 test files come over (`FinTsWireTests`, `FinTsResponseTests`, `HitansParsingTests`, `Mt940InformationTests`, `Mt535*Tests`…).
+
+**What changes in the port:**
+- `TimeProvider` instead of `DateTime.Now` in the two message headers (CODE-05); the clock is the server's local zone (`TimeProvider.LocalTimeZone`, `TZ`), as the bank has always seen it [unconfirmed that local time is needed].
+- The product id is the setting `bank.fints_product_id`; **empty: every FinTS connect answers `503 bank.fints_off`** (as FullWorth did).
+- Failures are `Result`s (CODE-04), as in 6.2.
+- The one-off repair of old rows (`Mt940TextRepairService`) is not ported (no old rows).
+
+**The exact key material.** The key is `fints:<sha256 hex lower>` over this text, UTF-8, joined by `|`, and **a test pins one key computed outside .NET** (as the file key's test does):
+
+```
+{booking day yyyyMMdd}|{value day yyyyMMdd}|{amount, invariant, no trailing zeros}|{currency}|{the part of :61: after the amount}|{:86: with every line break as one space, trimmed}
+```
+
+then `#n` for identical rows, counted as in 6.5.2. Differences from FullWorth's material, all deliberate because Finanzen has no old rows to keep: **no `pending` flag** (a pending row that books with the same text keeps its key and is updated in place; if the bank rewrites the text it is a new row and 6.6 pairs it); the amount is written **invariant** (FullWorth's interpolation used the culture of the process); the hex is lower case like the file keys. The newline-as-space is kept, because it is how the text has always been read and the structured parser works on the raw text. **Whoever changes this material after the first real read makes the whole history appear twice** (FullWorth, inventory quirk 15): the pin test and a comment say so.
+
+**Connecting and choosing.** `POST /api/bank/fints/connect {login, pin}`: needs the product id; `SynchronizeAsync` (HKIDN + HKVVB + HKSYN with system id `0`) gets the bank's data (BPD/UPD versions, system id, accounts from HIUPD, PIN/TAN rules, TAN methods) and **fetches no bookings**. The connection is saved `connecting` with `provider = fints`, the bank's name and the secret sealed; its accounts (cash accounts and depots) become `bank_accounts` rows with `identity = IbanToken(bank id | IBAN)`, or without an IBAN (a depot) `bank id | account number | sub-account`. Then the same choice step as 6.1 (`new` / existing account / `skip`); a depot becomes an account of kind `depot` and has no balance.
+
+**The TAN state machine.** A TAN is a state of its own with its own actions (FullWorth P1-13). The state lives in `bank_connections.state` and the parked challenge in the sealed `secret`:
+
+| From | Event | To |
+|---|---|---|
+| `connecting` | HKSYN needs a TAN | stays `connecting`, challenge parked; after the TAN the connect goes on |
+| `active` | a sync meets a TAN (`0030`, `3955`; `3076` means exempt and is not one) | **`tan_needed`**, challenge parked, `next_run_at = null`, error `bank.tan_needed` |
+| `tan_needed` | `POST …/tan {tan}` accepted | the parked dialog continues, the sync finishes, `active` |
+| `tan_needed` | decoupled method (`3955`/`3956`: approval in the bank's app): `POST …/poll`, **one round trip per call** | still pending: stays; approved: as above; refused or timed out: the parked challenge is dropped, state stays `tan_needed` **without** a challenge |
+| `tan_needed` | `POST …/challenge` reads it back (text, medium, whether decoupled, the poll time the bank announced) | – |
+| `tan_needed` without a challenge | a person's refresh | a new dialog and a **new** challenge |
+| `tan_needed` | `POST …/cancel` | the challenge is dropped, state stays `tan_needed` |
+| any | `pin_wrong`, `access_locked` | **`failing`, `next_run_at = null`, never retried by itself** (three wrong PINs lock the bank access); a new PIN through `PUT …/pin` (current password, AUTH-10, audited) sets `active` and `next_run_at = now` |
+| `active` | other bank error `9xxx` | `bank.fints_<code>`, back-off (6.3) |
+| `active` | anything else | `bank.fints_sync_failed`, back-off |
+
+- **The runner never sends a TAN request twice.** A connection in `tan_needed` has no `next_run_at`, so the phone of the person is not asked every six hours. A TAN may arrive in the middle of a sync (cash and depot are one dialog); the sync parks and stops.
+- A reconnect would discard the parked challenge, so the TAN state is checked **before** the consent state everywhere (FullWorth quirk 11).
+- HKTAN is sent only when the bank announces HITANS version 6 or higher for the active security function; the highest HITANS version wins; one HITANS block carries all methods; a decoupled method is preferred (inventory 4.1).
+
+**What a sync reads.** Same cadence floor and back-off as 6.3. **Cash account:** `HKSAL` → one balance `CLBD`, `as_of` the balance's date; `HKKAZ` for `today − bank.fints_history_days` to today, **re-read on every sync** (no incremental window, idempotent by key), pages by touchdown (`3040`) at most **50**; both booked and the unbooked MT940 (pending); applied page by page and resolved by 6.6 (complete = the touchdown chain ended inside the fuse). The `Extra` product name is not read for a kind any more: the kind is `current` unless the person says otherwise. **Depot:** an account of kind `depot` is made through the normal path first; `HKWPD` with touchdown, **no output currency** (`9210`), the account element capped at version 6 (a depot has no IBAN, `9160`); the MT535 answer is stored as it came in `bank_raw_reports` (sealed, deduplicated by its SHA-256, the **last 10 per account** kept). **Nothing reads the report before phase E**: no holdings, no snapshot, no trade is derived here (1.1: a position is never stored). The shape log of FullWorth (identifiers, never values) is ported.
+- A depot that has no IBAN is keyed as above and **never silently dropped** (FullWorth quirk 18); one that cannot be keyed is a `partial` run with a code.
+- **Disconnect:** no remote consent exists, so the row is deleted at once (secret and all); accounts and bookings stay.
+
+### 6.10 The fake Enable Banking (development only)
+
+`dev/FakeEnableBanking/`: a small ASP.NET program of its own (own `csproj`, in `Finance.slnx` under `/dev/`, **not** in the Dockerfile, not in the image), started by `dev/docker-compose.fake-bank.yml`, a Compose override for development. **Nothing in the app knows it exists** except that the setting `bank.base_url` may name a single-label host (6.2). It proves only our side.
+
+- **Start:** `docker compose -f docker-compose.yml -f dev/docker-compose.fake-bank.yml up -d --build`; the service is `fake-bank` on port 8090 (published to the own machine only). `dev/smoke-bank.sh` sets `bank.base_url = http://fake-bank:8090` and `bank.redirect_url = http://localhost:<port>/bank/callback` through the settings API.
+- **No key in the repository** (SEC-06): the smoke script makes a fresh RSA key with `openssl genpkey` per run and hands the public half to the fake (`FAKE_BANK_PUBLIC_KEY`); the person's profile gets the private half through the API. The fake **verifies the JWT** (RS256 signature, `kid`, `aud`, `exp`) and answers 401 otherwise.
+- **What it serves** (the calls of 6.2): `GET /application` (the app id, `SANDBOX`, `AIS`, the redirect address it was given), `GET /aspsps`, `POST /auth` (returns a link to its own page `/fake/authorize`), `POST /sessions`, `GET/DELETE /sessions/{id}`, and per fixture account `details`, `balances` (`CLBD` and `ITAV`) and `transactions` with paging (`continuation_key`, a page size of 20, an empty page in between) and both strategies, windows honoured. Fixtures: two invented accounts (public sample IBANs), 60 bookings over 90 days, rows with and without `entry_reference`, two identical rows on one day, a pending card payment.
+- **The authorize step:** `GET /fake/authorize?state=…` redirects with `302` to `redirect_url?code=<code>&state=<state>` (the smoke script follows it with curl and POSTs the finish itself, as the callback page would).
+- **Control calls** (not part of the real API, `POST /fake/…`): `scenario {name}`: `book_pending` (the pending row books **under another key** and is still reported pending: supersession), `pending_vanishes` (the complete-sync rule), `rate_limit_next` (one 429 with `Retry-After`), `end_consent` (the session turns `EXPIRED`), `fail_next {status}` (a 503), `entry_reference_appears` (the `fp:` rows get a reference: key upgrade), `change_amount` (a booked amount differs: held back); `advance {days}` moves the fake's own clock; `GET /fake/log` lists the calls with their time, so the smoke can say "the second sync asked for `date_from` x and no more".
+- **Stays small:** about 400 lines, no database, state in memory. The provider's real sandbox is tried once per milestone by the owner's sandbox application (the numbers marked [unconfirmed]).
+
+`dev/smoke-bank.sh` (B3 starts it, B4 completes it): connect; choose accounts; first read; **second read changes nothing** (counts, `updated_at`, balances); pending books and is superseded; a pending row vanishes; a rate limit rests and a manual refresh is refused with the time; the consent ends and a renewal keeps the accounts and does not read the history again.
+
+### 6.11 What is taken from FullWorth, and what is left in milestone 2
+
+| Taken, with its tests | From |
+|---|---|
+| `PendingSupersession.Pair` | `Backend/Modules/Ingestion/PendingSupersession.cs` (pure, no database) |
+| The error classes | `EnableBankingErrorClassifier` |
+| The client's behaviour (pace, retries, 429, PSU rule, window, `WRONG_TRANSACTIONS_PERIOD`) | `EnableBankingClient`, `BankSyncService` |
+| The row parser's rules (sign, counterparty, dates, `XXX`) and `TransactionPurpose` | `BankSyncService`, `TransactionPurpose` |
+| The FinTS stack, `Mt940Information`, MT535 reader | `FullWorth.FinTs`, `Shared/Mt940Information.cs` |
+| The consent-health words (expiring ≤ 14 days instead of 7, cooldown, error, TAN, expired, revoked, closed) | `BankConnectionConsentHealth` |
+
+| Left behind | Why |
+|---|---|
+| The Control Panel: automatic registration of the application, its email-link sign-in, the status feed, the RSA key made by the server | a second outbound surface and an email sign-in for something a person does once; the key is made at Enable Banking, the person pastes it (owner question 5) |
+| The institution catalogue worker and its table | the list is asked when someone connects and kept a day in memory |
+| The separate Banking host, its API key, the loopback calls to a backend, the hand-mirrored DTOs, one process-wide gate | one app, one process, one database (FullWorth quirk 28) |
+| `FinTs:HistoryDays` 1–3 650 and every other setting the code clamped | the clamps are the rule now (6.4) |
+| The admin menu's publishing of settings into configuration | the base's settings (OPS-03) |
+| Legacy global Enable Banking credentials | one application per person, as decided |
+| Account de-duplication across providers by IBAN at creation | an account is never made over another's data; a bank account either is new or fills an empty account (6.1) |
+| `Mt940TextRepairService`, adoption of `transaction_id` keys | no old rows |
+| Transaction details by id, the status filter, `Psu-Geo-Location` | no caller |
+| Per-transaction push (`NewBookingNotificationService`) | milestone 7 |
+| Sync history that swallowed write failures silently | the run is written and a failure is logged |
+
+### 6.12 Routes, tests and the cut
+
+**Routes** (all under `/api/bank`, session, SEC-04; each has an isolation test):
+
+| Route | What |
+|---|---|
+| `GET/PUT/DELETE /profile`, `POST /profile/verify` | the application (6.1) |
+| `GET /institutions?country=` | the bank's list, or the reason it is empty |
+| `POST /connect`, `POST /connect/finish` | 6.1 |
+| `GET /connections`, `GET /connections/{id}` | with `state`, `error_code`, `valid_until`, `next_run_at`, `rest_until`, the bank accounts |
+| `PUT /connections/{id}/accounts` | the choice |
+| `POST /connections/{id}/sync`, `POST /api/accounts/{id}/refresh` | manual, `409 bank.sync_running`, `429 bank.resting` |
+| `GET /connections/{id}/runs` | the last runs |
+| `DELETE /connections/{id}` | 6.8 |
+| `POST /fints/connect`, `GET/POST /connections/{id}/challenge`, `…/tan`, `…/poll`, `…/cancel`, `PUT /connections/{id}/pin` | 6.9 |
+
+**Tests** (TEST-01), on top of section 9: the pure plan (`BankIngest`, `PendingSupersession`, the keys, the upgrade, the window) without a database; the sync against the handler fakes and a real PostgreSQL; **a second sync of the same data changes nothing**; the complete-sync rule with a page fuse (nothing resolved); the state of a connect used once, expired, of another person; the client's pace, retries and no retry on 429 with a fake clock; the JWT signature; the runner's lock (two runners, one works); the back-off with a moved clock; the health signals; the TAN machine; the FinTS key pinned; **no secret, no `session_id`, no PIN, no key, no `raw` in any answer of any bank route and none in the logs** (a test reads the log lines of a whole connect and sync).
+
+**The steps** (BUILD-PLAN, recut in B0): B1 runner, `job_state`, settings rules, health, the expiry job; B2 profile, client, connect and the choice, the callback page; B3 the fake and its smoke for connecting; B4 the sync, ingest, pending, successors, balances, consent end and renewal; B5 FinTS; B6 the review.
 
 ## 7. Sharing (milestone 8; the rules change in the base first)
 
@@ -381,7 +764,7 @@ The detail names the subject and the counts, **never a secret and never an amoun
   The test project references `xunit.v3` only in `tests/`, recorded in `docs/DECISIONS.md` like Caddy's (CODE-02).
 - **No real data, ever, in development.**
   - `dev/fixtures/` holds invented files, one per format, built from FullWorth's test builders (`FinanzguruWorkbook`, MT940/CAMT samples, later the invented statement PDFs and MT535). Before copying, every file is checked for real names. IBANs are public sample IBANs only (inv. bank 9).
-  - A **fake Enable Banking** in `dev/` (milestone 2, like Caddy's fake DNS provider) runs from a Compose override for development only (OPS-01, OPS-02). Its address is a setting, and http is allowed in development only. It stays small and proves only our side: fixture accounts, pending rows that later book, a 429, an ended consent. The provider's sandbox is tried once per milestone.
+  - A **fake Enable Banking** in `dev/` (milestone 2, like Caddy's fake DNS provider) runs from a Compose override for development only (OPS-01, OPS-02); designed in 6.10. Its address is a setting, and http is allowed only to loopback and to a single-label host (6.2). It stays small and proves only our side. The provider's sandbox is tried once per milestone.
 - **Smoke scripts** per milestone in `dev/` run against the app in Docker. `dev/smoke.sh` imports each fixture, makes a dry run, applies, applies again (nothing changes) and rolls back, and checks that the balances are as expected.
 - **`dev/measure.sh` with fixed targets** reads `/proc` and prints PASS or FAIL for each:
 
@@ -457,5 +840,5 @@ After the switch it is the only way out, so it is designed now:
 
 ## Still open
 
-1. **Balance types** (section 4): read FullWorth's real balance types once, with the owner's yes, before milestone 2.
+1. ~~Balance types~~ closed in B0: Finanzen stores the bank's ISO codes verbatim (6.7), FinTS writes `CLBD`, and FullWorth's real data is not read (nothing is taken over). B4 sees the types the sandbox sends.
 2. **Commit author and bank names in this public repository:** the owner decides (STATE.md).

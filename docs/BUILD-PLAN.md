@@ -34,16 +34,17 @@ The owner: "plan as far as you can, a Sonnet 5.5 builds it all; with questions a
 
 ## Phase B: milestone 2, bank connections (server, dev, tests)
 
-The design comes from ARCHITECTURE 6, FullWorth #210 and `inventory/bank-and-import.md`.
+The design is ARCHITECTURE 6 and 1.2 (written in B0), from FullWorth #210 (which holds no answers) and `inventory/bank-and-import.md`. B2 and the old B3 of the first plan were cut into smaller steps, and the fake moved before the sync, so every later step can be proven against it.
 
-| Step | What |
-|---|---|
-| B0 | Detail ARCHITECTURE 6: tables (`bank_profiles`, `bank_connections`, `bank_callbacks`, `booking_successors`), the sync states, the settings with their limits, what a complete sync is |
-| B1 | The background runner (ARCHITECTURE 6.3): one `BackgroundService`, an advisory lock, due work from the database, `TimeProvider`, failures in `HealthState`. First jobs: expire import plans (1c), later the sync |
-| B2 | The Enable Banking client (own JWT RS256 with .NET's RSA, one application per person, numbers [unconfirmed]); connecting through the callback page and `POST …/finish` with a hashed, single-use state; a sync into the one ingest path with the `er:`/`fp:` keys; pending supersession (port with tests); a complete sync resolves pending rows; `booking_successors` |
-| B3 | A fake Enable Banking in `dev/`, started by a Compose override for development only. It serves fixture accounts, pending rows that later book, a 429 and an ended consent. `dev/smoke-bank.sh` connects, syncs twice (nothing changes), books a pending row and lets a consent end |
-| B4 | FinTS (port of FullWorth's own code, with `TimeProvider`): bookings through MT940 into the ingest, the exact key material pinned by a test, the TAN state. MT535 depot reports are stored raw for phase E |
-| B5 | Security review of phase B (callback, state, secrets, outbound calls, rate limits) and fixes |
+| Step | What | Done when |
+|---|---|---|
+| B0 | **Done.** ARCHITECTURE 6 and 1.2: the tables in SQL, the runner, the settings with their limits, the connect flow, the sync, pending and successors, FinTS, the fake | read by the project chat |
+| B1 | `009_jobs.sql`; the runner (6.3): one `BackgroundService`, the advisory lock, `job_state`, `TimeProvider`, the signals `runner.job_failed` and `bank.failing`; the settings rules of 6.4 (all of them, with their clamps); first job: expire import plans | two runners and one works; a failing job does not stop the next; the clock moves a week in a test; every setting refuses a value outside its rule |
+| B2 | `010_banks.sql`; the profile (PEM, verify, password step-up); the Enable Banking client (JWT, pace, retries, no retry on 429, error classes, PSU rule, target rule); the connect flow with the callback page, the hashed single-use state, `finish`, the choice of accounts; audit | the pure and handler-fake tests of 6.2 and 6.1 pass; no secret in an answer or a log |
+| B3 | The fake Enable Banking (6.10) and its Compose override; `dev/smoke-bank.sh` for connect, choose, renew | the script connects, chooses and ends in `active` against the fake, from a fresh stack |
+| B4 | `011_bank_sync.sql`; the sync (6.5): keys, window, paging, updates that touch no owner field, key upgrade; the complete-sync rule; supersession (port with tests); `booking_successors` and the changed delete and rollback; balances; the sync as runner job and as manual refresh; consent end, rest and renewal; the smoke completed | the second sync changes nothing; a pending row books, vanishes, a 429 rests, a consent ends and a renewal keeps the accounts |
+| B5 | `012_bank_reports.sql`; FinTS (6.9): the port with its 85 tests, `TimeProvider`, the key pinned by a test, the TAN machine and its routes, cash and depot, MT535 kept raw | the ported tests pass; the TAN states are tested with a capturing transport; nothing real was called |
+| B6 | Security review of phase B (callback, state, secrets, outbound calls, rate limits, the runner as another person's data) and fixes | its findings worked off, with a table in STATE.md |
 
 ## Phase C: milestone 3, categories, rules, merchants, collections
 
