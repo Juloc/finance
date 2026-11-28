@@ -78,6 +78,13 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             ct, userId, time.GetUtcNow() - PlanLifetime);
 
     /// <summary>
+    /// The people who have a plan older than 24 hours still kept. The one statement of the store that names no owner, because its caller, the
+    /// background runner, has no person: it only learns whose plans to clear, and then calls <see cref="ExpireAsync"/> for each of them.
+    /// </summary>
+    public Task<List<Guid>> PeopleWithExpiredPlansAsync(CancellationToken ct = default) =>
+        db.QueryAsync("select distinct user_id from import_runs where state = 'previewed' and created_at < $1", r => r.GetGuid(0), ct, time.GetUtcNow() - PlanLifetime);
+
+    /// <summary>
     /// The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written
     /// that down: a read does not write.
     /// </summary>

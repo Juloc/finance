@@ -5,7 +5,9 @@ using Base.Accounts;
 using Base.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace Finance.Tests;
@@ -83,6 +85,8 @@ public sealed class FinanceApp : IAsyncLifetime
             builder.UseSetting("BASE_DB", connection);
             builder.UseSetting("BASE_SETUP_CODE", SetupCode);
             builder.UseSetting("BASE_SECRET_KEY", Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()));
+            // the runner must not tick under a test on its own: a test that wants one makes it (RunnerTests) and moves its clock itself
+            builder.ConfigureTestServices(services => services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(Finance.Banks.BankRunner))));
         }
     }
 }

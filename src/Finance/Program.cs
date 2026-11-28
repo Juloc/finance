@@ -7,6 +7,7 @@ using Finance;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Balances;
+using Finance.Banks;
 using Finance.Bookings;
 using Finance.Imports;
 
@@ -30,7 +31,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40)],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), .. BankSettings.Rules],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -41,6 +42,11 @@ builder.Services.AddSingleton<BookingStore>();
 builder.Services.AddSingleton<BalanceHistory>();
 builder.Services.AddSingleton<ImportStore>();
 builder.Services.AddSingleton<DryRunLists>();
+// the background runner and its jobs (ARCHITECTURE 6.3)
+builder.Services.AddSingleton<JobStateStore>();
+builder.Services.AddSingleton<RunnerWake>();
+builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
+builder.Services.AddHostedService<BankRunner>();
 // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
 builder.Services.AddSingleton(new IbanToken(SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data")));
 

@@ -475,6 +475,13 @@ A client of its own over `HttpClient`, with no package. It talks to the person's
 - **How a failure reaches the person and the health:**
   - The person sees it on the page: the connection's `state`, `error_code` (a code with a text in German and English), `last_ok_at`, `next_run_at` and the last runs. The unattended failures that need the person (consent ended, TAN needed, PIN wrong) are *not* a fault of the installation and never degrade it; push for them comes with milestone 7.
   - `HealthState` (CONTRACT-01) gets two named signals, set by the job `bank_health` from the database and by the runner: **`bank.failing`** (some connection is `failing` with a time, that is, it keeps failing on its own) and **`runner.job_failed`** (a job ended in an unexpected exception; cleared by the job's next success). Health says `degraded` and nothing else leaves the app without a session.
+- **What B1 decided** (built in `src/Finance/Banks/`: `BankRunner`, `JobStateStore`, `RunnerJobs`):
+  - **A job is data:** `RunnerJob(name, every, run)`, registered in order; the tick reads `job_state`, runs what is due and writes the result. `every = 0` means at every tick. A job seen for the first time is due at once.
+  - **The loop sleeps with `Task.Delay(grain, TimeProvider)`, not a `PeriodicTimer`,** so one wait can end early on a wake. The wake is its own singleton, `RunnerWake`, so the rest of the app depends on a signal and not on a hosted service (and a test can remove the hosted service by its type). A wake that comes during a tick is kept for the next sleep.
+  - **The tick lock is per schema as well as per database** (`'finance.runner:' || current_schema()`): the same in production (one schema), and two apps or two tests in different schemas of one database do not hold each other off.
+  - **The back-off of a job** is the one of the connections: the n-th failure in a row waits `max(every, 15 min) × 2^(n−1)`, at most 24 h (`BankRunner.Backoff`, pure). Success resets it. `job_state.error_code` holds `runner.job_failed`, never what the exception said (the exception is logged).
+  - **`runner.job_failed`** is set from `job_state` at the end of every tick (some job has `failures > 0`) and so clears with the job's next success; `bank.failing` comes with the job `bank_health` in B2, when the connection table exists. Jobs not yet built (`bank_removals`, `bank_sync`) come with B4.
+  - **The tests do not run the hosted runner on their own** (`TestKit` removes it): a tick under a test would expire plans that a test made old on purpose. `RunnerTests` builds its runners and moves their clock (`StepTime` steps through the loop's sleeps).
 - **Why not wait for the base:** Caddy and Finanzen are the two apps that need it; the base builds background jobs from the two (base CLAUDE.md, rule 2).
 
 ### 6.4 Settings
@@ -491,6 +498,8 @@ All of them are `SettingRule`s (OPS-03). The lower and upper bounds are the clam
 | `bank.fints_product_id` | instance | `Text 64` | empty | the registered product id; **empty means FinTS is off** (owner question 4) |
 | `bank.redirect_url` | instance | own rule: https, or http to loopback; no query or fragment; path exactly `/bank/callback`; at most 200 characters | empty | the address the bank sends the browser back to; **empty means "connect" refuses** (`bank.redirect_missing`) |
 | `bank.base_url` | instance | own rule: https, or the dev hosts of 6.2; no path beyond `/`; at most 200 | empty = `https://api.enablebanking.com` | where the client talks; the fake in `dev/` is set here |
+
+The address rules are one place, `BankUrls` (6.2 "Targets" uses the same): `bank.redirect_url` allows plain http only to this machine (it is where the *browser* comes back to, so a Compose service name is no use), `bank.base_url` also to a single-label host. Both are stored in their plain form (`GetLeftPart`), refuse user information, and treat an empty value as "not set".
 
 **Left out as settings:** the runner's 15 minutes, the 1 000 ms pace, the retry count, the page fuses (250 and 50), the batch size (the apply writes in batches of 2 000 already), the consent length, the state's 15 minutes, the country and psu type (a connect's parameters), the registration and bank-status settings of the Control Panel.
 
