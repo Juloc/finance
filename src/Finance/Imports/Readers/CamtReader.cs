@@ -2,6 +2,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Base.Core;
+using Finance.Bookings;
 
 namespace Finance.Imports;
 
@@ -16,16 +17,17 @@ public static class CamtReader
 {
     private sealed class Statement
     {
-        public string Account = "", Key = ImportFile.SourceKey("");
+        public string Account = "", Key = "";
         public string? Currency;
         public ReportedBalance? Opening, Closing;
         public List<Candidate> Candidates { get; } = [];
         public List<RefusedRow> Refused { get; } = [];
     }
 
-    public static Result<IReadOnlyList<SourceRows>> Read(byte[] bytes)
+    public static Result<IReadOnlyList<SourceRows>> Read(byte[] bytes, IbanToken tokens)
     {
         var statements = new List<Statement>();
+        var rows = 0;
         try
         {
             // from the bytes, not from decoded text: a CAMT document declares its own encoding
@@ -40,7 +42,7 @@ public static class CamtReader
                 switch (xml.LocalName)
                 {
                     case "Stmt" or "Rpt":
-                        statements.Add(new Statement());
+                        statements.Add(new Statement { Key = tokens.Of("") });
                         xml.Read();
                         break;
                     // the account and the balances stand before the entries in every version of the schema
@@ -48,7 +50,7 @@ public static class CamtReader
                         var account = (XElement)XNode.ReadFrom(xml);
                         var s = statements[^1];
                         s.Account = Value(Child(Child(account, "Id"), "IBAN")) ?? Value(Child(Child(Child(account, "Id"), "Othr"), "Id")) ?? "";
-                        s.Key = ImportFile.SourceKey(s.Account);
+                        s.Key = tokens.Of(s.Account);
                         s.Currency = Value(Child(account, "Ccy"));
                         break;
                     case "Bal" when statements.Count > 0:
@@ -57,7 +59,7 @@ public static class CamtReader
                     case "Ntry" when statements.Count > 0:
                         var entry = (XElement)XNode.ReadFrom(xml);
                         var statement = statements[^1];
-                        if (statement.Candidates.Count + statement.Refused.Count >= ImportFile.MaxRows)
+                        if (rows++ >= ImportFile.MaxRows)
                             return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
                         try { statement.Candidates.Add(Entry(statement, entry)); }
                         catch (ImportFile.Refusal r) { statement.Refused.Add(new(line, r.Reason, ImportFile.Clip(Text(entry)))); }
@@ -72,7 +74,9 @@ public static class CamtReader
         if (statements.All(s => s.Candidates.Count == 0 && s.Refused.Count == 0 && s.Closing is null))
             return Error.Invalid("import.empty", "The CAMT document holds no entry and no balance.");
 
-        return statements.GroupBy(s => s.Account).Select(account =>
+        var byAccount = statements.GroupBy(s => s.Account, StringComparer.Ordinal).ToArray();
+        if (byAccount.Length > ImportFile.MaxAccounts) return Error.Invalid("import.too_many_accounts", $"The file holds more than {ImportFile.MaxAccounts} accounts.");
+        return byAccount.Select(account =>
         {
             var candidates = new List<Candidate>();
             foreach (var statement in account)
@@ -126,7 +130,7 @@ public static class CamtReader
         var counterparty = Value(Child(party, "Nm")) ?? Value(Child(Child(party, "Pty"), "Nm")) ?? "";
         // a report (.052) also carries what is not booked yet
         var status = Value(Child(entry, "Sts"))?.Contains("PDNG", StringComparison.Ordinal) == true ? Candidate.Pending : Candidate.Booked;
-        return new(statement.Key, null, booking, value, money, counterparty, purpose, status, null, null,
+        return new(statement.Key, null, booking, value, money, ImportFile.Clean(counterparty, BookingLimits.Counterparty), ImportFile.Clean(purpose, BookingLimits.Purpose), status, null, null,
             Encoding.UTF8.GetBytes(entry.ToString(SaveOptions.DisableFormatting)));
     }
 

@@ -1,6 +1,7 @@
 using System.Text;
 using Finance.Imports;
 using Finance.Tests.Fixtures;
+using static Finance.Tests.Rows;
 
 namespace Finance.Tests;
 
@@ -8,7 +9,6 @@ namespace Finance.Tests;
 public class ReaderTests
 {
     private static readonly Guid Account = Guid.Parse("0190a000-0000-7000-8000-000000000002");
-    private static readonly DateOnly Today = new(2026, 11, 28);
 
     private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(Repository.Root, "dev", "fixtures", name));
 
@@ -101,9 +101,9 @@ public class ReaderTests
     [Fact]
     public void The_mt940_statement_is_read_with_its_opening_and_closing_balance()
     {
-        var source = Single(Mt940Reader.Read(ImportFile.Decode(Fixture("statement.mt940")).Text));
+        var source = Single(Mt940Reader.Read(ImportFile.Decode(Fixture("statement.mt940")).Text, Today, Tokens));
 
-        Assert.Equal((ImportFile.SourceKey("DE89370400440532013000"), "…3000", "3000", "EUR"), (source.Key, source.Name, source.IbanLast4, source.Currency));
+        Assert.Equal((Tokens.Of("DE89370400440532013000"), "…3000", "3000", "EUR"), (source.Key, source.Name, source.IbanLast4, source.Currency));
         Assert.Equal(
         [
             ("2026-09-02", -37.80m, "Wochenmarkt Beispielstadt", "Einkauf Wochenmarkt"),
@@ -111,20 +111,20 @@ public class ReaderTests
         ], Rows(source));
         Assert.Equal(new ReportedBalance(Money.Of(1500m, "EUR").Value, new(2026, 9, 1)), source.Opening);
         Assert.Equal(new ReportedBalance(Money.Of(3912.20m, "EUR").Value, new(2026, 9, 5)), source.Candidates[^1].Balance);
-        Assert.Equal(new PlanBalance(1, Ingest.New, null), Ingest.Plan(Account, ImportFile.Mt940, source, new([], [])).Balance);
+        Assert.Equal(new PlanBalance(1, Ingest.New, null), Ingest.Plan(Account, ImportFile.Mt940, source, new([], []), Today).Balance);
     }
 
     [Fact]
     public void The_camt_statement_is_read_like_the_mt940_one_and_gives_the_same_keys()
     {
-        var camt = Single(CamtReader.Read(Fixture("statement.camt053.xml")));
-        var mt940 = Single(Mt940Reader.Read(ImportFile.Decode(Fixture("statement.mt940")).Text));
+        var camt = Single(CamtReader.Read(Fixture("statement.camt053.xml"), Tokens));
+        var mt940 = Single(Mt940Reader.Read(ImportFile.Decode(Fixture("statement.mt940")).Text, Today, Tokens));
 
         Assert.Equal(Rows(mt940), Rows(camt));
         Assert.Equal((mt940.Key, mt940.Opening, mt940.Candidates[^1].Balance), (camt.Key, camt.Opening, camt.Candidates[^1].Balance));
         // the same statement as MT940 and as CAMT is the same bookings on one account
         Assert.Equal(Ingest.Keys(Account, ImportFile.Mt940, mt940.Candidates), Ingest.Keys(Account, ImportFile.Camt, camt.Candidates));
-        Assert.Equal(new PlanBalance(1, Ingest.New, null), Ingest.Plan(Account, ImportFile.Camt, camt, new([], [])).Balance);
+        Assert.Equal(new PlanBalance(1, Ingest.New, null), Ingest.Plan(Account, ImportFile.Camt, camt, new([], []), Today).Balance);
     }
 
     /// <summary>ARCHITECTURE 4: a statement's closing balance anchors only when opening + rows = closing to the cent.</summary>
@@ -132,9 +132,9 @@ public class ReaderTests
     public void A_statement_whose_closing_balance_does_not_recompute_anchors_nothing()
     {
         var text = ImportFile.Decode(Fixture("statement.mt940")).Text.Replace(":62F:C260905EUR3912,20", ":62F:C260905EUR3912,21");
-        var source = Single(Mt940Reader.Read(text));
+        var source = Single(Mt940Reader.Read(text, Today, Tokens));
 
-        Assert.Equal(new PlanBalance(1, Ingest.Refused, Ingest.BalanceMismatch), Ingest.Plan(Account, ImportFile.Mt940, source, new([], [])).Balance);
+        Assert.Equal(new PlanBalance(1, Ingest.Refused, Ingest.BalanceMismatch), Ingest.Plan(Account, ImportFile.Mt940, source, new([], []), Today).Balance);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public class ReaderTests
             :86:zur kaputten Zeile
             :62F:D261003KWD98,766
             -
-            """));
+            """, Today, Tokens));
 
         // a dinar has three digits: "1,234" is 1.234, and "100," is 100
         Assert.Equal([("2026-10-01", 1.234m, "", "Zinsen"), ("2026-10-02", -100m, "", "")], Rows(source));
@@ -167,7 +167,7 @@ public class ReaderTests
     public void Statements_of_two_accounts_in_one_file_are_two_sources()
     {
         var one = ImportFile.Decode(Fixture("statement.mt940")).Text;
-        var source = Mt940Reader.Read(one + one.Replace(":25:DE89370400440532013000/EUR", ":25:37040044/0532013999"));
+        var source = Mt940Reader.Read(one + one.Replace(":25:DE89370400440532013000/EUR", ":25:37040044/0532013999"), Today, Tokens);
 
         Assert.Equal(["…3000", "…3999"], source.Value.Select(s => s.Name));
         Assert.All(source.Value, s => Assert.Equal(2, s.Candidates.Count));
@@ -179,25 +179,25 @@ public class ReaderTests
     [InlineData("<?xml version=\"1.0\"?><!DOCTYPE d [<!ENTITY a \"aaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;\">]><d>&b;</d>")]
     public void Xml_with_a_dtd_is_refused(string xml)
     {
-        Assert.Equal("import.xml_refused", CamtReader.Read(Utf8(xml)).Error?.Code);
+        Assert.Equal("import.xml_refused", CamtReader.Read(Utf8(xml), Tokens).Error?.Code);
     }
 
     [Fact]
     public void Xml_that_is_not_camt_is_refused_as_unknown()
     {
-        Assert.Equal("import.format_unknown", CamtReader.Read(Utf8("<Document xmlns=\"urn:example:other\"/>")).Error?.Code);
+        Assert.Equal("import.format_unknown", CamtReader.Read(Utf8("<Document xmlns=\"urn:example:other\"/>"), Tokens).Error?.Code);
     }
 
     [Fact]
     public void The_finanzguru_sample_becomes_its_bookings_oldest_first_with_the_split_as_lines_and_an_anchor()
     {
-        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample), Today));
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample), Today, Tokens));
 
-        Assert.Equal((ImportFile.SourceKey(FinanzguruWorkbook.SampleIban), "Girokonto", "3000", "EUR"), (source.Key, source.Name, source.IbanLast4, source.Currency));
+        Assert.Equal((Tokens.Of(FinanzguruWorkbook.SampleIban), "Girokonto", "3000", "EUR"), (source.Key, source.Name, source.IbanLast4, source.Currency));
         Assert.Equal(["fg-0001", "fg-0002", "fg-0003", "fg-0004"], source.Candidates.Select(c => c.SourceId));
         Assert.Equal([new CandidateLine(-50.80m, "Lifestyle / Shopping"), new CandidateLine(-25.00m, "Wohnen / Haushalt")], source.Candidates[2].Lines!);
         Assert.Empty(source.Refused);
-        var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []));
+        var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []), Today);
         Assert.All(plan.Rows, r => Assert.Equal(Ingest.New, r.Outcome));
         Assert.Equal(new PlanBalance(3, Ingest.New, null), plan.Balance);
         Assert.Equal(2336.40m, source.Candidates[3].Balance!.Money.Amount);
@@ -208,9 +208,9 @@ public class ReaderTests
     {
         var rows = FinanzguruWorkbook.Sample.Select(r => new Dictionary<string, string?>(r)).ToArray();
         rows[3]["Betrag"] = "-24.99";
-        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), Today));
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), Today, Tokens));
 
-        var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []));
+        var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []), Today);
         var original = plan.Rows.Single(r => source.Candidates[r.Row].SourceId == "fg-0003");
         Assert.Equal((Ingest.Refused, Ingest.SplitMismatch), (original.Outcome, original.Reason));
         Assert.Equal(1, plan.Counts().Refused[Ingest.SplitMismatch]);
@@ -223,7 +223,7 @@ public class ReaderTests
             FinanzguruWorkbook.Row("03.10.2026", -10m, "Laden Beispiel", "Teil", "Lifestyle", "Shopping", "fg-11", "fg-99", "Teilbuchung"),
             FinanzguruWorkbook.Row("03.10.2026", -10m, "Laden Beispiel", "Ganz", "Lifestyle", "Shopping", "fg-12", splitType: "Original"),
             FinanzguruWorkbook.Row("03.10.2026", -10m, "Laden Beispiel", "Seltsam", "Lifestyle", "Shopping", "fg-13", splitType: "Halbe"),
-            FinanzguruWorkbook.Row("03.10.2026", -1m, "Laden Beispiel", "Gut", "Lifestyle", "Shopping", "fg-14")), Today));
+            FinanzguruWorkbook.Row("03.10.2026", -1m, "Laden Beispiel", "Gut", "Lifestyle", "Shopping", "fg-14")), Today, Tokens));
 
         Assert.Equal(["fg-14"], source.Candidates.Select(c => c.SourceId));
         Assert.Equal([(2, "split_no_original"), (3, "split_no_parts"), (4, "split_type_unknown")], source.Refused.Select(r => (r.Line, r.Reason)));
@@ -235,20 +235,20 @@ public class ReaderTests
     {
         var rows = FinanzguruWorkbook.Sample.Select(r => new Dictionary<string, string?>(r)).ToArray();
         rows[0]["Kontostand"] = "2336.41";
-        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), Today));
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), Today, Tokens));
 
-        Assert.Equal(new PlanBalance(3, Ingest.Refused, Ingest.BalanceMismatch), Ingest.Plan(Account, Ingest.Finanzguru, source, new([], [])).Balance);
+        Assert.Equal(new PlanBalance(3, Ingest.Refused, Ingest.BalanceMismatch), Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []), Today).Balance);
     }
 
     [Fact]
     public void A_balance_dated_after_today_is_not_part_of_the_check()
     {
         var rows = FinanzguruWorkbook.Sample.Select(r => new Dictionary<string, string?>(r)).ToArray();
-        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), new DateOnly(2026, 9, 11)));
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(rows), new DateOnly(2026, 9, 11), Tokens));
 
         // the row of the 12th is not booked yet on the 11th: the anchor is the balance of the 10th
         Assert.Null(source.Candidates[3].Balance);
-        Assert.Equal(new PlanBalance(2, Ingest.New, null), Ingest.Plan(Account, Ingest.Finanzguru, source, new([], [])).Balance);
+        Assert.Equal(new PlanBalance(2, Ingest.New, null), Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []), Today).Balance);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public class ReaderTests
             FinanzguruWorkbook.Row("02.10.2026", -2m, "Kiosk Beispiel", "", "", "", "fg-1"),
             FinanzguruWorkbook.Row("02.10.2026", -3m, "Kiosk Beispiel", "", "", "", "fg-2", reference: "", referenceName: "Bargeld"),
             FinanzguruWorkbook.Row("01.10.2026", -4m, "Kiosk Beispiel", "", "", "", "fg-3"),
-            FinanzguruWorkbook.Row("01.10.2026", -5m, "Kiosk Beispiel", "", "", "", "fg-4", reference: "", referenceName: "")), Today).Value;
+            FinanzguruWorkbook.Row("01.10.2026", -5m, "Kiosk Beispiel", "", "", "", "fg-4", reference: "", referenceName: "")), Today, Tokens).Value;
 
         Assert.Equal(["Girokonto", "Bargeld"], source.Select(s => s.Name));
         Assert.Equal(["fg-3", "fg-1"], source[0].Candidates.Select(c => c.SourceId));
@@ -282,7 +282,7 @@ public class ReaderTests
             <row r="3"><c r="A3"><v>46296</v></c><c r="B3"><v>1.234</v></c>{Cell("C3", "EUR")}{Cell("D3", "fg-2")}{Cell("F3", "Girokonto")}</row>
             </sheetData></worksheet>
             """;
-        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", Utf8(sheet))), Today));
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", Utf8(sheet))), Today, Tokens));
 
         var row = Assert.Single(source.Candidates);
         Assert.Equal((new DateOnly(2026, 10, 1), -1234.5m), (row.BookingDay!.Value, row.Money.Amount));
@@ -294,7 +294,7 @@ public class ReaderTests
     {
         var parts = Enumerable.Range(0, 65).Select(i => ($"xl/part{i}.xml", Utf8("<x/>"))).ToArray();
 
-        Assert.Equal("import.zip_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(parts), Today).Error?.Code);
+        Assert.Equal("import.zip_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(parts), Today, Tokens).Error?.Code);
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public class ReaderTests
     {
         var bomb = new byte[20 * 1024 * 1024];      // zeros compress far beyond 100:1
 
-        Assert.Equal("import.zip_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", bomb)), Today).Error?.Code);
+        Assert.Equal("import.zip_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", bomb)), Today, Tokens).Error?.Code);
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public class ReaderTests
     {
         var sheet = "<!DOCTYPE worksheet [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&x;</t></is></c></row></sheetData></worksheet>";
 
-        Assert.Equal("import.xml_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", Utf8(sheet))), Today).Error?.Code);
+        Assert.Equal("import.xml_refused", FinanzguruReader.Read(FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", Utf8(sheet))), Today, Tokens).Error?.Code);
     }
 
     [Fact]
@@ -320,9 +320,9 @@ public class ReaderTests
             "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">"
             + string.Concat(names.Select(n => $"<c t=\"inlineStr\"><is><t>{n}</t></is></c>")) + "</row></sheetData></worksheet>")));
 
-        Assert.Equal("import.columns_missing", FinanzguruReader.Read(Headers("Betrag", "Datum"), Today).Error?.Code);
-        Assert.Equal("import.columns_duplicate", FinanzguruReader.Read(Headers("Betrag", "Betrag"), Today).Error?.Code);
-        Assert.Equal("import.xlsx_invalid", FinanzguruReader.Read([0x50, 0x4b, 0x03, 0x04, 1, 2, 3], Today).Error?.Code);
+        Assert.Equal("import.columns_missing", FinanzguruReader.Read(Headers("Betrag", "Datum"), Today, Tokens).Error?.Code);
+        Assert.Equal("import.columns_duplicate", FinanzguruReader.Read(Headers("Betrag", "Betrag"), Today, Tokens).Error?.Code);
+        Assert.Equal("import.xlsx_invalid", FinanzguruReader.Read([0x50, 0x4b, 0x03, 0x04, 1, 2, 3], Today, Tokens).Error?.Code);
     }
 
     [Theory]

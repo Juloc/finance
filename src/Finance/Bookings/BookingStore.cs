@@ -1,6 +1,7 @@
 using System.Globalization;
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Audit;
 using Npgsql;
 
@@ -13,6 +14,12 @@ public sealed record Booking(
 {
     /// <summary>A booking made by hand has the key <c>manual:&lt;id&gt;</c> (ARCHITECTURE 3.2); only those can be deleted.</summary>
     public bool IsManual => Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal);
+}
+
+/// <summary>The longest text of a booking: what the API takes from a person, and what a file's text is cut to.</summary>
+public static class BookingLimits
+{
+    public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
 /// <summary>
@@ -59,26 +66,35 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
 
-    /// <summary>A booking by hand on a manual account, booked on <paramref name="day"/>.</summary>
+    /// <summary>
+    /// A booking by hand on a manual account, booked on <paramref name="day"/>, under the account's lock: an import of the same account is not
+    /// reading its bookings while this one is written (<see cref="AccountLock"/>).
+    /// </summary>
     public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? refundOfId, CancellationToken ct = default)
     {
         var id = Ids.New();
         var now = time.GetUtcNow();
         try
         {
-            // the select names the owner and the manual source: no row is written for an account that is somebody else's or not manual
-            var booking = await db.FirstAsync(
-                $"""
-                 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, refund_of_id, first_seen_at, updated_at)
-                 select $1, $2, a.id, $4, 'booked', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13 from accounts a where a.user_id = $2 and a.id = $3 and a.source = 'manual'
-                 returning {Columns}
-                 """, Read, ct, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Counterparty.Normalise(counterparty), purpose, note, refundOfId, now);
-            if (booking is not null) return booking;
+            return await db.InTransactionAsync<Result<Booking>>(async (conn, tx) =>
+            {
+                await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+                // the select names the owner and the manual source: no row is written for an account that is somebody else's or not manual
+                await using var insert = conn.Cmd(tx,
+                    $"""
+                     insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, refund_of_id, first_seen_at, updated_at)
+                     select $1, $2, a.id, $4, 'booked', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13 from accounts a where a.user_id = $2 and a.id = $3 and a.source = 'manual'
+                     returning {Columns}
+                     """, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Counterparty.Normalise(counterparty), purpose, note, refundOfId, now);
+                await using (var r = await insert.ExecuteReaderAsync(ct))
+                    if (await r.ReadAsync(ct)) return Read(r);
+                await using var exists = conn.Cmd(tx, "select true from accounts where user_id = $1 and id = $2", userId, accountId);
+                return await exists.ExecuteScalarAsync(ct) is true
+                    ? Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.")
+                    : Error.NotFound();
+            }, ct);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-        return await db.ScalarAsync<bool>("select true from accounts where user_id = $1 and id = $2", ct, userId, accountId)
-            ? Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.")
-            : Error.NotFound();
     }
 
     /// <summary>The owner fields of any booking: the note, whether it is ignored, the booking it refunds. A sync or an import never writes these.</summary>
@@ -98,14 +114,13 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     public Task<Result> DeleteManualAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            await using var find = conn.Cmd(tx, "select key, account_id from bookings where user_id = $1 and id = $2 for update", userId, id);
-            string key;
-            Guid accountId;
-            await using (var r = await find.ExecuteReaderAsync(ct))
-            {
-                if (!await r.ReadAsync(ct)) return Error.NotFound();
-                (key, accountId) = (r.GetString(0), r.GetGuid(1));
-            }
+            // the lock first (the account is read without a row lock, since no booking changes its account), then the booking: an import holds the lock and
+            // then touches rows, so taking them in the other order could wait for each other
+            await using var owner = conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", userId, id);
+            if (await owner.ExecuteScalarAsync(ct) is not Guid accountId) return Error.NotFound();
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            await using var find = conn.Cmd(tx, "select key from bookings where user_id = $1 and id = $2 for update", userId, id);
+            if (await find.ExecuteScalarAsync(ct) is not string key) return Error.NotFound();
             if (!key.StartsWith(ManualPrefix, StringComparison.Ordinal)) return Error.Conflict("booking.not_manual", "Only a booking made by hand can be deleted; ignore this one instead.");
             await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, id);
             await audit.AddAsync(conn, tx, userId, "booking.deleted", id, new Dictionary<string, string> { ["account"] = accountId.ToString() }, ct);

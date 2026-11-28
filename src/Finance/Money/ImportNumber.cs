@@ -20,6 +20,9 @@ namespace Finance;
 /// </summary>
 public static class ImportNumber
 {
+    /// <summary>The digits a <see cref="decimal"/> keeps exactly.</summary>
+    private const int MaxDigits = 28;
+
     /// <summary>How to read a single separator followed by exactly three digits.</summary>
     public enum ThreeDigitTail
     {
@@ -109,6 +112,8 @@ public static class ImportNumber
             }
         }
 
+        // decimal keeps 28 digits and rounds the rest away silently: "1.000000000000000000000000000001" would read as 1, a wrong number that looks right
+        if (normalized.Where(char.IsAsciiDigit).SkipWhile(digit => digit == '0').Count() > MaxDigits) throw new FormatException($"Invalid amount '{value}'.");
         if (!decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
             throw new FormatException($"Invalid amount '{value}'.");
         return negative ? -amount : amount;

@@ -1,9 +1,12 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Base.Accounts;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Imports;
 using Microsoft.Extensions.DependencyInjection;
 using static Finance.Tests.Rows;
@@ -94,13 +97,15 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.Conflict, status);
         Assert.Equal("import.changed", body.GetProperty("error").GetString());
         var plan = body.GetProperty("plan");
-        Assert.Equal(["probably_same", "new", "new"], plan.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("outcome").GetString()));
-        Assert.Equal("edge_day", plan.GetProperty("rows")[0].GetProperty("reason").GetString());
+        // the answer is the new dry run of the file, with its first pages
+        Assert.Equal(["new", "new"], plan.GetProperty("coming").GetProperty("items").EnumerateArray().Select(r => r.GetProperty("outcome").GetString()));
+        Assert.Equal(["edge_day"], plan.GetProperty("probablySame").GetProperty("items").EnumerateArray().Select(r => r.GetProperty("reason").GetString()));
+        var digest = plan.GetProperty("accounts")[0].GetProperty("digest").GetString();
         Assert.NotEqual(empty, withManual);
         Assert.Equal(withManual, await AccountStateAsync(anna.Id, account));          // nothing was written
 
         // the new plan is the run's plan now: applied with its digest, it goes through
-        var applied = await anna.OkAsync(anna.Post($"/api/imports/{run.Id}/apply", new { digest = plan.GetProperty("digest").GetString() }));
+        var applied = await anna.OkAsync(anna.Post($"/api/imports/{run.Id}/apply", new { digest }));
         Assert.Equal((2, 1), (applied.GetProperty("new").GetInt32(), applied.GetProperty("probablySame").GetInt32()));
     }
 
@@ -160,15 +165,15 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using (var holder = await app.Db.OpenConnectionAsync())
         await using (var tx = await holder.BeginTransactionAsync())
         {
-            await holder.ExecAsync(tx, $"select pg_advisory_xact_lock({ImportStore.AccountLockKey})", None, account);
+            await holder.ExecAsync(tx, AccountLock.Sql, None, account);
             applies = [.. new[] { first, second }.Select(run => Task.Run(() => Imports.ApplyAsync(anna.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), None)))];
             var waiting = 0L;
             for (var i = 0; i < 500 && waiting < 2; i++)
             {
                 await Task.Delay(20);
                 waiting = await app.Db.ScalarAsync<long>(
-                    $"""
-                     select count(*) from pg_locks l, (select {ImportStore.AccountLockKey} as k) key
+                    """
+                     select count(*) from pg_locks l, (select hashtextextended('account:' || $1::text, 0) as k) key
                      where l.locktype = 'advisory' and not l.granted and l.objsubid = 1
                        and l.classid::bigint = ((key.k >> 32) & 4294967295) and l.objid::bigint = (key.k & 4294967295)
                      """, None, account);
@@ -180,7 +185,7 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.All(outcomes, o => Assert.True(o.Ok));
         Assert.Single(outcomes, o => o.Value is Applied);
-        Assert.Single(outcomes, o => o.Value is Changed { Run.Plan.Rows: var rows } && rows.All(r => r.Outcome == Ingest.Same));
+        Assert.Single(outcomes, o => o.Value is Changed);
         Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, anna.Id, account));
     }
 
@@ -197,14 +202,29 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.DoesNotContain("Geheimladen", Encoding.Latin1.GetString(sealedPlan!));
         Assert.DoesNotContain("Geheimladen", Encoding.UTF8.GetString(sealedPlan!));
-        Assert.Contains("Geheimladen", box.Open("import_runs", "plan", run.Id, sealedPlan!));
-        Assert.Null(box.Open("import_runs", "plan", other.Id, sealedPlan!));
-        Assert.Null(box.Open("bookings", "raw", run.Id, sealedPlan!));
+        // the plan is stored in sealed pieces, each as its length (4 bytes), its kind (1) and its ciphertext: the head, then the candidates and the plan's rows
+        // that belong to them; a piece is the base64 of compressed JSON
+        var pieces = new List<(char Kind, byte[] Sealed)>();
+        for (var at = 0; at < sealedPlan!.Length; at += 5 + pieces[^1].Sealed.Length)
+            pieces.Add(((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + BinaryPrimitives.ReadInt32LittleEndian(sealedPlan.AsSpan(at)))]));
+        Assert.Equal("hcr", string.Concat(pieces.Select(p => p.Kind)));
+        string Unpacked(string? text) { using var z = new BrotliStream(new MemoryStream(Convert.FromBase64String(text!)), CompressionMode.Decompress); return new StreamReader(z).ReadToEnd(); }
+        Assert.Contains("Geheimladen", Unpacked(box.Open("import_runs", "plan.c0", run.Id, pieces[1].Sealed)));
+        Assert.Null(box.Open("import_runs", "plan.c0", other.Id, pieces[1].Sealed));
+        Assert.Null(box.Open("import_runs", "plan.h", run.Id, pieces[1].Sealed));    // a piece does not open in another place of the same plan
+        Assert.Null(box.Open("import_runs", "plan.r0", run.Id, pieces[1].Sealed));   // nor as another kind of piece
+        Assert.Null(box.Open("bookings", "raw", run.Id, pieces[1].Sealed));
 
         // copied into the other run, with its digest, the plan does not open there and nothing is applied
         await app.Db.ExecAsync("update import_runs set plan = $3, plan_digest = $4 where user_id = $1 and id = $2", None, anna.Id, other.Id, sealedPlan, Convert.FromHexString(run.Digest));
         var (status, body) = await anna.Post($"/api/imports/{other.Id}/apply", new { digest = run.Digest });
         Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
+
+        // a plan cut off after its head has lost its candidates, which the head counts: it does not open either
+        await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, sealedPlan[..(5 + pieces[0].Sealed.Length)]);
+        (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest });
+        Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
+        await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, sealedPlan);
 
         await ApplyAsync(anna, run);
         var (bookingId, raw) = (await app.Db.QueryAsync("select id, raw from bookings where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetFieldValue<byte[]>(1)), None, anna.Id, account)).Single();

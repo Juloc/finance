@@ -20,12 +20,12 @@ Built on the shared base of the app family. base version: **0.4.4** (the copy in
 | Where | What |
 |---|---|
 | `src/Finance/Program.cs` | Start: `AddBase`, `StartBaseAsync`, `UseBase`, `MapBase`, then the app's own services and endpoints. |
-| `src/Finance/Accounts/`, `Balances/`, `Bookings/`, `Imports/`, `Audit/` | One folder per table family: its store (`*Store.cs`, plain SQL, every statement names the owner) and its endpoints (`*Endpoints.cs`). `CurrentBalance` is the one rule for the current balance; `Ingest` is the one way a booking comes in (pure plan, ARCHITECTURE 3), `ImportStore` keeps, applies and rolls back its runs; `Imports/Readers/` turns a file (CSV, MT940, CAMT, Finanzguru) into candidates (ARCHITECTURE 5.1). |
-| `src/Finance/Secrets/` | `RowSecret`: an encrypted column bound to its table, column and row (ARCHITECTURE 1.3). |
+| `src/Finance/Accounts/`, `Balances/`, `Bookings/`, `Imports/`, `Audit/` | One folder per table family: its store (`*Store.cs`, plain SQL, every statement names the owner) and its endpoints (`*Endpoints.cs`). `CurrentBalance` is the one rule for the current balance; `Ingest` is the one way a booking comes in (pure plan, ARCHITECTURE 3), `ImportStore` keeps, applies and rolls back its runs, `DryRunLists` makes and keeps the pages of a dry run's lists; `AccountLock` is the one writer-per-account lock (an import and a booking by hand take it); `Imports/Readers/` turns a file (CSV, MT940, CAMT, Finanzguru) into candidates (ARCHITECTURE 5.1). |
+| `src/Finance/Secrets/` | `RowSecret`: an encrypted column bound to its table, column and row; `IbanToken`: the HMAC token of an account reference (ARCHITECTURE 1.3). |
 | `src/Finance/Money/` | `Money` (ISO 4217 minor units), `ImportNumber`, `ImportDate`: the only way an amount or a date comes in (ARCHITECTURE 2); `MoneyJson`: amounts in the API (a number in, a string out). |
 | `src/Finance/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |
 | `src/Finance/wwwroot/` | `index.html`, `app.css` (the accent), `app.js` (pages), `i18n/` (texts), the PWA files. |
 | `tests/Finance.Tests/` | The tests (TEST-01): money rules, guards; `scripts/test.sh` runs them, with a throwaway PostgreSQL unless `FINANCE_TEST_DB` is set. |
-| `dev/fixtures/` | Invented test files, one per format ([README](dev/fixtures/README.md)). `dev/smoke.sh` imports each one twice into the app in Docker and rolls it back. |
+| `dev/fixtures/` | Invented test files, one per format ([README](dev/fixtures/README.md)). `dev/smoke.sh` imports each one twice into the app in Docker and rolls it back. `dev/measure.sh` measures the fixed targets of ARCHITECTURE 9 (idle CPU and memory, PostgreSQL, an import of 100 000 rows, the first page of the list) on a throwaway stack. |
 | `base/` | The copy of the base: C# modules (`src/Base.*`), the look (`ui/`), `RULES.md`, `VERSION`, `MANIFEST`. |
 | `Dockerfile`, `docker-compose.yml` | One container plus PostgreSQL, volumes `data` and `db` (OPS-01); the Compose file is minimal, the rest is in the image (OPS-02). |

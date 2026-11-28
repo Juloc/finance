@@ -15,8 +15,6 @@ public sealed record BookingDto(
 /// <summary>The bookings: the timeline in pages, bookings by hand, and the owner fields of every booking. Same pattern as <see cref="AccountEndpoints"/>.</summary>
 internal static class BookingEndpoints
 {
-    private const int MaxCounterparty = 200, MaxPurpose = 500, MaxNote = 2000;
-
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
@@ -37,9 +35,9 @@ internal static class BookingEndpoints
             else if (day > DateOnly.FromDateTime(time.GetLocalNow().DateTime)) v.Fail("day", "booking.future");
             if (body.Amount == 0) v.Fail("amount", "booking.zero");
             var money = MoneyJson.Read(v, body.Amount, body.Currency);
-            var counterparty = v.OptionalText("counterparty", body.Counterparty, MaxCounterparty);
-            var purpose = v.OptionalText("purpose", body.Purpose, MaxPurpose, multiline: true);
-            var note = v.OptionalText("note", body.Note, MaxNote, multiline: true);
+            var counterparty = v.OptionalText("counterparty", body.Counterparty, BookingLimits.Counterparty);
+            var purpose = v.OptionalText("purpose", body.Purpose, BookingLimits.Purpose, multiline: true);
+            var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
             if (v.Error is { } error) return error.ToHttp();
             return (await bookings.AddManualAsync(ctx.Person().UserId, body.AccountId!.Value, body.Day!.Value, money!, counterparty, purpose, note, body.RefundOfId, ctx.RequestAborted))
                 .ToHttp(b => Results.Ok(ToDto(b)));
@@ -48,7 +46,7 @@ internal static class BookingEndpoints
         app.MapPut("/api/bookings/{id:guid}", async (Guid id, BookingUpdateRequest body, HttpContext ctx, BookingStore bookings) =>
         {
             var v = new Validator();
-            var note = v.OptionalText("note", body.Note, MaxNote, multiline: true);
+            var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
             if (body.RefundOfId == id) v.Fail("refundOfId", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
             return (await bookings.UpdateAsync(ctx.Person().UserId, id, note, body.IsIgnored ?? false, body.RefundOfId, ctx.RequestAborted)).ToHttp(b => Results.Ok(ToDto(b)));

@@ -2,6 +2,7 @@ using Base.Accounts;
 using Base.Core;
 using Base.Data;
 using Base.Web;
+using Finance;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Balances;
@@ -34,6 +35,9 @@ builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<BalanceStore>();
 builder.Services.AddSingleton<BookingStore>();
 builder.Services.AddSingleton<ImportStore>();
+builder.Services.AddSingleton<DryRunLists>();
+// the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
+builder.Services.AddSingleton(new IbanToken(SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data")));
 
 var app = builder.Build();
 await app.StartBaseAsync();

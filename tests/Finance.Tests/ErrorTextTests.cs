@@ -20,7 +20,7 @@ public class ErrorTextTests
             .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"Error\.(?:Invalid|Conflict|Forbidden|NotFound)\(""([a-z_.]+)""|\.Fail\(""\w+"",\s*""([a-z_.]+)""")
                 .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value))
             .ToHashSet();
-        Assert.Superset(new HashSet<string> { "money.too_many_digits", "account.has_bookings", "booking.not_manual", "group.default", "balance.future", "import.changed", "import.keep_invalid", "import.zip_refused", "import.roles_amount" }, codes);
+        Assert.Superset(new HashSet<string> { "money.too_many_digits", "account.has_bookings", "booking.not_manual", "group.default", "balance.future", "import.changed", "import.keep_invalid", "import.zip_refused", "import.roles_amount", "import.too_many_accounts", "import.cursor_stale", "money.too_large" }, codes);
 
         foreach (var language in new[] { "de", "en" })
         {

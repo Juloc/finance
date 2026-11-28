@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 
@@ -17,16 +16,19 @@ public static class ImportFile
     public const string AmountUnreadable = "amount_unreadable", AmountTooPrecise = "amount_too_precise", CurrencyMissing = "currency_missing",
         CurrencyUnknown = "currency_unknown", DateMissing = "date_missing", DateUnreadable = "date_unreadable", ColumnsMismatch = "columns_mismatch",
         LineUnreadable = "line_unreadable", NoAccount = "no_account", SplitTypeUnknown = "split_type_unknown", SplitNoOriginal = "split_no_original",
-        SplitNoParts = "split_no_parts";
+        SplitNoParts = "split_no_parts", AmountTooLarge = "amount_too_large";
 
     public static readonly string[] Reasons =
     [
         AmountUnreadable, AmountTooPrecise, CurrencyMissing, CurrencyUnknown, DateMissing, DateUnreadable, ColumnsMismatch, LineUnreadable, NoAccount,
-        SplitTypeUnknown, SplitNoOriginal, SplitNoParts,
+        SplitTypeUnknown, SplitNoOriginal, SplitNoParts, AmountTooLarge,
     ];
 
     /// <summary>At most this many rows in a file (ARCHITECTURE 5): more is refused as a whole, never cut off.</summary>
     public const int MaxRows = 100_000;
+
+    /// <summary>At most this many accounts in a file: every account is a run of its own with a plan, so a file naming thousands would be thousands of runs.</summary>
+    public const int MaxAccounts = 20;
 
     /// <summary>The text of a refused row the page shows is cut here: a file without line breaks would otherwise keep all of itself as one row.</summary>
     private const int MaxText = 300;
@@ -69,18 +71,12 @@ public static class ImportFile
         catch (DecoderFallbackException) { return (CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes), "windows-1252"); }
     }
 
-    /// <summary>The key of an account a file names (<see cref="SourceRows.Key"/>): spaces do not count, case does not either.</summary>
-    public static string SourceKey(string reference) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Normalise(reference))))[..32];
-
     /// <summary>The last four characters of an account reference, as the page shows an account ("…3000"); null when it is not that long.</summary>
     public static string? Last4(string reference)
     {
-        var normal = Normalise(reference);
+        var normal = IbanToken.Normalise(reference);
         return normal.Length >= 4 && normal[^4..].All(char.IsAsciiLetterOrDigit) ? normal[^4..] : null;
     }
-
-    private static string Normalise(string reference) => string.Concat(reference.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
 
     /// <summary>
     /// An amount and its currency from two cells. <paramref name="tail"/> says how "1.234" reads (ARCHITECTURE 2): an amount a person's bank writes as
@@ -93,7 +89,12 @@ public static class ImportFile
         catch (FormatException) { throw new Refusal(AmountUnreadable); }
         if (string.IsNullOrWhiteSpace(currency)) throw new Refusal(CurrencyMissing);
         var money = Finance.Money.Of(value, currency.Trim().ToUpperInvariant());
-        return money.Ok ? money.Value : throw new Refusal(money.Error!.Code == "money.too_many_digits" ? AmountTooPrecise : CurrencyUnknown);
+        return money.Ok ? money.Value : throw new Refusal(money.Error!.Code switch
+        {
+            "money.too_many_digits" => AmountTooPrecise,
+            "money.too_large" => AmountTooLarge,
+            _ => CurrencyUnknown,
+        });
     }
 
     /// <summary>A day from a cell; null for an empty one, a refusal for text that is not a date (O-1: never today instead).</summary>
@@ -102,6 +103,23 @@ public static class ImportFile
         if (string.IsNullOrWhiteSpace(text)) return null;
         try { return ImportDate.Parse(text, allowExcelSerial); }
         catch (FormatException) { throw new Refusal(DateUnreadable); }
+    }
+
+    /// <summary>
+    /// A text of a file as a booking keeps it: line breaks and tabs as one space, every other control character gone, cut to <paramref name="max"/>
+    /// (the limits the API puts on what a person types, <see cref="BookingLimits"/>), never in the middle of a surrogate pair.
+    /// </summary>
+    public static string Clean(string text, int max)
+    {
+        var plain = new StringBuilder(Math.Min(text.Length, max));
+        foreach (var c in text)
+        {
+            if (plain.Length == max) break;
+            if (c is '\r' or '\n' or '\t') plain.Append(' ');
+            else if (!char.IsControl(c)) plain.Append(c);
+        }
+        if (plain.Length > 0 && char.IsHighSurrogate(plain[^1])) plain.Length--;
+        return plain.ToString().Trim();
     }
 
     /// <summary>The text of a row as a refusal shows it, cut to a length a page can show.</summary>

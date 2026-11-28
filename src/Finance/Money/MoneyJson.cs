@@ -17,7 +17,7 @@ public static class MoneyJson
     {
         if (amount is null) v.Fail("amount", Validator.Required);
         var money = Money.Of(amount ?? 0, currency);
-        if (!money.Ok) v.Fail(money.Error!.Code == "money.too_many_digits" ? "amount" : "currency", money.Error.Code);
+        if (!money.Ok) v.Fail(money.Error!.Code is "money.too_many_digits" or "money.too_large" ? "amount" : "currency", money.Error.Code);
         return amount is not null && money.Ok ? money.Value : null;
     }
 

@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using Base.Accounts;
 using Base.Core;
@@ -22,13 +24,26 @@ public sealed record ImportUpload(Guid Id, string Format, string FileName, byte[
 /// </summary>
 public sealed record PlannedRun(Guid Id, Guid? AccountId, Plan Plan, SourceRows Source, string Digest);
 
+/// <summary>
+/// What a dry run shows of one of its accounts, apart from its rows: the run, the account it goes to, the digest an apply names, what the reader read of the
+/// account (without its rows), the counts, and the figure of the file that the balance check judged (null: the file has none).
+/// </summary>
+public sealed record RunSummary(Guid Id, Guid? AccountId, string Digest, SourceRows Source, ImportCounts Counts, PlanBalance? Balance, ReportedBalance? Figure)
+{
+    public static RunSummary Of(PlannedRun run) =>
+        new(run.Id, run.AccountId, run.Digest, run.Source, run.Plan.Counts(), run.Plan.Balance, run.Plan.Balance is { } b ? run.Source.Candidates[b.Row].Balance : null);
+}
+
+/// <summary>The dry run of an upload as a page shows it: its format, its accounts and the lists of its rows.</summary>
+public sealed record UploadView(string Format, IReadOnlyList<RunSummary> Runs, DryRunView View);
+
 /// <summary>What the person chose for an account of a file before: the account here, and for a CSV layout its column roles.</summary>
 public sealed record RememberedSource(Guid AccountId, IReadOnlyList<string>? Roles);
 
-/// <summary>How an apply ended: written, or refused because the plan is no longer the one the person saw (with the new one to look at).</summary>
+/// <summary>How an apply ended: written, or refused because the plan is no longer the one the person saw (the new plan of its upload is then read as a dry run).</summary>
 public abstract record ApplyOutcome;
 public sealed record Applied(ImportCounts Counts) : ApplyOutcome;
-public sealed record Changed(PlannedRun Run) : ApplyOutcome;
+public sealed record Changed(Guid UploadId) : ApplyOutcome;
 
 /// <summary>
 /// What a rollback did: bookings deleted, bookings put back as they were, the bookings a person changed since, kept and named, and whether the account
@@ -42,18 +57,17 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// </summary>
 public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, TimeProvider time)
 {
-    /// <summary>The key of the one-writer-per-account lock. An import and, from milestone 2, a sync of the same account take the same one.</summary>
-    public const string AccountLockKey = "hashtextextended('account:' || $1::text, 0)";
-
-    private const string AccountLock = $"select pg_advisory_xact_lock({AccountLockKey})";
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
+    private const int BatchRows = 2000, PlanChunkRows = 5000;
+    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
     private static readonly JsonSerializerOptions CountsJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <summary>
     /// What <c>import_runs.plan</c> holds: what the reader read, which an apply plans again from, the plan the person was shown, the CSV roles to
     /// remember, and whether the account is to be made (the plan was then made for <see cref="Plan.AccountId"/>, which nobody has yet).
+    /// <see cref="Count"/> is the number of candidates, written by <see cref="Seal"/> and checked by <see cref="Open"/>.
     /// </summary>
-    private sealed record StoredPlan(SourceRows Source, Plan Plan, IReadOnlyList<string>? Roles, bool NewAccount);
+    private sealed record StoredPlan(SourceRows Source, Plan Plan, IReadOnlyList<string>? Roles, bool NewAccount, int Count = 0);
 
     /// <summary>
     /// Clears the plans of the person that are older than 24 hours (ARCHITECTURE 3.1): the candidates hold the whole file, which is kept only as long
@@ -63,15 +77,21 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         db.ExecAsync("update import_runs set state = 'expired', plan = null, plan_digest = null where user_id = $1 and state = 'previewed' and created_at < $2",
             ct, userId, time.GetUtcNow() - PlanLifetime);
 
-    /// <summary>The runs of the person, newest first, page by page (LIST-01).</summary>
+    /// <summary>
+    /// The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written
+    /// that down: a read does not write.
+    /// </summary>
     public async Task<Page<ImportRun>> ListAsync(Guid userId, PageRequest page, CancellationToken ct = default)
     {
         Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
         var rows = await db.QueryAsync(
-            "select id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3",
+            """
+            select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
+            from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3
+            """,
             r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
                 JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)),
-            ct, userId, after, page.Limit + 1);
+            ct, userId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
         return Page<ImportRun>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
     }
 
@@ -91,7 +111,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         await ExpireAsync(userId, ct);
         var target = accountId ?? Ids.New();
         await using var conn = await db.OpenConnectionAsync(ct);
-        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source.Candidates, ct));
+        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source.Candidates, ct), Today);
         var run = new PlannedRun(Ids.New(), accountId, plan, source, Convert.ToHexStringLower(Ingest.Digest(plan)));
         try
         {
@@ -107,15 +127,20 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         return run;
     }
 
-    /// <summary>The open dry runs of an upload (applied or expired runs have no plan any more); not found when the person has no run of it.</summary>
-    public async Task<Result<IReadOnlyList<PlannedRun>>> PreviewAsync(Guid userId, Guid uploadId, CancellationToken ct = default)
+    /// <summary>
+    /// The open runs of an upload as the digests of their plans, which are stored beside the plan: what a page of a list needs to know whether the
+    /// plan it was cut from is still the current one, without opening the plans. Not found when the person has no run of the upload.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<(Guid Id, string Digest)>>> OpenDigestsAsync(Guid userId, Guid uploadId, CancellationToken ct = default)
     {
-        await ExpireAsync(userId, ct);
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var (any, open) = await OpenRunsAsync(conn, null, userId, uploadId, ct);
-        if (!any) return Error.NotFound();
-        return open.Select(r => new PlannedRun(r.Id, r.AccountId, r.Stored.Plan, r.Stored.Source, Convert.ToHexStringLower(Ingest.Digest(r.Stored.Plan)))).ToArray();
+        var rows = await db.QueryAsync("select id, state, plan_digest, created_at from import_runs where user_id = $1 and upload_id = $2 order by id",
+            r => (Id: r.GetGuid(0), State: r.GetString(1), Digest: r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), Created: r.Time(3)), ct, userId, uploadId);
+        if (rows.Count == 0) return Error.NotFound();
+        return rows.Where(r => IsOpen(r.State, r.Digest, r.Created)).Select(r => (r.Id, Convert.ToHexStringLower(r.Digest!))).ToArray();
     }
+
+    /// <summary>A run is open while it is previewed, has its plan and the plan is not older than its lifetime.</summary>
+    private bool IsOpen(string state, byte[]? plan, DateTimeOffset createdAt) => state == "previewed" && plan is not null && createdAt >= time.GetUtcNow() - PlanLifetime;
 
     /// <summary>
     /// Another account for some of the file's accounts (by their source key; null: make the one the file names), and every open run of the upload
@@ -143,7 +168,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     var target = targets.TryGetValue(stored.Source.Key, out var chosen) ? chosen : accountId;
                     // an account still to be made keeps the id its plan was made for; one chosen to be made just now gets its id here
                     var planAccount = target ?? (accountId is null && stored.NewAccount ? stored.Plan.AccountId : Ids.New());
-                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, stored.Source.Candidates, ct));
+                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, stored.Source.Candidates, ct), Today);
                     var digest = Ingest.Digest(plan);
                     await conn.ExecAsync(tx, "update import_runs set account_id = $3, plan = $4, plan_digest = $5, counts = $6::jsonb where user_id = $1 and id = $2", ct,
                         userId, id, target, Seal(id, stored with { Plan = plan, NewAccount = target is null }), digest, JsonSerializer.Serialize(plan.Counts(), CountsJson));
@@ -167,30 +192,30 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         await ExpireAsync(userId, ct);
         return await db.InTransactionAsync<Result<ApplyOutcome>>(async (conn, tx) =>
         {
-            await using var find = conn.Cmd(tx, "select account_id, state, plan from import_runs where user_id = $1 and id = $2 for update", userId, runId);
-            Guid? accountId;
+            await using var find = conn.Cmd(tx, "select account_id, state, plan, upload_id from import_runs where user_id = $1 and id = $2 for update", userId, runId);
+            Guid? accountId, uploadId;
             string state;
             byte[]? sealedPlan;
             await using (var r = await find.ExecuteReaderAsync(ct))
             {
                 if (!await r.ReadAsync(ct)) return Error.NotFound();
-                (accountId, state, sealedPlan) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2));
+                (accountId, state, sealedPlan, uploadId) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), r.IsDBNull(3) ? null : r.GetGuid(3));
             }
             if (state == "expired") return Error.Conflict("import.expired", "The dry run is older than 24 hours; read the file again.");
             // a plan that does not open in this row (copied from another, or the key changed), or an account deleted since, cannot be applied either
-            if (state != "previewed" || sealedPlan is null || Open(runId, sealedPlan) is not { } stored || accountId is null && !stored.NewAccount)
+            if (state != "previewed" || sealedPlan is null || uploadId is null || Open(runId, sealedPlan) is not { } stored || accountId is null && !stored.NewAccount)
                 return Error.Conflict("import.not_open", "This import cannot be applied any more.");
+            sealedPlan = null;   // an async method keeps its locals until it ends, and this is 20 MB for a file of 100 000 rows
             var account = accountId ?? stored.Plan.AccountId;
 
-            await conn.ExecAsync(tx, AccountLock, ct, account);
-            var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct));
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
+            var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct), Today);
             var current = Ingest.Digest(plan);
             if (!current.AsSpan().SequenceEqual(digest))
             {
-                var run = new PlannedRun(runId, accountId, plan, stored.Source, Convert.ToHexStringLower(current));
                 await conn.ExecAsync(tx, "update import_runs set plan = $3, plan_digest = $4, counts = $5::jsonb where user_id = $1 and id = $2", ct,
                     userId, runId, Seal(runId, stored with { Plan = plan }), current, JsonSerializer.Serialize(plan.Counts(), CountsJson));
-                return new Changed(run);
+                return new Changed(uploadId.Value);
             }
             if (keep.Any(i => i < 0 || i >= plan.Rows.Count || plan.Rows[i].Outcome != Ingest.ProbablySame))
             {
@@ -209,21 +234,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 await accounts.AddFromFileAsync(conn, tx, userId, account, (await groups.DefaultAsync(userId, ct)).Id, source.Name,
                     source.Currency ?? source.Candidates[0].Money.Currency, source.IbanLast4, ct);
             }
+            var fresh = new List<(Guid Id, string Key, Candidate Candidate)>();
             foreach (var row in plan.Rows)
             {
                 var c = stored.Source.Candidates[row.Row];
-                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row))
-                {
-                    var id = Ids.New();
-                    await conn.ExecAsync(tx,
-                        """
-                        insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, raw, first_seen_at, updated_at)
-                        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
-                        """, ct, id, userId, account, row.Key, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty,
-                        Counterparty.Normalise(c.Counterparty), c.Purpose, box.Seal("bookings", "raw", id, Convert.ToBase64String(c.Raw)), now);
-                    await AddLinesAsync(conn, tx, userId, id, c, ct);
-                    await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) values ($1, $2, $3, 'created')", ct, runId, userId, id);
-                }
+                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row)) fresh.Add((Ids.New(), row.Key!, c));
                 else if (row.Outcome == Ingest.Enriches)
                 {
                     // the plan enriches only a booking without lines, so the state before is its moment of change and no lines
@@ -236,6 +251,24 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     await AddLinesAsync(conn, tx, userId, id, c, ct);
                     await conn.ExecAsync(tx, "update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, id, now);
                 }
+            }
+            // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
+            foreach (var batch in fresh.Chunk(BatchRows))
+            {
+                await conn.ExecAsync(tx,
+                    """
+                    insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, raw, first_seen_at, updated_at)
+                    select t.id, $2, $3, t.key, t.status, t.booking_day, t.value_day, t.amount, t.currency, t.counterparty, t.counterparty_norm, t.purpose, t.raw, $4, $4
+                    from unnest($1::uuid[], $5::text[], $6::text[], $7::date[], $8::date[], $9::numeric[], $10::char(3)[], $11::text[], $12::text[], $13::text[], $14::bytea[])
+                      as t(id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, raw)
+                    """, ct, batch.Select(f => f.Id).ToArray(), userId, account, now, batch.Select(f => f.Key).ToArray(),
+                    batch.Select(f => f.Candidate.Status).ToArray(), batch.Select(f => f.Candidate.BookingDay).ToArray(), batch.Select(f => f.Candidate.ValueDay).ToArray(),
+                    batch.Select(f => f.Candidate.Money.Amount).ToArray(), batch.Select(f => f.Candidate.Money.Currency).ToArray(),
+                    batch.Select(f => f.Candidate.Counterparty).ToArray(), batch.Select(f => Counterparty.Normalise(f.Candidate.Counterparty)).ToArray(),
+                    batch.Select(f => f.Candidate.Purpose).ToArray(), batch.Select(f => box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Candidate.Raw))).ToArray());
+                await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
+                    runId, userId, batch.Select(f => f.Id).ToArray());
+                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, f.Candidate, ct);
             }
             if (plan.Balance is { Outcome: Ingest.New } anchor && stored.Source.Candidates[anchor.Row].Balance is { } balance)
                 await conn.ExecAsync(tx,
@@ -281,7 +314,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 (accountId, madeAccount) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetBoolean(2));
             }
             // without its account the run's bookings went with the account; there is nothing left to lock or to take back but the run's state
-            if (accountId is { } account) await conn.ExecAsync(tx, AccountLock, ct, account);
+            if (accountId is { } account) await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
 
             const string Effects =
                 """
@@ -336,20 +369,143 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 Ids.New(), userId, bookingId, line.Amount, line.Note, sort);
     }
 
-    private byte[] Seal(Guid runId, StoredPlan stored) => box.Seal("import_runs", "plan", runId, JsonSerializer.Serialize(stored, Ingest.Json));
+    /// <summary>
+    /// The plan of a run as it is stored: its head (everything but the candidates and the plan's rows), then candidates and rows in pieces of
+    /// <see cref="PlanChunkRows"/>, a piece of candidates and the piece of the rows that belong to them, each sealed on its own and written as its
+    /// length (4 bytes), its kind and its ciphertext. Sealed as one text, a file of 100 000 rows needed about a gigabyte of heap for a plan of 150 MB
+    /// (the text twice over, its bytes, the ciphertext). A piece is bound to its kind and its place (<c>plan.h</c>, <c>plan.c0</c>, <c>plan.r0</c>, ...),
+    /// so pieces cannot be swapped without the open failing, and the head says how many candidates there are, so none can be dropped. The rows stand
+    /// apart because an apply plans again from the candidates and must not hold the old plan beside the new one, and a page of a list reads them piece
+    /// by piece, never all at once.
+    /// </summary>
+    private byte[] Seal(Guid runId, StoredPlan stored)
+    {
+        var candidates = stored.Source.Candidates;
+        var parts = new List<(char Kind, byte[] Sealed)>
+        {
+            ('h', box.Seal("import_runs", "plan.h", runId, Pack(stored with { Source = stored.Source with { Candidates = [] }, Plan = stored.Plan with { Rows = [] }, Count = candidates.Count }))),
+        };
+        foreach (var (chunk, i) in candidates.Chunk(PlanChunkRows).Select((c, i) => (c, i)))
+        {
+            parts.Add(('c', box.Seal("import_runs", $"plan.c{i}", runId, Pack(chunk))));
+            parts.Add(('r', box.Seal("import_runs", $"plan.r{i}", runId, Pack(stored.Plan.Rows.Skip(i * PlanChunkRows).Take(PlanChunkRows)))));
+        }
+        var all = new byte[parts.Sum(p => 5 + p.Sealed.Length)];
+        var at = 0;
+        foreach (var (kind, part) in parts)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(all.AsSpan(at), part.Length);
+            all[at + 4] = (byte)kind;
+            part.CopyTo(all, at + 5);
+            at += 5 + part.Length;
+        }
+        return all;
+    }
 
-    /// <summary>The stored plan of a run; null when it does not open in this row.</summary>
-    private StoredPlan? Open(Guid runId, byte[] sealedPlan) =>
-        box.Open("import_runs", "plan", runId, sealedPlan) is { } json ? JsonSerializer.Deserialize<StoredPlan>(json, Ingest.Json) : null;
+    /// <summary>A piece of a plan as the text that is sealed: its JSON, compressed (the rows repeat their keys and much of their content: about a fifth of the size), as base64.</summary>
+    private static string Pack<T>(T value)
+    {
+        using var packed = new MemoryStream();
+        using (var brotli = new BrotliStream(packed, CompressionLevel.Fastest, leaveOpen: true)) JsonSerializer.Serialize(brotli, value, Ingest.Json);
+        return Convert.ToBase64String(packed.GetBuffer(), 0, (int)packed.Length);
+    }
 
-    /// <summary>Whether the person has any run of the upload, and its open ones (previewed, with a plan that opens), locked when <paramref name="tx"/> is given.</summary>
+    private static T Unpack<T>(string json)
+    {
+        using var brotli = new BrotliStream(new MemoryStream(Convert.FromBase64String(json)), CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<T>(brotli, Ingest.Json) ?? throw new InvalidDataException("A piece of a plan is empty.");
+    }
+
+    /// <summary>
+    /// The pieces of a sealed plan, opened one at a time: the head first, then candidates and rows. Throws <see cref="InvalidDataException"/> for a piece
+    /// that is not where it belongs, or does not open in this row. The pieces of rows are skipped, not opened, without <paramref name="rows"/>.
+    /// </summary>
+    private IEnumerable<(char Kind, int Index, string Json)> Pieces(Guid runId, byte[] sealedPlan, bool rows)
+    {
+        int at = 0, candidates = 0, planRows = 0;
+        for (var first = true; at < sealedPlan.Length; first = false)
+        {
+            if (sealedPlan.Length - at < 5 || BinaryPrimitives.ReadInt32LittleEndian(sealedPlan.AsSpan(at)) is not (>= 0 and var length) || length > sealedPlan.Length - at - 5)
+                throw new InvalidDataException("The plan is cut off.");
+            var (kind, piece) = ((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + length)]);
+            at += 5 + length;
+            if (kind == 'r' && !rows) { planRows++; continue; }
+            var index = kind switch { 'h' => 0, 'c' => candidates++, 'r' => planRows++, _ => -1 };
+            if (index < 0 || (kind == 'h') != first) throw new InvalidDataException("A piece of the plan is out of place.");
+            yield return (kind, index, box.Open("import_runs", $"plan.{kind}{(kind == 'h' ? "" : index)}", runId, piece) ?? throw new InvalidDataException("A piece of the plan does not open."));
+        }
+    }
+
+    /// <summary>The stored plan of a run without the rows of its plan (an apply and a new mapping plan again); null when it does not open in this row, in any of its pieces.</summary>
+    private StoredPlan? Open(Guid runId, byte[] sealedPlan)
+    {
+        StoredPlan? stored = null;
+        var candidates = new List<Candidate>();
+        try
+        {
+            foreach (var (kind, _, json) in Pieces(runId, sealedPlan, rows: false))
+                if (kind == 'h') stored = Unpack<StoredPlan>(json);
+                else candidates.AddRange(Unpack<List<Candidate>>(json));
+        }
+        catch (InvalidDataException) { return null; }
+        return stored is null || candidates.Count != stored.Count ? null : stored with { Source = stored.Source with { Candidates = candidates } };
+    }
+
+    /// <summary>
+    /// The dry run of an upload as a page needs it, read from the stored plans without ever holding more than a piece of one of them: the lists of the
+    /// runs that are open, and for each its figures. Not found when the person has no run of the upload. Writes nothing.
+    /// </summary>
+    public async Task<Result<UploadView>> ViewAsync(Guid userId, Guid uploadId, CancellationToken ct = default)
+    {
+        var rows = await db.QueryAsync("select id, account_id, state, plan, plan_digest, counts, created_at from import_runs where user_id = $1 and upload_id = $2 order by id",
+            r => (Id: r.GetGuid(0), AccountId: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), State: r.GetString(2), Plan: r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3),
+                Digest: r.IsDBNull(4) ? null : Convert.ToHexStringLower(r.GetFieldValue<byte[]>(4)), Counts: JsonSerializer.Deserialize<ImportCounts>(r.GetString(5), CountsJson)!, Created: r.Time(6)),
+            ct, userId, uploadId);
+        if (rows.Count == 0) return Error.NotFound();
+        var open = rows.Where(r => IsOpen(r.State, r.Plan, r.Created)).ToArray();
+        var builder = new DryRunView.Builder([.. open.Select(r => (r.Id, r.Digest!))]);
+        var summaries = new List<RunSummary>();
+        var format = "";
+        foreach (var run in open)
+        {
+            StoredPlan? head = null;
+            ReportedBalance? figure = null;
+            var candidates = new List<Candidate>();
+            try
+            {
+                foreach (var (kind, index, json) in Pieces(run.Id, run.Plan!, rows: true))
+                    switch (kind)
+                    {
+                        case 'h':
+                            head = Unpack<StoredPlan>(json);
+                            builder.AddRefused(run.Id, head.Source.Refused);
+                            break;
+                        case 'c':
+                            candidates = Unpack<List<Candidate>>(json);
+                            if (head!.Plan.Balance is { } b && b.Row / PlanChunkRows == index) figure = candidates[b.Row % PlanChunkRows].Balance;
+                            break;
+                        default:
+                            builder.Add(run.Id, index * PlanChunkRows, candidates, Unpack<List<PlanRow>>(json));
+                            break;
+                    }
+            }
+            catch (InvalidDataException) { head = null; }
+            // a plan that does not open is no open run (an apply says so: not open)
+            if (head is null) continue;
+            format = head.Plan.Format;
+            summaries.Add(new(run.Id, run.AccountId, run.Digest!, head.Source, run.Counts, head.Plan.Balance, figure));
+        }
+        return new UploadView(format, summaries, builder.Build());
+    }
+
+    /// <summary>Whether the person has any run of the upload, and its open ones (see <see cref="IsOpen"/>, with a plan that opens), locked when <paramref name="tx"/> is given.</summary>
     private async Task<(bool Any, List<(Guid Id, Guid? AccountId, StoredPlan Stored)> Open)> OpenRunsAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid uploadId, CancellationToken ct)
     {
         var rows = await QueryAsync(conn, tx,
-            "select id, account_id, state, plan from import_runs where user_id = $1 and upload_id = $2 order by id" + (tx is null ? "" : " for update"),
-            r => (Id: r.GetGuid(0), AccountId: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), State: r.GetString(2), Plan: r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3)),
+            "select id, account_id, state, plan, created_at from import_runs where user_id = $1 and upload_id = $2 order by id" + (tx is null ? "" : " for update"),
+            r => (Id: r.GetGuid(0), AccountId: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), State: r.GetString(2), Plan: r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3), Created: r.Time(4)),
             ct, userId, uploadId);
-        var open = rows.Where(r => r.State == "previewed" && r.Plan is not null).Select(r => (r.Id, r.AccountId, Stored: Open(r.Id, r.Plan!)))
+        var open = rows.Where(r => IsOpen(r.State, r.Plan, r.Created)).Select(r => (r.Id, r.AccountId, Stored: Open(r.Id, r.Plan!)))
             .Where(r => r.Stored is not null).Select(r => (r.Id, r.AccountId, r.Stored!)).ToList();
         return (rows.Count > 0, open);
     }

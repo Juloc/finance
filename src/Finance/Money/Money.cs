@@ -18,6 +18,9 @@ public sealed record Money
 
     private Money(decimal amount, string currency) { Amount = amount; Currency = currency; }
 
+    /// <summary>No amount of money here reaches a quadrillion: a larger one is a typing error or an attack on sums, never a booking.</summary>
+    public const decimal Limit = 1_000_000_000_000_000m;
+
     public static Result<Money> Of(decimal amount, string? currency)
     {
         if (currency is not { Length: 3 } || !currency.All(char.IsAsciiLetterUpper))
@@ -25,6 +28,7 @@ public sealed record Money
         // An unknown code is refused, never read as EUR or given two digits: inventing a currency is how amounts end up in the wrong one.
         if (!MinorUnits.TryGetValue(currency, out var digits))
             return Error.Invalid("money.currency_unknown", $"'{currency}' is not an ISO 4217 currency with a minor unit.");
+        if (Math.Abs(amount) >= Limit) return Error.Invalid("money.too_large", $"An amount must be below {Limit:N0}.");
         // Trailing zeros are not digits: 1.500 EUR is 1.50 EUR, 1.505 EUR is refused.
         if (decimal.Round(amount, digits) != amount)
             return Error.Invalid("money.too_many_digits", $"{currency} has {digits} digits after the decimal mark; '{amount}' has more.");

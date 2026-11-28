@@ -47,9 +47,9 @@ public static class Ingest
 
     /// <summary>Why a row is refused or only probably the same; the page shows the text <c>import.reason.&lt;code&gt;</c>.</summary>
     public const string NoId = "no_id", DuplicateId = "duplicate_id", SplitMismatch = "split_mismatch", Ambiguous = "ambiguous", EdgeDay = "edge_day",
-        BalanceMismatch = "balance_mismatch", BalanceSingle = "balance_single";
+        BalanceMismatch = "balance_mismatch", BalanceSingle = "balance_single", BalanceFuture = "balance_future";
 
-    public static readonly string[] Reasons = [NoId, DuplicateId, SplitMismatch, Ambiguous, EdgeDay, BalanceMismatch, BalanceSingle];
+    public static readonly string[] Reasons = [NoId, DuplicateId, SplitMismatch, Ambiguous, EdgeDay, BalanceMismatch, BalanceSingle, BalanceFuture];
 
     /// <summary>The format whose rows carry their own id; every other file format is keyed by its content.</summary>
     public const string Finanzguru = "finanzguru";
@@ -100,7 +100,7 @@ public static class Ingest
     private static Meaning MeaningOf(Candidate c) => new(c.Day, c.Money.Amount, c.Money.Currency, Counterparty.Normalise(c.Counterparty));
 
     /// <summary>
-    /// The plan of <paramref name="candidates"/> for the account against what is stored:
+    /// The plan of the candidates of <paramref name="source"/> for the account against what is stored (<paramref name="today"/> is the day of the person):
     /// <list type="bullet">
     /// <item><b>refused</b>: a Finanzguru row without its id or with an id the file already had; split lines that do not add up.</item>
     /// <item><b>same</b>: the key is stored.</item>
@@ -112,7 +112,7 @@ public static class Ingest
     /// <item>Everything else is <b>new</b>.</item>
     /// </list>
     /// </summary>
-    public static Plan Plan(Guid accountId, string format, SourceRows source, IngestSnapshot stored)
+    public static Plan Plan(Guid accountId, string format, SourceRows source, IngestSnapshot stored, DateOnly today)
     {
         var candidates = source.Candidates;
         var keys = Keys(accountId, format, candidates);
@@ -137,7 +137,12 @@ public static class Ingest
 
         var unclaimed = stored.Bookings.Where(b => !claimed.Contains(b.Id)).ToLookup(b => new Meaning(b.Day, b.Amount, b.Currency, b.CounterpartyNorm));
         var open = Enumerable.Range(0, candidates.Count).Where(i => rows[i] is null).ToArray();
-        if (format == Finanzguru)
+        if (format == Finanzguru && unclaimed.Count == 0)
+        {
+            // nothing stored is left to match: every row is new, which is the whole of a first import (and needs no group per row)
+            foreach (var i in open) rows[i] = new(i, keys[i], New, null, []);
+        }
+        else if (format == Finanzguru)
         {
             foreach (var group in open.GroupBy(i => MeaningOf(candidates[i])))
             {
@@ -159,16 +164,19 @@ public static class Ingest
                 rows[i] = matches.Length == 0 ? new(i, keys[i], New, null, []) : new(i, keys[i], ProbablySame, EdgeDay, matches);
             }
         }
-        return new(accountId, format, [.. rows.Select(r => r!)], Balance(source, stored), [.. source.Refused.Select(r => r.Reason)]);
+        var planned = rows.Select(r => r!).ToArray();
+        return new(accountId, format, planned, Balance(source, planned, stored, today), [.. source.Refused.Select(r => r.Reason)]);
     }
 
     /// <summary>
     /// The newest reported balance becomes an anchor only if the file recomputes (ARCHITECTURE 4): every reported balance is the one before it plus
-    /// the amounts of the rows between, in its currency. A statement's opening balance is the first figure, before the first row, and its closing
+    /// the amounts of the rows between, in its currency, <b>and every one of those rows is written</b>: a row that is refused is not in the account,
+    /// so a figure that counts it would not be the account's. A statement's opening balance is the first figure, before the first row, and its closing
     /// balance the one after its last row, so a statement is believed only when opening + rows = closing to the cent. One figure alone has nothing to
     /// be checked against, so it is not believed either; the account then has no figure from this file and says so, instead of showing a wrong one.
+    /// A figure of a day that has not come is no figure of the account either.
     /// </summary>
-    private static PlanBalance? Balance(SourceRows source, IngestSnapshot stored)
+    private static PlanBalance? Balance(SourceRows source, PlanRow[] rows, IngestSnapshot stored, DateOnly today)
     {
         var candidates = source.Candidates;
         // each figure at the row it follows; the opening follows no row (-1)
@@ -177,12 +185,14 @@ public static class Ingest
         figures.AddRange(Enumerable.Range(0, candidates.Count).Where(i => candidates[i].Balance is not null).Select(i => (i, candidates[i].Balance!)));
         if (figures.Count == 0 || figures[^1].Row < 0) return null;
         var newest = figures[^1].Row;
+        if (figures.Any(f => f.Balance.AsOf > today)) return new(newest, Refused, BalanceFuture);
         if (figures.Count == 1) return new(newest, Refused, BalanceSingle);
         for (var k = 1; k < figures.Count; k++)
         {
             var (before, after) = (figures[k - 1].Balance.Money, figures[k].Balance.Money);
-            var between = candidates.Skip(figures[k - 1].Row + 1).Take(figures[k].Row - figures[k - 1].Row).Select(c => c.Money).ToArray();
-            if (after.Currency != before.Currency || between.Any(m => m.Currency != before.Currency) || before.Amount + between.Sum(m => m.Amount) != after.Amount)
+            var between = Enumerable.Range(figures[k - 1].Row + 1, figures[k].Row - figures[k - 1].Row).ToArray();
+            if (after.Currency != before.Currency || between.Any(i => candidates[i].Money.Currency != before.Currency || rows[i].Outcome == Refused)
+                || before.Amount + between.Sum(i => candidates[i].Money.Amount) != after.Amount)
                 return new(newest, Refused, BalanceMismatch);
         }
         var b = candidates[newest].Balance!;
@@ -191,5 +201,26 @@ public static class Ingest
     }
 
     /// <summary>The digest a person's apply must name (ARCHITECTURE 3.1): SHA-256 of the plan as <see cref="Json"/> writes it.</summary>
-    public static byte[] Digest(Plan plan) => SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(plan, Json));
+    public static byte[] Digest(Plan plan)
+    {
+        // written straight into the hash: the plan of 100 000 rows is 8 MB of JSON that nothing else needs
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using (var stream = new HashStream(hash)) JsonSerializer.Serialize(stream, plan, Json);
+        return hash.GetHashAndReset();
+    }
+
+    private sealed class HashStream(IncrementalHash hash) : Stream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => hash.AppendData(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => hash.AppendData(buffer);
+        public override bool CanWrite => true;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
 }

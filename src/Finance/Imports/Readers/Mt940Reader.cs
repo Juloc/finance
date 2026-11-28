@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Base.Core;
+using Finance.Bookings;
 
 namespace Finance.Imports;
 
@@ -39,7 +40,7 @@ public static partial class Mt940Reader
         public List<(int Line, string Head, string? Info)> Entries { get; } = [];
     }
 
-    public static Result<IReadOnlyList<SourceRows>> Read(string text)
+    public static Result<IReadOnlyList<SourceRows>> Read(string text, DateOnly today, IbanToken tokens)
     {
         var statements = new List<Statement>();
         Statement? current = null;
@@ -70,9 +71,11 @@ public static partial class Mt940Reader
         if (statements.All(s => s.Entries.Count == 0 && s.Closing is null)) return Error.Invalid("import.empty", "The MT940 file holds no statement line and no balance.");
         if (statements.Sum(s => s.Entries.Count) > ImportFile.MaxRows) return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
 
-        return statements.GroupBy(s => s.Account).Select(account =>
+        var byAccount = statements.GroupBy(s => s.Account, StringComparer.Ordinal).ToArray();
+        if (byAccount.Length > ImportFile.MaxAccounts) return Error.Invalid("import.too_many_accounts", $"The file holds more than {ImportFile.MaxAccounts} accounts.");
+        return byAccount.Select(account =>
         {
-            var key = ImportFile.SourceKey(account.Key);
+            var key = tokens.Of(account.Key);
             var candidates = new List<Candidate>();
             var refused = new List<RefusedRow>();
             foreach (var statement in account)
@@ -81,15 +84,15 @@ public static partial class Mt940Reader
                 foreach (var (line, head, info) in statement.Entries)
                 {
                     var raw = ":61:" + head + (info is null ? "" : "\n:86:" + info);
-                    try { candidates.Add(Entry(key, head, info, statement.Currency, raw)); }
+                    try { candidates.Add(Entry(key, head, info, statement.Currency, raw, today)); }
                     catch (ImportFile.Refusal r) { refused.Add(new(line, r.Reason, ImportFile.Clip(raw))); }
                 }
                 // the closing balance is the balance after the statement's last row; a statement without a readable row has nothing to hang it on
-                if (candidates.Count > first && Balance(statement.Closing) is { } closing) candidates[^1] = candidates[^1] with { Balance = closing };
+                if (candidates.Count > first && Balance(statement.Closing, today) is { } closing) candidates[^1] = candidates[^1] with { Balance = closing };
             }
             var currency = account.Select(s => s.Currency).FirstOrDefault(c => c is not null);
             var last4 = ImportFile.Last4(account.Key);
-            return new SourceRows(key, last4 is null ? "MT940" : "…" + last4, currency, last4, candidates, Balance(account.First().Opening), refused);
+            return new SourceRows(key, last4 is null ? "MT940" : "…" + last4, currency, last4, candidates, Balance(account.First().Opening, today), refused);
         }).ToArray();
     }
 
@@ -113,27 +116,30 @@ public static partial class Mt940Reader
         return (amount, match.Groups["currency"].Value, match.Groups["date"].Value);
     }
 
-    private static ReportedBalance? Balance((decimal Amount, string Currency, string Date)? figure) =>
-        figure is { } f && Day(f.Date) is { } day && Money.Of(f.Amount, f.Currency) is { Ok: true } money ? new ReportedBalance(money.Value, day) : null;
+    private static ReportedBalance? Balance((decimal Amount, string Currency, string Date)? figure, DateOnly today) =>
+        figure is { } f && Day(f.Date, today) is { } day && Money.Of(f.Amount, f.Currency) is { Ok: true } money ? new ReportedBalance(money.Value, day) : null;
 
-    private static Candidate Entry(string key, string head, string? info, string? currency, string raw)
+    private static Candidate Entry(string key, string head, string? info, string? currency, string raw, DateOnly today)
     {
         if (LinePattern().Match(head.Split('\n')[0].Trim()) is not { Success: true } match) throw new ImportFile.Refusal(ImportFile.LineUnreadable);
         var mark = match.Groups["mark"].Value;
         var money = ImportFile.Money(Comma(match.Groups["amount"].Value), ImportNumber.ThreeDigitTail.Decimal, currency);
         if (mark.EndsWith('D') != mark.StartsWith('R')) money = Money.Of(-money.Amount, money.Currency).Value;
-        var valueDay = Day(match.Groups["value"].Value) ?? throw new ImportFile.Refusal(ImportFile.DateUnreadable);
+        var valueDay = Day(match.Groups["value"].Value, today) ?? throw new ImportFile.Refusal(ImportFile.DateUnreadable);
         var bookingDay = match.Groups["entry"].Success ? EntryDay(match.Groups["entry"].Value, valueDay) : valueDay;
         var (purpose, counterparty) = Information(info);
-        return new(key, null, bookingDay, valueDay, money, counterparty, purpose, Candidate.Booked, null, null, Encoding.UTF8.GetBytes(raw));
+        return new(key, null, bookingDay, valueDay, money, ImportFile.Clean(counterparty, BookingLimits.Counterparty), ImportFile.Clean(purpose, BookingLimits.Purpose), Candidate.Booked, null, null, Encoding.UTF8.GetBytes(raw));
     }
 
     /// <summary>MT940 writes a round amount as "100,": the comma is always there, the digits after it are not.</summary>
     private static string Comma(string amount) => amount.EndsWith(',') ? amount + "0" : amount;
 
-    /// <summary>YYMMDD. MT940 has no century; a statement this app reads is never from the 1900s.</summary>
-    private static DateOnly? Day(string text) =>
-        DateOnly.TryParseExact("20" + text, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+    /// <summary>
+    /// YYMMDD. MT940 has no century; a statement this app reads is never from the 1900s, and never from more than a year ahead: a statement that says so
+    /// is misread, and a date in a far future must not become a booking or an anchor.
+    /// </summary>
+    private static DateOnly? Day(string text, DateOnly today) =>
+        DateOnly.TryParseExact("20" + text, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= today.AddYears(1) ? day : null;
 
     /// <summary>The entry date is MMDD and lies within days of the value date, so a December entry on a January value date is of the year before.</summary>
     private static DateOnly EntryDay(string text, DateOnly valueDay)

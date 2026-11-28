@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
@@ -15,18 +16,8 @@ public sealed record SourceMapping(string? SourceKey, Guid? AccountId);
 /// <summary>A new mapping of the accounts of a file: per source key the account it goes to, or none to make the account the file names.</summary>
 public sealed record MappingRequest(SourceMapping[]? Accounts);
 
-/// <summary>
-/// A row of a dry run as the page shows it: what the file says and what will happen to it, never the raw row. <see cref="Row"/> is the row of the
-/// plan (what an apply's "keep" names); a row the reader refused has none, and its <see cref="Line"/> and <see cref="Text"/> as the file had them.
-/// </summary>
-public sealed record ImportRowDto(
-    Guid RunId, int? Row, int? Line, string Outcome, string? Reason, IReadOnlyList<Guid> Matches, DateOnly? Day, string? Amount, string? Currency,
-    string Counterparty, string Purpose, int Lines, string? Text);
-
-public sealed record PlanDto(Guid Id, string Digest, ImportCounts Counts, string? Balance, string? BalanceReason, IReadOnlyList<ImportRowDto> Rows);
-
-/// <summary>The answer when the plan changed before it was applied: the usual error shape (code and message) and the new plan to look at.</summary>
-public sealed record ChangedBody(string Error, string Message, PlanDto Plan);
+/// <summary>The answer when the plan changed before it was applied: the usual error shape (code and message) and the new dry run of the file to look at.</summary>
+public sealed record ChangedBody(string Error, string Message, DryRunDto Plan);
 
 /// <summary>The figure of the file for an account and whether it recomputes (ARCHITECTURE 4): <c>new</c> or <c>same</c> anchors, <c>refused</c> says why not.</summary>
 public sealed record BalanceCheckDto(string Outcome, string? Reason, string Amount, string Currency, DateOnly AsOf);
@@ -52,14 +43,11 @@ public sealed record ColumnsDto(
 /// The imports of the person: the upload that makes a dry run from a file, a new mapping of its accounts, its rows page by page, the list, apply and
 /// rollback. Same pattern as the other endpoints: the person from the session, an id of somebody else is "not found".
 /// </summary>
-internal static class ImportEndpoints
+internal static partial class ImportEndpoints
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     private const int MaxFile = 20 * 1024 * 1024;
     private const int PreviewRows = 10, MaxFileName = 200;
-
-    private const string Coming = "coming", ProbablySame = "probably_same", Refused = "refused";
-    private static readonly string[] Lists = [Coming, ProbablySame, Refused];
 
     public static void MapImports(this IEndpointRouteBuilder app)
     {
@@ -68,7 +56,7 @@ internal static class ImportEndpoints
 
         // the file (multipart "file"); for a CSV the roles of its columns ("roles", comma separated) and the account ("accountId"), without roles
         // the answer is the column step; for a statement of one account "accountId" may name its account
-        app.MapPost("/api/imports", async (HttpContext ctx, ImportStore imports, AccountStore accounts, TimeProvider time) =>
+        app.MapPost("/api/imports", async (HttpContext ctx, ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var ct = ctx.RequestAborted;
@@ -115,9 +103,9 @@ internal static class ImportEndpoints
             }
             else read = format switch
             {
-                ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text),
-                ImportFile.Camt => CamtReader.Read(bytes),
-                _ => FinanzguruReader.Read(bytes, DateOnly.FromDateTime(time.GetLocalNow().DateTime)),
+                ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text, Today(time), tokens),
+                ImportFile.Camt => CamtReader.Read(bytes, tokens),
+                _ => FinanzguruReader.Read(bytes, Today(time), tokens),
             };
             if (!read.Ok) return read.Error!.ToHttp();
             var sources = read.Value;
@@ -137,29 +125,32 @@ internal static class ImportEndpoints
                 if (!planned.Ok) return planned.Error!.ToHttp();
                 runs.Add(planned.Value);
             }
-            return Results.Ok(DryRun(upload.Id, format, runs));
+            return Results.Ok(DryRun(upload.Id, new(format, [.. runs.Select(RunSummary.Of)], lists.Keep(userId, upload.Id, DryRunView.Of(runs)))));
         }).WithMaxBody(MaxFile + 64 * 1024);
 
-        app.MapPut("/api/imports/{id:guid}/accounts", async (Guid id, MappingRequest body, HttpContext ctx, ImportStore imports) =>
+        app.MapPut("/api/imports/{id:guid}/accounts", async (Guid id, MappingRequest body, HttpContext ctx, ImportStore imports, DryRunLists lists) =>
         {
             var v = new Validator();
             if (body.Accounts is not { Length: > 0 } mappings) v.Fail("accounts", Validator.Required);
             else if (mappings.Any(m => string.IsNullOrEmpty(m.SourceKey)) || mappings.DistinctBy(m => m.SourceKey).Count() != mappings.Length) v.Fail("accounts", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
             var targets = body.Accounts!.ToDictionary(m => m.SourceKey!, m => m.AccountId, StringComparer.Ordinal);
-            return (await imports.MapAsync(ctx.Person().UserId, id, targets, ctx.RequestAborted)).ToHttp(runs => Results.Ok(DryRun(id, runs[0].Plan.Format, runs)));
+            var userId = ctx.Person().UserId;
+            return (await imports.MapAsync(userId, id, targets, ctx.RequestAborted)).ToHttp(runs =>
+                Results.Ok(DryRun(id, new(runs[0].Plan.Format, [.. runs.Select(RunSummary.Of)], lists.Keep(userId, id, DryRunView.Of(runs))))));
         });
 
         // the lists of a dry run page by page (LIST-01): show = coming (new and enriching rows), probably_same or refused
-        app.MapGet("/api/imports/{id:guid}/rows", async (Guid id, string? show, int? limit, string? cursor, HttpContext ctx, ImportStore imports) =>
+        app.MapGet("/api/imports/{id:guid}/rows", async (Guid id, string? show, int? limit, string? cursor, HttpContext ctx, ImportStore imports, DryRunLists lists) =>
         {
             var v = new Validator();
-            var list = show is null ? Coming : v.OneOf("show", show, Lists);
+            var list = show is null ? DryRunView.Coming : v.OneOf("show", show, DryRunView.Names);
             if (v.Error is { } error) return error.ToHttp();
-            return (await imports.PreviewAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp(runs => Results.Ok(Paged(RowsOf(runs, list), PageRequest.From(limit, cursor))));
+            var view = await ViewAsync(ctx.Person().UserId, id, imports, lists, ctx.RequestAborted);
+            return view.Ok ? view.Value.Page(list, PageRequest.From(limit, cursor)).ToHttp(page => Results.Ok(page)) : view.Error!.ToHttp();
         });
 
-        app.MapPost("/api/imports/{id:guid}/apply", async (Guid id, ApplyRequest body, HttpContext ctx, ImportStore imports) =>
+        app.MapPost("/api/imports/{id:guid}/apply", async (Guid id, ApplyRequest body, HttpContext ctx, ImportStore imports, DryRunLists lists) =>
         {
             var v = new Validator();
             byte[] digest = [];
@@ -167,12 +158,17 @@ internal static class ImportEndpoints
             else if (body.Digest.Length != 64 || !body.Digest.All(char.IsAsciiHexDigit)) v.Fail("digest", Validator.NotValid);
             else digest = Convert.FromHexString(body.Digest);
             if (v.Error is { } error) return error.ToHttp();
-            return (await imports.ApplyAsync(ctx.Person().UserId, id, digest, (body.Keep ?? []).ToHashSet(), ctx.RequestAborted)).ToHttp(outcome => outcome switch
+            var userId = ctx.Person().UserId;
+            var applied = await imports.ApplyAsync(userId, id, digest, (body.Keep ?? []).ToHashSet(), ctx.RequestAborted);
+            // a plan that changed is answered with the new dry run of its file, as an upload is: the person looks at it and applies again with its digest
+            if (applied is { Ok: true, Value: Changed changed })
             {
-                Changed changed => Changed(changed.Run),
-                Applied applied => Results.Ok(applied.Counts),
-                _ => throw new InvalidOperationException("An apply ends applied or changed."),
-            });
+                var upload = await imports.ViewAsync(userId, changed.UploadId, ctx.RequestAborted);
+                if (!upload.Ok) return upload.Error!.ToHttp();
+                lists.Keep(userId, changed.UploadId, upload.Value.View);
+                return Changed(DryRun(changed.UploadId, upload.Value));
+            }
+            return applied.ToHttp(outcome => Results.Ok(((Applied)outcome).Counts));
         });
 
         app.MapPost("/api/imports/{id:guid}/rollback", async (Guid id, HttpContext ctx, ImportStore imports) =>
@@ -189,65 +185,59 @@ internal static class ImportEndpoints
         else if (roles.Where(r => r is not (CsvReader.Purpose or CsvReader.Ignore)).GroupBy(r => r).Any(g => g.Count() > 1)) v.Fail("roles", "import.roles_twice");
     }
 
-    /// <summary>The name of the file as the list of runs shows it: without a path, without control characters, not longer than it can show.</summary>
+    /// <summary>An IBAN, with or without its groups of four.</summary>
+    [GeneratedRegex(@"[A-Za-z]{2}\d{2}(?:[ _-]?[A-Za-z0-9]{4}){2,7}(?:[ _-]?[A-Za-z0-9]{1,3})?", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex IbanShaped();
+
+    /// <summary>Ten digits or more in a row (an account number, a card number), also with the spaces or dashes a name puts between them.</summary>
+    [GeneratedRegex(@"\d(?:[ _-]?\d){9,}", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex LongNumber();
+
+    /// <summary>
+    /// The name of the file as the list of runs shows it, which is kept in the clear: without a directory (either kind of separator), without control
+    /// characters, and without anything that looks like an IBAN or an account number, which becomes "…" (banks name their exports after the account,
+    /// and an IBAN is not stored in the clear, ARCHITECTURE 1.3). Not longer than it can show.
+    /// </summary>
     private static string FileName(string name)
     {
-        var plain = string.Concat(Path.GetFileName(name).Where(c => !char.IsControl(c))).Trim();
+        var plain = string.Concat(name[(name.LastIndexOfAny(['/', '\\']) + 1)..].Where(c => !char.IsControl(c))).Trim();
+        plain = LongNumber().Replace(IbanShaped().Replace(plain, "…"), "…");
         return plain.Length == 0 ? "import" : plain.Length > MaxFileName ? plain[..MaxFileName] : plain;
     }
 
-    private static DryRunDto DryRun(Guid uploadId, string format, IReadOnlyList<PlannedRun> runs)
+    private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+
+    /// <summary>
+    /// The lists of the open dry runs of an upload: the kept ones while the plans they were cut from are the current ones (the stored digests say so
+    /// without opening a plan), else made again from the stored plans.
+    /// </summary>
+    private static async Task<Result<DryRunView>> ViewAsync(Guid userId, Guid uploadId, ImportStore imports, DryRunLists lists, CancellationToken ct)
     {
-        var counts = runs.Select(r => r.Plan.Counts()).ToArray();
+        var open = await imports.OpenDigestsAsync(userId, uploadId, ct);
+        if (!open.Ok) return open.Error!;
+        if (lists.Find(userId, uploadId, DryRunView.DigestOf(open.Value)) is { } kept) return kept;
+        var upload = await imports.ViewAsync(userId, uploadId, ct);
+        return upload.Ok ? lists.Keep(userId, uploadId, upload.Value.View) : upload.Error!;
+    }
+
+    private static DryRunDto DryRun(Guid uploadId, UploadView upload)
+    {
+        var counts = upload.Runs.Select(r => r.Counts).ToArray();
         var total = new ImportCounts(counts.Sum(c => c.New), counts.Sum(c => c.Enriched), counts.Sum(c => c.Same), counts.Sum(c => c.ProbablySame), 0,
             counts.Sum(c => c.Balances), counts.SelectMany(c => c.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
         var first = PageRequest.From(null, null);
-        return new DryRunDto("dry_run", uploadId, format, total, [.. runs.Select(r =>
+        var view = upload.View;
+        return new DryRunDto("dry_run", uploadId, upload.Format, total, [.. upload.Runs.Select(r =>
         {
-            var balance = r.Plan.Balance is { } b && r.Source.Candidates[b.Row].Balance is { } figure
-                ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
-            return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Plan.Counts(), balance);
-        })], Paged(RowsOf(runs, Coming), first), Paged(RowsOf(runs, ProbablySame), first), Paged(RowsOf(runs, Refused), first));
+            var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
+            return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance);
+        })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 
-    /// <summary>
-    /// The rows of one list of a dry run. The coming bookings are a timeline as on Buchungen (the newest day first, days missing last); the other
-    /// two keep the order of the file, the rows the reader refused first.
-    /// </summary>
-    private static List<ImportRowDto> RowsOf(IReadOnlyList<PlannedRun> runs, string list)
-    {
-        var rows = runs.SelectMany(run => run.Plan.Rows.Select(row => (Run: run, Row: row))).ToArray();
-        return list switch
-        {
-            Coming => [.. rows.Where(x => x.Row.Outcome is Ingest.New or Ingest.Enriches).Select(x => Dto(x.Run, x.Row))
-                .OrderByDescending(r => r.Day.HasValue).ThenByDescending(r => r.Day)],
-            ProbablySame => [.. rows.Where(x => x.Row.Outcome == Ingest.ProbablySame).Select(x => Dto(x.Run, x.Row))],
-            _ => [.. runs.SelectMany(run => run.Source.Refused.Select(r => new ImportRowDto(run.Id, null, r.Line, Ingest.Refused, r.Reason, [], null, null, null, "", "", 0, r.Text))),
-                .. rows.Where(x => x.Row.Outcome == Ingest.Refused).Select(x => Dto(x.Run, x.Row))],
-        };
-    }
-
-    private static ImportRowDto Dto(PlannedRun run, PlanRow r)
-    {
-        var c = run.Source.Candidates[r.Row];
-        return new(run.Id, r.Row, null, r.Outcome, r.Reason, r.Matches, c.Day, MoneyJson.Text(c.Money.Amount), c.Money.Currency, c.Counterparty, c.Purpose, c.Lines?.Count ?? 0, null);
-    }
-
-    /// <summary>
-    /// A page of a list of a dry run. The list is made from the stored plan and does not change while it is read, so the position in it is the
-    /// cursor; a new plan (a mapping change, a refused apply) starts the page from the top again.
-    /// </summary>
-    private static Page<ImportRowDto> Paged(List<ImportRowDto> rows, PageRequest page)
-    {
-        var from = Cursor.TryDecode(page.Cursor, 1, out var parts) && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
-        return Page<ImportRowDto>.From([.. rows.Skip(from).Take(page.Limit + 1)], page.Limit, _ => Cursor.Encode((from + page.Limit).ToString(CultureInfo.InvariantCulture)));
-    }
-
-    /// <summary>The new plan, answered as a conflict: the person looks at it and applies again with its digest.</summary>
-    private static IResult Changed(PlannedRun run)
+    /// <summary>The new dry run, answered as a conflict: the person looks at it and applies again with its digest.</summary>
+    private static IResult Changed(DryRunDto dryRun)
     {
         var error = Error.Conflict("import.changed", "The account changed since the dry run; look at the new plan.");
-        var plan = new PlanDto(run.Id, run.Digest, run.Plan.Counts(), run.Plan.Balance?.Outcome, run.Plan.Balance?.Reason, [.. run.Plan.Rows.Select(r => Dto(run, r))]);
-        return Results.Json(new ChangedBody(error.Code, error.Message, plan), statusCode: error.Status);
+        return Results.Json(new ChangedBody(error.Code, error.Message, dryRun), statusCode: error.Status);
     }
 }

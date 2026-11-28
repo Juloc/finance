@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Development only (ARCHITECTURE 9, BUILD-PLAN A1): the fixed targets, measured on a throwaway stack with invented data. Prints PASS or FAIL per target
+# and exits with the number of failures.
+#   1. idle CPU of the app below 0.1 % of one core      2. idle memory of the app, ANONYMOUS, below 80 MB      3. PostgreSQL, idle, below 100 MB
+#   4. an import of 100 000 Finanzguru rows (upload, dry run, apply) under 60 s, with the peak anonymous memory of the app at most 256 MB
+#   5. the first page of the booking list over those rows under 100 ms
+# Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
+# folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
+# CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
+# the idle numbers. Environment (this script only): IDLE=seconds of idle sampling (default 120; 60 is the least that means anything: one clock tick of
+# 10 ms is 0.017 % of 60 s), SETTLE=seconds to wait after the sign-in before sampling (default 60: the base gives the memory of the sign-in back once the app
+# is quiet), ROWS (default 100000), LIST_CALLS (default 15).
+# Memory is anonymous memory (RssAnon): the .NET runtime's files are pages the kernel can drop and share, RSS counts them; both are printed, the target
+# is judged on RssAnon (as the base states it). PostgreSQL is judged on its processes counted without double counting (see dbmem), idle, before the import:
+# after a bulk import its cache holds what it read, which is what a cache is for and no fault, so that figure is only printed.
+# The peak of the import is the largest RssAnon of a sample every 0.25 s from the upload to the end of the apply, read inside the container.
+# Needs docker, curl, jq and python3.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+IDLE=${IDLE:-120}; SETTLE=${SETTLE:-60}; ROWS=${ROWS:-100000}; LIST_CALLS=${LIST_CALLS:-15}
+
+work=$(mktemp -d)
+project="finance-measure-$$"
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+base="http://127.0.0.1:$port"
+compose=(docker compose -p "$project" -f docker-compose.yml -f "$work/override.yml")
+cat > "$work/override.yml" <<EOF
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:$port:8080"
+EOF
+cleanup() { "${compose[@]}" down -v --rmi local >/dev/null 2>&1 || true; rm -rf "$work"; }
+trap cleanup EXIT
+
+fails=0
+verdict() { # label, ok (1 or 0), text
+  if [ "$2" = 1 ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi
+}
+api() { # method path [json body]
+  local args=(-s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X "$1" "$base$2")
+  if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' -d "$3"); fi
+  curl "${args[@]}"
+}
+totp() { python3 - "$1" <<'PY'
+import base64, hashlib, hmac, struct, sys, time
+secret = sys.argv[1].upper()
+key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+digest = hmac.new(key, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+offset = digest[-1] & 15
+print("%06d" % ((struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000))
+PY
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+mb() { python3 -c "print('%.0f' % (${1:-0} / 1048576))"; }
+
+# --- /proc, read inside the containers (the images have no ps): the .NET host is the process named dotnet
+inapp() { "${compose[@]}" exec -T app sh -c "$1" 2>/dev/null | tr -d '\r'; }
+APP_FIND='for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = dotnet ] && break; done'
+# user + system time of the app in ms (fields 14 and 15 of /proc/<pid>/stat, clock ticks; "dotnet" has no space in it)
+cpu() { inapp "$APP_FIND; awk -v hz=\$(getconf CLK_TCK) '{print int((\$14+\$15)*1000/hz)}' \$p/stat"; }
+anon() { inapp "$APP_FIND; awk '/^RssAnon/{print \$2*1024}' \$p/status"; }
+rss() { inapp "$APP_FIND; awk '/^VmRSS/{print \$2*1024}' \$p/status"; }
+# PostgreSQL: prints "real naive" in bytes. naive = the sum of VmRSS (counts the shared buffers and the binary once per process).
+# real = the sum of RssAnon + the largest RssShmem (shared buffers, once) + the largest RssFile (the binary and libraries, once).
+dbmem() { "${compose[@]}" exec -T db sh -c 'for p in /proc/[0-9]*; do awk "/^(Name|VmRSS|RssAnon|RssFile|RssShmem):/{printf \"%s \", \$2} END{print \"\"}" $p/status; done' 2>/dev/null | tr -d '\r' |
+  awk '$1=="postgres"{n+=$2;a+=$3;if($4>f)f=$4;if($5>s)s=$5} END{printf "%d %d\n", (a+f+s)*1024, n*1024}'; }
+
+echo "== build and start ($project on port $port)"
+"${compose[@]}" up -d --build >"$work/up.log" 2>&1 || { cat "$work/up.log"; exit 1; }
+for _ in $(seq 1 120); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev/null)" = ok ] && break; sleep 1; done
+[ "$(curl -s "$base/api/health" | jq -r .status)" = ok ] || { echo "FAIL  the app does not answer"; "${compose[@]}" logs app | tail -20; exit 1; }
+
+echo "== the first account (throwaway values)"
+code=$("${compose[@]}" logs app 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3)
+password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+secret=$(api POST /api/setup/begin "$(jq -n --arg c "$code" --arg p "$password" '{code: $c, user: "measure", password: $p}')" | jq -r .secret)
+api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" '{code: $c, user: "measure", totp: $t}')" >/dev/null
+[ "$(api GET /api/auth/me | jq -r .user)" = measure ] || { echo "FAIL  setup"; exit 1; }
+
+echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
+sleep "$SETTLE"
+c0=$(cpu); t0=$(now_ms); sleep "$IDLE"; c1=$(cpu); t1=$(now_ms)
+a=$(anon); r=$(rss)
+share=$(python3 -c "print('%.3f' % (($c1 - $c0) / ($t1 - $t0) * 100))")
+verdict "idle CPU of the app below 0.1 % of one core" "$(python3 -c "print(int($share < 0.1))")" "$share % over $(((t1 - t0) / 1000)) s ($((c1 - c0)) ms of CPU)"
+verdict "idle memory of the app below 80 MB (anonymous)" "$(python3 -c "print(int($a < 80 * 1048576))")" "anonymous $(mb "$a") MB | RSS $(mb "$r") MB (runtime files included, not judged)"
+read -r db dbn <<<"$(dbmem)"
+verdict "PostgreSQL memory below 100 MB, idle (shared parts counted once)" "$(python3 -c "print(int($db < 100 * 1048576))")" "$(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"
+
+echo "== 4. import of $ROWS Finanzguru rows (generated, invented)"
+# The workbook as Finanzguru writes it: header, one account, newest row first, repeated texts as shared strings, amounts as number cells, a consistent
+# running balance in "Kontostand". Everything here is made up: the IBAN is the public sample one, the names are invented.
+python3 - "$work/big.xlsx" "$ROWS" <<'PY'
+import datetime, random, sys, zipfile
+from xml.sax.saxutils import escape
+path, rows = sys.argv[1], int(sys.argv[2])
+rnd = random.Random(7)
+headers = ["Buchungstag", "Referenzkonto", "Name Referenzkonto", "Betrag", "Waehrung", "Beguenstigter/Auftraggeber", "Verwendungszweck", "E-Ref",
+           "Analyse-Hauptkategorie", "Analyse-Unterkategorie", "Analyse-Umbuchung", "Buchungs-ID", "Referenz-Original-ID", "Split-Typ", "Kontostand"]
+shared, index = [], {}
+def s(text):
+    if text not in index: index[text] = len(shared); shared.append(text)
+    return index[text]
+names = ["Laden %d Beispielstadt" % i for i in range(300)]
+purposes = ["Einkauf", "Miete", "Abo %d" % 1, "Bestellung", "Gehalt", "Strom", "Versicherung", "Tankstelle", "Bahnticket", "Restaurant"]
+cats = [("Lebensmittel", "Supermarkt"), ("Wohnen", "Miete"), ("Lifestyle", "Shopping"), ("Mobilitaet", "Auto"), ("Freizeit", "Essen gehen")]
+iban, today = "DE89370400440532013000", datetime.date.today()
+def text_cell(ref, value): return '<c r="%s" t="s"><v>%d</v></c>' % (ref, s(value))
+amounts, days = [], []
+for i in range(rows):
+    amounts.append(rnd.randint(-30000, -100) if rnd.random() < 0.9 else rnd.randint(10000, 300000))
+    days.append(today - datetime.timedelta(days=i * 3650 // rows))   # newest first, about ten years
+balance = 500000     # cents after the newest row; each older row's balance is the one after it minus that row's amount
+out = ['<?xml version="1.0" encoding="utf-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>']
+out.append('<row r="1">' + "".join(text_cell("%s1" % chr(65 + c), h) for c, h in enumerate(headers)) + '</row>')
+for i in range(rows):
+    n = i + 2
+    cat = cats[rnd.randrange(len(cats))]
+    cells = [text_cell("A%d" % n, days[i].strftime("%d.%m.%Y")), text_cell("B%d" % n, iban), text_cell("C%d" % n, "Girokonto"),
+             '<c r="D%d"><v>%s</v></c>' % (n, "%.2f" % (amounts[i] / 100)), text_cell("E%d" % n, "EUR"),
+             text_cell("F%d" % n, rnd.choice(names)), text_cell("G%d" % n, rnd.choice(purposes)),
+             text_cell("I%d" % n, cat[0]), text_cell("J%d" % n, cat[1]), text_cell("K%d" % n, "nein"),
+             '<c r="L%d" t="inlineStr"><is><t>fg-%07d</t></is></c>' % (n, i),
+             '<c r="O%d"><v>%s</v></c>' % (n, "%.2f" % (balance / 100))]
+    out.append('<row r="%d">%s</row>' % (n, "".join(cells)))
+    balance -= amounts[i]
+out.append('</sheetData></worksheet>')
+sst = '<?xml version="1.0" encoding="utf-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + \
+      "".join("<si><t>%s</t></si>" % escape(t) for t in shared) + '</sst>'
+with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("xl/worksheets/sheet1.xml", "".join(out)); z.writestr("xl/sharedStrings.xml", sst)
+PY
+echo "      file: $(du -h "$work/big.xlsx" | cut -f1)"
+rm -f "$work/peak"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak" 2>/dev/null &
+sampler=$!
+t0=$(now_ms)
+dry=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "file=@$work/big.xlsx" "$base/api/imports")
+t1=$(now_ms)
+run=$(jq -r '.accounts[0].runId // empty' <<<"$dry"); digest=$(jq -r '.accounts[0].digest // empty' <<<"$dry")
+if [ -z "$run" ]; then
+  verdict "import of $ROWS Finanzguru rows under 60 s" 0 "the dry run failed: $(jq -c '{code, message, counts}' <<<"$dry" 2>/dev/null | cut -c1-300)"
+else
+  # the lists of the dry run page by page: the second page at once (kept for a minute), and again after that minute, when it is made again from the stored plan
+  upload=$(jq -r .id <<<"$dry"); next=$(jq -r .coming.next <<<"$dry")
+  p0=$(now_ms); page2=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p1=$(now_ms)
+  sleep 65
+  p2=$(now_ms); page3=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p3=$(now_ms)
+  [ "$(jq '.items | length' <<<"$page2")" = 50 ] && [ "$(jq -c .items <<<"$page2")" = "$(jq -c .items <<<"$page3")" ]; pages=$?
+  verdict "second page of the dry run's list, kept and made again from the stored plan (under 10 s)" "$(python3 -c "print(int($pages == 0 and $p3 - $p2 < 10000))")" "$((p1 - p0)) ms kept, $((p3 - p2)) ms made again"
+  a0=$(now_ms)
+  applied=$(api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}")
+  t2=$(now_ms)
+  new=$(jq -r '.new // "none"' <<<"$applied")
+  inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
+  peak=$(sort -n "$work/peak" | tail -1)
+  total_ms=$((t1 - t0 + t2 - a0))
+  ok=$(python3 -c "print(int($total_ms < 60000 and '$new' == '$ROWS' and ${peak:-0} <= 256 * 1048576))")
+  verdict "import of $ROWS Finanzguru rows under 60 s, peak memory at most 256 MB" "$ok" "$((total_ms / 1000)).$((total_ms % 1000 / 100)) s in all (upload and dry run $((t1 - t0)) ms, apply $((t2 - a0)) ms), $new new rows; peak anonymous $(mb "${peak:-0}") MB ($(wc -l <"$work/peak") samples, the pages of the list included)"
+fi
+[ -z "$run" ] && { inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null; }
+
+echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
+total=$(jq -r '.counts.new // 0' <<<"$dry")
+times=()
+for _ in $(seq 1 "$LIST_CALLS"); do
+  times+=("$(curl -s -o "$work/page.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/bookings?limit=50")")
+done
+items=$(jq '.items | length' "$work/page.json" 2>/dev/null || echo 0)
+median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+verdict "first page of the booking list under 100 ms (median)" "$(python3 -c "print(int($median < 100 and $items == 50))")" "median $median ms of $LIST_CALLS calls (slowest $(python3 -c "print('%.1f' % (max(float(x) for x in '${times[*]}'.split()) * 1000))") ms), $items items, $total bookings"
+echo "== afterwards, with $total bookings in the database"
+read -r db dbn <<<"$(dbmem)"
+echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"
+echo "      app right after the import (not judged, the burst is over but IdleTrim runs only after a quiet minute): anonymous $(mb "$(anon)") MB, RSS $(mb "$(rss)") MB"
+
+echo "== done: $fails target(s) failed; removing the stack and its volumes"
+exit "$fails"

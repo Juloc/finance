@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Base.Core;
+using Finance.Bookings;
 
 namespace Finance.Imports;
 
@@ -35,10 +36,9 @@ public static class CsvReader
     public static Result<CsvTable> Table(byte[] bytes)
     {
         var (text, encoding) = ImportFile.Decode(bytes);
-        var records = SplitRecords(text);
+        if (SplitRecords(text) is not { } records) return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
         var data = records.Select((record, i) => (Line: i + 1, Text: record)).Skip(1).Where(r => !string.IsNullOrWhiteSpace(r.Text)).ToArray();
         if (data.Length == 0) return Error.Invalid("import.empty", "The file holds no booking.");
-        if (data.Length > ImportFile.MaxRows) return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
         // the separator that the header uses most often, as FullWorth did: a header names its columns and rarely holds one of the others
         var separator = new[] { ';', ',', '\t' }.OrderByDescending(s => records[0].Count(c => c == s)).First();
         var headers = Cells(records[0], separator);
@@ -83,8 +83,9 @@ public static class CsvReader
                 var valueDay = value.Length == 0 ? null : ImportFile.Day(Cell(value[0]));
                 if (bookingDay is null && valueDay is null) throw new ImportFile.Refusal(ImportFile.DateMissing);
                 var money = ImportFile.Money(Cell(amount), ImportNumber.ThreeDigitTail.Grouping, currency.Length == 0 ? accountCurrency : Cell(currency[0]));
-                candidates.Add(new(table.Fingerprint, null, bookingDay, valueDay, money, party.Length == 0 ? "" : Cell(party[0]),
-                    string.Join(' ', purpose.Select(Cell).Where(p => p.Length > 0)), Candidate.Booked, null, null, Encoding.UTF8.GetBytes(text)));
+                candidates.Add(new(table.Fingerprint, null, bookingDay, valueDay, money,
+                    ImportFile.Clean(party.Length == 0 ? "" : Cell(party[0]), BookingLimits.Counterparty),
+                    ImportFile.Clean(string.Join(' ', purpose.Select(Cell).Where(p => p.Length > 0)), BookingLimits.Purpose), Candidate.Booked, null, null, Encoding.UTF8.GetBytes(text)));
             }
             catch (ImportFile.Refusal r) { refused.Add(new(line, r.Reason, ImportFile.Clip(text))); }
         }
@@ -96,9 +97,10 @@ public static class CsvReader
     /// Records, not lines: a line break inside a quoted cell belongs to the value. A doubled quote is a quote in the value and must not turn the
     /// quoting off, or the record falls apart exactly there (both happened in FullWorth's second reader).
     /// </summary>
-    private static List<string> SplitRecords(string text)
+    private static List<string>? SplitRecords(string text)
     {
         var records = new List<string>();
+        var filled = 0;
         var builder = new StringBuilder();
         var quoted = false;
         for (var i = 0; i < text.Length; i++)
@@ -113,13 +115,21 @@ public static class CsvReader
             else if (c is ('\n' or '\r') && !quoted)
             {
                 if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                records.Add(builder.ToString());
-                builder.Clear();
+                if (!Add(records, builder, ref filled)) return null;
             }
             else builder.Append(c);
         }
-        if (builder.Length > 0) records.Add(builder.ToString());
+        if (builder.Length > 0 && !Add(records, builder, ref filled)) return null;
         return records;
+    }
+
+    /// <summary>Takes the record in the builder; false once there are more records than a file may have (the header is the first, blank ones do not count).</summary>
+    private static bool Add(List<string> records, StringBuilder builder, ref int filled)
+    {
+        var record = builder.ToString();
+        builder.Clear();
+        records.Add(record);
+        return records.Count == 1 || string.IsNullOrWhiteSpace(record) || ++filled <= ImportFile.MaxRows;
     }
 
     /// <summary>The cells of a record, unquoted and trimmed.</summary>

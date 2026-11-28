@@ -15,7 +15,7 @@ public sealed class AccountGroupStore(NpgsqlDataSource db)
 
     private static AccountGroup Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetBoolean(3));
 
-    /// <summary>The default group, made now if the person has none. Two requests at once make one: the unique index decides.</summary>
+    /// <summary>The default group, made now if the person has none. Two requests at once make one: the unique index decides. Only a call that writes calls this (a read does not write).</summary>
     public async Task<AccountGroup> DefaultAsync(Guid userId, CancellationToken ct = default)
     {
         await db.ExecAsync("insert into account_groups (id, user_id, name, sort, is_default) values ($1, $2, '', 0, true) on conflict (user_id) where is_default do nothing", ct, Ids.New(), userId);
@@ -25,7 +25,6 @@ public sealed class AccountGroupStore(NpgsqlDataSource db)
     /// <summary>In the order the person sorted them, page by page (LIST-01): the cursor is the (sort, id) of the last group.</summary>
     public async Task<Page<AccountGroup>> ListAsync(Guid userId, PageRequest page, CancellationToken ct = default)
     {
-        await DefaultAsync(userId, ct);
         int? afterSort = null;
         Guid? afterId = null;
         if (Cursor.TryDecode(page.Cursor, 2, out var parts) && int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sort) && Guid.TryParseExact(parts[1], "N", out var id))
@@ -36,11 +35,14 @@ public sealed class AccountGroupStore(NpgsqlDataSource db)
         return Page<AccountGroup>.From(rows, page.Limit, g => Cursor.Encode(g.Sort.ToString(CultureInfo.InvariantCulture), g.Id.ToString("N")));
     }
 
-    /// <summary>A new group goes to the end.</summary>
-    public async Task<AccountGroup> CreateAsync(Guid userId, string name, CancellationToken ct = default) =>
-        (await db.FirstAsync(
+    /// <summary>A new group goes to the end; the person's default group is made first if there is none yet, so the first group made is never the only one.</summary>
+    public async Task<AccountGroup> CreateAsync(Guid userId, string name, CancellationToken ct = default)
+    {
+        await DefaultAsync(userId, ct);
+        return (await db.FirstAsync(
             $"insert into account_groups (id, user_id, name, sort) values ($1, $2, $3, coalesce((select max(sort) from account_groups where user_id = $2), 0) + 1) returning {Columns}",
             Read, ct, Ids.New(), userId, name))!;
+    }
 
     public Task<AccountGroup?> RenameAsync(Guid userId, Guid id, string name, CancellationToken ct = default) =>
         db.FirstAsync($"update account_groups set name = $3 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, name);
