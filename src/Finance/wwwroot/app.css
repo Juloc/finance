@@ -1,9 +1,32 @@
 /* The app's own styles. The look comes from /base/base.css; here stands only what is special to this app.
- * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
-:root { --accent-hue: 150; }
+ * The colour of the app is ONE variable (COLOR-01): FullWorth's graphite on white, light and dark; the same colour is AccentColor in Program.cs. */
+:root { --accent-color: light-dark(#272727, #e8e8e8); }
 
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
-.toolbar .field { flex: 1 1 240px; }
-/* the title of a row is a link (keyboard, a new tab); it reads as the row's name, not as a link in a text */
-.table .t-text a { color: inherit; text-decoration: none; }
-@media (hover: hover) { .table .t-text a:hover { text-decoration: underline; } }
+/* money: the figure is tabular; incoming money has the base's green (a stronger one is asked of the base) */
+.money { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.money.in { color: var(--ok); }
+
+/* Konten: an account's row has its link (mark and text) and, beside it, its balance and ⋯; a group's sum stands in its head */
+.row-link { display: flex; align-items: center; gap: var(--s3); flex: 1 1 auto; min-width: 0; color: inherit; text-decoration: none; }
+.group-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-hidden .row { opacity: 0.6; }
+
+/* Buchungen: the bar with the search stays under the shell's head; the list's bands stick under it (dayList's top) */
+.bk-top { position: sticky; top: var(--bk-head, 0px); z-index: 5; display: flex; flex-direction: column; gap: var(--s2); margin: 0 calc(var(--s3) * -1) var(--s3); padding: var(--s2) var(--s3); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); }
+.bk-top-row { display: flex; align-items: center; gap: var(--s2); }
+.bk-top-row .field { flex: 1 1 auto; min-width: 0; margin: 0; }
+.bk-active:not(:has(.chip:not([hidden]))) { display: none; }
+.bk-sub { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.bk-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-sub .badge { flex: none; }
+
+/* Import: the drop field, the status mark of a balance, the rows that wrap */
+.drop { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border: 2px dashed var(--line); border-radius: var(--r-l); text-align: center; }
+.drop.over { border-color: var(--accent-ink); background: var(--accent-soft); }
+.drop-title { font-weight: 700; }
+.status-mark { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--r-full); background: var(--secondary-soft); }
+.status-mark.ok { background: var(--ok-soft); color: var(--ok); }
+.status-mark.warn { background: var(--warn-soft); color: var(--warn); }
+.pad { padding: var(--s4) var(--s4) var(--s2); }
+.pad-x { padding-inline: var(--s2); }
+.grow-end { flex: 1 1 14rem; max-width: 18rem; }

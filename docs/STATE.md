@@ -1,6 +1,6 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-28 (A1 and the review of milestone 1). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-28 (A3 = 1e built). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
 
@@ -60,7 +60,9 @@ Updated 2026-11-28 (A1 and the review of milestone 1). Every session updates thi
   | 15 | `dev/measure.sh` twice after the fixes | Table above. |
 
   **Not checked:** the reviewer's findings were worked from his description, not from a second independent read; the kept lists were not tried with two people uploading big files at once; the page was not touched (no page exists yet).
-- **Next:** 1e (pages) waits for base 0.4.5. Then the pages of milestone 1 with the owner, then milestone 1.
+- **A3 = 1e built (2026-11-28): the pages of milestone 1** on base 0.4.5: Konten (foldCard per group with the sum per currency, "Ausgeblendet" folded first, fold state kept in the setting `accounts.folded`, rows with avatar, ⋯ menu, "Stand eintragen"), Buchungen (`dayList`, bar with search/Filter/⋯ and chips, account as chip at `#/bookings/<id>`, choosing after "Auswählen", booking dialog), Import under Einstellungen (three steps, history with "Zurücknehmen", Finanzguru mapping and balance checks, CSV columns, dry run with day cards, return to where it was opened), Einstellungen (cards "Finanzen" and "Allgemein"). FullWorth's own `icon.svg`; accent `light-dark(#272727, #e8e8e8)` in `app.css` and `AccentColor = "#272727"`. Server additions: `GET /api/balances/day-ends` (balance at the end of given days, `BalanceHistory`: walks back from the nearest figure on or after the day, forward when none follows, a missing figure is "incomplete", never 0), filters `q`, `direction`, `from`, `to` on `GET /api/bookings`, the setting `accounts.folded`. Tests: `DayEndTests` (walk, past anchor, incomplete, currencies, isolation) and the new routes in `IsolationTests`; 214 green. Looked at in the browser pane at 375 px and wide, light and dark, against the Docker stack with throwaway values and the fixtures (Finanzen, CSV, dry run, apply, selection, dialogs); `check-app.sh` clean. Gaps for the base were sent to the project chat.
+  **Not checked:** split lines in the booking dialog (no API before milestone 3); categories, contracts, pending, bank refresh and the future are left out; Konten at 375 px cuts the second line early; the import's "Zurücknehmen" and the filter dialog's Anwenden were not clicked through; wide screens above 800 px and real touch were not tried; the service worker could not register in the browser pane (environment, `/sw.js` answers 200); PNG icons of the installed app still come from the base's drawing, not from FullWorth's mark; the owner has not seen the pages yet.
+- **Next:** the owner looks at the pages, then milestone 1 is closed.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 
 ## Sources

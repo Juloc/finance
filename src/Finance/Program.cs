@@ -2,6 +2,7 @@ using Base.Accounts;
 using Base.Core;
 using Base.Data;
 using Base.Web;
+using Base.Web.Settings;
 using Finance;
 using Finance.Accounts;
 using Finance.Audit;
@@ -18,7 +19,8 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
 {
     Description = new Localized("Accounts, balances and bookings, exact to the cent.", "Konten, Kontostände und Buchungen, genau auf den Cent."),
     Icon = "wallet",
-    AccentHue = 150,                                  // the same number as --accent-hue in wwwroot/app.css
+    AccentColor = "#272727",                          // the same colour as --accent-color in wwwroot/app.css (CLAUDE.md 4): FullWorth is black and white
+    AccentHue = 150,
     Start = "/",
     // No read-only role: every person reads and changes only their own rows, and reading somebody else's comes only through a share (DATA-03,
     // milestone 8). A role the app does not honour would promise a restriction that nothing enforces.
@@ -27,6 +29,8 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("admin", new Localized("Administrator", "Administration")),
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
+    // which groups of accounts the person folded (Konten remembers it on every device)
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40)],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -34,6 +38,7 @@ builder.Services.AddSingleton<AccountGroupStore>();
 builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<BalanceStore>();
 builder.Services.AddSingleton<BookingStore>();
+builder.Services.AddSingleton<BalanceHistory>();
 builder.Services.AddSingleton<ImportStore>();
 builder.Services.AddSingleton<DryRunLists>();
 // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
@@ -44,6 +49,7 @@ await app.StartBaseAsync();
 app.UseBase();
 app.MapBase();
 app.MapAccounts();
+app.MapBalances();
 app.MapBookings();
 app.MapImports();
 app.Run();

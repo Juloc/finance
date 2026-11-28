@@ -35,4 +35,14 @@ public sealed class BalanceStore(NpgsqlDataSource db, TimeProvider time)
              where b.user_id = $1 and b.account_id = any($2)
                and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
              """, Read, ct, userId, accountIds);
+
+    /// <summary>
+    /// Every figure the accounts have in one currency, one per account and day (the one <see cref="CurrentBalance.Choose"/> would pick on that day): the
+    /// points a balance history anchors on. The history that grows with every sync is read whole, which is as long as a person has a few thousand days.
+    /// </summary>
+    public async Task<List<(Guid AccountId, DateOnly AsOf, decimal Amount)>> MeasuredAsync(Guid userId, Guid[] accountIds, string currency, CancellationToken ct = default)
+    {
+        var all = await db.QueryAsync($"select {Columns} from balances where user_id = $1 and account_id = any($2) and currency = $3", Read, ct, userId, accountIds, currency);
+        return [.. all.GroupBy(b => (b.AccountId, b.AsOf)).Select(g => (g.Key.AccountId, g.Key.AsOf, CurrentBalance.Choose(g, currency).Headline!.Amount))];
+    }
 }

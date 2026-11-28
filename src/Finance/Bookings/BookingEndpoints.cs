@@ -18,11 +18,16 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts) =>
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts) =>
         {
             var userId = ctx.Person().UserId;
+            var v = new Validator();
+            var text = v.OptionalText("q", q, BookingLimits.Counterparty);
+            if (direction is not null) v.OneOf("direction", direction, BookingFilter.Directions);
+            if (v.Error is { } error) return error.ToHttp();
             if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
-            var page = await bookings.ListAsync(userId, accountId, PageRequest.From(limit, cursor), ctx.RequestAborted);
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to);
+            var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         });
 

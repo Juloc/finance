@@ -24,7 +24,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/groups?limit&cursor", "POST /api/groups", "PUT /api/groups/{id:guid}", "DELETE /api/groups/{id:guid}",
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
-        "GET /api/bookings?accountId&limit&cursor", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings?accountId&q&direction&from&to&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
     ];
@@ -111,6 +111,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Post($"/api/imports/{annaPlanned.Id}/apply", new { digest = annaPlanned.Digest }));
         await NotFound(ben.Post($"/api/imports/{annaApplied.Id}/rollback"));
         await NotFound(ben.Put($"/api/imports/{annaUpload}/accounts", mapping(benAccount)));
+        await NotFound(ben.Get($"/api/balances/day-ends?accountId={annaAccount}&days=2026-11-01"));
+        await NotFound(ben.Get($"/api/bookings?accountId={annaAccount}&q=x"));
         await NotFound(ben.Get($"/api/imports/{annaUpload}/rows"));
         await NotFound(ben.Get($"/api/imports/{annaUpload}/rows?show=refused&limit=1"));
 

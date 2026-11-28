@@ -22,6 +22,12 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
+/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included).</summary>
+public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null)
+{
+    public static readonly string[] Directions = ["in", "out"];
+}
+
 /// <summary>
 /// The bookings of a person. Every statement names the owner (DATA-03); an account or a refunded booking of somebody else is refused by the
 /// composite keys, so it ends as "not found". Bookings by hand exist only on manual accounts: on an account a file or a bank fills, they would
@@ -45,7 +51,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     /// The timeline, newest day first, then newest id; bookings without a day come last (LIST-01). The cursor is the (day, id) of the last row,
     /// and the condition below is exactly "comes after it" in that order, so the index <c>bookings_timeline_idx</c> reads straight on.
     /// </summary>
-    public async Task<Page<Booking>> ListAsync(Guid userId, Guid? accountId, PageRequest page, CancellationToken ct = default)
+    public async Task<Page<Booking>> ListAsync(Guid userId, Guid? accountId, BookingFilter filter, PageRequest page, CancellationToken ct = default)
     {
         Guid? afterId = null;
         DateOnly? afterDay = null;
@@ -58,13 +64,27 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
             $"""
              select {Columns} from bookings
              where user_id = $1 and ($2::uuid is null or account_id = $2)
+               and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
+               and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
+               and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
                and ($3::uuid is null
                     or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
-             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1);
+             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To);
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
+
+    /// <summary>
+    /// The sum of the booked rows of each day, per account, in one currency: what the walk of a balance from one day to another adds up
+    /// (<see cref="Balances.BalanceHistory"/>). Pending rows have not moved the money yet, and a row without a day belongs to no day.
+    /// </summary>
+    public Task<List<(Guid AccountId, DateOnly Day, decimal Sum)>> DailySumsAsync(Guid userId, Guid[] accountIds, string currency, CancellationToken ct = default) =>
+        db.QueryAsync(
+            """
+            select account_id, day, sum(amount) from bookings
+            where user_id = $1 and account_id = any($2) and currency = $3 and status = 'booked' and day is not null group by account_id, day
+            """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), ct, userId, accountIds, currency);
 
     /// <summary>
     /// A booking by hand on a manual account, booked on <paramref name="day"/>, under the account's lock: an import of the same account is not

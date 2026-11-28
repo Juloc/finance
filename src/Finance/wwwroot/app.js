@@ -1,13 +1,13 @@
-/* Finanzen. The pages of milestone 1 (Konten, Buchungen, Import) come with slice 1e, on the parts of base 0.4.5 (docs/PAGES.md);
- * until then the start page says so, and the settings are the cards of the base. The API under /api is there already. */
+/* Finanzen: the frame, the routes and what the pages share. The pages are in pages/ (PAGES.md); the parts they are made of come from the base (CODE-07). */
 import { addMessages, t } from '/base/i18n.js';
-import { h, api, pwa, shell, router, emptyState } from '/base/base.js';
+import { api, pwa, shell, router, actionBar } from '/base/base.js';
 import { start } from '/base/auth.js';
-import { appearanceCard, securityCard, devicesCard, historyCard, installationCard, aboutCard } from '/base/account.js';
-import { peopleCard } from '/base/people.js';
-import { hubCard } from '/base/hub.js';
 import de from '/i18n/de.js';
 import en from '/i18n/en.js';
+import { accountsPage } from '/pages/accounts.js';
+import { bookingsPage } from '/pages/bookings.js';
+import { importPage } from '/pages/import.js';
+import { settingsPage } from '/pages/settings.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -19,7 +19,8 @@ function run(me) {
   const frame = shell({
     app: { name: me.app.name, icon: 'wallet' },
     nav: [
-      { label: t('nav.start'), icon: 'wallet', href: '#/' },
+      { label: t('nav.accounts'), icon: 'wallet', href: '#/' },
+      { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
     person: { name: me.user },
@@ -28,21 +29,23 @@ function run(me) {
     onSignOut: async () => { const r = await api('POST', '/api/auth/logout'); if (r && r.hubLogoutUrl) location.assign(r.hubLogoutUrl); else location.reload(); },
   });
   document.body.append(frame.el);
-  router({ '/': startPage, '/settings': () => settingsPage(me) }, frame);
 
-  function startPage() {
-    return {
-      title: t('start.title'),
-      body: h('div', { class: 'page narrow stack' }, emptyState({ icon: 'wallet', title: t('start.soon.title'), text: t('start.soon.text') })),
-    };
-  }
-
-  function settingsPage(me) {
-    return {
-      title: t('settings.title'),
-      body: h('div', { class: 'page columns' }, appearanceCard(), securityCard(me), devicesCard(), historyCard(),
-        me.roles.includes('admin') ? peopleCard(me) : null, me.roles.includes('admin') ? hubCard(me) : null,
-        me.roles.includes('admin') ? installationCard() : null, aboutCard(me)),
-    };
-  }
+  // what every page gets: the bar at the bottom (a page makes it anew each time it is drawn, and it goes when the page changes), a way to draw the page again,
+  // and the way into the import, which remembers where the person came from so "übernehmen" leads back there
+  let bar = null;
+  const app = {
+    importFrom: null,
+    refresh: () => pages.refresh(),
+    bar(actions) { bar?.close(); bar = actions.length ? actionBar({ actions }) : null; },
+    openImport(accountId) { app.importFrom = location.hash || '#/'; location.hash = '#/settings/import' + (accountId ? '/' + accountId : ''); },
+  };
+  addEventListener('hashchange', () => { bar?.close(); bar = null; });
+  const pages = router({
+    '/': () => accountsPage(app),
+    '/bookings': () => bookingsPage(app, {}),
+    '/bookings/:accountId': (p) => bookingsPage(app, p),
+    '/settings': () => settingsPage(app, me),
+    '/settings/import': () => importPage(app, {}),
+    '/settings/import/:accountId': (p) => importPage(app, p),
+  }, frame);
 }

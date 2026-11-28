@@ -40,6 +40,14 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     public Task<Account?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from accounts where user_id = $1 and id = $2", Read, ct, userId, id);
 
+    /// <summary>
+    /// The accounts a balance history adds up: the one named, whatever its state, else every account that is not hidden and is declared in
+    /// <paramref name="currency"/> (without exchange rates only the same currency can be added, ARCHITECTURE 1.1).
+    /// </summary>
+    public Task<List<Guid>> ScopeAsync(Guid userId, Guid? accountId, string currency, CancellationToken ct = default) =>
+        db.QueryAsync("select id from accounts where user_id = $1 and currency = $2 and (($3::uuid is not null and id = $3) or ($3 is null and is_active))",
+            r => r.GetGuid(0), ct, userId, currency, accountId);
+
     public async Task<Result<Account>> CreateManualAsync(Guid userId, AccountFields f, string currency, CancellationToken ct = default)
     {
         try

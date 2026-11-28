@@ -1,0 +1,26 @@
+/* Einstellungen: the cards of Finanzen (Import aus Datei; what comes in later milestones is named, not faked), then the base's own settings. */
+import { t } from '/base/i18n.js';
+import { h, icon, badge } from '/base/base.js';
+import { appearanceCard, securityCard, devicesCard, historyCard, installationCard, aboutCard } from '/base/account.js';
+import { peopleCard } from '/base/people.js';
+import { hubCard } from '/base/hub.js';
+
+export function settingsPage(app, me) {
+  const later = (symbol, title, sub) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-lead' }, icon(symbol)),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: title }), h('span', { class: 'row-sub', text: sub })), badge(t('settings.later'))));
+  const admin = me.roles.includes('admin');
+  return {
+    title: t('settings.title'),
+    body: h('div', { class: 'page narrow stack l' },
+      h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('settings.finance') }),
+        h('div', { class: 'card flush' }, h('ul', { class: 'list' },
+          h('li', null, h('a', { class: 'row link', href: '#/settings/import', onclick: () => { app.importFrom = '#/settings'; } }, h('span', { class: 'row-lead' }, icon('download')),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('settings.import') }), h('span', { class: 'row-sub', text: t('settings.importSub') })),
+            h('span', { class: 'row-end' }, icon('right')))),
+          later('bank', t('settings.banks'), t('settings.banksSub')),
+          later('user', t('settings.sharing'), t('settings.sharingSub'))))),
+      h('section', { class: 'stack' }, h('h2', { class: 'section-title', text: t('settings.general') }),
+        appearanceCard(), securityCard(me), devicesCard(), historyCard(),
+        admin ? peopleCard(me) : null, admin ? hubCard(me) : null, admin ? installationCard() : null, aboutCard(me))),
+  };
+}
