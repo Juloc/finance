@@ -10,7 +10,9 @@ Updated 2026-11-27 by the project's chat. Every session updates this page at the
 - **Design accepted (2026-11-27):** [ARCHITECTURE.md](ARCHITECTURE.md), read by the orchestrator (the JulOS chat); its 15 corrections are worked in (callback, secrets bound to their row, composite owner keys, unscaled numeric, ingest lock and plan digest, background runner in the app, audit, file hardening, isolation tests, milestone 1 cut down, export designed).
 - **Owner, 2026-11-27:** the banks FullWorth reads are not named in these docs ("bank A", "the FinTS bank", "a wallet"); code may name them where it has to talk to them. All commits use the GitHub noreply address (the history was rewritten once on 2026-11-27, owner's yes).
 - **Owner, 2026-11-27:** nothing is taken over from FullWorth (no export, no import of its data); collections belong to Finanzen; Enable Banking one application per person.
-- **Next:** the pages of milestone 1 with the owner (three drafts each), then milestone 1 when a building slot is free. Then the pages of milestone 1 with the owner, then milestone 1.
+- **Pages of milestone 1 decided (2026-11-28):** [PAGES.md](PAGES.md). Konten, Buchungen (one endless timeline, day cards on a soft shadow, the account as a filter), Import (three steps, under Einstellungen), Einstellungen. The drafts were throw-away files outside the repository.
+- **Waiting on the base:** check box, category palette and symbols (0.4.4); the timeline list, choosing several, container columns in `table()`, the round avatar (0.4.5). Finanzen does not build these itself (CODE-07, decision 88 of the base).
+- **Next:** milestone 1 when a building slot is free. Slices 1a–1d (money core, data, ingest, readers) need nothing from the base and can start first; 1e (pages) waits for base 0.4.5. Then the pages of milestone 1 with the owner, then milestone 1.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 
 ## Sources

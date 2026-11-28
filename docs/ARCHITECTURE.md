@@ -366,7 +366,7 @@ Milestone 1 is the money core, manual accounts, one ingest path, and the files F
 | 1b | migrations 002–006, the stores for groups, accounts, balances and bookings, manual accounts and manual bookings, the audit | a manual account with a balance and bookings; the list comes in pages (LIST-01); the isolation tests pass |
 | 1c | `Ingest.Plan` / `Apply` with the advisory lock, the plan digest, the file keys, the one-to-one rule, rollback | the pure tests, and one against a real PostgreSQL |
 | 1d | the readers: CSV (with cp1252), MT940, CAMT, Finanzguru XLSX with splits and the balance check, with their hardening | `dev/smoke.sh` imports each fixture twice with the same result |
-| 1e | the pages of milestone 1, **after the owner has chosen the drafts**: accounts, an account with its bookings, the import with its dry run | looked at at 375 px and wide, light and dark |
+| 1e | the pages of milestone 1 as decided in [PAGES.md](PAGES.md): Konten, Buchungen, Import, Einstellungen, with the base's parts of 0.4.5 | looked at at 375 px and wide, light and dark |
 | 1f | `dev/measure.sh`, the list for the security review in STATE.md | all PASS, the review done and its findings worked off |
 
 **Moved out of milestone 1:**

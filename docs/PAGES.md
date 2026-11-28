@@ -6,6 +6,8 @@ The drafts use the base's own look and parts (`shell()`, lists, `tabs()`, `chips
 
 ## Milestone 1
 
+**Status: the pages of milestone 1 are decided** (owner, 2026-11-28: "Seiten fertig"). Some of what they show belongs to later milestones and is built then: categories and merchants with their pictures (3), contracts, budgets and the expected future (4, 6), bank refresh and pending bookings (2), sharing (8). Milestone 1 builds the same pages with what it has; the places for the rest are kept.
+
 | Page | Chosen (2026-11-27) | In short |
 |---|---|---|
 | Konten | **A · Liste** | flat rows per group; name, bank and kind, what the figure is (booked, entered) and its day; the amount at the right |
