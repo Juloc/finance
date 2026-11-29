@@ -7,9 +7,6 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
-    environment:
-      BASE_DB: "Host=db;Database=app;Username=app;Password=app"
-      TZ: Europe/Berlin
     volumes:
       - data:/data
     depends_on:
@@ -19,10 +16,7 @@ services:
     image: postgres:18
     restart: unless-stopped
     environment:
-      POSTGRES_DB: app
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app   # reachable only inside this stack: the database has no port
-      TZ: Europe/Berlin
+      POSTGRES_PASSWORD: app
     volumes:
       - db:/var/lib/postgresql
 

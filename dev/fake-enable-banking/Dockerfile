@@ -3,8 +3,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY dev/FakeEnableBanking dev/FakeEnableBanking
-RUN dotnet publish dev/FakeEnableBanking/FakeEnableBanking.csproj -c Release -o /app
+COPY dev/fake-enable-banking dev/fake-enable-banking
+RUN dotnet publish dev/fake-enable-banking/FakeEnableBanking.csproj -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

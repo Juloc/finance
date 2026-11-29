@@ -18,7 +18,7 @@ public class FixtureTests
     {
         var files = Directory.EnumerateFiles(Path.Combine(Repository.Root, "dev", "fixtures"))
             .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "tests", "Finance.Tests"), "*.cs", SearchOption.AllDirectories))
-            .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "dev", "FakeEnableBanking"), "*.cs"));
+            .Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "dev", "fake-enable-banking"), "*.cs"));
 
         // Latin-1 reads every byte, so the file in cp1252 is searched like the others.
         var foreign = files

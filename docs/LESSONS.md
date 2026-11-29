@@ -1,0 +1,23 @@
+# Lessons
+
+What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what happened, why, what prevents it now. Read this and `base/LESSONS.md` before work. Nothing private (SEC-06).
+
+## Data and privacy
+
+- **A scratch path of a machine got into a plan** (BUILD-PLAN, review of milestone 1). A note pointed at a folder on the builder's computer. Notes are written fast and nobody reads them for paths. *Prevents it:* a test fails when a file outside `base/` names a home folder or a scratch folder; docs say "the project chat's scratch folder" instead.
+- **The history had to be rewritten once** (2026-11-27). Commits carried a private address and names went into early docs. The commit identity was not set before the first commit, and the docs named things as they were in real life. *Prevents it:* every commit uses the GitHub noreply address; the banks, brokers and people are named by role in docs; a test reads the test data and the fake bank's source for private values; look at the diff for private words before every push.
+- **An example in a doc was a real name** (the inventory, the FinTS example). An example was copied from where it was found, not made up. *Prevents it:* invented examples only (`example.com`, `192.0.2.x`, "Market Hall"); the same test guard covers docs.
+
+## Memory and speed
+
+- **The import of 100 000 rows did not work at all** (milestone 1, first measurement). The image's heap ceiling was 192 MB and the dry run held the whole plan in memory; the apply wrote row by row (80 s). It was only found by measuring against the fixed target. *Prevents it:* `dev/measure.sh` runs the targets of ARCHITECTURE 9 on a throwaway stack; the reader reads row by row, the plan is kept in sealed compressed pieces, the apply writes in batches of 2 000; the ceiling and its reason are in DECISIONS.md.
+- **The memory of a sign-in stayed for minutes, and the health check cost more than the idle app** (found by the measurement, fixed in the base 0.4.7). The cause was in the base, not in Finanzen, and showed only as two FAILs. *Prevents it:* measure idle CPU and memory after a sign-in with every new base release; report a cause in the base to the base's chief chat instead of working around it.
+
+## The base
+
+- **The base was copied from a working tree** (early sync). Unreleased changes of the base came into the app and nobody could say which version ran. The script then took the working tree. *Prevents it:* the base's `sync-base.sh` takes the newest release tag (base 0.4.5); the version in `CLAUDE.md` is changed with every sync; `check-app.sh` shows drift.
+- **Workarounds outlived the part that replaced them** (the bar of Buchungen, the drop field and the steps of Import). A part missing in the base was built in the app and, once the base had it, the app's copy stayed and won in the cascade. *Prevents it:* a stopgap is marked with a comment naming the base; after every sync look for the stopgaps and replace them (CODE-07); the stopgaps of 0.4.8 were replaced with 0.4.12.
+
+## Review
+
+- **Own review finds what the builder cannot see** (phases A and B). Both independent reviews found real faults (bounded answers, read keys, the step-up for the bank key, the provider's address). *Prevents it:* an independent review at the end of every phase, its findings in a table in STATE.md, fixed before the push.

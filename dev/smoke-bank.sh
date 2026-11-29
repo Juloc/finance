@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development only (ARCHITECTURE 6.10): the bank connection against the app in Docker, with the fake Enable Banking beside it (dev/FakeEnableBanking,
+# Development only (ARCHITECTURE 6.10): the bank connection against the app in Docker, with the fake Enable Banking beside it (dev/fake-enable-banking,
 # started by dev/docker-compose.fake-bank.yml; nothing real is called). Starts a throwaway stack of its own (dev/smoke-lib.sh), makes the first
 # account with throwaway values, makes an RSA key for this run only and gives its public half to the fake and its private half to the person's
 # profile, connects through the callback exactly as the browser does (the bank's redirect, the app's own page, the finish call with the session),

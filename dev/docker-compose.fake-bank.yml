@@ -10,6 +10,6 @@ services:
   fake-bank:
     build:
       context: .
-      dockerfile: dev/FakeEnableBanking/Dockerfile
+      dockerfile: dev/fake-enable-banking/Dockerfile
     ports:
       - "127.0.0.1:8090:8090"
