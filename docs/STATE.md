@@ -1,11 +1,11 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-28 (B5 built; base 0.4.8; the review of phase B worked off). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-30 (phase 0: base 0.4.12, the stopgaps replaced, cleanup, CI). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
 
 - **Scope agreed:** [SCOPE.md](SCOPE.md) (owner, 2026-11-27; Juloc/FullWorth#231, #232).
-- **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), on base 0.4.8 since 2026-11-28 (releases v0.4.6 to v0.4.8; 0.4.7 brought the step-up, `.income`, no empty head, `dayLabelOf` and `onChoose`; 0.4.5 brought dayList, choosing after "Auswählen", table() by its own width, avatar). Nothing built.
+- **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), on base 0.4.12 since 2026-11-30 (0.4.9 to 0.4.12: README rules, current versions, a minimal Compose file, lessons; before: 0.4.8 since 2026-11-28, releases v0.4.6 to v0.4.8; 0.4.7 brought the step-up, `.income`, no empty head, `dayLabelOf` and `onChoose`; 0.4.5 brought dayList, choosing after "Auswählen", table() by its own width, avatar). Nothing built.
 - **Inventory done (2026-11-27):** [INVENTORY.md](INVENTORY.md) with three parts in `inventory/`, read from the code of FullWorth 0.90.0 by three agents, not run. **Not checked:** FullWorth's real data and settings (needs the owner's yes), and about 60 import test files that were only skimmed by name.
 - **Design accepted (2026-11-27):** [ARCHITECTURE.md](ARCHITECTURE.md), read by the orchestrator (the JulOS chat); its 15 corrections are worked in (callback, secrets bound to their row, composite owner keys, unscaled numeric, ingest lock and plan digest, background runner in the app, audit, file hardening, isolation tests, milestone 1 cut down, export designed).
 - **Owner, 2026-11-27:** the banks FullWorth reads are not named in these docs ("bank A", "the FinTS bank", "a wallet"); code may name them where it has to talk to them. All commits use the GitHub noreply address (the history was rewritten once on 2026-11-27, owner's yes).
@@ -108,3 +108,5 @@ Updated 2026-11-28 (B5 built; base 0.4.8; the review of phase B worked off). Eve
 ## Who does what
 
 The project's chat works here on one milestone at a time: it plans, designs and reviews; agents build. Releases, the GitHub repository, the image, the deployment and anything real (FullWorth's database, the banks, the server) are the orchestrator's and need the owner's yes, each time. Reading FullWorth's real data needs the owner's yes first.
+
+- **Phase 0, chunk 1 (2026-11-30): base 0.4.12 taken, the stopgaps replaced.** Buchungen's top bar is the base's `toolbar()` (search, Filter with its count, ⋯, the active filters as chips; "Heute" is its `extra`), Import's steps are `flowSteps()`, its drop field is `fileDrop()` and the CSV column step is a `table()` with `choice` in the heads. The stopgap CSS (`.bk-top*`, `.bk-active`, `.drop*`) and the hand-built markup are gone from `app.css` and the pages. Release build 0/0, 542 tests, `dev/smoke.sh` and `dev/smoke-bank.sh` green, `check-app.sh` clean. **Not checked:** the pages were not looked at in a browser (375 px, wide, light, dark) after the swap; above all that the day bands stick right under the base's floating bar on a wide screen (`top: headPx() + bar.height()`, as the base's doc says) and that the "Heute" chip's appearing does not move the list.

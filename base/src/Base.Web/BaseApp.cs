@@ -13,7 +13,7 @@ namespace Base.Web;
 /// The four calls that turn a plain ASP.NET Core program into an app of the family: <see cref="AddBase"/> (services), <see cref="StartBaseAsync"/>
 /// (database and first-setup code), <see cref="UseBase"/> (headers, the look, the guard), <see cref="MapBase"/> (health, sign-in, settings).
 /// The app adds only what is its own. Configuration from outside is small on purpose (OPS-02, OPS-03):
-///   BASE_DB                 connection to PostgreSQL (required)
+///   BASE_DB                 connection to PostgreSQL (default: the service db of the app's own stack, see DefaultConnection; 0.4.12)
 ///   BASE_DB_PASSWORD_FILE   file with the database password (the Compose file of every app uses it)
 ///   BASE_DATA               folder for the server's own key file (default: data)
 /// Everything else is a setting in the app. Only for tests and for working on the look: BASE_SECRET_KEY, BASE_SETUP_CODE (fixed values instead of
@@ -21,6 +21,10 @@ namespace Base.Web;
 /// </summary>
 public static class BaseApp
 {
+    /// <summary>The database when <c>BASE_DB</c> is not set: the service <c>db</c> of the app's own stack, with the defaults of the postgres image and the
+    /// password of the minimal Compose file (OPS-02). The database has no port outside the stack (OPS-01), so a fixed password here opens nothing.</summary>
+    public const string DefaultConnection = "Host=db;Username=postgres;Password=app;Database=postgres";
+
     public static AppInfo AddBase(this WebApplicationBuilder builder, BaseAppOptions options)
     {
         var cfg = builder.Configuration;
@@ -29,7 +33,7 @@ public static class BaseApp
         // not every request in the log (only warnings and errors of the framework); our own lines such as sign-ins stay visible
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
-        var connection = cfg["BASE_DB"] ?? throw new InvalidOperationException("BASE_DB is missing (the connection to PostgreSQL, see docker-compose.yml).");
+        var connection = cfg["BASE_DB"] is { Length: > 0 } given ? given : DefaultConnection;     // the minimal Compose file sets nothing (OPS-02)
         var info = AppInfo.From(options);
         Describe.Check(options);
         Pwa.Check(options);

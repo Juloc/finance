@@ -2,7 +2,7 @@
  * with its four counts and the coming bookings as day cards like Buchungen. Nothing is written before "übernehmen"; the plan is the server's (ARCHITECTURE 3, 5). */
 import { t, fmtDate, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openMenu, confirmDialog, field, badge, loading, toast, errorText, ApiError } from '/base/base.js';
-import { tabs, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
+import { table, flowSteps, fileDrop, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, accountMark, accountDialog, loadAll } from '/lib.js';
 
 const NO_DAY = '0001-01-01';
@@ -31,14 +31,14 @@ export async function importPage(app, { accountId }) {
   const root = h('div', { class: 'page narrow stack' });
   const isCsv = () => !!columns;
 
-  const stepItems = () => [
-    { value: 'file', label: t('import.step.file') },
-    { value: 'middle', label: t(isCsv() ? 'import.step.columns' : 'import.step.accounts') },
-    { value: 'dry', label: t('import.step.dry') },
-  ].map((s, i) => ({ ...s, icon: i < order() ? 'check' : undefined }));
-  const order = () => ({ file: 0, middle: 1, dry: 2 })[step === 'columns' || step === 'accounts' ? 'middle' : step];
-  const stepsEl = () => tabs({ label: t('import.steps'), items: stepItems(), value: step === 'columns' || step === 'accounts' ? 'middle' : step,
-    onchange: (v) => { if (v === 'file') reset(); else if (v === 'middle' && order() > 1) go(isCsv() ? 'columns' : 'accounts'); else paint(); } });
+  const stepOf = () => (step === 'columns' || step === 'accounts' ? 'middle' : step);
+  const stepsEl = () => flowSteps({ label: t('import.steps'), value: stepOf(),
+    items: [
+      { key: 'file', label: t('import.step.file') },
+      { key: 'middle', label: t(isCsv() ? 'import.step.columns' : 'import.step.accounts') },
+      { key: 'dry', label: t('import.step.dry') },
+    ],
+    onSelect: (key) => { if (key === 'file') reset(); else go(isCsv() ? 'columns' : 'accounts'); } }).el;
 
   function reset() { file = columns = dry = null; roles = []; keep.clear(); go('file'); }
   function go(next) { step = next; paint(); scrollTo(0, 0); }
@@ -58,15 +58,10 @@ export async function importPage(app, { accountId }) {
 
   /* ---------- step 1: the file ---------- */
   function fileStep() {
-    const input = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', accept: '.csv,.txt,.sta,.mt940,.xml,.xlsx', 'aria-label': t('import.choose'), onchange: () => take(input.files[0]) });
-    const drop = h('div', { class: 'drop' }, icon('download'), h('p', { class: 'drop-title', text: t('import.drop') }), h('p', { class: 'muted', text: t('import.formats') }),
-      h('button', { class: 'btn primary', type: 'button', onclick: () => input.click() }, t('import.choose')), input);
-    for (const ev of ['dragover', 'dragenter']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
-    for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, () => drop.classList.remove('over'));
-    drop.addEventListener('drop', (e) => { e.preventDefault(); take(e.dataTransfer.files[0]); });
+    const drop = fileDrop({ title: t('import.drop'), hint: t('import.formats'), choose: t('import.choose'), accept: '.csv,.txt,.sta,.mt940,.xml,.xlsx', showList: false, onFiles: (files) => take(files[0]) });
     const target = accountId && names.get(accountId);
     return [target ? h('div', { class: 'notice accent' }, icon('info'), h('div', { class: 'notice-text', text: t('import.forAccount', { name: target.name }) })) : null,
-      h('section', { class: 'panel pad' }, drop), historyCard()];
+      h('section', { class: 'panel pad' }, drop.el), historyCard()];
   }
 
   function historyCard() {
@@ -98,20 +93,18 @@ export async function importPage(app, { accountId }) {
 
   /* ---------- step 2 of a CSV: which column is what, and the account ---------- */
   function columnsStep() {
-    const sample = (i) => columns.rows.map((r) => r[i]).filter(Boolean).slice(0, 3).join(' · ');
-    const choices = columns.headers.map((header, i) => {
-      const f = field({ label: header || t('import.column', { n: i + 1 }), name: 'role' + i, type: 'select', value: roles[i], search: false, labelHidden: true,
-        options: ROLES.map((r) => [r, t('import.role.' + r)]), onchange: (v) => { roles[i] = v; } });
-      return h('li', null, h('div', { class: 'row wrap' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: header || t('import.column', { n: i + 1 }) }), h('span', { class: 'row-sub', text: sample(i) })),
-        h('span', { class: 'row-end grow-end' }, f)));
-    });
+    const name = (header, i) => header || t('import.column', { n: i + 1 });
+    const mapping = table({ label: t('import.columns'),
+      columns: columns.headers.map((header, i) => ({ key: 'c' + i, label: name(header, i),
+        choice: { options: ROLES.map((r) => [r, t('import.role.' + r)]), value: roles[i], onchange: (v) => { roles[i] = v; } } })),
+      rows: columns.rows.map((row, n) => ({ id: n, ...Object.fromEntries(row.map((cell, i) => ['c' + i, cell])) })) });
     const accountField = accounts.length ? field({ label: t('import.csvAccount'), name: 'account', type: 'select', value: csvAccount, hint: t('import.csvAccountHint'),
       options: [['', t('import.chooseAccount')], ...accounts.map((a) => [a.id, `${a.name} (${a.currency})`])], onchange: (v) => { csvAccount = v; paint(); } })
       : h('div', { class: 'stack s' }, h('p', { class: 'muted', text: t('import.csvNoAccount') }),
         h('div', null, h('button', { class: 'btn', type: 'button', onclick: async () => { const groups = await loadAll('/api/groups'); accountDialog({ groups, onDone: app.refresh }); }, text: t('accounts.new') })));
     return [
       h('div', { class: 'notice' }, icon('info'), h('div', { class: 'notice-text', text: t('import.csvRecognised', { encoding: columns.encoding, separator: columns.separator === '\t' ? t('import.tab') : columns.separator }) })),
-      h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: t('import.columns') }), h('ul', { class: 'list lines' }, choices)),
+      h('h2', { class: 'section-title pad-x', text: t('import.columns') }), mapping.el,
       h('section', { class: 'panel pad stack' }, accountField)];
   }
   async function csvToDry() {

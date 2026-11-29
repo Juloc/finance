@@ -1,8 +1,8 @@
 /* Buchungen (PAGES.md): one endless list by day, opening at the newest day and loading older ones as one scrolls; every day's band shows the balance at the end of that day.
  * The bar with the search stays at the top; an account is a filter chip (#/bookings/<accountId>); choosing several only after "Auswählen". */
 import { t, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, openMenu, confirmDialog, field, switchField, formValues, badge, toast, errorText, ApiError } from '/base/base.js';
-import { dayList, dayLabelOf, avatar } from '/base/parts.js';
+import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, badge, toast, errorText, ApiError } from '/base/base.js';
+import { dayList, dayLabelOf, avatar, toolbar } from '/base/parts.js';
 import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll } from '/lib.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
@@ -44,20 +44,13 @@ export async function bookingsPage(app, { accountId }) {
     const head = document.querySelector('.shell-head');
     return head && getComputedStyle(head).display !== 'none' ? head.getBoundingClientRect().height : 0;
   };
-  const search = field({ label: t('common.search'), name: 'q', type: 'search', value: kept.q, placeholder: t('bookings.search'), autocomplete: 'off', labelHidden: true });
-  let timer;
-  search.querySelector('input').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { kept.q = e.target.value.trim(); list.reload(); }, 250); });
-  const todayChip = h('button', { class: 'chip', type: 'button', hidden: true, onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
-  const chip = (text, remove) => h('button', { class: 'chip', type: 'button', 'aria-pressed': 'true', 'aria-label': t('filter.remove', { name: text }), onclick: remove }, text, icon('x'));
-  const active = h('div', { class: 'chips bk-active' });
-  function paintActive() {
-    const items = [
-      account ? chip(account.name, () => { location.hash = '#/bookings'; }) : null,
-      kept.direction ? chip(t('filter.' + kept.direction), () => change({ direction: '' })) : null,
-      kept.from || kept.to ? chip(`${kept.from ? fmtDay(kept.from) : '…'} – ${kept.to ? fmtDay(kept.to) : '…'}`, () => change({ from: '', to: '' })) : null,
-    ].filter(Boolean);
-    active.replaceChildren(...items, todayChip);
-  }
+  const todayChip = h('button', { class: 'chip', type: 'button', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
+  const chipsOf = () => [
+    account ? { label: account.name, onRemove: () => { location.hash = '#/bookings'; } } : null,
+    kept.direction ? { label: t('filter.' + kept.direction), onRemove: () => change({ direction: '' }) } : null,
+    kept.from || kept.to ? { label: `${kept.from ? fmtDay(kept.from) : '…'} – ${kept.to ? fmtDay(kept.to) : '…'}`, onRemove: () => change({ from: '', to: '' }) } : null,
+  ].filter(Boolean);
+  const paintActive = () => { bar.setChips(chipsOf()); bar.setCount(0, chipsOf().length); };
   function change(next) { Object.assign(kept, next); paintActive(); list.reload(); }
   function filterDialog() {
     const form = h('form', { class: 'form' },
@@ -79,13 +72,14 @@ export async function bookingsPage(app, { accountId }) {
       ],
     });
   }
-  const moreMenu = (anchor) => openMenu(anchor, account ? accountMenu(account, ctx)
-    : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/' }]);
-  const barEl = h('div', { class: 'bk-top' },
-    h('div', { class: 'bk-top-row' }, search,
-      h('button', { class: 'btn', type: 'button', onclick: filterDialog }, icon('filter'), t('filter.title')),
-      h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.more', { name: account ? account.name : t('bookings.label') }), 'aria-haspopup': 'menu', onclick: (e) => moreMenu(e.currentTarget) }, icon('more'))),
-    active);
+  const bar = toolbar({
+    label: t('bookings.label'),
+    search: { label: t('common.search'), placeholder: t('bookings.search'), value: kept.q, onInput: (v) => { kept.q = v.trim(); list.reload(); } },
+    filters: [{ label: t('filter.title'), icon: 'filter', run: filterDialog }],
+    menu: () => (account ? accountMenu(account, ctx)
+      : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/' }]),
+    menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
+  });
   paintActive();
 
   /* ---------- the list ---------- */
@@ -125,8 +119,8 @@ export async function bookingsPage(app, { accountId }) {
       { label: t('booking.ignore'), icon: 'eye-off', run: (picked, l) => setIgnored(picked, true, l) },
       { label: t('booking.unignore'), icon: 'eye', run: (picked, l) => setIgnored(picked, false, l) },
     ] },
-    top: () => headPx() + barEl.offsetHeight,
-    onTopDay: (day) => { const first = list.el.querySelector('.day'); todayChip.hidden = !day || !first || first.dataset.day === day; },
+    top: () => headPx() + bar.height(),
+    onTopDay: (day) => { const first = list.el.querySelector('.day'); bar.setExtra(day && first && first.dataset.day !== day ? todayChip : null); },
     empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
   });
 
@@ -177,5 +171,5 @@ export async function bookingsPage(app, { accountId }) {
     ]);
   }
   paintBar(false);
-  return { title: '', body: h('div', { class: 'page bk-page' }, barEl, list.el) };
+  return { title: '', body: h('div', { class: 'page bk-page' }, bar.el, list.el) };
 }
