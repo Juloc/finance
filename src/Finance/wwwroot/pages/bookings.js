@@ -1,8 +1,9 @@
 /* Buchungen (PAGES.md): one endless list by day, opening at the newest day and loading older ones as one scrolls; every day's band shows the balance at the end of that day.
  * The bar with the search stays at the top; an account is a filter chip (#/bookings/<accountId>); choosing several only after "Auswählen". */
 import { t, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, badge, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, badge, notice, toast, errorText, ApiError } from '/base/base.js';
 import { dayList, dayLabelOf, avatar, toolbar } from '/base/parts.js';
+import { loadConnections, bankOfAccounts, refreshNow } from '/bank/state.js';
 import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll } from '/lib.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
@@ -10,10 +11,11 @@ const NO_DAY = '0001-01-01';          // the key of the bookings a file brought 
 const kept = { q: '', direction: '', from: '', to: '' };
 
 export async function bookingsPage(app, { accountId }) {
-  const [groups, accounts] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts')]);
+  const [groups, accounts, connections] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections()]);
+  const banks = bankOfAccounts(connections);   // accounts a bank fills, by the account's id
   const account = accountId ? accounts.find((a) => a.id === accountId) : null;
   if (accountId && !account) throw new ApiError(404, { error: 'not_found' });
-  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport };
+  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh) };
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const manual = accounts.filter((a) => a.source === 'manual' && a.isActive);
 
@@ -40,11 +42,10 @@ export async function bookingsPage(app, { accountId }) {
   };
 
   /* ---------- the bar at the top: search, Filter, ⋯, and the active filters below ---------- */
-  const headPx = () => {
-    const head = document.querySelector('.shell-head');
-    return head && getComputedStyle(head).display !== 'none' ? head.getBoundingClientRect().height : 0;
-  };
-  const todayChip = h('button', { class: 'chip', type: 'button', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
+  // "Heute" has its place in the bar from the start and is only made visible: a chip that came and went would change the bar's height and push the list.
+  // STOPGAP until the base's toolbar has a slot that costs no height of its own (asked of the base: SendMessage to main, 2026-11-30)
+  const todayChip = h('button', { class: 'chip bk-today off', type: 'button', tabindex: '-1', 'aria-hidden': 'true', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
+  const showToday = (on) => { todayChip.classList.toggle('off', !on); todayChip.tabIndex = on ? 0 : -1; todayChip.setAttribute('aria-hidden', String(!on)); };
   const chipsOf = () => [
     account ? { label: account.name, onRemove: () => { location.hash = '#/bookings'; } } : null,
     kept.direction ? { label: t('filter.' + kept.direction), onRemove: () => change({ direction: '' }) } : null,
@@ -80,11 +81,12 @@ export async function bookingsPage(app, { accountId }) {
       : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/' }]),
     menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
   });
+  bar.setExtra(todayChip);
   paintActive();
 
   /* ---------- the list ---------- */
   async function load({ dir, cursor, limit }) {
-    // nothing is booked in the future; what is expected comes with contracts and budgets (milestone 4) and what is pending with the banks (milestone 2)
+    // nothing is booked in the future; what is expected comes with contracts and budgets (milestone 4); a pending row of a bank stands at its own day
     if (dir === 'newer') return { items: [], next: null };
     const q = new URLSearchParams({ limit });
     if (account) q.set('accountId', account.id);
@@ -95,7 +97,7 @@ export async function bookingsPage(app, { accountId }) {
     return page;
   }
   const marks = (b) => [
-    b.status === 'pending' ? badge(t('booking.pending')) : null,
+    b.status === 'pending' ? (b.endedAt ? badge(t('booking.gone'), 'warn') : badge(t('booking.pending'))) : null,
     b.isIgnored ? badge(t('booking.ignored')) : null,
     b.isManual ? badge(t('booking.byHand')) : null,
   ].filter(Boolean);
@@ -119,8 +121,9 @@ export async function bookingsPage(app, { accountId }) {
       { label: t('booking.ignore'), icon: 'eye-off', run: (picked, l) => setIgnored(picked, true, l) },
       { label: t('booking.unignore'), icon: 'eye', run: (picked, l) => setIgnored(picked, false, l) },
     ] },
-    top: () => headPx() + bar.height(),
-    onTopDay: (day) => { const first = list.el.querySelector('.day'); bar.setExtra(day && first && first.dataset.day !== day ? todayChip : null); },
+    // a day's band sticks right under the bar: where the bar itself sticks (under the shell's head on a phone, a little off the window's edge on a wide screen) plus its height
+    top: () => (parseFloat(getComputedStyle(bar.el).top) || 0) + bar.height(),
+    onTopDay: (day) => { const first = list.el.querySelector('.day'); showToday(day ? !!first && first.dataset.day !== day : scrollY > 200); },
     empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
   });
 
@@ -133,8 +136,11 @@ export async function bookingsPage(app, { accountId }) {
   }
 
   /* ---------- one booking ---------- */
+  // a pending row the bank no longer reports was neither booked nor replaced; the person may delete it (the server allows nothing else of a bank's rows)
+  const gone = (b) => b.status === 'pending' && !!b.endedAt;
   function bookingDialog(b) {
     const form = h('form', { class: 'form' },
+      gone(b) ? notice(t('booking.goneHint'), 'warn') : null,
       h('dl', { class: 'facts' }, ...[
         [t('booking.amount'), moneyNode(b.amount, b.currency)],
         [t('booking.account'), names.get(b.accountId)],
@@ -142,7 +148,7 @@ export async function bookingsPage(app, { accountId }) {
         b.valueDay ? [t('booking.valueDay'), fmtDay(b.valueDay)] : null,
         b.counterparty ? [t('booking.counterparty'), b.counterparty] : null,
         b.purpose ? [t('booking.purpose'), h('span', { class: 'pre', text: b.purpose })] : null,
-        [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? 'booking.byHand' : 'booking.fromFile')],
+        [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? 'booking.byHand' : banks.has(b.accountId) ? 'booking.fromBank' : 'booking.fromFile')],
       ].filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', null, v)])),
       field({ label: t('booking.note'), name: 'note', type: 'textarea', value: b.note, rows: 3, maxlength: 2000 }),
       switchField({ label: t('booking.ignore'), hint: t('booking.ignoreHint'), name: 'isIgnored', checked: b.isIgnored }));
@@ -152,13 +158,13 @@ export async function bookingsPage(app, { accountId }) {
       toast(t('booking.updated'), { kind: 'ok' });
     };
     const remove = async () => {
-      if (!await confirmDialog({ title: t('booking.deleteTitle'), text: t('booking.deleteText'), confirmLabel: t('common.delete'), danger: true })) return false;
+      if (!await confirmDialog({ title: t('booking.deleteTitle'), text: t(gone(b) ? 'booking.deleteGoneText' : 'booking.deleteText'), confirmLabel: t('common.delete'), danger: true })) return false;
       await api('DELETE', '/api/bookings/' + b.id);
       app.refresh();
     };
     openDialog({
       title: b.counterparty || b.purpose || t('booking.noName'), body: form,
-      actions: [...(b.isManual ? [{ label: t('common.delete'), icon: 'trash', kind: 'ghost', side: 'start', run: remove }] : []),
+      actions: [...(b.isManual || gone(b) ? [{ label: t('common.delete'), icon: 'trash', kind: 'ghost', side: 'start', run: remove }] : []),
         { label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }],
     });
   }

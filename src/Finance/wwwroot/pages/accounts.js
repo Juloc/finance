@@ -1,12 +1,14 @@
 /* Konten (PAGES.md): no title, the groups as white cards that fold, every account a row with its round mark, its balance and its ⋯; the actions are in the bar. */
 import { t, tp } from '/base/i18n.js';
-import { h, icon, api, openMenu, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
+import { h, icon, api, busy, openMenu, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
 import { foldCard } from '/base/parts.js';
+import { loadConnections, bankOfAccounts, bankNote, refreshNow } from '/bank/state.js';
 import { fmtMoney, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll } from '/lib.js';
 
 export async function accountsPage(app) {
-  const [groups, accounts] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts')]);
-  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport };
+  const [groups, accounts, connections] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections()]);
+  const banks = bankOfAccounts(connections);
+  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh), rowRefresh: true };
   const fallback = groups.find((g) => g.isDefault) || groups[0];
   // an account whose group is gone is in the default group (the server clears the group of an account when its group is deleted)
   const groupOf = (a) => (groups.some((g) => g.id === a.groupId) ? a.groupId : fallback.id);
@@ -26,13 +28,15 @@ export async function accountsPage(app) {
 
   const row = (a) => {
     const [head, ...others] = a.balances;
+    const { updated, warning } = bankNote(banks.get(a.id));
     return h('li', null, h('div', { class: 'row' },
       h('a', { class: 'row-link', href: '#/bookings/' + a.id },
         accountMark(a),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: a.name }), h('span', { class: 'row-sub', text: accountLine(a) }))),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: a.name }), h('span', { class: 'row-sub', text: [accountLine(a), updated].filter(Boolean).join(' · ') }), warning)),
       h('span', { class: 'row-end' },
         head ? [moneyNode(head.amount, head.currency, { sign: false }), ...others.map((o) => h('span', { class: 'muted', text: fmtMoney(o.amount, o.currency) }))]
           : h('button', { class: 'btn mini', type: 'button', text: t('accounts.enterBalance'), onclick: () => balanceDialog({ account: a, onDone: app.refresh }) }),
+        banks.has(a.id) ? h('button', { class: 'btn ghost icon-only row-refresh', type: 'button', 'aria-label': t('banks.refreshOf', { name: a.name }), title: t('banks.refreshAccount'), onclick: (e) => busy(e.currentTarget, ctx.bankRefresh(a)) }, icon('refresh')) : null,
         h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.more', { name: a.name }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, accountMenu(a, ctx)) }, icon('more')))));
   };
 
