@@ -119,7 +119,7 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
     {
         var baseUrl = await config.BaseUrlAsync(ct);
         // the rule of the setting again at the call: a value that reached the database some other way sends nothing anywhere it must not
-        if (!BankUrls.IsAllowedTarget(baseUrl)) throw new InvalidOperationException("The address of the provider is not allowed.");
+        if (!BankUrls.IsAllowedTarget(baseUrl, config.Development)) throw new InvalidOperationException("The address of the provider is not allowed.");
         using var key = EbJwt.ParsePrivateKey(app.PrivateKeyPem) ?? throw new InvalidOperationException("The private key of the application cannot be read.");
         var json = body is null ? null : JsonSerializer.Serialize(body, BodyJson);
 
@@ -137,7 +137,12 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
             try
             {
                 response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-                content = await response.Content.ReadAsStringAsync(ct);
+                if (await BoundedBody.ReadAsync(response.Content, BoundedBody.Max, ct) is not { } bytes)
+                {
+                    response.Dispose();
+                    return new(default, new EbFailure(EbClass.Unknown, "bank.provider_unreadable", null, (int)response.StatusCode, null));
+                }
+                content = Encoding.UTF8.GetString(bytes);
             }
             // no answer at all (the network, the timeout): not tried again, and nothing of the exception leaves, whose text may hold the address
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException && !ct.IsCancellationRequested) { return new(default, EbFailure.NoAnswer()); }

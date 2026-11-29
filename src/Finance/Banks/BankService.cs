@@ -24,7 +24,7 @@ public sealed record InstitutionList(IReadOnlyList<InstitutionView> Items, strin
 /// accounts. It joins the store, the settings and the client, and holds the rules of the order: what is checked before the bank is asked anything,
 /// what is undone when the bank fails, and that nothing of a secret is ever in an answer, a log or the audit.
 /// </summary>
-public sealed class BankService(BankStore store, EbClient client, BankConfig config, IbanToken tokens, RateLimit limit, RunnerWake wake,
+public sealed class BankService(BankStore store, BankSyncStore sync, EbClient client, BankConfig config, IbanToken tokens, RateLimit limit, RunnerWake wake,
     TimeProvider time, ILogger<BankService> log)
 {
     private static readonly string[] Environments = ["sandbox", "production"];
@@ -205,6 +205,7 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
             return new Error(ErrorKind.Failed, "bank.session_unreadable", "The bank's session could not be read.");
         }
 
+        string? replaced = null;
         try
         {
             var accounts = session.Accounts.ToList();
@@ -216,14 +217,16 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
             }
             var stored = await store.ActivateAsync(userId, id, session.SessionId, session.ValidUntil, [.. accounts.Select(ToStored)], connecting.RenewsId, ct);
             if (!stored.Ok) { await CloseQuietlyAsync(userId, loaded.App, session.SessionId, ct); return stored.Error!; }
-            // the connection that was renewed is gone from our side; its consent at the bank is ended too, if the bank still has it (best effort)
-            if (stored.Value.ReplacedSession is { } replaced) await CloseQuietlyAsync(userId, loaded.App, replaced, ct);
+            replaced = stored.Value.ReplacedSession;
         }
         catch
         {
             await CloseQuietlyAsync(userId, loaded.App, session.SessionId, CancellationToken.None);
             throw;
         }
+        // The connection that was renewed is gone from our side; its consent at the bank is ended too, if the bank still has it (best effort). Outside the
+        // try and never cancelled: a request that is aborted here must not close the new session, which is stored and in use (review of phase B, finding 8).
+        if (replaced is not null) await CloseQuietlyAsync(userId, loaded.App, replaced, CancellationToken.None);
         log.LogInformation("Bank: a connection was made with {Accounts} account(s)", session.Accounts.Count + session.BareUids.Count);
         return (await store.FindAsync(userId, id, ct))!;
     }
@@ -259,7 +262,16 @@ public sealed class BankService(BankStore store, EbClient client, BankConfig con
         return (await store.FindAsync(userId, connectionId, ct))!;
     }
 
-    public Task<Result> RemoveAsync(Guid userId, Guid id, CancellationToken ct) => store.MarkRemovedAsync(userId, id, ct);
+    /// <summary>
+    /// Removing takes the connection's lock like a read does, and answers <c>409 bank.sync_running</c> while a read runs, instead of waiting for it: a
+    /// read that ends after the removal would otherwise write its outcome over the state <c>removed</c> and bring the connection back (review of phase B,
+    /// finding 1; the person presses it again a moment later).
+    /// </summary>
+    public async Task<Result> RemoveAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        await using var lease = await sync.TryLockAsync(id, ct);
+        return lease is null ? Error.Conflict("bank.sync_running", "This bank is being read right now.") : await store.MarkRemovedAsync(userId, id, ct);
+    }
 
     // ---- the runner's job
 

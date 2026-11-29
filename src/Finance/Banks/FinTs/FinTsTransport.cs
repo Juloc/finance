@@ -21,7 +21,9 @@ public sealed class FinTsHttpTransport(HttpClient httpClient) : IFinTsTransport
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain"));
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (await BoundedBody.ReadAsync(response.Content, BoundedBody.Max, cancellationToken) is not { } bytes)
+            throw new FinTsException("FinTS response is larger than allowed.", "transport_too_large");
+        var body = Encoding.ASCII.GetString(bytes);
         if (!response.IsSuccessStatusCode)
             throw new FinTsException($"FinTS HTTP request failed with status {(int)response.StatusCode}.", "transport_http");
         try

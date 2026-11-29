@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Base.Accounts;
 using Base.Core;
@@ -17,7 +15,7 @@ public sealed record StoredFinTs(string State, FinTsSecret? Secret);
 /// statement names the owner (DATA-03) and the provider, so the id of an Enable Banking connection is "not found" here. The secret is sealed to its row
 /// (<see cref="RowSecret"/>) and goes nowhere but into the client of the bank.
 /// </summary>
-public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, TimeProvider time)
+public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, ContentMac mac, AppAuditStore audit, TimeProvider time)
 {
     private const int KeptReports = 10;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -105,9 +103,9 @@ public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, AppAuditStore
             var id = Ids.New();
             await conn.ExecAsync(tx,
                 """
-                insert into bank_raw_reports (id, user_id, account_id, kind, body, body_sha256, captured_at) values ($1, $2, $3, 'mt535', $4, $5, $6)
-                on conflict (account_id, body_sha256) do update set captured_at = excluded.captured_at
-                """, ct, id, userId, accountId, box.Seal("bank_raw_reports", "body", id, body), SHA256.HashData(Encoding.UTF8.GetBytes(body)), time.GetUtcNow());
+                insert into bank_raw_reports (id, user_id, account_id, kind, body, body_mac, captured_at) values ($1, $2, $3, 'mt535', $4, $5, $6)
+                on conflict (account_id, body_mac) do update set captured_at = excluded.captured_at
+                """, ct, id, userId, accountId, box.Seal("bank_raw_reports", "body", id, body), mac.Of(body), time.GetUtcNow());
             await conn.ExecAsync(tx,
                 """
                 delete from bank_raw_reports where user_id = $1 and account_id = $2

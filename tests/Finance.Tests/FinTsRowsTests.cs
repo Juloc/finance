@@ -32,7 +32,7 @@ public class FinTsRowsTests
     [Fact]
     public void Identical_rows_count_up_across_pages_and_booked_ones_come_before_pending_ones()
     {
-        var counter = new BankIngest.FpCounter();
+        var counter = new BankIngest.ReadState();
         var (first, _) = FinTsRows.Read([Tx("a", pending: true), Tx("a"), Tx("b")], "src", Tokens, counter);
         var (second, _) = FinTsRows.Read([Tx("a")], "src", Tokens, counter);
 
@@ -48,7 +48,7 @@ public class FinTsRowsTests
     [Fact]
     public void A_row_becomes_a_candidate_with_its_text_cleaned_its_day_and_the_mt940_as_raw_and_only_an_iban_becomes_a_token()
     {
-        var (rows, refused) = FinTsRows.Read([Tx("a", -12.5m, counterparty: "Beispiel\nLaden", account: "DE89370400440532013000"), Tx("b", account: "1234567")], "src", Tokens, new BankIngest.FpCounter());
+        var (rows, refused) = FinTsRows.Read([Tx("a", -12.5m, counterparty: "Beispiel\nLaden", account: "DE89370400440532013000"), Tx("b", account: "1234567")], "src", Tokens, new BankIngest.ReadState());
 
         Assert.Empty(refused);
         var (iban, number) = (rows.Single(r => r.Row.Row.Money.Amount == -12.5m).Row, rows.Single(r => r.Row.Row.Money.Amount == -10m).Row);
@@ -62,7 +62,7 @@ public class FinTsRowsTests
     [Fact]
     public void An_amount_that_is_not_money_is_refused_with_the_reason_of_the_file_readers_and_never_guessed()
     {
-        var (rows, refused) = FinTsRows.Read([Tx("a", 1.005m), Tx("b", 2m) with { Currency = "ZZZ" }, Tx("c", 3m)], "src", Tokens, new BankIngest.FpCounter());
+        var (rows, refused) = FinTsRows.Read([Tx("a", 1.005m), Tx("b", 2m) with { Currency = "ZZZ" }, Tx("c", 3m)], "src", Tokens, new BankIngest.ReadState());
 
         Assert.Single(rows);
         Assert.Equal(new Dictionary<string, int> { [ImportFile.AmountTooPrecise] = 1, [ImportFile.CurrencyUnknown] = 1 }, refused);

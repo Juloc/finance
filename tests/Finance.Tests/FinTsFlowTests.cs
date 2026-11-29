@@ -117,6 +117,22 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(asked, Bank.Requests.Count);
     }
 
+    [Fact]
+    public async Task A_TAN_and_a_poll_are_limited_to_about_five_a_minute_like_connecting()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        var none = Guid.NewGuid();
+        foreach (var route in new[] { "tan", "poll" })
+        {
+            var statuses = new List<HttpStatusCode>();
+            for (var i = 0; i < 12; i++) statuses.Add((await person.Post($"/api/bank/connections/{none}/{route}", new { tan = "123456" })).Status);
+            // the minute's window may turn once in the loop, so twelve calls always contain one that is refused
+            Assert.Equal(HttpStatusCode.NotFound, statuses[0]);
+            Assert.Contains(HttpStatusCode.TooManyRequests, statuses);
+        }
+    }
+
     // --- connecting, the choice and the read
 
     [Fact]
@@ -173,6 +189,9 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_raw_reports where account_id = $1", None, depot));
         var body = await app.Db.ScalarAsync<byte[]>("select body from bank_raw_reports where account_id = $1", None, depot);
         Assert.DoesNotContain("EXM001", Encoding.Latin1.GetString(body!));
+        // the narrative of the holding is in no log line as a word or a figure (review of phase B: its letters are masked, and it is logged at Debug only)
+        Assert.DoesNotContain(app.Logs.Lines, l => l.Contains("Einstandskurs") || l.Contains("123,45") || l.Contains("BEISPIEL-ETF"));
+        Assert.Contains(app.Logs.Lines, l => l.Contains("Xxxxxxxxxxxxx XXX ###,##"));
         Assert.Empty(await BankKit.BookingsAsync(app, depot));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from balances where account_id = $1", None, depot));
 

@@ -2,8 +2,10 @@ using System.Net;
 using System.Text.Json;
 using Base.Data;
 using Finance.Banks;
+using Finance.Banks.EnableBanking;
 using Finance.Bookings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using static Finance.Tests.BankKit;
 
 namespace Finance.Tests;
@@ -522,6 +524,102 @@ public class BankSyncTests(FinanceApp app) : IClassFixture<FinanceApp>
         var manual = await link.Person.AccountAsync("Von Hand");
         var none = await link.Person.Post($"/api/accounts/{manual}/refresh");
         Assert.Equal((HttpStatusCode.Conflict, "bank.not_linked"), (none.Status, none.Body.GetProperty("error").GetString()));
+    }
+
+    // ---- the review of phase B
+
+    [Fact]
+    public async Task A_key_twice_in_one_read_across_pages_leaves_the_read_incomplete_and_resolves_nothing()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        app.Bank.PageSize = 1;
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-P", "2026-11-21", -9m, "Kino Beispiel", "PDNG"));
+        await SyncAsync(app, link);
+
+        // the bank repeats a reference on its third page and no longer reports the pending row: that cannot be told from a row it did not reach
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-2", "2026-11-19", -1m), Tx("ER-2", "2026-11-19", -1m, purpose: "again"));
+        var summary = await SyncAsync(app, link);
+
+        Assert.Equal(("partial", 0), (summary.Result, Count(summary, "resolved")));
+        Assert.Equal(1, summary.Counts.GetProperty("refused").GetProperty(EbRows.DuplicateKey).GetInt32());
+        Assert.Contains("rows_unreadable", summary.Counts.GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+        Assert.Contains("er:ER-P pending", await StatesAsync(app, link.AccountId));
+    }
+
+    [Fact]
+    public async Task A_refresh_of_an_account_the_person_skipped_reads_nothing_and_is_no_success()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
+        await app.Db.ExecAsync("update bank_accounts set sync = false where id = $1", None, link.BankAccountId);
+        await app.Db.ExecAsync("update bank_connections set failures = 2, error_code = 'bank.sync_failed' where id = $1", None, link.ConnectionId);
+
+        var refused = await link.Person.Post($"/api/accounts/{link.AccountId}/refresh");
+
+        Assert.Equal((HttpStatusCode.Conflict, "bank.not_linked"), (refused.Status, refused.Body.GetProperty("error").GetString()));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_sync_runs where connection_id = $1", None, link.ConnectionId));
+        Assert.Equal((2, "bank.sync_failed"), (await app.Db.QueryAsync("select failures, error_code from bank_connections where id = $1", r => (r.GetInt32(0), r.GetString(1)), None, link.ConnectionId)).Single());      // the failures were not wiped by a read of nothing
+    }
+
+    [Fact]
+    public async Task A_removal_waits_for_no_read_and_a_run_that_ends_afterwards_cannot_bring_the_connection_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Service(app, TimeProvider.System, out var store);
+
+        await using (await store.TryLockAsync(link.ConnectionId, None))         // a read is running
+        {
+            var busy = await link.Person.Delete($"/api/bank/connections/{link.ConnectionId}");
+            Assert.Equal((HttpStatusCode.Conflict, "bank.sync_running"), (busy.Status, busy.Body.GetProperty("error").GetString()));
+            Assert.Equal("active", await app.Db.ScalarAsync<string>("select state from bank_connections where id = $1", None, link.ConnectionId));
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await link.Person.Delete($"/api/bank/connections/{link.ConnectionId}")).Status);
+
+        // whatever still ends its run now writes the run and leaves the state alone
+        var now = DateTimeOffset.UtcNow;
+        await store.RecordRunAsync(link.Person.Id, link.ConnectionId, "auto", now, "success", null, null, null, new SyncCounts(), new("active", now.AddHours(6), null, 0, null, true, null), None);
+        Assert.Equal(("removed", (DateTimeOffset?)null), (await app.Db.QueryAsync("select state, next_run_at from bank_connections where id = $1", r => (r.GetString(0), r.IsDBNull(1) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(1)), None, link.ConnectionId)).Single());
+    }
+
+    [Fact]
+    public async Task A_read_that_throws_fails_only_its_own_connection_and_the_job_goes_on_with_the_next()
+    {
+        FinanceApp.SkipIfMissing();
+        var (crashing, fine) = (await LinkedAsync(app, "SESSION-ID-CRASH-0001"), await LinkedAsync(app, "SESSION-ID-FINE-0002"));
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
+        await app.Db.ExecAsync("update bank_connections set next_run_at = now() - interval '2 hours' where id = $1", None, crashing.ConnectionId);
+        await app.Db.ExecAsync("update bank_connections set next_run_at = now() - interval '1 hour' where id = $1", None, fine.ConnectionId);
+        app.Bank.Override = call => call.Path.Contains("SESSION-ID-CRASH-0001") ? throw new InvalidOperationException("what the exception says is stored nowhere") : null;
+        var service = Service(app, TimeProvider.System, out var store);
+        var job = RunnerJobs.BankSync(service, store, app.Services.GetRequiredService<BankConfig>(), TimeProvider.System, app.Services.GetRequiredService<ILogger<BankSyncService>>());
+
+        await job.Run(None);                                                    // does not throw: the job does not fail, so it does not back off for everybody
+
+        var crashed = (await app.Db.QueryAsync("select state, failures, error_code, next_run_at > now() from bank_connections where id = $1", r => (r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetBoolean(3)), None, crashing.ConnectionId)).Single();
+        Assert.Equal(("active", 1, "bank.sync_failed", true), crashed);        // that connection backs off like any failed run
+        Assert.Equal(("failed", "bank.sync_failed"), (await app.Db.QueryAsync("select result, error_code from bank_sync_runs where connection_id = $1", r => (r.GetString(0), r.GetString(1)), None, crashing.ConnectionId)).Single());
+        Assert.Equal("success", await app.Db.ScalarAsync<string>("select result from bank_sync_runs where connection_id = $1", None, fine.ConnectionId));
+        Assert.DoesNotContain(app.Logs.Lines, l => l.Contains("what the exception says"));
+    }
+
+    [Fact]
+    public async Task A_request_aborted_while_the_old_session_is_closed_does_not_close_the_new_one()
+    {
+        FinanceApp.SkipIfMissing();
+        var old = await LinkedAsync(app);
+        await old.Person.OkAsync(old.Person.Post("/api/bank/connect", new { renews = old.ConnectionId }));
+        app.Bank.SessionBody = Session("SESSION-ID-NEW-0003");
+        using var aborted = new CancellationTokenSource();
+        app.Bank.Override = call => { if (call.Method == HttpMethod.Delete && call.Path.EndsWith(FakeBank.SessionId)) aborted.Cancel(); return null; };
+
+        try { await app.Services.GetRequiredService<BankService>().FinishAsync(old.Person.Id, new PsuContext(null, new Dictionary<string, string>()), new(app.Bank.LastState, FakeBank.Code, null), aborted.Token); }
+        catch (Exception) { /* the request is gone: its own answer is not the question */ }
+
+        Assert.DoesNotContain(app.Bank.Calls, c => c.Method == HttpMethod.Delete && c.Path.EndsWith("SESSION-ID-NEW-0003"));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'active'", None, old.Person.Id));
     }
 
     // ---- renewal

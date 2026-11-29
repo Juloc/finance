@@ -21,7 +21,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
-    private const int FailingFrom = 3, NarrowedDays = 90;
+    private const int NarrowedDays = 90;
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
@@ -92,7 +92,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         else if (EndsTheRun(balanceReply.Failure!)) return new(false, balanceReply.Failure, null);
         if (balances is null || balances.Unreadable > 0) counts.Flag(SyncCounts.BalanceUnreadable);
 
-        var (counter, seen, pages, narrowed, complete, newest) = (new BankIngest.FpCounter(), new HashSet<string>(StringComparer.Ordinal), 0, false, true, (DateOnly?)null);
+        var (read, seen, pages, narrowed, complete, newest) = (new BankIngest.ReadState(), new HashSet<string>(StringComparer.Ordinal), 0, false, true, (DateOnly?)null);
         EbFailure? failure = null;
         string? key = null;
         while (true)
@@ -120,7 +120,9 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
             // a cancelled or rejected payment is no booking and no fault; a row that cannot be read leaves the read incomplete: its key is not among those seen
             foreach (var (reason, n) in page.Refused) counts.Refuse(reason, n);
             if (page.Refused.Keys.Any(r => r != EbRows.StatusRefused)) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, BankIngest.Keys(account.AccountId, page.Rows, counter), counts, ct);
+            var applied = await store.ApplyPageAsync(userId, account.AccountId, BankIngest.Keys(account.AccountId, page.Rows, read), read, counts, ct);
+            // a key twice in one read (also across pages) is a bank that repeats itself: what it leaves out cannot be told from what is gone
+            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);
             if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
             if ((key = page.ContinuationKey) is null) break;
@@ -155,7 +157,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         var interval = await config.MinIntervalAsync(ct);
         if (failure is null && complete) return ("success", null, new("active", now + interval, null, 0, null, true, validUntil));
         var failures = target.Failures + 1;
-        ConnectionUpdate backoff(EbFailure? f) => new(failures >= FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, f?.Code, false, validUntil);
+        ConnectionUpdate backoff(EbFailure? f) => new(failures >= BankRunner.FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, f?.Code, false, validUntil);
         if (failure is null) return ("partial", null, backoff(accountFailure));
         return ("failed", failure, failure.Class switch
         {

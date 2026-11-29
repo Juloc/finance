@@ -41,6 +41,7 @@ public class EnableBankingPureTests
         Assert.Null(EbJwt.ParsePrivateKey(small.ExportPkcs8PrivateKeyPem()));
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportRSAPublicKeyPem()));       // a public key imports, but signs nothing
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportEncryptedPkcs8PrivateKeyPem("pw", new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000))));
+        using (var huge = RSA.Create(EbJwt.MaxKeyBits + 8)) Assert.Null(EbJwt.ParsePrivateKey(huge.ExportPkcs8PrivateKeyPem()));       // more than 4 096 bits is never signed with
         Assert.Null(EbJwt.ParsePrivateKey("not a key"));
         Assert.Null(EbJwt.ParsePrivateKey(""));
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportPkcs8PrivateKeyPem() + new string('\n', EbJwt.MaxPemLength)));
@@ -129,14 +130,14 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         return r;
     }
 
-    private async Task<(EbClient Client, StepTime Clock, EbApp App)> MakeAsync(Script script, string baseUrl = "http://fake-bank:8090")
+    private async Task<(EbClient Client, StepTime Clock, EbApp App)> MakeAsync(Script script, string baseUrl = "http://fake-bank:8090", bool development = true)
     {
         var settings = new SettingsStore(app.Db);
         await settings.SetInstanceAsync(BankSettings.BaseUrl, JsonSerializer.Serialize(baseUrl));
         var clock = new StepTime(Start);
         script.Now = clock.GetUtcNow;
         var key = RSA.Create(2048);
-        return (new EbClient(new HttpClient(script), new EbPace(clock), new BankConfig(settings), clock), clock, new EbApp("app-1", key.ExportPkcs8PrivateKeyPem()));
+        return (new EbClient(new HttpClient(script), new EbPace(clock), new BankConfig(settings, development), clock), clock, new EbApp("app-1", key.ExportPkcs8PrivateKeyPem()));
     }
 
     private static async Task Eventually(Func<bool> c) { for (var i = 0; i < 500 && !c(); i++) await Task.Delay(10); Assert.True(c()); }
@@ -244,7 +245,7 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         await settings.SetInstanceAsync(BankSettings.BaseUrl, JsonSerializer.Serialize("http://localhost:8090"));
         var clock = new StepTime(Start);
         using var key = RSA.Create(2048);
-        var client = new EbClient(new HttpClient(handler), new EbPace(clock), new BankConfig(settings), clock);
+        var client = new EbClient(new HttpClient(handler), new EbPace(clock), new BankConfig(settings, true), clock);
 
         await client.CreateSessionAsync(Person, new EbApp("app-9", key.ExportPkcs8PrivateKeyPem()), "the-code", default);
 
@@ -268,13 +269,53 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_target_the_rule_does_not_allow_is_never_called_even_when_the_setting_was_forced_into_the_database()
     {
         FinanceApp.SkipIfMissing();
-        foreach (var bad in new[] { "http://api.enablebanking.com", "http://192.0.2.10", "ftp://localhost" })
+        foreach (var bad in new[] { "ftp://localhost", "file:///etc/passwd", "http://user@localhost" })
         {
             var script = new Script(() => Status(200));
             var (client, _, a) = await MakeAsync(script, bad);
             await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetApplicationAsync(Person, a, default));
             Assert.Equal(0, script.Calls);
         }
+    }
+
+    [Fact]
+    public async Task In_production_nothing_but_the_providers_own_host_is_called_even_when_the_setting_was_forced_into_the_database()
+    {
+        FinanceApp.SkipIfMissing();
+        foreach (var bad in new[] { "http://fake-bank:8090", "http://localhost:8090", "https://example.org", "https://api.enablebanking.com:8443", "http://api.enablebanking.com" })
+        {
+            var script = new Script(() => Status(200));
+            var (client, _, a) = await MakeAsync(script, bad, development: false);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetApplicationAsync(Person, a, default));
+            Assert.Equal(0, script.Calls);
+        }
+        var good = new Script(() => Status(200));
+        var (own, _, key) = await MakeAsync(good, "", development: false);
+        Assert.True((await own.GetApplicationAsync(Person, key, default)).Ok);
+        Assert.Equal(1, good.Calls);
+    }
+
+    [Fact]
+    public async Task An_answer_larger_than_the_limit_is_refused_without_being_read_to_its_end()
+    {
+        FinanceApp.SkipIfMissing();
+        var script = new Script(() => Status(200, new string('x', BoundedBody.Max + 1)));
+        var (client, _, a) = await MakeAsync(script);
+        var reply = await client.GetApplicationAsync(Person, a, default);
+        Assert.False(reply.Ok);
+        Assert.Equal("bank.provider_unreadable", reply.Failure!.Code);
+        // an answer without a length that grows past the limit stops at the limit too
+        Assert.Null(await BoundedBody.ReadAsync(new StreamContent(new EndlessStream()), 1000, default));
+        Assert.Equal(5, (await BoundedBody.ReadAsync(new StringContent("hello"), 1000, default))!.Length);
+    }
+
+    private sealed class EndlessStream : Stream
+    {
+        public override int Read(byte[] buffer, int offset, int count) { Array.Fill(buffer, (byte)'x', offset, count); return count; }
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { } public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -307,7 +348,7 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the registration lives in Program.cs: the line that turns following off is there, and this handler is built the same way
         Assert.Contains("AllowAutoRedirect = false", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Program.cs")));
         using var key = RSA.Create(2048);
-        var client = new EbClient(new HttpClient(handler), new EbPace(TimeProvider.System), new BankConfig(new SettingsStore(app.Db)), TimeProvider.System);
+        var client = new EbClient(new HttpClient(handler), new EbPace(TimeProvider.System), new BankConfig(new SettingsStore(app.Db), true), TimeProvider.System);
         var reply = await client.GetApplicationAsync(Guid.NewGuid(), new EbApp("a", key.ExportPkcs8PrivateKeyPem()), default);
         Assert.Equal(302, reply.Failure!.Status);
         Assert.Equal(1, hits);

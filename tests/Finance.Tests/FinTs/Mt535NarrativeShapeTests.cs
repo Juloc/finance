@@ -5,18 +5,18 @@ namespace Finance.Tests.FinTs;
 /// <summary>
 /// Der Fliesstext eines Bestands (<c>:70E:</c>), lesbar gemacht ohne ihn preiszugeben.
 ///
-/// Um den Aufbau zu erfahren, braucht es die BESCHRIFTUNGEN, nicht die Zahlen. Also bleiben die Woerter
-/// und jede Ziffer wird '#'. Ein Depotbestand gehoert seinem Eigentuemer und steht in keinem Log.
+/// Ziffern UND Buchstaben werden maskiert (Pruefung der Phase B: auch ein Wort kann ein Name sein); es bleiben
+/// Laenge, Umbrueche und Zeichenarten. Ein Depotbestand gehoert seinem Eigentuemer und steht in keinem Log.
 /// </summary>
 public sealed class Mt535NarrativeShapeTests
 {
-    /// <summary>Die Beschriftung bleibt, der Betrag verschwindet.</summary>
+    /// <summary>Weder die Beschriftung noch der Betrag bleiben, nur ihre Form.</summary>
     [Fact]
-    public void TheLabelSurvivesAndEveryDigitIsMasked()
+    public void EveryLetterAndEveryDigitIsMasked()
     {
         var shape = Mt535NarrativeShapeTests.Narrative(":70E::HOLD//Einstandskurs EUR 123,45");
 
-        Assert.Equal(":HOLD//Einstandskurs EUR ###,##", Assert.Single(shape));
+        Assert.Equal(":XXXX//Xxxxxxxxxxxxx XXX ###,##", Assert.Single(shape));
     }
 
     /// <summary>Auch mehrzeilig - der Umbruch wird sichtbar, statt die Zeile zu zerreissen.</summary>
@@ -25,7 +25,7 @@ public sealed class Mt535NarrativeShapeTests
     {
         var shape = Narrative(":70E::HOLD//Einstandswert", "EUR 1.234,56");
 
-        Assert.Equal(":HOLD//Einstandswert·EUR #.###,##", Assert.Single(shape));
+        Assert.Equal(":XXXX//Xxxxxxxxxxxxx·XXX #.###,##", Assert.Single(shape));
     }
 
     /// <summary>Kein Fliesstext ist eine Antwort - und muss als solche dastehen, nicht als Luecke.</summary>

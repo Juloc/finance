@@ -4,11 +4,11 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 | # | Phase | Question | Proposal (used until answered) |
 |---|---|---|---|
-| 3 | B5 | May the FinTS bank's real name be shown as the institution of its accounts? The docs and the code name it generically (`FinTS-Bank`) | Stays generic until he says; it is one constant (`FinTsBanks.Default.Name`) and one text in the person's own accounts, the person renames an account freely |
 | 2 | F | The forecast's seven open questions in FullWorth #223 | Built with the issue's own proposals; asked when the forecast page is designed (owner, 2026-11-28) |
 
 ## Answered (2026-11-28, by form; to be moved into ARCHITECTURE 6 and the phases' designs)
 
+- **The FinTS bank's real name (B5, question 3):** yes, it is shown as the institution of its accounts (SEC-06). `FinTsBanks.Default.Name` is the bank's real public name; the decision and its limits are in DECISIONS.md.
 - **Depot prices (E3):** a free price source like FullWorth's Yahoo preset (no key; found by the ISIN). Only the security's ISIN goes out, never a quantity or a value; values are computed in Finanzen. The owner: "kann ja einfach nur abfragen und selbst berechnen".
 - **base 0.4.7 and 0.4.8:** yes, both; Finanzen replaces its marked transitions then. Passed on to the base's chief.
 - **FinTS product id (B5):** use FullWorth's existing registration. It is entered as the setting `bank.fints_product_id` by the owner and never stands in the repository.

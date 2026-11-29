@@ -33,7 +33,7 @@ internal static class BankKit
         return person;
     }
 
-    private static JsonObject Session(string sessionId) => new()
+    public static JsonObject Session(string sessionId) => new()
     {
         ["session_id"] = sessionId,
         ["access"] = new JsonObject { ["valid_until"] = DateTimeOffset.UtcNow.AddDays(180).ToString("O") },

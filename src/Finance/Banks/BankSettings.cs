@@ -18,7 +18,8 @@ public static class BankSettings
     public const string RedirectUrl = "bank.redirect_url";
     public const string BaseUrl = "bank.base_url";
 
-    public static IReadOnlyList<SettingRule> Rules { get; } =
+    /// <summary>The rules; <paramref name="development"/> widens the address of the provider (<see cref="BankUrls.IsAllowedTarget"/>).</summary>
+    public static IReadOnlyList<SettingRule> Rules(bool development) =>
     [
         // a person may stop the unattended access to their accounts
         SettingRule.Bool(AutoSync, SettingScope.Person),
@@ -33,7 +34,7 @@ public static class BankSettings
         // the registered product id; empty means FinTS is off (owner question 4)
         SettingRule.Text(FintsProductId, SettingScope.Instance, 64),
         Address(RedirectUrl, BankUrls.NormalizeRedirect),
-        Address(BaseUrl, BankUrls.NormalizeBase),
+        Address(BaseUrl, v => BankUrls.NormalizeBase(v, development)),
     ];
 
     /// <summary>An address of the installation: stored as <paramref name="normalize"/> writes it (empty means "not set"), refused when it returns null.</summary>

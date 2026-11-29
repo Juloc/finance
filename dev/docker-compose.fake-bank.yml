@@ -3,6 +3,10 @@
 # The app then talks to http://fake-bank:8090 once the setting bank.base_url says so. The fake has no key: dev/smoke-bank.sh makes one per run and hands
 # the public half to it (POST /fake/setup). Nothing here is part of the app's image or its Compose file.
 services:
+  # Development: only then may bank.base_url name another host than the provider's own (BankUrls.IsAllowedTarget, review of phase B)
+  app:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
   fake-bank:
     build:
       context: .

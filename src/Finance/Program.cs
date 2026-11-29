@@ -33,7 +33,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), .. BankSettings.Rules],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), .. BankSettings.Rules(builder.Environment.IsDevelopment())],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -50,18 +50,18 @@ builder.Services.AddSingleton<RunnerWake>();
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredService<BankService>()));
-builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<BankConfig>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<BankSyncService>>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
 builder.Services.AddHostedService<BankRunner>();
-// bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds), the store and the flows
-builder.Services.AddSingleton<BankConfig>();
+// bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
+builder.Services.AddSingleton(sp => new BankConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
 builder.Services.AddSingleton<EbPace>();
-builder.Services.AddHttpClient<EbClient>(c => { c.Timeout = TimeSpan.FromSeconds(90); c.MaxResponseContentBufferSize = 16 * 1024 * 1024; })
+builder.Services.AddHttpClient<EbClient>(c => { c.Timeout = TimeSpan.FromSeconds(90); })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 // the log of the HTTP client would write every address it calls, and the address of closing a session holds the session
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 // FinTS (ARCHITECTURE 6.9): the one HTTP client of the bank (five minutes, no redirects), a client per dialog (it remembers the shape of its last message for the log), the flows and the read
-builder.Services.AddHttpClient("fints", c => { c.Timeout = TimeSpan.FromMinutes(5); c.MaxResponseContentBufferSize = 16 * 1024 * 1024; })
+builder.Services.AddHttpClient("fints", c => { c.Timeout = TimeSpan.FromMinutes(5); })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IFinTsTransport>(sp => new FinTsHttpTransport(sp.GetRequiredService<IHttpClientFactory>().CreateClient("fints")));
 builder.Services.AddTransient<FinTsClient>();
@@ -74,7 +74,9 @@ builder.Services.AddSingleton<BankService>();
 builder.Services.AddSingleton<BankSyncStore>();
 builder.Services.AddSingleton<BankSyncService>();
 // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
-builder.Services.AddSingleton(new IbanToken(SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data")));
+var serverKey = SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data");
+builder.Services.AddSingleton(new IbanToken(serverKey));
+builder.Services.AddSingleton(new ContentMac(serverKey));
 
 var app = builder.Build();
 await app.StartBaseAsync();

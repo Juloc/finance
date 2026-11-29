@@ -260,7 +260,8 @@ internal static class FinTsResponseParser
     /// gelesen (der Parser kommt damit nicht zurecht). Alle drei sahen vorher gleich aus - naemlich
     /// nach einem leeren Depot.
     ///
-    /// Protokolliert werden nur Anzahl und Laenge. Namen, Kennungen und Betraege bleiben drin.
+    /// Protokolliert werden nur Anzahl, Laenge und die Feldkennungen. Namen, Kennungen und Betraege bleiben drin;
+    /// der Fliesstext hat seine eigene Zeile (<see cref="HoldingsNarrative"/>), nur auf Debug.
     /// </summary>
     public static string HoldingsShape(FinTsResponse response, int parsed)
     {
@@ -272,11 +273,15 @@ internal static class FinTsResponseParser
             var text = Mt535Text(segment);
             parts.Add(text is null
                 ? $"v{segment.Version}:kein-MT535:{segment.Groups.Count - 1}-Felder"
-                : $"v{segment.Version}:MT535:{text.Length}-Zeichen:[{string.Join("|", Mt535Parser.FieldShape(text))}]:Text=[{string.Join("|", Mt535Parser.NarrativeShape(text))}]");
+                : $"v{segment.Version}:MT535:{text.Length}-Zeichen:[{string.Join("|", Mt535Parser.FieldShape(text))}]");
         }
         parts.Add($"Bestaende={parsed}");
         return string.Join(", ", parts);
     }
+
+    /// <summary>Der maskierte Aufbau der Fliesstexte (:70E:) aller Aufstellungen der Antwort, fuer das Log auf der Stufe Debug und nur dort.</summary>
+    public static string HoldingsNarrative(FinTsResponse response) =>
+        string.Join(" || ", response.FindAll("HIWPD").Select(Mt535Text).OfType<string>().Select(text => string.Join("|", Mt535Parser.NarrativeShape(text))));
 
     /// <summary>Die MT535-Aufstellung des Segments - als Binaerfeld oder, seltener, als Text.</summary>
     /// <summary>

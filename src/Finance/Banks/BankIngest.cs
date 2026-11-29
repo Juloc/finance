@@ -31,12 +31,21 @@ public static class BankIngest
 {
     public const string Insert = "insert", Update = "update", Same = "same", Upgrade = "upgrade", Skip = "skip", Duplicate = "duplicate";
 
-    /// <summary>The number of identical rows of a day so far, across the pages of one read.</summary>
-    public sealed class FpCounter
+    /// <summary>
+    /// What one read remembers across its pages (review of phase B, findings 4 and 5): the number of identical rows of a day so far, every key it has
+    /// planned (a key twice in a read is a duplicate even when the two rows are on different pages), and the <c>fp:</c> material of the rows that came
+    /// without a reference (a stored <c>fp:</c> copy of such a material may be another payment, not the old key of a row that has a reference now).
+    /// </summary>
+    public sealed class ReadState
     {
         private readonly Dictionary<string, int> _seen = new(StringComparer.Ordinal);
         public int Next(string material) => _seen[material] = _seen.GetValueOrDefault(material) + 1;
+        public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> UnreferencedMaterials { get; } = new(StringComparer.Ordinal);
     }
+
+    /// <summary>The hash of an <c>fp:&lt;sha256&gt;#&lt;n&gt;</c> key, which says what the row is without which of its identical twins it is.</summary>
+    private static string Material(string fpKey) => fpKey[3..fpKey.IndexOf('#')];
 
     /// <summary>
     /// The keys of a page (ARCHITECTURE 6.5.2). A row with an <c>entry_reference</c> is <c>er:&lt;reference&gt;</c> and its alternative key is its
@@ -45,7 +54,7 @@ public static class BankIngest
     /// the same payment then keeps its key and is updated in place. <c>n</c> counts identical rows of a day, across the pages of a read, booked rows
     /// before the pending ones of the same page: identical rows are interchangeable, so a changed order moves no data.
     /// </summary>
-    public static IReadOnlyList<KeyedRow> Keys(Guid accountId, IReadOnlyList<BankRow> rows, FpCounter counter)
+    public static IReadOnlyList<KeyedRow> Keys(Guid accountId, IReadOnlyList<BankRow> rows, ReadState read)
     {
         var order = Enumerable.Range(0, rows.Count).OrderBy(i => rows[i].Row.Status == Candidate.Booked ? 0 : 1).ToArray();
         var fp = new string[rows.Count];
@@ -53,8 +62,9 @@ public static class BankIngest
         {
             var c = rows[i].Row;
             var material = string.Join('\n', accountId.ToString("D"), c.BookingDay?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Ingest.Plain(c.Money.Amount), c.Money.Currency, Counterparty.Normalise(c.Counterparty));
-            fp[i] = $"fp:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)))}#{counter.Next(material)}";
+            fp[i] = $"fp:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)))}#{read.Next(material)}";
         }
+        foreach (var (r, i) in rows.Select((r, i) => (r, i))) if (r.EntryReference is null) read.UnreferencedMaterials.Add(Material(fp[i]));
         return [.. rows.Select((r, i) => r.EntryReference is { } reference ? new KeyedRow(r, "er:" + reference, fp[i]) : new KeyedRow(r, fp[i], null))];
     }
 
@@ -62,22 +72,22 @@ public static class BankIngest
     /// What happens to each row, against the stored rows named by key (the page's keys and alternative keys) and the pending keys a booking replaced
     /// in the last 90 days: <b>same</b> (nothing differs, so nothing is written), <b>update</b> (the bank's fields differ, or the row has a copy to
     /// merge), <b>upgrade</b> (an <c>er:</c> row whose <c>fp:</c> row is stored and no row has the <c>er:</c> key: the row is re-keyed in place and the
-    /// id stays), <b>skip</b> (a pending key a booking replaced), <b>duplicate</b> (a key twice in one read), else <b>insert</b>.
+    /// id stays), <b>skip</b> (a pending key a booking replaced), <b>duplicate</b> (a key twice in one read, on one page or on two), else <b>insert</b>.
     /// </summary>
-    public static IReadOnlyList<BankPlanItem> Plan(IReadOnlyList<KeyedRow> rows, IReadOnlyDictionary<string, StoredBankRow> stored, IReadOnlySet<string> remembered)
+    public static IReadOnlyList<BankPlanItem> Plan(IReadOnlyList<KeyedRow> rows, IReadOnlyDictionary<string, StoredBankRow> stored, IReadOnlySet<string> remembered, ReadState read)
     {
         var claimed = new HashSet<Guid>();
-        var inRead = new HashSet<string>(StringComparer.Ordinal);
         var items = new List<BankPlanItem>(rows.Count);
         for (var i = 0; i < rows.Count; i++)
         {
             var (row, key, alt) = rows[i];
-            if (!inRead.Add(key)) items.Add(new(i, Duplicate, null, false, null));
+            if (!read.Keys.Add(key)) items.Add(new(i, Duplicate, null, false, null));
             else if (stored.TryGetValue(key, out var found))
             {
                 claimed.Add(found.Id);
-                // the same payment stored a second time under its old key: merged away unless it already is (a touched copy stays, ended by this row)
-                var copy = alt is not null && stored.TryGetValue(alt, out var c) && c.Id != found.Id && c.EndedById != found.Id && claimed.Add(c.Id) ? c : null;
+                // the same payment stored a second time under its old key: merged away unless it already is (a touched copy stays, ended by this row);
+                // never when a row of the read without a reference has the same material: that copy may be this other payment, and which twin is which cannot be known
+                var copy = alt is not null && !read.UnreferencedMaterials.Contains(Material(alt)) && stored.TryGetValue(alt, out var c) && c.Id != found.Id && c.EndedById != found.Id && claimed.Add(c.Id) ? c : null;
                 var held = found.HasLines && (found.Amount != row.Row.Money.Amount || found.Currency != row.Row.Money.Currency);
                 items.Add(new(i, copy is null && !Differs(found, row, held) ? Same : Update, found, held, copy));
             }

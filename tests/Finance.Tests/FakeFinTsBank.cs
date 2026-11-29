@@ -73,7 +73,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
 
     public static string Mt535(DateOnly day) => string.Join("\r\n",
         ":16R:GENL", ":28E:1/ONLY", $":98A::STAT//{day:yyyyMMdd}", ":16S:GENL",
-        ":16R:FIN", ":35B:ISIN DE000EXMPL01", "/DE/EXM001", "BEISPIEL-ETF EINS", ":93B::AGGR//UNIT/12,5", ":90B::MRKT//ACTU/EUR20,", $":98A::PRIC//{day:yyyyMMdd}", ":19A::HOLD//EUR250,", ":16S:FIN");
+        ":16R:FIN", ":35B:ISIN DE000EXMPL01", "/DE/EXM001", "BEISPIEL-ETF EINS", ":93B::AGGR//UNIT/12,5", ":90B::MRKT//ACTU/EUR20,", $":98A::PRIC//{day:yyyyMMdd}", ":19A::HOLD//EUR250,", ":70E::HOLD//Einstandskurs EUR 123,45", ":16S:FIN");
 
     // ---- the bank
 

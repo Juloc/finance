@@ -1,6 +1,6 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-28 (B5 built). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-28 (B5 built; base 0.4.8; the review of phase B worked off). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
 
@@ -77,6 +77,28 @@ Updated 2026-11-28 (B5 built). Every session updates this page at the end of its
 - **Next:** the owner looks at the pages, then milestone 1 is closed.
 - **Building slot:** the family plan allows two projects at a time; the build starts when one is free. Planning runs now.
 
+- **Base 0.4.8 taken, and the independent review of phase B worked off (2026-11-28).** Base 0.4.8 (the newest release; the owner approved 0.4.7 and 0.4.8): the base's step-up (`StepUp.RequireAsync`, purpose `bank.key`) replaces `PasswordStepUp`, `.income`, `dayLabelOf`, `onChoose` ("Auswählen" becomes "Fertig" while choosing) and the `/dev/tcp` health check are used; Finanzen's own workarounds are gone. `check-app.sh` is clean (CODE-05 and I18N-02 included).
+
+  **Findings of the independent review of milestone 2: what was done**
+
+  | # | Finding | What was done |
+  |---|---|---|
+  | 1 | A running sync could undo a removal | The run-ending update never touches a `removed` row (`and state <> 'removed'`), and removing takes the connection's lock and answers `409 bank.sync_running` while a read runs (simpler than waiting: the person presses again, and a FinTS row that is deleted can never meet a run that writes into it). Test: removal refused under the lock, a later run-end leaves `removed`. |
+  | 2 | `bank.base_url` | In production only `https://api.enablebanking.com` (host and port); any other host only when the environment is Development, which the dev override of Compose sets. The single-label-host argument is gone. `BankSettings.Rules(development)`, `BankUrls.IsAllowedTarget(uri, development)`, checked at the setting and at every call. Tests for both modes, and a call that never leaves in production. |
+  | 3 | Provider answers not size-limited | `BoundedBody` reads the stream with a 16 MB limit for Enable Banking (`bank.provider_unreadable`) and FinTS (`transport_too_large`, a transport failure); the ineffective `MaxResponseContentBufferSize` is removed. Tests: an oversized answer for both, and an endless stream. |
+  | 4 | Duplicate keys across pages | `BankIngest.ReadState` (the old `FpCounter`) keeps the read's keys across pages; a duplicate marks the read incomplete (`rows_unreadable`), so nothing is resolved. Tests: the plan and a read with the duplicate on page 3 and a pending row that stays. |
+  | 5 | The fp-copy merge | A stored `fp:` copy is not merged when a row of the read without a reference has the same material (`ReadState.UnreferencedMaterials`). Test: the A/B order scenario both ways, and the plain merge still works. Residual: a twin that comes on a **later page** than the row with the reference is not known yet; the merge is then not prevented (documented, not measured). |
+  | 6 | SEC-06 and the bank's name | `FinTsBanks.Default.Name` is the bank's real public name (owner question 3 answered yes); DECISIONS.md records that name, BLZ, BIC and FinTS host are public facts kept in code; the question moved to "Answered". The profile id stays. |
+  | 7 | Depot narrative in the log | The text of `:70E:` is masked in letters too (`X`/`x`/`#`), has its own line, and is logged at Debug only; the always-on line carries only counts and field tags. Test: no word or figure of it in any log line. |
+  | 8 | An aborted finish closed the new session | The replaced session is closed after the `try`, with `CancellationToken.None`. Test: the request is cancelled when the old session is closed; the new one gets no DELETE. |
+  | 9 | Pasted key size, step-up first | 2 048 to 4 096 bits (a 4 104-bit key is refused before any signing); the step-up is asked at the endpoint before the key is read. Tests. |
+  | 10 | TAN and poll not limited | 5 a minute and person each, like connect (`bank.fints_tan`, `bank.fints_poll`, 429 `too_many`). Test. |
+  | 11 | `fints/connect` skipped the PIN's step-up | Asked too (`current` or a fresh confirmation, purpose `bank.key`); tests for no proof and a wrong password. |
+  | 12 | `body_sha256` | `body_mac`: HMAC-SHA256 with an HKDF key (`ContentMac`, `info "finance/content"`). Migration 013 drops the reports kept so far (raw copies nothing reads; the next read keeps one again) and renames the column. Test. |
+  | + | A run that throws backed off the whole job | `RecordCrashAsync`: only that connection fails and backs off (`bank.sync_failed`, `failures + 1`); the job no longer rethrows. Test with two connections, the first crashing. |
+  | + | A refresh of a linked-but-skipped account counted as success | `FindBankAccountAsync` only finds a read account (`sync`); a skipped one answers `bank.not_linked` and writes no run. Test. |
+
+  **Not checked:** Finanzen against the real provider or a real bank (nothing real is touched); the reviewer's findings were worked from the description of them, not from a second independent read; the production check of `bank.base_url` was exercised by unit tests and not by starting the image without the dev override; the cross-page limit of finding 5 above.
 ## Sources
 
 - The old app: the repository Juloc/FullWorth. Its `CLAUDE.md` (money rules), `docs/IMPROVEMENT_PLAN.md` (29 verified defects), `src/FullWorth.Banking`, `src/FullWorth.FinTs`.

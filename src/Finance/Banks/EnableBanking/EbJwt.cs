@@ -12,7 +12,7 @@ namespace Finance.Banks.EnableBanking;
 /// </summary>
 public static class EbJwt
 {
-    public const int MinKeyBits = 2048, MaxPemLength = 16_000;
+    public const int MinKeyBits = 2048, MaxKeyBits = 4096, MaxPemLength = 16_000;
 
     /// <summary>A fresh token for one request: <c>kid</c> is the application's id, valid for an hour.</summary>
     public static string Sign(RSA key, string appId, DateTimeOffset now)
@@ -25,7 +25,7 @@ public static class EbJwt
     }
 
     /// <summary>
-    /// A private key from its PEM (PKCS#8 or PKCS#1), at least 2 048 bits, and one that really signs: a PEM that holds a public key or an encrypted
+    /// A private key from its PEM (PKCS#8 or PKCS#1), from 2 048 to 4 096 bits (a pasted key of tens of thousands of bits would keep the server busy at every signature, review of phase B), and one that really signs: a PEM that holds a public key or an encrypted
     /// key imports without or fails differently, and either would only show at the first request. Null when it is none of that.
     /// </summary>
     public static RSA? ParsePrivateKey(string pem)
@@ -35,7 +35,7 @@ public static class EbJwt
         try
         {
             key.ImportFromPem(pem);
-            if (key.KeySize < MinKeyBits) { key.Dispose(); return null; }
+            if (key.KeySize is < MinKeyBits or > MaxKeyBits) { key.Dispose(); return null; }
             key.SignData([0], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             return key;
         }

@@ -29,7 +29,7 @@ public static partial class FinTsRows
     /// but the count must not depend on the order of two sections). <c>#n</c> counts identical keys across the pages of one read (<paramref name="counter"/>).
     /// A row whose amount or currency is not money is refused with the reason of the file readers, never guessed.
     /// </summary>
-    public static (IReadOnlyList<KeyedRow> Rows, IReadOnlyDictionary<string, int> Refused) Read(IReadOnlyList<FinTsTransaction> transactions, string sourceAccount, IbanToken tokens, BankIngest.FpCounter counter)
+    public static (IReadOnlyList<KeyedRow> Rows, IReadOnlyDictionary<string, int> Refused) Read(IReadOnlyList<FinTsTransaction> transactions, string sourceAccount, IbanToken tokens, BankIngest.ReadState counter)
     {
         var rows = new List<KeyedRow>();
         var refused = new Dictionary<string, int>();

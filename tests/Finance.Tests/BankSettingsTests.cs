@@ -8,7 +8,7 @@ namespace Finance.Tests;
 /// <summary>ARCHITECTURE 6.4, OPS-03: the clamps FullWorth hid in its code are the rules of the settings, so a value the code would ignore cannot be stored.</summary>
 public class BankSettingsTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
-    private static string? Normalize(string key, string json) => BankSettings.Rules.Single(r => r.Key == key).Normalize(JsonDocument.Parse(json).RootElement);
+    private static string? Normalize(string key, string json, bool development = true) => BankSettings.Rules(development).Single(r => r.Key == key).Normalize(JsonDocument.Parse(json).RootElement);
 
     [Theory]
     [InlineData(BankSettings.MinIntervalMinutes, 360, 10080)]
@@ -66,20 +66,34 @@ public class BankSettingsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Null(Normalize(BankSettings.RedirectUrl, JsonSerializer.Serialize(Address(57))));
     }
 
+    // production: the provider's own address and nothing else, whatever the host looks like (review of phase B, finding 2)
     [Theory]
     [InlineData("https://api.enablebanking.com", "https://api.enablebanking.com")]
     [InlineData("https://api.enablebanking.com/", "https://api.enablebanking.com")]
-    [InlineData("http://fake-bank:8090", "http://fake-bank:8090")]  // the dev stack's Compose service name
-    [InlineData("http://localhost:8090", "http://localhost:8090")]
     [InlineData("", "")]                                            // empty: the default
-    [InlineData("http://api.enablebanking.com", null)]              // never plain http to something with a dotted name
-    [InlineData("http://192.0.2.10:8090", null)]                    // nor to an address on a network
-    [InlineData("http://10.0.0.5", null)]
+    [InlineData("http://fake-bank:8090", null)]                     // a single-label host is no reason to trust it
+    [InlineData("http://localhost:8090", null)]
+    [InlineData("https://example.org", null)]                       // another host, even over https, would be handed the signed token
+    [InlineData("https://api.enablebanking.com:8443", null)]
+    [InlineData("http://api.enablebanking.com", null)]
+    [InlineData("http://192.0.2.10:8090", null)]
     [InlineData("https://api.enablebanking.com/v1", null)]          // no path beyond /
     [InlineData("https://api.enablebanking.com/?a=b", null)]
     [InlineData("https://a@api.enablebanking.com", null)]
     [InlineData("file:///etc/passwd", null)]
-    public void The_base_address_is_https_or_a_machine_that_cannot_be_the_internet(string value, string? stored) =>
+    public void In_production_the_base_address_is_the_providers_own(string value, string? stored) =>
+        Assert.Equal(stored is null ? null : JsonSerializer.Serialize(stored), Normalize(BankSettings.BaseUrl, JsonSerializer.Serialize(value), development: false));
+
+    // development: any host, so the fake of the dev stack works; still no path, no user information, no other scheme
+    [Theory]
+    [InlineData("http://fake-bank:8090", "http://fake-bank:8090")]  // the dev stack's Compose service name
+    [InlineData("http://localhost:8090", "http://localhost:8090")]
+    [InlineData("https://api.enablebanking.com", "https://api.enablebanking.com")]
+    [InlineData("http://192.0.2.10:8090", "http://192.0.2.10:8090")]
+    [InlineData("https://api.enablebanking.com/v1", null)]
+    [InlineData("https://a@api.enablebanking.com", null)]
+    [InlineData("file:///etc/passwd", null)]
+    public void In_development_another_host_is_allowed_for_the_fake(string value, string? stored) =>
         Assert.Equal(stored is null ? null : JsonSerializer.Serialize(stored), Normalize(BankSettings.BaseUrl, JsonSerializer.Serialize(value)));
 
     [Fact]
@@ -87,9 +101,9 @@ public class BankSettingsTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         Assert.Equal(
             ["bank.auto_sync", "bank.base_url", "bank.fints_history_days", "bank.fints_product_id", "bank.min_interval_minutes", "bank.overlap_days", "bank.rate_limit_rest_minutes", "bank.redirect_url"],
-            BankSettings.Rules.Select(r => r.Key).Order());
-        Assert.Equal(SettingScope.Person, BankSettings.Rules.Single(r => r.Key == BankSettings.AutoSync).Scope);
-        Assert.All(BankSettings.Rules.Where(r => r.Key != BankSettings.AutoSync), r => Assert.Equal(SettingScope.Instance, r.Scope));
+            BankSettings.Rules(false).Select(r => r.Key).Order());
+        Assert.Equal(SettingScope.Person, BankSettings.Rules(false).Single(r => r.Key == BankSettings.AutoSync).Scope);
+        Assert.All(BankSettings.Rules(false).Where(r => r.Key != BankSettings.AutoSync), r => Assert.Equal(SettingScope.Instance, r.Scope));
     }
 
     [Fact]
@@ -105,7 +119,7 @@ public class BankSettingsTests(FinanceApp app) : IClassFixture<FinanceApp>
         }
         Assert.Equal(720, (await anna.OkAsync(anna.Get("/api/instance-settings"))).GetProperty("settings").GetProperty("bank.min_interval_minutes").GetInt32());
         // an address that is not allowed is not stored either, and a person cannot reach an installation's setting at all
-        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Put("/api/instance-settings/bank.base_url", new { value = "http://api.enablebanking.com" })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Put("/api/instance-settings/bank.base_url", new { value = "file:///etc/passwd" })).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await anna.Put("/api/settings/bank.base_url", new { value = "https://api.enablebanking.com" })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await app.Ben.Put("/api/instance-settings/bank.min_interval_minutes", new { value = 360 })).Status);
         Assert.Equal(HttpStatusCode.NoContent, (await app.Ben.Put("/api/settings/bank.auto_sync", new { value = false })).Status);

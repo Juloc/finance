@@ -136,6 +136,7 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time)
         response.ThrowOnError(lastSentShape);
         var holdings = FinTsResponseParser.Holdings(response);
         LastPortfolioShape = FinTsResponseParser.HoldingsShape(response, holdings.Count);
+        LastPortfolioNarrative = FinTsResponseParser.HoldingsNarrative(response);
         LastPortfolioRaw = FinTsResponseParser.HoldingsRaw(response);
         return holdings.Count == 0 && response.Touchdown is null
             ? FinTsResult<IReadOnlyList<FinTsHolding>>.Empty(next)
@@ -180,6 +181,9 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time)
     /// eines Vermoegens. Die FORM zu beschreiben verraet davon nichts.
     /// </summary>
     public string LastPortfolioShape { get; private set; } = string.Empty;
+
+    /// <summary>Der Aufbau der Fliesstexte der letzten Depotantwort, Ziffern und Buchstaben maskiert; nur fuer das Log auf der Stufe Debug.</summary>
+    public string LastPortfolioNarrative { get; private set; } = string.Empty;
 
     /// <summary>
     /// Die letzte Depotantwort im Klartext. Gehoert in den verschluesselten Rohspeicher und

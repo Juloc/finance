@@ -98,6 +98,8 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
 
     private async Task<Result<FinTsAnswer>> ContinueAsync(Guid userId, Guid id, string? tan, bool poll, CancellationToken ct)
     {
+        // like connecting: the bank counts wrong answers too (a few wrong TANs lock the access), so a person cannot press this faster than a few times a minute
+        if (!limit.Allow(poll ? "bank.fints_poll" : "bank.fints_tan", userId.ToString(), 5, out var wait)) return Error.TooMany(wait);
         if (await fints.FindAsync(userId, id, ct) is not { } first) return Error.NotFound();
         if (first.Secret?.Parked is null || first.State is not ("connecting" or "tan_needed")) return NoTan;
         await using var lease = await syncStore.TryLockAsync(id, ct);

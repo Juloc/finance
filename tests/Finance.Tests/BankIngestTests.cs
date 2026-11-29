@@ -143,7 +143,7 @@ public class BankIngestTests
     [Fact]
     public void The_numbers_run_across_the_pages_of_a_read_and_booked_rows_come_before_pending_ones_of_a_page()
     {
-        var counter = new BankIngest.FpCounter();
+        var counter = new BankIngest.ReadState();
         var first = BankIngest.Keys(Account, [Plain(null, "2026-11-20", -2.5m, status: Candidate.Pending), Plain(null, "2026-11-20", -2.5m)], counter);
         var second = BankIngest.Keys(Account, [Plain(null, "2026-11-20", -2.5m)], counter);
 
@@ -169,7 +169,7 @@ public class BankIngestTests
     }
 
     private static IReadOnlyList<BankPlanItem> Plan(IReadOnlyList<KeyedRow> rows, IEnumerable<StoredBankRow> stored, params string[] remembered) =>
-        BankIngest.Plan(rows, stored.ToDictionary(s => s.Key), remembered.ToHashSet());
+        BankIngest.Plan(rows, stored.ToDictionary(s => s.Key), remembered.ToHashSet(), new());
 
     [Fact]
     public void A_new_row_is_inserted_and_a_row_nothing_differs_in_is_the_same_so_nothing_is_written()
@@ -245,5 +245,42 @@ public class BankIngestTests
 
         Assert.Equal(BankIngest.Update, Plan(rows, [Stored(rows[0], ended: DateTimeOffset.UnixEpoch)]).Single().Outcome);
         Assert.Equal(BankIngest.Same, Plan(rows, [Stored(rows[0], ended: DateTimeOffset.UnixEpoch, endedBy: Guid.NewGuid())]).Single().Outcome);
+    }
+
+    // ---- the read across its pages (review of phase B, findings 4 and 5)
+
+    [Fact]
+    public void A_key_twice_in_one_read_is_a_duplicate_also_when_the_two_rows_are_on_different_pages()
+    {
+        var read = new BankIngest.ReadState();
+        var first = BankIngest.Keys(Account, [Plain("ER-1", "2026-11-20", -2.5m)], read);
+        var second = BankIngest.Keys(Account, [Plain("ER-1", "2026-11-20", -2.5m, purpose: "again")], read);
+
+        Assert.Equal(BankIngest.Insert, BankIngest.Plan(first, new Dictionary<string, StoredBankRow>(), new HashSet<string>(), read).Single().Outcome);
+        Assert.Equal(BankIngest.Duplicate, BankIngest.Plan(second, new Dictionary<string, StoredBankRow>(), new HashSet<string>(), read).Single().Outcome);
+    }
+
+    [Fact]
+    public void A_stored_copy_is_not_merged_when_another_row_of_the_read_without_a_reference_has_the_same_material_whichever_comes_first()
+    {
+        // two payments of the same day, amount and name: A has a reference, B has none. An earlier read stored A as er:ER-A and B as the second of the two fp keys.
+        var a = Plain("ER-A", "2026-11-20", -2.5m);
+        var b = Plain(null, "2026-11-20", -2.5m);
+        var earlier = BankIngest.Keys(Account, [a, b], new());                              // A is counted first: A's old key is #1, B is #2
+        var keptA = Stored(earlier[0], n: 1);
+        var storedB = Stored(earlier[1], n: 2);
+
+        // the same two rows, now in the other order: B takes #1 and A's old key reads #2, which is B's stored row
+        var read = new BankIngest.ReadState();
+        var swapped = BankIngest.Keys(Account, [b, a], read);
+        Assert.Equal(earlier[1].Key, swapped[1].AltKey);
+        var plan = BankIngest.Plan(swapped, new Dictionary<string, StoredBankRow> { [keptA.Key] = keptA, [storedB.Key] = storedB }, new HashSet<string>(), read);
+        Assert.All(plan, item => Assert.Null(item.Copy));                                   // nothing is merged away: it could be B's payment
+
+        // with B not in the read the same stored row is a real second copy of A and is merged
+        var alone = new BankIngest.ReadState();
+        var rowsOfA = BankIngest.Keys(Account, [a], alone);
+        var copy = Stored(new KeyedRow(a, rowsOfA[0].AltKey!, null), n: 3);
+        Assert.NotNull(BankIngest.Plan(rowsOfA, new Dictionary<string, StoredBankRow> { [keptA.Key] = keptA, [copy.Key] = copy }, new HashSet<string>(), alone).Single().Copy);
     }
 }

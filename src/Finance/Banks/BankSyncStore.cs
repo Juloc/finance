@@ -17,8 +17,8 @@ public sealed record SyncAccount(Guid Id, string Uid, string Identity, Guid Acco
 public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders, bool HasRun,
     IReadOnlyList<SyncAccount> Accounts);
 
-/// <summary>What one applied page leaves for the rest of the read: every key it saw (a key and its alternative), and its newest booked day.</summary>
-public sealed record PageApplied(IReadOnlyList<string> SeenKeys, DateOnly? NewestBooked);
+/// <summary>What one applied page leaves for the rest of the read: every key it saw (a key and its alternative), its newest booked day, and how many keys were there before (a read with one is not complete).</summary>
+public sealed record PageApplied(IReadOnlyList<string> SeenKeys, DateOnly? NewestBooked, int Duplicates);
 
 /// <summary>How a run left its connection (ARCHITECTURE 6.3, 6.8).</summary>
 public sealed record ConnectionUpdate(string State, DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, bool Ok, DateTimeOffset? ValidUntil);
@@ -125,10 +125,10 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     public Task<int> EndExpiredConsentsAsync(DateTimeOffset now, CancellationToken ct) =>
         db.ExecAsync("update bank_connections set state = 'consent_ended', next_run_at = null, error_code = 'bank.consent_ended', updated_at = $1 where provider = 'enable_banking' and state in ('active', 'failing') and valid_until <= $1", ct, now);
 
-    /// <summary>The connection of a bank account that fills the account of the person, if there is one.</summary>
+    /// <summary>The connection of a bank account that fills the account of the person and is read (not skipped), if there is one. A refresh of a skipped account would read nothing and still count as a success.</summary>
     public async Task<(Guid ConnectionId, Guid BankAccountId)?> FindBankAccountAsync(Guid userId, Guid accountId, CancellationToken ct)
     {
-        var rows = await db.QueryAsync("select connection_id, id from bank_accounts where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, accountId);
+        var rows = await db.QueryAsync("select connection_id, id from bank_accounts where user_id = $1 and account_id = $2 and sync", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, accountId);
         return rows.Count == 1 ? rows[0] : null;
     }
 
@@ -151,7 +151,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// statement, a row whose bank fields differ is updated, a row with its old <c>fp:</c> key is re-keyed in place, a second copy of a payment is merged
     /// away, and a row nothing differs in is not written at all. One page is one transaction; a later failure of the same read does not undo it.
     /// </summary>
-    public Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, SyncCounts counts, CancellationToken ct) =>
+    public Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
@@ -166,7 +166,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             var remembered = (await QueryAsync(conn, tx, "select old_key from booking_successors where user_id = $1 and account_id = $2 and old_key = any($3) and at > $4",
                 r => r.GetString(0), userId, accountId, keys, now - PendingKeyRemembered)).ToHashSet(StringComparer.Ordinal);
 
-            var plan = BankIngest.Plan(rows, stored, remembered);
+            var plan = BankIngest.Plan(rows, stored, remembered, read);
             var fresh = new List<(Guid Id, KeyedRow Row)>();
             foreach (var item in plan)
             {
@@ -195,7 +195,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                     batch.Select(f => Counterparty.Normalise(f.Row.Row.Row.Counterparty)).ToArray(), batch.Select(f => f.Row.Row.Row.Purpose).ToArray(),
                     batch.Select(f => f.Row.Row.Mcc).ToArray(), batch.Select(f => f.Row.Row.CounterIbanToken).ToArray(),
                     batch.Select(f => box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))).ToArray());
-            return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max());
+            return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max(), plan.Count(i => i.Outcome == BankIngest.Duplicate));
         }, ct);
 
     private static StoredBankRow ReadStored(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3),
@@ -331,11 +331,24 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                 """
                 update bank_connections set state = $3, next_run_at = $4, rest_until = $5, failures = $6, error_code = $7, last_attempt_at = $8,
                   last_ok_at = case when $9 then $8 else last_ok_at end, valid_until = coalesce($10, valid_until), updated_at = $8
-                where user_id = $1 and id = $2
+                where user_id = $1 and id = $2 and state <> 'removed'
                 """, ct, userId, connectionId, update.State, update.NextRunAt, update.RestUntil, update.Failures, update.ErrorCode, now, update.Ok, update.ValidUntil);
             if (result == "failed" && errorCode != before)
                 await audit.AddAsync(conn, tx, userId, "bank.sync_failed", connectionId, new Dictionary<string, string> { ["class"] = failureClass ?? "unknown", ["code"] = errorCode ?? "" }, ct);
         }, ct);
+
+    /// <summary>
+    /// A run that threw something nobody planned for: only <i>this</i> connection fails and backs off (as any failed run does), so the runner's job goes on
+    /// for everybody else and does not back off as a whole (review of phase B). Nothing of the exception is stored: the code <c>bank.sync_failed</c> says it.
+    /// </summary>
+    public async Task RecordCrashAsync(Guid userId, Guid connectionId, string trigger, DateTimeOffset started, TimeSpan interval, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select state, failures from bank_connections where user_id = $1 and id = $2 and state in ('active', 'failing')", r => (State: r.GetString(0), Failures: r.GetInt32(1)), ct, userId, connectionId);
+        if (rows.Count == 0) return;
+        var (state, failures) = (rows[0].State, rows[0].Failures + 1);
+        var update = new ConnectionUpdate(failures >= BankRunner.FailingFrom || state == "failing" ? "failing" : "active", time.GetUtcNow() + BankRunner.Backoff(interval, failures), null, failures, "bank.sync_failed", false, null);
+        await RecordRunAsync(userId, connectionId, trigger, started, "failed", "bank.sync_failed", null, "unknown", new SyncCounts(), update, ct);
+    }
 
     private static async Task<List<T>> QueryAsync<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Func<NpgsqlDataReader, T> map, params object?[] args)
     {

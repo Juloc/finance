@@ -21,6 +21,9 @@ public sealed class BankRunner(NpgsqlDataSource db, JobStateStore state, IEnumer
     IHostApplicationLifetime lifetime, ILogger<BankRunner> log) : BackgroundService
 {
     public static readonly TimeSpan Grain = TimeSpan.FromMinutes(15);
+
+    /// <summary>A connection that has failed this many times in a row is <c>failing</c> (it still backs off by itself).</summary>
+    public const int FailingFrom = 3;
     private static readonly TimeSpan StartDelay = TimeSpan.FromMinutes(1), LongestBackoff = TimeSpan.FromHours(24);
 
     /// <summary>The signal of the health: some job ended in an exception and has not succeeded since (cleared by its next success).</summary>

@@ -16,7 +16,6 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
 {
     /// <summary>At most this many pages of touchdowns an account and read: a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 50;
-    private const int FailingFrom = 3;
 
     private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
 
@@ -110,7 +109,7 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
         if (balance.Value is { } figure && Money.Of(figure.Amount, figure.Currency) is { Ok: true } made) money = made.Value;
         else counts.Flag(SyncCounts.BalanceUnreadable);
 
-        var (counter, seen, pages, complete, newest) = (new BankIngest.FpCounter(), new HashSet<string>(StringComparer.Ordinal), 0, true, (DateOnly?)null);
+        var (read, seen, pages, complete, newest) = (new BankIngest.ReadState(), new HashSet<string>(StringComparer.Ordinal), 0, true, (DateOnly?)null);
         string? touchdown = null;
         while (true)
         {
@@ -119,10 +118,11 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
             if (page.Kind is FinTsResultKind.TanRequired or FinTsResultKind.TanPending) return new(session, new(session, page.Challenge!), false);
             pages++;
             counts.Add("pages");
-            var (rows, refused) = FinTsRows.Read(page.Value ?? [], account.AccountId.ToString(), tokens, counter);
+            var (rows, refused) = FinTsRows.Read(page.Value ?? [], account.AccountId.ToString(), tokens, read);
             foreach (var (reason, n) in refused) counts.Refuse(reason, n);
             if (refused.Count > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, rows, counts, ct);
+            var applied = await store.ApplyPageAsync(userId, account.AccountId, rows, read, counts, ct);
+            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);
             if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
             if (string.IsNullOrWhiteSpace(touchdown = page.Touchdown)) break;
@@ -152,7 +152,7 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
     {
         string? touchdown = null;
         var (pages, held, complete) = (0, 0, true);
-        var shapes = new List<string>();
+        var (shapes, narratives) = (new List<string>(), new List<string>());
         var reports = new List<string>();
         while (true)
         {
@@ -163,12 +163,15 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
             counts.Add("pages");
             held += page.Value?.Count ?? 0;
             shapes.Add(client.LastPortfolioShape);
+            narratives.Add(client.LastPortfolioNarrative);
             reports.AddRange(client.LastPortfolioRaw);
             if (string.IsNullOrWhiteSpace(touchdown = page.Touchdown)) break;
             if (pages >= MaxPages) { counts.Flag(SyncCounts.HistoryPageLimit); complete = false; break; }
         }
         // one line for every read: an empty depot and a depot that was not understood look the same without it
         log.Log(held == 0 ? LogLevel.Warning : LogLevel.Information, "FinTS depot read {Count} holding(s). Response={Shape}", held, string.Join(" || ", shapes));
+        // the text of the blocks, its letters and digits masked, is for somebody who is debugging a bank: never at a level that is on by default (review of phase B)
+        if (log.IsEnabled(LogLevel.Debug)) log.LogDebug("FinTS depot narrative shape: {Narrative}", string.Join(" || ", narratives));
         foreach (var report in reports) await fints.AddRawReportAsync(userId, account.AccountId, report, ct);
         counts.Add("reports", reports.Count);
         await store.FinishAccountAsync(userId, account.Id, complete, null, null, ct);
@@ -187,7 +190,7 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
         if (outcome.Tan is not null) return ("failed", new("tan", FinTsFailure.TanNeeded, null), new("tan_needed", null, null, target.Failures, FinTsFailure.TanNeeded, false, null));
         if (outcome.Failure is null && outcome.Complete) return ("success", null, new("active", now + interval, null, 0, null, true, null));
         var failures = target.Failures + 1;
-        ConnectionUpdate backoff(string? code) => new(failures >= FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, code, false, null);
+        ConnectionUpdate backoff(string? code) => new(failures >= BankRunner.FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, code, false, null);
         if (outcome.Failure is not { } failure) return ("partial", null, backoff(outcome.AccountFailure?.Code));
         return ("failed", failure, failure.NeedsPerson ? new("failing", null, null, failures, failure.Code, false, null) : backoff(failure.Code));
     }
