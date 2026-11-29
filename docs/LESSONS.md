@@ -18,6 +18,10 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **The base was copied from a working tree** (early sync). Unreleased changes of the base came into the app and nobody could say which version ran. The script then took the working tree. *Prevents it:* the base's `sync-base.sh` takes the newest release tag (base 0.4.5); the version in `CLAUDE.md` is changed with every sync; `check-app.sh` shows drift.
 - **Workarounds outlived the part that replaced them** (the bar of Buchungen, the drop field and the steps of Import). A part missing in the base was built in the app and, once the base had it, the app's copy stayed and won in the cascade. *Prevents it:* a stopgap is marked with a comment naming the base; after every sync look for the stopgaps and replace them (CODE-07); the stopgaps of 0.4.8 were replaced with 0.4.12.
 
+## Tests
+
+- **A test passed on the builder's machine and failed in CI** (2026-11-30). A test counted the import runs of two file names that another test of the same class also uploads; it only passed when it ran first, and CI ran the class in another order. *Prevents it:* a test that counts rows uses names of its own; the tests run in CI on every push (`test.yml`), so an order that hides a fault shows within minutes.
+
 ## Review
 
 - **Own review finds what the builder cannot see** (phases A and B). Both independent reviews found real faults (bounded answers, read keys, the step-up for the bank key, the provider's address). *Prevents it:* an independent review at the end of every phase, its findings in a table in STATE.md, fixed before the push.

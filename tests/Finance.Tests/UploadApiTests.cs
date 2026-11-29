@@ -208,12 +208,12 @@ public class UploadApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var anna = app.Anna;
 
         var noFile = await anna.Post("/api/imports", new { });
-        var dtd = await anna.UploadAsync("auszug.xml", Encoding.UTF8.GetBytes("<!DOCTYPE x [<!ENTITY a \"a\">]><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"/>"));
-        var bomb = await anna.UploadAsync("export.xlsx", FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", new byte[8 * 1024 * 1024])));
+        var dtd = await anna.UploadAsync("refused.xml", Encoding.UTF8.GetBytes("<!DOCTYPE x [<!ENTITY a \"a\">]><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"/>"));
+        var bomb = await anna.UploadAsync("refused.xlsx", FinanzguruWorkbook.Zip(("xl/worksheets/sheet1.xml", new byte[8 * 1024 * 1024])));
 
         Assert.Equal((HttpStatusCode.BadRequest, "required"), (noFile.Status, noFile.Body.GetProperty("fields").GetProperty("file").GetString()));
         Assert.Equal((HttpStatusCode.BadRequest, "import.xml_refused"), (dtd.Status, dtd.Body.GetProperty("error").GetString()));
         Assert.Equal((HttpStatusCode.BadRequest, "import.zip_refused"), (bomb.Status, bomb.Body.GetProperty("error").GetString()));
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from import_runs where user_id = $1 and file_name in ('auszug.xml', 'export.xlsx')", None, anna.Id));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from import_runs where user_id = $1 and file_name in ('refused.xml', 'refused.xlsx')", None, anna.Id));
     }
 }
