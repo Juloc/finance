@@ -201,3 +201,122 @@ Einstellungen › Bankverbindungen, `#/settings/banks`, a page with a title and 
 - a check box of its own, **a palette for categories** and **category symbols**: all three come with base 0.4.3 (the base's chief, 2026-11-28; the palette is shown to the owner first). The list of symbols Finanzen asked for: cart, fork, coffee, flame, drop, wifi, car, fuel, plug, parking, bus, plane, bag, shirt, pill, heart, paw, child, school, ticket, bank, receipt, gift, piggy, coins, debt, briefcase, arrows, refund, tag; for accounts wallet, card, safe, chart, house-loan. Until then the drafts draw stand-ins.
 
 **Still to discuss:** the Import page in detail.
+
+## Milestones 3 and 4: the pages, drafted without the owner (2026-11-30)
+
+**Status: designed by the builder under the owner's mandate of 2026-11-30** (BUILD-PLAN: pages are no longer held back; they keep to this file, the base's parts and the decided look). The owner has not seen them. Every choice is in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) under "decided without the owner, to look at", so he can turn it when he looks ("Seiten anschauen"). The data and rules behind them are ARCHITECTURE 13 and 14.
+
+What holds for all of them (the decided look, above): white cards on the soft layered shadow, black and white, colour only for incoming money and for categories, a **round mark in front of every row**, no title where the page speaks for itself, the actions of a page in the floating bar at the bottom (on a phone above the menu), the bar of search and filters on top of every long list (`toolbar()`), soft tiles inside a card, 44 px targets, phone first. A page that is one thing (one collection, one contract) keeps its name with the back arrow. The base's parts are used as they are: `table()` with its tree of groups, `foldCard()`, `chips()`, `tabs()`, `capsule()`, `avatar()`, `meter()`, `spark()`, `numberStrip()`, `toolbar()`, `dayList()`, `selectionBar()`, `flowSteps()`, `fileDrop()`, `openDialog()`, `dropdown()`. Routes are hash routes like the rest (`#/categories`).
+
+### The menu of the whole app (decided 2026-11-30)
+
+The app is growing from two entries to a dozen places; a phone's pill can hold about seven. So:
+
+| Place | Address | Holds | From milestone |
+|---|---|---|---|
+| **Start** | `#/` | the overview: balances, what is due, budgets at a glance | 6 |
+| **Konten** | `#/accounts` | the accounts (today's Konten) | 1 |
+| **Buchungen** | `#/bookings` | the timeline with the future in it | 1, 3, 4 |
+| **Planung** | `#/contracts` | a capsule on top: **Verträge** (`#/contracts`), **Budgets** (`#/budgets`), **Prognose** (`#/forecast`) | 4, 6 |
+| **Vermögen** | `#/wealth` | net worth, assets, depot, loans | 5 |
+| **Analyse** | `#/analysis` | a capsule: **Auswertung**, **Sammlungen** (`#/collections`) | 6 |
+| **Einstellungen** (foot) | `#/settings` | a card "Ordnen": **Kategorien**, **Regeln**, **Händler**; a card "Finanzen": Import aus Datei, Bankverbindungen, Teilen; a card "Allgemein": the base's parts | 1, 3 |
+
+- **Seven places, in the order of how often they are used.** An entry appears when its milestone is built; until then the menu is shorter, and it is never a menu of promises.
+- **Sub-places are a capsule on top of the page, not a menu entry** (the base's `capsule()`): Planung is one place with three pages, so the pill stays short and the three belong together.
+- **Where the sorting pages sit:** Kategorien, Regeln and Händler are *how the data is kept in order*, visited rarely, so they live under Einstellungen › Ordnen, each a page with its name and the back arrow to Einstellungen. They are also reached **from where they are used**: the booking's dialog ("Kategorie", "Empfänger bearbeiten"), the category picker ("Kategorien bearbeiten") and a rule's category. **Sammlungen** are looked at, not just kept: until Analyse exists (milestone 6) they are reached from Einstellungen › Ordnen and from the filter of Buchungen, and then they move into Analyse's capsule; the address `#/collections` does not change.
+- **Not in the menu:** Import (Einstellungen), Bankverbindungen (Einstellungen), the callback page.
+- **Every address is a page of its own** and a detail has an address (`#/collections/<id>`, `#/contracts/<id>`), so back and a shared link work.
+
+### The category picker (a part used in six places)
+
+One picker, opened from the chip of a booking, from "Auswählen › Kategorie", from the filter dialog, from a rule, from a budget's scope and from a contract. Built as one part, `categoryPicker({multiple, withChildren})`:
+- **A sheet from below on a phone, a popover on a wide screen** (the base's dialog rules): a search field first (typing narrows the tree and shows the matches with their parent in grey: "Lebensmittel › Bäckerei"), then **"Zuletzt benutzt"**, the person's six latest categories as chips, then the tree.
+- **The tree:** roots are bold rows with their round mark (the category's symbol on its colour), children indented under them; a root folds. A tap on a row chooses it and closes the sheet. "Keine Kategorie" is the first row of a single choice.
+- **Several (filters, budgets):** each row has a round tick, a root's tick ticks its whole subtree ("mit Unterkategorien" is its default, switchable), and a bar at the bottom says "3 gewählt · Fertig".
+- **"Neue Kategorie …"** is the last row; it opens the category dialog with the typed text as the name and returns the new category as the choice.
+- A category the app guessed is not marked in the picker; the picker is only about choosing.
+- **Wish for the base** (the rule "Komponenten immer in base"): a part that Belege needs too, for its own categories. Until the base has it, Finanzen builds it in `lib.js` with a mark ("Stopgap until base: picker"), and replaces it when the part arrives.
+
+### Kategorien (`#/categories`, Einstellungen › Ordnen)
+
+- **A page with its name and the back arrow**; no sum. A toolbar on top: search, and one chip "Archivierte zeigen".
+- **Every root category is a white card** like a group of Konten: the head holds a chevron, its round mark, the name and, at the right, how many bookings it holds ("128 Buchungen"). Folded at first, remembered per root. Opened, the children are soft tiles inside the card, each with its round mark, name, count and ⋯.
+- **⋯ of a category:** Bearbeiten, Unterkategorie hinzufügen, **Nach oben / Nach unten** (instead of dragging, which is a poor thing on a phone), Zusammenführen …, Archivieren, Löschen (only while nothing uses it; otherwise the entry says why).
+- **The category dialog:** Name, Oberkategorie (the picker), **Farbe** (the base's ten, as round dots) and **Symbol** (the base's list as a grid of round buttons; "kein Symbol" first). A child shows the parent's colour as its default.
+- **Zusammenführen:** a dialog "Alles aus 'Kaffee' nach … verschieben" with the picker, the numbers (Buchungen, Regeln, Budgets) and "Zusammenführen"; then a toast.
+- **Floating bar:** "+ Kategorie".
+- **First visit:** the seed is made as the page opens (ARCHITECTURE 13.2), in the person's language, and nothing says so; an empty tree cannot happen.
+
+### Regeln (`#/rules`, Einstellungen › Ordnen)
+
+- **A page with its name and the back arrow.** A toolbar: search and a chip "Aus", to show disabled rules.
+- **Card "Meine Regeln"**, ordered as they are applied: each row is a soft tile with the round mark of its target (the category, or the "Umbuchung" symbol), **one sentence in words** ("Wenn Empfänger „supermarkt“ enthält und der Betrag ab 5 € ist → Lebensmittel"), at the right a switch and ⋯ (Bearbeiten, Nach oben / Nach unten, Löschen). The live count "passt auf 128 Buchungen" sits under the sentence, filled in as the tile comes into view. A rule that stops further ones shows nothing; one that does not stop says "danach weitere Regeln".
+- **Card "Gelernt"** (folded, with its count): what "Immer so zuordnen" and a confirmed transfer taught: "Supermarkt Nord (Ausgaben) → Lebensmittel", "Konto A, Spar-Dauerauftrag, Ausgaben → Konto Sparen"; each with ⋯ Löschen. Same tiles.
+- **The rule's dialog:** *Gilt für* (a segmented choice: Empfänger · Verwendungszweck · Alles · Händler · IBAN · Kategorie-Code), *Vergleich* (enthält · ist gleich · beginnt mit · endet mit), the text (or a merchant picker, or an IBAN field that shows only its last four characters when read back), *Richtung* (alle · Einnahmen · Ausgaben), *Betrag von – bis*, then **Ziel**: the category picker, or the switch "Ist eine Umbuchung", and "Danach weitere Regeln prüfen". **Under the fields a live preview** ("Passt auf 23 von 1 840 Buchungen" and three examples), debounced as the person types.
+- **Floating bar:** "+ Regel" and **"Erneut anwenden"**. That opens a dialog with the dry run, "412 Buchungen würden eine andere Kategorie bekommen, 63 bleiben, weil du sie selbst gesetzt hast", the first rows as day cards with before and after, and "Übernehmen". The words "von dir gesetzt" are the whole explanation of the gate.
+- **Umbuchungs-Gedächtnis** (the transfer rules) is a third folded card with the same tiles.
+
+### Händler (`#/merchants`, Einstellungen › Ordnen)
+
+- **A page with its name and the back arrow.** A toolbar: search. A floating bar: "+ Händler".
+- **The list:** a white card of soft tiles, each with the **round picture** (the person's own or the fetched logo, else the category's symbol on its colour, else the initial), the name, "3 Schreibweisen · Lebensmittel" and the number of bookings at the right. A tap opens the merchant's dialog.
+- **A card "Häufige Empfänger ohne Händler"** above the list, folded, with its count: a row per counterparty ("SUPERMARKT NORD SAGT DANKE", 42 Buchungen) and a button "Anlegen", which opens the dialog with that text as the first spelling. It is how a new person gets started without a blank page.
+- **The merchant's dialog, as drafted** (it opens from here and from "Empfänger bearbeiten" at the top of a booking's dialog):
+  - the big round mark at the top with **"Bild ändern"**, a menu of: **Foto oder Datei** (on a phone the camera), **Symbol und Farbe** (the colour dots and the symbol grid), **Logo holen**, **Bild entfernen**;
+  - **Name**; **Kategorie** (the picker; "gilt für alle Schreibweisen", and it writes a rule you can see on Regeln);
+  - **Schreibweisen:** every bank text that means this merchant as chips with ✕, and a field "Schreibweise hinzufügen"; under them **"Gehört vielleicht dazu"** with each proposal and the two buttons *Dazunehmen* and *Nein*;
+  - **Zusammenführen mit …** and **Löschen** at the foot (the bookings stay and lose only the merchant; a confirm says so).
+- **"Logo holen":** a small step inside the dialog: a field "Website des Händlers" (placeholder `supermarkt-nord.example`), one line of what happens ("Finanzen ruft einmal bekannte Symbol-Adressen dieser Website ab. Die Website sieht die Adresse deines Servers, sonst nichts."), and the button. It shows a spinner for at most 20 seconds, then the picture appears as the merchant's mark with "Behalten" being the dialog's normal "Speichern"; an error is a sentence at the field ("Auf dieser Website wurde kein passendes Bild gefunden. Du kannst eines hochladen."). If a picture is there already, the line says it will be replaced. No search in an image service (decided).
+
+### Sammlungen (`#/collections`, then `#/collections/<id>`)
+
+- **List:** a toolbar (search; `chips()` Alle · Aktiv · Abgeschlossen · Archiviert). Each collection is a white card tile with its round mark, its name, its dates in words ("12.–20. Juli 2026"), the number of bookings and, at the right, **its sum per currency** (outgoing; the incoming one as a second line when there is one). A line at the foot of the list, in quiet text: "Sammlungen überschneiden sich. Ihre Summen werden nie zusammengezählt." Floating bar: "+ Sammlung".
+- **One collection** (a page with its name and the back arrow): a `numberStrip` (Ausgaben, Einnahmen, Netto, Buchungen) **per currency**, a note when a currency is missing from a sum later ("ohne Buchungen in USD: Kurs fehlt"), then its bookings as the same day cards as Buchungen, with "Aus Sammlung entfernen" in the row's ⋯ and in the selection bar. Floating bar: **"Buchungen hinzufügen"**, which opens a dialog with the toolbar (search, account, category, dates preset to the collection's) and the bookings with round ticks, "12 hinzufügen"; and "Bearbeiten".
+- **The collection's dialog:** Name, Von – bis (optional), Status (Aktiv · Abgeschlossen · Archiviert), Farbe, Symbol, Notiz; Löschen at the foot ("Die Buchungen bleiben").
+- **In Buchungen:** the booking's dialog has "Sammlungen" as chips with ✕ and "+"; "Auswählen" has "Zu Sammlung …" in its bar; the filter has Sammlung.
+
+### Buchungen: what milestone 3 adds to the page
+
+All in the decided look; nothing is moved.
+- **Wide:** the **category chip** in its column (tinted in the category's colour, its symbol and its name), a small tick on it when the person set it; opens the picker. The merchant's picture is the round mark.
+- **Phone:** two lines as before; the category is not a third thing: it is the **mark** when there is no merchant picture (the symbol on the colour), and a chip in the dialog. The marks *Umbuchung*, *Aufgeteilt*, *Erstattung*, *In Sammlung* are the quiet pills of the one look.
+- **The dialog**, from the top: Empfänger bearbeiten · Kategorie (chip, "Immer so zuordnen (23 weitere)") · Sammlungen · Umbuchung (the counterpart as a tile with "Verknüpfen", or the switch) · Erstattung · **Aufteilen**: a list of lines, each with an amount, a category chip and a note, a last row "Rest 12,40 €" that fills as one types, "+ Zeile", and **"Speichern" disabled until the rest is 0,00**.
+- **Auswählen** gains in its bar: Kategorie, Zu Sammlung, Bestätigen (the unconfirmed categories), Ignorieren.
+- **The filter dialog** gains Kategorie (several), Sammlung, Händler, "Kategorie prüfen", "Nur Umbuchungen". A chip says "Kategorie prüfen" when it is on.
+- **A review of transfers:** when candidates exist, a quiet card at the top of the list ("3 mögliche Umbuchungen") opens a dialog with the pairs as two tiles joined by a line, a word for how sure it is (sicher · wahrscheinlich · möglich) and "Verknüpfen" / "Keine Umbuchung". Without candidates there is nothing.
+
+### Planung › Verträge (`#/contracts`)
+
+- **No title** (Planung's capsule is the head). A toolbar: search and `chips()` Aktiv · Beendet · Einnahmen. A floating bar: "+ Vertrag", and "Zusammenführen" in the selection bar.
+- **At the top a `numberStrip`:** "Pro Monat" and "Pro Jahr" **per currency**, the active expense contracts that count as fixed costs (a missing figure says why).
+- **A card "Vorschläge"** (when there are any; folded with its count): a tile per detected contract with the provider's round mark, "Streaming Beispiel · monatlich · 9,99 € · 14 Zahlungen", and **Anlegen** / **Nein**. No percentage: a word, "sicher" (0.85 and above) or "wahrscheinlich".
+- **A card "Preisänderungen"** (when there are any): "Streaming Beispiel: 9,99 € → 11,99 € (+20 %)" with **Übernehmen** / **Ignorieren**.
+- **The list:** a white card of soft tiles. Each: the round mark (the merchant's picture, else the category's symbol, else the initial), the name, a second line "monatlich · nächste Zahlung 3. Dez." and at the right the amount per payment (incoming in the strong green with "+"). **Marks** in the one look: *Kündigung bis 15. Jan.* (from 60 days before), *Zahlung fehlt*, *gekündigt*, *zählt nicht als Fixkosten*. A tap opens the dialog.
+- **The contract's dialog** in three groups: **Allgemein** (Name, Ausgabe/Einnahme, Betrag, Rhythmus "alle [1] [Monate]", "Letzte oder nächste Zahlung am", Konto, Kategorie, "Zählt als Fixkosten"); **Laufzeit und Kündigung** (Mindestlaufzeit bis, Kündigungsfrist "[3] [Monate]", verlängert sich automatisch, Stand: nicht geplant · geplant · gesendet · bestätigt with their dates, Kundennummer, Kontakt, Notiz; the line "Zu kündigen bis 15. Jan. 2027" computed); **Zahlungen** (the linked bookings as a small list with a `spark()` of the amounts, "Zu diesem Vertrag" / "Nicht zu diesem Vertrag" in their ⋯). Beendet/Reaktivieren and Löschen at the foot.
+- **A merge** is a dialog: choose the survivor, see "12 Buchungen ziehen um", "Zusammenführen".
+
+### Planung › Budgets (`#/budgets`)
+
+- **No title.** A toolbar: search; a floating bar "+ Budget".
+- **The list is grouped by period** (Monatlich, Wöchentlich, … as small headings between cards): budgets of different periods are never added up. Within a group of one period and one currency a **total tile** ("Budgetiert 1 200 € · Ausgegeben 842 € · Übrig 358 €") stands at the top of its group; where there is only one budget it is not repeated.
+- **A budget is a white card tile:** the round mark (its category's symbol, or a "budget" symbol for a wide scope), the name, the period in words ("Dezember 2026"), a **`meter()`** of spent against the effective budget (the base's tones: calm below 80 %, warm from 80, strong from 100), and the line "noch 120,00 € · 12 Tage" or "überzogen um 20,00 €". A carry-in is written in the line ("inkl. 25,00 € Übertrag"); other currencies in quiet text ("ohne 3 Buchungen in USD").
+- **A tap opens the budget's dialog** (wide: the base's two-column dialog). Top: the figures and the **last six periods as a `spark()`**, with the bookings of the current period as the same small day list ("Ansehen"). Below, the fields: Name; Betrag + Währung with **"Vorschlag aus meinen Ausgaben"** (it fills the field and says which periods it used); Periode (monatlich · wöchentlich · alle 2 Wochen · vierteljährlich · jährlich · **Gehaltszyklus** (the day of the pay day; prefilled from an income contract if there is one) · eigener Zeitraum); **Gilt für**: one row each for Kategorien (the picker, with Unterkategorien), Konten, Händler, Sammlungen as chips, **"Alles, was ausgegeben wird"** when empty; **Übertrag** (Aus · Nur Guthaben · Guthaben und Überzug) and, when on, **Beginn des Übertrags** (von Anfang an · ab dieser Periode · ab Datum).
+- **Empty:** `emptyState` "Lege ein Budget an, zum Beispiel für Lebensmittel" with the one button.
+
+### Buchungen: what milestone 4 adds to the page
+
+- **The future** is on top and part of the list (decided above), now with its real contents: dashed, quieter cards with the pending bookings, the contracts' expected payments ("Streaming Beispiel", the mark *Vertrag*), the budgets' remainders ("Budget Lebensmittel · noch 120,00 €", the mark *Budget*) and the usual income (the mark *Einkommen*, in the green). A late one says "überfällig".
+- **A day's head** in the future says its balance as "voraussichtlich 2 140,00 €" per account (without an account filter and with several currencies, no balance).
+- **A booking that comes replaces its expected row** and stands in its place; nothing is shown twice. Tapping an expected row opens its contract or budget.
+- **The booking's dialog** gains "Zu Vertrag" (the matching contract, or "Kein Vertrag") and the line "Zählt zu: Lebensmittel, Dezember 2026" for each budget it counts toward.
+- **The filter** gains Vertrag and "Zukunft ausblenden".
+- **The list loads the future in years:** scrolling up beyond the first year asks for the next one, quietly.
+
+### What these pages need from the base (milestones 3 and 4)
+
+For the base's chief chat, by the rule "Komponenten immer in base":
+- **The category picker** (above), for Belege too.
+- **`meter()` tones for near and over** if they are not there already (they are named in the catalogue as `tone`).
+- **A segmented control with six choices on a phone** that wraps to two rows instead of swiping (the rule dialog's "Gilt für").
+- Nothing else: the rest is existing parts.
