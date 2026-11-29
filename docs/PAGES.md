@@ -364,3 +364,91 @@ For the base's chief chat, by the rule "Komponenten immer in base". `chart()` of
 - **`numberBox` with a second line of quiet text** (the words that say a total leaves something out). Until then the line stands under the strip.
 
 Until these exist, **Finanzen draws the history as the stacked area of one series** for the measured part (positive totals only) and says so in the card ("Verlauf, ohne negative Werte"), marked "Stopgap until base: line chart with gaps", and the forecast page is built last in step F2p so that the base's chart can land first. The stopgap never draws a gap as zero: a gap ends the layer.
+
+## Milestones 7, 8, 10 and the tax: the pages, drafted without the owner (2026-11-30)
+
+**Status: designed by the builder under the owner's mandate of 2026-11-30**, like the pages above: they keep to this file, the base's parts and the decided look, the owner has not seen them, and every choice is in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) under "decided without the owner, to look at". The data and rules behind them are ARCHITECTURE 17 (sharing), 18 (export), 19 (the family: capabilities, AI, inbox) and 20 (taxes). What holds for all of them is written at the head of the pages of milestones 3 and 4. **The menu keeps its seven places**: nothing here is a new entry of the pill; Steuern is a third entry of Analyse's capsule, the rest sits in Einstellungen and in dialogs.
+
+### Where each new page sits
+
+| Page | Where | Why there |
+|---|---|---|
+| **Teilen** | an account's **⋯** on Konten ("Teilen …"), and **Einstellungen › Finanzen › Teilen** for the overview | sharing is about one account; the overview is for "who can see what" |
+| **Geteilt mit mir** | a card on **Konten** (and "Einladungen" above it while one is open) | what is shared with me is a thing I own none of; it must not look like my own accounts |
+| **Daten** (Exportieren, Wiederherstellen) | **Einstellungen › Daten** | rare, serious, a settings page |
+| **Apps** (who may ask my data, keys) | **Einstellungen › Apps** | consent is a setting |
+| **KI** | **Einstellungen › KI** | consent and what leaves is a setting |
+| **Mitteilungen** (switches, thresholds) | **Einstellungen › Mitteilungen** | |
+| **The inbox** | a dialog from the card "Mitteilungen" on **Start**; `#/inbox` opens Start with it | notices are events, and the hints card already is the place to look |
+| **The coach** | a panel opened by "Frag die KI" in the floating bar of Start and Auswertung | it is asked about the numbers on the page |
+| **Vorschläge der KI** (categories) | a dialog from Kategorien's bar and from Auswertung's "Ohne Kategorie" | where an uncategorised booking is a problem |
+| **Steuern** | **Analyse › Steuern**, the third entry of the capsule (Auswertung · Sammlungen · Steuern); Einstellungen › Finanzen › Steuern holds the switch | **decided: not an eighth place.** A year's tax sorting is looked at a few times a year; the pill holds seven, and tax is an analysis of the same bookings. Off (the switch), the entry is gone |
+
+### Teilen (a dialog on Konten and a card in Einstellungen)
+
+- **The account's ⋯** gets **"Teilen …"** (only for an account the person owns). It opens one dialog: the account's name with its round mark; **"Geteilt mit"**: a row per person, each with the person's round initial mark, the name, a **`chips()` choice "Nur lesen · Mitbearbeiten"** (what *Mitbearbeiten* allows is one quiet line under the list: "Buchen, aufteilen, Kategorie und Notiz. Nicht: importieren, Bank, löschen, weitergeben"), the state ("eingeladen" in quiet text until accepted) and a **⋯ with "Entfernen"**; at the foot **"Person einladen"**: one `field()` "Anmeldename" and the chips, **Einladen** (asks the second factor first, `confirmIdentity()`). An unknown name is one sentence ("Diese Person kennt Finanzen nicht. Eine Person legt die Verwaltung der Anmeldung an.") and does not say whether the name exists (17.3). When the base has the people picker (ARCHITECTURE 19.10) the field becomes the picker.
+- **Einstellungen › Finanzen › Teilen** is a card with two lists: **"Von mir geteilt"** (account, person, mode, "Entfernen") and **"Mit mir geteilt"** (account, owner, mode, "Verlassen"), and above them the open invitations with **Annehmen** and **Ablehnen**.
+- **Konten:** a card **"Einladungen"** while one is open (a tile with the owner's initial mark, "Alex lädt dich zu Konto Gemeinsam ein (Mitbearbeiten)", Annehmen, Ablehnen), then **"Geteilt mit mir"**: the accounts as the same rows as the person's own, with **the owner's round initial as the mark's corner** and the words "von Alex · Nur lesen" or "von Alex · Mitbearbeiten". **No balance goes into the person's own totals**; the card has its own quiet line "Zählt nicht in deine Zahlen mit".
+- **Buchungen of a shared account** (the account chip is on, as for any account): the same day cards. Its **booking dialog shows only what the guest may do**: category (the *owner's* tree in the picker, no "Immer so zuordnen"), the split editor, the note; **no ⋯ with ignore, transfer, collection, delete**; for "Nur lesen" the dialog has none of the four and says so in one line. A booking the guest made on a manual account (the floating bar's "+ Buchung" is offered there only for a manual shared account in "Mitbearbeiten") is marked "von dir" in quiet text. When a change collides (`booking.changed`), the dialog shows the current row and "Jemand hat das gerade geändert. Neu laden."
+- **Planung › Verträge and › Budgets** get a card **"Geteilt mit mir"** at the foot: a **full** one as the same row as an own one (read-only, no ⋯); a **partial** one as a row with its name and the words "Teilzugriff: Zahlen nur für geteilte Konten" and no figure. A budget or contract the guest may not see is not there at all.
+- **Start, Auswertung, Prognose, Vermögen, Steuern, the export** never show a shared account's rows (17.2); a quiet line under Konten's card says so once.
+- **Empty:** nothing shared: no card (a menu of what exists, never of promises).
+
+### Einstellungen › Daten (export and restore)
+
+- **A card "Exportieren":** one sentence ("Alle deine Daten in einer Datei. Ohne Geheimnisse: Bankverbindungen musst du nach einer Wiederherstellung neu einrichten."), the counts from `GET /export/info` ("12 304 Buchungen · 9 Konten · 42 Regeln …") and the time of the last export, **"Exportieren"** (the second factor first; a spinner of the card while it streams; the browser's save dialog). Under it a **folded list "Was nicht enthalten ist"** (the `notExported` codes in words: Bankverbindungen, Schlüssel, Rohdaten der Bank, IBAN-Kennungen, Mitteilungen, KI-Einstellungen, Freigaben).
+- **A card "Wiederherstellen":** a file field, then **the plan as a `table()`**: a row per kind (Konten, Buchungen, Regeln …) with columns **Neu · Gleich · Anders · Abgelehnt**, the first ten examples of a row in its fold, and the refusals in words ("3 Buchungen: Konto fehlt", "5 Zeilen gehören einer anderen Person"); **"Anders"** says "bleibt, wie es bei dir ist". A line "Regeln mit IBAN (2): bitte IBAN neu eingeben" links to Regeln. **Wiederherstellen** (the page sends the same file again), a result card with the same counts, and "Nochmal prüfen" which shows that a second run is all "Gleich". A file of a newer version says which version it is.
+- **The floating bar** of the page: none. **Empty:** the cards are always there (an export of nothing is a valid file).
+
+### Einstellungen › Apps
+
+- **"Apps, die meine Daten lesen dürfen":** a row per capability the installation has (Belege, Gehalt, JulOS) with the app's round mark, **what it may ask in words** ("Buchungen suchen", "Kontostand und Vermögen", "Fixkosten", "Ausgaben nach Kategorie"), **a switch** (the consent, 19.2), "zuletzt gefragt: vor 5 Minuten", and in the ⋯ "Schlüssel erneuern" and "Zugriff entziehen". A hub key without the person's switch is shown as "Wartet auf dein Ja".
+- **"Schlüssel für eine App erstellen"** (the by-hand way): a dialog with the capability and the app's id, the key **shown once** with a copy button and the line "Er steht nur hier und nirgends sonst".
+- **"Verbundene Apps"** (role `admin` only, until the base has its Connections page): the providers Finanzen asks (Belege, Gehalt), each an address and a key field, "Testen" (shows "erreichbar" or "nicht verfügbar"), "Entfernen".
+
+### Einstellungen › KI (consent)
+
+- **Off by default.** A card per feature (**"Kategorien vorschlagen"**, **"Fragen zu meinem Geld"**) with its switch. Under each a **folded card "Das verlässt Finanzen"** that lists in words what is sent and what is never sent, and **a real example from the person's own data** ("Gesendet würde: ALDI SAGT DANKE · Ausgabe · …" for the categoriser; the figures of this month for the coach), built by the same function that builds the real payload.
+- **The coach's level** as `chips()`: **"Nur Zahlen"** and **"Mit Namen"**, each with its example; changing the level or a new version of what leaves asks again.
+- **Usage** as quiet text ("Heute 4 von 20 Fragen"; the hub's budget in words when it is used up, with its reset time). **"Verlauf: nichts gespeichert."** Turning a feature off deletes its consent and the suggestions. Without the hub's AI the card says "KI ist nicht eingerichtet" and the switches are absent.
+
+### Vorschläge der KI (categories) and the coach
+
+- **The suggestions dialog:** opened by **"Vorschläge holen"** (Kategorien's bar; Auswertung's "Ohne Kategorie" card). While it asks, a spinner in the dialog and no other change. Then a **list grouped by counterparty**: the round mark of the proposed category, the counterparty's name, "→ Lebensmittel", "betrifft 14 Buchungen", and per row **Übernehmen**, **Immer so** and **Nein**; **"Alle sicheren übernehmen"** is *not* offered (a model's answer is never "safe"). A footer line: "Vorschlag der KI. Nichts wird ohne dein Ja geändert."
+- **The coach panel:** on a wide screen a **docked panel on the right** (it narrows the page, does not cover it), on a phone a **full sheet** with the back arrow. **No title.** Soft tiles as the messages (the person's right-aligned, the answer's left), **a field and a send button at the foot**, above the field **three example questions as `chips()`** while it is empty ("Wofür habe ich diesen Monat am meisten ausgegeben?"), the level chip ("Nur Zahlen") at the top, and **under every answer the line "Von der KI aus diesen Zahlen formuliert · Zahlen ansehen"**, which opens a dialog with the exact context that was sent. An answer may end with up to three link chips (Budgets, Verträge, Prognose, Auswertung, Vermögen). Closing the panel ends the conversation ("Der Verlauf wird nicht gespeichert" in the empty state). **Failure states** are in the panel's own words: "KI ist nicht eingerichtet", "Heute ist das Limit erreicht", "Die KI antwortet gerade nicht", and **the rest of the page is unchanged**.
+
+### Mitteilungen and the inbox
+
+- **Start gets a card "Mitteilungen"** above "Hinweise" when there is an unread notice: the count and the three newest as soft tiles (a round mark of the kind, **one sentence made from live data**, "vor 2 Std."), **"Alle ansehen"** opens the inbox dialog: the same tiles, newest first, **unread in bold**, each linking to where it is handled, a ⋯ with "Gelesen", "Alle gelesen" at the foot, and **"Erledigt"** folded below (resolved ones, greyed, never alarming). A notice whose row is gone says "nicht mehr vorhanden". Without any, **no card**.
+- **`#/inbox`** (a push's address) opens Start with the dialog on top.
+- **Einstellungen › Mitteilungen:** a row per kind (Großer Abgang, Budget fast aufgebraucht, Budget überzogen, Vertrag wird fällig, Zahlung fehlt, Kündigungsfrist, Bankzustimmung läuft ab, Bank braucht dich, Synchronisierung schlägt fehl, Einladung) with a switch and, where there is a number, **a field with its unit** ("ab 500 €", "3 Tage vorher"); a **"Push"** switch (present only when the base can send, ARCHITECTURE 19.5) and the line "Eine Mitteilung nennt keine Beträge und keine Namen." Large debit is **off** with its field empty.
+- **A badge on the menu's Start entry** needs the base (ARCHITECTURE 19.10); until then the card is the only mark.
+
+### Beleg in the booking and in the list (when Belege is bound)
+
+- **The booking dialog** gets a **"Beleg"** card when Belege has one: the shop, the total, the lines as a quiet `table()` (name, quantity, price) **read-only**, and **"In Belege öffnen"**; for a booking without one, nothing. **The list** shows a small round **"Beleg"** mark in a row that has one (one batch call per page); no mark and no error when Belege is silent. Nothing is filtered by it (ARCHITECTURE 19.3).
+
+### Analyse › Steuern (`#/tax`, `#/tax/<year>`)
+
+- **Placement decided above: the third entry of Analyse's capsule**, visible only while Einstellungen › Finanzen › Steuern is on. **No title.** The year as the **period stepper** (the base's stopgap, 16): "‹ 2026 ›", and the person's years with candidates are the only ones offered.
+- **Under the stepper a quiet, permanent line:** "Möglicherweise steuerlich relevant. Keine Steuerberatung." (also at the foot of the print view and in every export).
+- **A `numberStrip`:** **Bestätigt** (the eligible amount of confirmed candidates in €, with the count), **Vorgeschlagen** (apart, never added to Bestätigt) and **Zu prüfen** (the count; "davon 4 mit starkem Hinweis"). A figure that leaves out a missing rate says so in words ("ohne 2 Beträge in USD") and shows no whole-looking number.
+- **"Nach Kategorie":** a `table()` as the catalogue's tree (Werbungskosten › Arbeitsmittel …), each row with its round mark, the name, the confirmed amount and a `meter()` of the confirmed share of what was suggested + confirmed; **a tap opens the list below with that code**, and the list's sum equals the row (ARCHITECTURE 20.5).
+- **"Zu prüfen" and "Bestätigt":** the same day cards as Buchungen, each a candidate: the round mark of the booking's merchant or a symbol, the counterparty, the amount, **the suggested code as a chip ("Spenden")**, **the score as a word** ("starker Hinweis", "prüfen") and **the reason as a sentence** ("Der Text nennt ein Hilfswerk."), the percentage where it matters ("beruflich 50 %", a tap sets it with a small stepper), and **"Beleg vorhanden" / "Beleg fehlt"** when Belege is bound. **Per row: "Bestätigen" and "Nicht relevant"**, a ⋯ with "Kategorie ändern", "Anteil ändern", "Notiz" and "Buchung öffnen". Confirming and rejecting offer **"Immer so zuordnen"** and **"Nicht mehr vorschlagen"** as a checkbox with how many other bookings it touches. **Several can be selected** (the base's selection) for "Bestätigen" and "Nicht relevant" in the floating bar.
+- **"Steuerjahr prüfen"** (the checklist, a folded card at the top): the open suggestions, confirmed ones whose share the person never looked at, missing receipts, possible doubles, a payment that changed its price, a year that is not over, each with a link.
+- **Floating bar:** **"Jahr prüfen"** (runs the rules, ARCHITECTURE 20.3) and in its ⋯ **"Exportieren"** (the second factor; CSV, JSON, "Auch Vorschläge"), **"Druckansicht"** (`#/tax/<year>/print`), **"Gelernte Zuordnungen"** (a dialog listing the mappings, each deletable) and **"Manuell hinzufügen"** (a booking picker, a code, a share).
+- **Empty:** `emptyState` "Noch nichts, was steuerlich relevant sein könnte. Prüfe das Jahr." with the button.
+- **Einstellungen › Finanzen › Steuern:** a switch "Steuerassistent" (off: no entry, no job) with one line of what it does and does not do, a switch "Vorschläge automatisch erstellen", and "Steuerdaten löschen" (the second factor, then a confirmation that names what goes).
+- **Start's hints** get **"Steuerjahr prüfen"** in December and January when suggestions are open (ARCHITECTURE 20.6).
+- **The print view:** a plain page of the overview and the confirmed list, black on white, the disclaimer at the foot, a print stylesheet; the browser makes the PDF.
+
+### What these pages need from the base (milestones 7, 8, 10 and the tax)
+
+For the base's chief chat, by the rule "Komponenten immer in base". Each has a stopgap marked as such in the code until it arrives:
+- **A docked side panel** (openable, on the right on a wide screen, a full sheet on a phone) for the coach. *Until then:* a dialog.
+- **A badge on a menu entry** (the inbox's unread count on Start). *Until then:* the card only.
+- **A people picker** (id and name of the persons with a role in the app) for sharing; ARCHITECTURE 19.10, 5.
+- **A fresh-use `confirmIdentity()`** for the export, the tax export and a new share; ARCHITECTURE 19.10, 6.
+- **`capsule()` with a conditional entry** (Steuern appears only while it is on). *Until then:* the page builds Analyse's capsule with or without the entry.
+- **The period stepper** (as in the forecast and Auswertung, above) for the tax year.
+- **A save-file helper** that streams a POST's answer to a download without holding it in memory (the export). *Until then:* a `Blob` of the answer, which is fine for the sizes of a person's data and is measured by `dev/measure.sh`.
