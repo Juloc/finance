@@ -145,7 +145,7 @@ Slice 1c added `006_import_balances.sql`: a balance that an import anchored name
 
 Slice 1d added `007_import_files.sql`: `import_runs.upload_id` (the runs of one file, one per account it names, section 5), `import_runs.made_account` (the apply made the account, so the rollback deletes it again when nothing is left on it) and `import_sources.layout` (the column roles of a CSV layout, remembered with its account).
 
-Milestone 1 has **no exchange rates**. Totals across currencies come with wealth (milestone 5), and the rate fetch is an outbound call, which belongs with the background runner (section 6.3). Categories, rules, merchants and collections (milestone 3), contracts and budgets (4), assets, depot, loans and rates (5), notices (7) and shares (8) each get their scripts in their milestone, designed in this file before they are built. Their shapes follow the inventory (inv. data 1.4–1.6). One thing is fixed already: **a depot position is derived from a ledger of trades and never stored**. A FinTS depot report becomes a *position snapshot* of its own, in a table of its own, instead of FullWorth's `fints_snapshot` trades with a rest rule (inv. data, open question 3).
+Milestone 1 has **no exchange rates**. Totals across currencies come with wealth (milestone 5), and the rate fetch is an outbound call, which belongs with the background runner (section 6.3). Categories, rules, merchants and collections (milestone 3, section 13), contracts and budgets (4, section 14), assets, depot, loans and rates (5), notices (7) and shares (8) each get their scripts in their milestone, designed in this file before they are built. Their shapes follow the inventory (inv. data 1.4–1.6). One thing is fixed already: **a depot position is derived from a ledger of trades and never stored**. A FinTS depot report becomes a *position snapshot* of its own, in a table of its own, instead of FullWorth's `fints_snapshot` trades with a rest rule (inv. data, open question 3).
 
 ### 1.2 Bank connections (milestone 2)
 
@@ -873,8 +873,8 @@ After the switch it is the only way out, so it is designed now:
 |---|---|
 | 1 | `ImportNumber`, `ImportDate`, the MT940, CAMT and Finanzguru readers |
 | 2 | `PendingSupersession`, FinTS, the Enable Banking client's behaviour |
-| 3 | `TransferDetection` and `TransferRules` |
-| 4 | `ContractCycle` and the contract detection, `BudgetCarryOverCalculator` |
+| 3 | `TransactionRuleEngine`, the Germany catalogue, `TransferDetection` and `TransferRules`, `RefundCandidateScoring` (section 13.8) |
+| 4 | `ContractCycle` and the contract detection, price changes, `BudgetCycleCalculator`, `BudgetCarryOverCalculator`, `BudgetAmountSuggestion` (section 14.8) |
 | 5 | `AmortizationCalculator`, `InvestmentPerformanceMath` |
 | later | the statement-PDF readers |
 
@@ -890,6 +890,572 @@ After the switch it is the only way out, so it is designed now:
 - the second and third forecast;
 - notifications without an inbox;
 - the one-off MT940 repair at start-up (there is no old data to repair).
+
+## 13. Milestone 3: categories, rules, merchants, collections, transfers, refunds, splits
+
+Designed in C0 (2026-11-30, under the owner's mandate of that day) from FullWorth #197, #196 and #218 (they hold questions and no answers: each is answered here, and the answers that are a matter of taste or money stand in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"), inventory data 1.4, 2.4 and 2.6, pages 2.5 to 2.7, 2.12 and 2.13, and FullWorth's code at 0.90.0. The scripts are `014_categories.sql`, `015_merchants.sql`, `016_assignments.sql`, `017_collections.sql`. Code lives in `src/Finance/Categories/`, `Merchants/`, `Collections/`, `Transfers/` and, for refunds and splits, `Bookings/`. The owner's fields on a booking follow the rule of section 0 and the guard of 6.5.3: a sync or an import never writes them.
+
+### 13.1 The data in plain SQL
+
+Every table follows the ownership pattern of section 1: `user_id` with `on delete cascade`, every reference with the owner as a composite key. Colour and symbol are the base's: ten category colours (`--cat-0` to `--cat-9`, `avatar({cat})`) and the symbols of `icons.js`. The server keeps the list of symbol names in one place and a test compares it with the base's file, so a renamed symbol turns red instead of drawing nothing.
+
+```sql
+-- 014_categories.sql
+create table categories (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  key text not null check (key ~ '^[a-z][a-z0-9]*(\.[a-z0-9]+)*$'),  -- stable dotted key, never changes even when the name does ('housing.rent'); a person's own: 'custom.' + 12 hex digits of the id
+  parent_id uuid,
+  name text not null,                 -- the person's word for it; seeded in their language, editable
+  color smallint check (color between 0 and 9),   -- null: the root's colour
+  icon text,
+  sort int not null default 0,
+  is_default boolean not null,        -- came from the seed
+  archived_at timestamptz,            -- hidden from the pickers, still on the bookings that have it
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (user_id, key), unique (id, user_id),
+  foreign key (parent_id, user_id) references categories (id, user_id) on delete restrict
+);
+create index categories_parent_idx on categories (user_id, parent_id);
+create table category_seeds (         -- the default set is made once per person; a deleted default never comes back (inv. data 3.3)
+  user_id uuid primary key references users (id) on delete cascade,
+  seeded_at timestamptz not null, language text not null check (language in ('de','en'))
+);
+
+-- 015_merchants.sql
+create table merchants (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  name text not null, name_norm text not null,         -- name_norm: Counterparty.Normalise(name)
+  color smallint check (color between 0 and 9), icon text,
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (user_id, name_norm), unique (id, user_id)
+);
+create table merchant_spellings (     -- every bank text that means this merchant; its own name is one of them
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  merchant_id uuid not null, spelling_norm text not null check (spelling_norm <> ''), created_at timestamptz not null,
+  unique (user_id, spelling_norm),
+  foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade
+);
+create table merchant_pictures (      -- the person's picture or the fetched logo: one slot, one row; apart from `merchants` so a list never reads the bytes
+  merchant_id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  content_type text not null check (content_type in ('image/png','image/jpeg','image/webp')),
+  bytes bytea not null check (octet_length(bytes) <= 262144),
+  sha256 bytea not null,              -- the ETag and the version in the picture's address
+  width int not null check (width between 1 and 1024), height int not null check (height between 1 and 1024),
+  source text not null check (source in ('upload','fetched')), source_host text,   -- the host a logo came from: a public fact, kept to say where it came from
+  created_at timestamptz not null,
+  foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade
+);
+create table merchant_dismissals (    -- "gehört vielleicht dazu: Nein"
+  user_id uuid not null references users (id) on delete cascade,
+  merchant_id uuid not null, spelling_norm text not null, primary key (merchant_id, spelling_norm),
+  foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade
+);
+
+-- 016_assignments.sql
+create table category_rules (         -- the person's rules and what the app learned from a correction: one table, one engine
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  origin text not null check (origin in ('own','learned')),
+  priority int not null default 100 check (priority between 0 and 10000),   -- lower first; learned rules have none that matters
+  is_enabled boolean not null default true,
+  match_field text not null check (match_field in ('any','counterparty','counterparty_norm','purpose','merchant','mcc','iban')),
+  match_mode text not null default 'contains' check (match_mode in ('contains','equals','starts_with','ends_with')),
+  pattern text not null default '' check (length(pattern) <= 200),          -- empty matches every booking (only the conditions below narrow it)
+  merchant_id uuid,                   -- match_field 'merchant'
+  iban_token bytea, iban_last4 text,  -- match_field 'iban': the typed IBAN becomes a token at once and is never stored (1.3)
+  direction text not null default 'any' check (direction in ('any','in','out')),
+  min_amount numeric check (min_amount >= 0), max_amount numeric check (max_amount >= 0),   -- on the absolute amount
+  mcc text,                           -- an extra exact condition
+  category_id uuid, mark_transfer boolean not null default false,
+  stop boolean not null default true,
+  created_at timestamptz not null, updated_at timestamptz not null,
+  check (category_id is not null or mark_transfer),
+  check ((match_field = 'merchant') = (merchant_id is not null)),
+  check ((match_field = 'iban') = (iban_token is not null)),
+  check (origin = 'own' or (direction <> 'any' and match_field in ('merchant','counterparty_norm') and category_id is not null)),
+  unique (id, user_id),
+  foreign key (category_id, user_id) references categories (id, user_id) on delete restrict,
+  foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade
+);
+create unique index category_rules_learned_merchant on category_rules (user_id, merchant_id, direction) where origin = 'learned' and match_field = 'merchant';
+create unique index category_rules_learned_text on category_rules (user_id, pattern, direction) where origin = 'learned' and match_field = 'counterparty_norm';
+
+create table transfer_rules (         -- what a confirmed transfer taught (FullWorth #146): this counterparty on this account, in this direction, goes to that account, or to none of mine
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null, counterparty_norm text not null check (counterparty_norm <> ''), direction text not null check (direction in ('in','out')),
+  target_account_id uuid,             -- null: an account that is not kept here (cash, a savings account elsewhere): still a transfer, never spending
+  updated_at timestamptz not null,
+  unique (user_id, account_id, counterparty_norm, direction),
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade,
+  foreign key (target_account_id, user_id) references accounts (id, user_id) on delete cascade
+);
+create table refund_dismissals (      -- "nicht diese Ausgabe"
+  user_id uuid not null references users (id) on delete cascade,
+  refund_id uuid not null, original_id uuid not null, primary key (refund_id, original_id),
+  foreign key (refund_id, user_id) references bookings (id, user_id) on delete cascade,
+  foreign key (original_id, user_id) references bookings (id, user_id) on delete cascade
+);
+
+alter table bookings
+  add column category_id uuid,
+  add column category_source text check (category_source in ('manual','import','rule','learned','catalog')),   -- manual and import are the person's (protected); the rest the app may compute again
+  add column merchant_id uuid,                              -- derived from the counterparty's spelling; never typed
+  add column is_transfer boolean not null default false,
+  add column transfer_source text check (transfer_source in ('auto','rule','manual','import')),
+  add column counter_iban_last4 text;                       -- the bank's or the file's: only for the "medium" evidence of 13.2, never the IBAN
+update bookings set is_transfer = true, transfer_source = 'manual' where transfer_id is not null;   -- milestone 1's only way to a transfer was by hand
+alter table bookings
+  add constraint bookings_category_pair check ((category_id is null) = (category_source is null)),
+  add constraint bookings_transfer_flag check ((transfer_id is null or is_transfer) and (is_transfer = (transfer_source is not null))),
+  add foreign key (category_id, user_id) references categories (id, user_id) on delete restrict,
+  add foreign key (merchant_id, user_id) references merchants (id, user_id) on delete set null (merchant_id);
+create index bookings_category_idx on bookings (user_id, category_id) where category_id is not null;
+create index bookings_merchant_idx on bookings (user_id, merchant_id) where merchant_id is not null;
+create index bookings_unpaired_idx on bookings (user_id, day) where transfer_id is null and status = 'booked' and not is_ignored;
+alter table booking_lines add column category_id uuid, add foreign key (category_id, user_id) references categories (id, user_id) on delete restrict;
+
+-- 017_collections.sql
+create table collections (            -- "Sammlung": a trip, a project; a second assignment beside the category (#218)
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  name text not null, name_norm text not null, note text not null default '',
+  color smallint check (color between 0 and 9), icon text,
+  starts_on date, ends_on date check (ends_on is null or starts_on is null or ends_on >= starts_on),   -- a hint for the page, never a rule for what belongs
+  status text not null default 'active' check (status in ('active','completed','archived')),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (user_id, name_norm), unique (id, user_id)
+);
+create table booking_collections (
+  user_id uuid not null references users (id) on delete cascade,
+  collection_id uuid not null, booking_id uuid not null, added_at timestamptz not null,
+  primary key (collection_id, booking_id),
+  foreign key (collection_id, user_id) references collections (id, user_id) on delete cascade,
+  foreign key (booking_id, user_id)    references bookings (id, user_id)    on delete cascade
+);
+create index booking_collections_booking_idx on booking_collections (user_id, booking_id);
+
+create view counted_rows as           -- what every sum reads (13.2 "Counted rows"): budgets, collections, later the analysis
+  select b.user_id, b.id as booking_id, l.id as line_id, b.account_id, b.day, b.status, l.amount, b.currency,
+         l.category_id, b.merchant_id, null::uuid as original_account_id
+  from bookings b join booking_lines l on l.booking_id = b.id and l.user_id = b.user_id
+  where not b.is_ignored and not b.is_transfer
+  union all
+  select b.user_id, b.id, null, b.account_id, b.day, b.status, b.amount, b.currency,
+         case when b.refund_of_id is null then b.category_id else orig.category_id end, b.merchant_id, orig.account_id
+  from bookings b
+  left join lateral (select o.account_id, coalesce((select l.category_id from booking_lines l where l.booking_id = o.id and l.user_id = o.user_id
+                                                    order by abs(l.amount) desc, l.sort, l.id limit 1), o.category_id) as category_id
+                     from bookings o where o.id = b.refund_of_id and o.user_id = b.user_id) orig on b.refund_of_id is not null
+  where not b.is_ignored and not b.is_transfer
+    and not exists (select 1 from booking_lines l where l.booking_id = b.id and l.user_id = b.user_id);
+```
+
+`bookings.category_source` is null exactly when there is no category. `is_transfer` is true exactly when a source says so (`transfer_id` set means it is one). Only the owner columns of the booking change: `BookingStore.OwnerColumns` gets `category_id`, `category_source`, `merchant_id`, `is_transfer`, `transfer_source` (the guard test of 6.5.3 turns red until it does), and `counter_iban_last4` is one of the bank's fields (it is in `UpdateSql`, where the same test classifies it).
+
+**What "untouched" gets** (6.6, the one definition `BookingStore.Untouched`): a person's work on a pending row is now also a category with source `manual` or `import`, a transfer with source `manual` or `import`, and a row in `booking_collections`. A category that the app computed, a merchant and a transfer by `auto` or `rule` are not the person's work: a pending row that only has those is deleted by the sync as before, and the booking that replaces it gets them again by the same rules.
+
+### 13.2 The rules
+
+**Categories.**
+- **The seed.** On the first read or write of a person's categories `CategoryStore.EnsureSeededAsync` inserts the marker in `category_seeds` (`on conflict do nothing`) and, only if the marker was new, the default set in the person's language (the base's language setting, else German), in one transaction. A default the person deletes never comes back; a key added to the set in a later version is not added to anyone's tree (FullWorth's rule, inv. data 3.3).
+- **The set** is FullWorth's `DefaultCategoryNames` without its grocery sub-tree: 22 roots (`income housing food transport vehicle shopping health insurance subscriptions leisure travel education family pets cash fees taxes donations savings debt transfers other`) and their second level, about 70 keys, names in German and English. The 18 keys under `food.groceries.*` are for receipt items and belong to Belege (each app has its own categories, SCOPE).
+- **Identity is the key, never the name.** Rules and the catalogue name a category by key or id; the person renames and moves freely. The tree is at most four levels deep, and a move that would make a category its own ancestor is refused (`category.cycle`); the composite key alone cannot see that, so the store walks the parent chain.
+- **Archive, merge, delete.**
+  - A category is archived (hidden from pickers) or merged into another one: `CategoryStore.MergeAsync(source, target)` moves, in one transaction, its bookings, split lines, rules and budget scopes (the wider `include_children` wins), its children, then archives or deletes the source. FullWorth's merge touched eight tables and had a guard against the live schema (`CategoryMergeStore`); here a test asks the database which columns reference `categories` and fails for one the merge does not move.
+  - Delete is allowed only while nothing references the category (`on delete restrict` says so; the answer is `category.in_use` with the counts).
+  - Neither changes a booking's `category_source`.
+- A parent's colour and symbol are the default of its children.
+
+**The catalogue** is FullWorth's `GermanyCategorizationCatalog`, ported as it is (238 lines, 53 entries: brand phrases matched as token phrases against the normalised counterparty, the most specific first, intermediaries such as PayPal and Klarna never treated as merchants; text patterns for the description; a direction per entry) with its 11 tests. It yields a **key**, and the key is resolved to the person's active category by falling up the dotted path (`a.b.c`, `a.b`, `a`) until one exists (inv. data 2.6). If none exists the catalogue says nothing. The merchants and keywords are public facts about companies (SEC-06 is not touched); the list is code, so it is the same for every installation and a change is a release, not a setting.
+
+**A rule matches** (`CategoryRule.Matches`, pure, ported from `TransactionRuleEngine.MatchesRule` with its 9 tests):
+- direction `in` needs `amount > 0`, `out` needs `amount < 0`; `min_amount` and `max_amount` compare the absolute amount; `mcc` is an exact, case-insensitive condition;
+- the text is the field the rule names: `counterparty` (the raw text), `counterparty_norm`, `purpose`, `mcc`, or `any` (counterparty, its normal form, purpose and MCC joined by a space, the empty ones left out); `merchant` compares the booking's `merchant_id`; `iban` compares `counter_iban_token`;
+- a text compares case-insensitively with `contains`, `equals`, `starts_with` or `ends_with` after trimming both sides; **an empty pattern matches every booking** (so a rule can be only "amount from 500 €, outgoing"); a missing text never matches a non-empty pattern;
+- **the typed IBAN of an `iban` rule becomes `IbanToken` and last four characters at once**, and the answer shows only the last four (1.3).
+
+**The order** (`Categorizer.Decide`, pure, one function that the ingest, the recategorising and the preview all call, so the three can never differ, inv. data 3.3):
+
+| Step | What | Source written |
+|---|---|---|
+| 0 | **The gate.** A booking whose `category_source` is `manual` or `import` is never changed by anything automatic. A person's own act (a click, a bulk action) is the only way past it | |
+| 1 | The person's rules (`origin = own`, enabled) in order of `priority`, then `created_at`, then id. A match sets the category and `mark_transfer`; if the rule has `stop` (the default) the evaluation ends, otherwise a later match overrides: FullWorth's semantics, ported with their tests | `rule` |
+| 2 | Learned rules (`origin = learned`): the one on the booking's merchant first, then the one on its normalised counterparty, each for its direction | `learned` |
+| 3 | The built-in catalogue | `catalog` |
+| – | Nothing matched: no category, `category_source` null | |
+
+A rule beats everything automatic, and the gate beats every rule: this is the order BUILD-PLAN named (the person's rule, learned, what the person set stays, built-in), with "stays" as a gate in front instead of a layer, because FullWorth's reapply did exactly that (it skips `manual` and nothing else, `CategoryStore`). **FullWorth's instance-wide merchant mapping** (`InstanceMerchantMapping`, confidence ≥ 0.80, fed by the abolished cloud) **and the legacy `cloud` source are left behind**: Finanzen has no source of cross-installation knowledge, and no installation holds a row with that source. Suggestions from an AI (milestone 7) arrive as proposals; accepting one is the person's act and writes `manual`.
+
+**Learning.** Changing a category by hand offers "Immer so zuordnen" with the number of other bookings it would change. Switched on, it writes a learned rule (on the booking's merchant if it has one, else on its normalised counterparty, for its direction; the younger decision replaces the older) and applies it to the bookings that are not protected. The rules page lists learned rules apart and lets the person delete one.
+
+**Merchants.**
+- **Normalisation** is `Counterparty.Normalise` (upper case, every run of non-alphanumerics one space), the one place (inv. data 2.6).
+- **Recognition.** `MerchantIndex` holds every spelling of a person. A counterparty is cut into tokens and every run of at most 12 consecutive tokens is looked up; **the longest match (by characters) wins, then the older spelling**. FullWorth tested a plain substring of the normalised text, so `ALDI` matched `ALDIANA`; the run of tokens is the rule the catalogue already used, and a test pins `ALDI` against `ALDIANA`. A counterparty with no spelling has no merchant.
+- **Spellings** are unique per person. A merchant's name is its first spelling, and a rename adds the new name as one more. Adding a spelling recomputes the merchant of the bookings that contain its phrase (found by a `like` on the normalised text, decided by the same index); removing one or deleting or merging a merchant recomputes the bookings that had it. Merging moves the spellings, the picture if the target has none, and the rules.
+- **Merchants are made by the person**, from a booking ("Empfänger bearbeiten": the counterparty becomes the first spelling) or on the Händler page. Nothing makes one by itself and no list of brands is fetched. The page offers the counterparties that occur most often without a merchant, so the start is not empty.
+- **Proposals ("gehört vielleicht dazu").** A counterparty without a merchant is proposed for a merchant when `ContractIdentity.Matches` says they are the same provider: equal after folding German umlauts and dropping legal suffixes (`AG GMBH KG OHG SE SA SAS BV NV INC LTD LLC PLC AB`), or one contains the other with spaces removed and both are at least 6 characters (FullWorth's rule for contracts, one function for both: it moves to `Counterparty.ProviderKey` and `Counterparty.SameProvider` with its tests). The person answers Dazunehmen (adds the spelling) or Nein (`merchant_dismissals`, so it is not proposed again).
+- **The merchant's category** is a rule: setting it in the merchant's dialog writes a rule of `origin = own`, `match_field = merchant`, with the category, so the Regeln page shows it and it follows the order above. There is no second place a merchant holds a category.
+
+**Transfers** (inv. data 2.4):
+- **What a transfer is.** A booking with `is_transfer`. It is **never spending and never income**: `counted_rows` leaves it out, and so do budgets, collections and the later analysis, whatever its category. Two legs share a `transfer_id`; a transfer to an account that is not kept here (cash, a savings account elsewhere) has none. It keeps its category if it has one; `savings` and the like are still usable.
+- **Detection** (`TransferDetection`, pure, ported with its 5 tests):
+  - candidates: booked (**never pending**: a pending row may re-key), no `transfer_id`, not ignored, amount not 0, a day;
+  - two candidates are counterparts when their accounts differ, the currency is the same, the amounts are exactly opposite, and the days are **at most 3 apart**;
+  - the evidence is the account reference: the booking's `counter_iban_token` equals the other account's `iban_token` (one point each way). **A pair is linked by itself only when** there is evidence, both sides name each other as their best, and each has exactly one best (mutual and unique);
+  - a pair without evidence that is mutual and unique is only offered for review: `high` (evidence, or a pair the person confirmed before, see below), `medium` (the counterparty's last four characters equal the other account's last four, from `counter_iban_last4` and `accounts.iban_last4`), `suggested` (amount, currency and days only);
+  - **a pair the person confirmed before is linked by itself** when both legs' rules name each other (`transfer_rules` both ways), **and the days may then be up to 7 apart**: the case FullWorth's #146 wrote down and its code never reached (a counterpart four days later). The 7 is new, not ported.
+- **Accounts need a reference to be found.** `accounts.iban_token` and `iban_last4` exist for a bank account. For a file or manual account C3 sets them from the reference a file names (a Finanzguru `Referenzkonto`, a statement's `:25:`, a CAMT `Acct`) when the person maps the file to that account, and from an optional field "IBAN" in the account's dialog, which is turned into a token and last four characters at once. Without any, the account is matched only by amount, currency and days, and every pair is a review.
+- **Memory** (`transfer_rules`): linking a pair by hand or confirming a suggestion writes a rule on each leg (this counterparty on this account in this direction goes to that account); marking one booking as a transfer to "a Konto, das ich hier nicht führe" writes a rule with no target. The younger decision replaces the older. A rule with no target **marks later bookings as transfers by itself** (`transfer_source = rule`); FullWorth only suggested them again and again. Rules are listed and deleted on the Regeln page.
+- **Unlinking** removes the `transfer_id` and the transfer mark of both legs; the rules stay until the person deletes them (and a rule with no target would mark a leg again, which is why the Regeln page lists them).
+- **Finanzguru**: a row with `Analyse-Umbuchung` is `is_transfer` with source `import` and no partner; it is paired by the rules above if its other leg is read later.
+
+**Refunds** (inv. data 2.4):
+- **Reverse mode only.** A refund is a booking with `amount > 0` and `refund_of_id` on an outgoing booking of the same currency (never itself, never another refund). It **reduces the spending of the category of the original** (`counted_rows` gives it the original's category, with the largest line's category when the original is split). The other two modes of FullWorth (`exclude`, count as income) are left behind: nobody set them.
+- **A refund never widens a report**: `original_account_id` is in the view, and a report filtered to accounts counts a refund only if the original's account is among them.
+- **Spending of a figure is `max(0, −Σ signed amounts)`** of its outgoing and refund rows: refunds are positive and reduce it, and a figure with more refunds than spending is 0, never negative (FullWorth's `Spend = max(0, expense − refund)`, inv. data 2.4).
+- **Suggestions** (`RefundCandidateScoring`, pure, ported with its 6 tests): for a positive booking, outgoing bookings of the same currency in the 180 days before it, minus the dismissed ones, scored: exact amount (to 0.01) **45**, else a refund not larger than the original **15** (possible partial refund); same merchant **30** (merchant, else the same normalised counterparty); days apart ≤ 7 **15**, ≤ 30 **10**, ≤ 90 **5**; the refund's text holds `REFUND`, `ERSTATT`, `RÜCKERSTATT`, `RUECKERSTATT`, `RETOURE` or `RETURN` **5**; under **20** it is not offered; shown as `strong` from 75, `good` from 45, else `possible`, best first. The 50 points for the same purchase need Belege and wait for its capability. It is only a suggestion; the person links.
+- **Linking** sets `refund_of_id` (the column of milestone 1), copies the original's collections to the refund, and is one transaction under both accounts' locks (taken in the order of their ids). A pending row that is linked is touched (6.6).
+
+**Splits** (`booking_lines`, inv. data 2.4):
+- **When a booking has lines, every sum reads the lines and never the booking** (`counted_rows`). A line has an amount, a category and a note.
+- **The lines add up to the booking's amount to the cent**, in its currency (`split.sum_mismatch` otherwise; the editor shows the rest and fills the last line). At most 50 lines, none of amount 0, at least two (one line is a category, so it is refused), none on a refund or on a booking that has a refund pointing at it from a line of its own (`split.refund`). A line of the opposite sign is allowed (a deposit inside a purchase).
+- `PUT /api/bookings/{id}/lines` replaces all lines at once under the account's lock. Removing them gives the booking's own category back. A line is always the person's: no automatic step writes a line's category, and a sync that reports another amount for a split booking keeps it and counts `held_back` (6.5.3).
+
+**Collections** (#218):
+- **A second assignment beside the category.** It is a list of bookings, **not** a place money is counted: a booking may be in several collections, so **sums are never added across collections** and the page says so in words.
+- **Membership is the booking's, not a line's** (the answer to #218 question 3). A split booking counts with its whole amount in each collection it is in.
+- **The sum of one collection**, per currency: Σ amounts of its booked, not ignored, not transferred bookings, the outgoing and the incoming apart, each booking once; pending rows are listed, marked and not summed. **No sum across currencies before the rates of milestone 5**; then `Sum` makes it `Complete` or `Incomplete(currencies)` and the page names them (money rules, section 2).
+- **Dates and status** are hints: `starts_on`/`ends_on` open the "add bookings" list on the right days, `status` only sorts (active, completed, archived). Deleting a collection removes the memberships and nothing else (a confirm says so).
+- **No receipts here.** Belege has tags of its own (SCOPE); a link between the two is a later capability.
+
+**Counted rows.** `counted_rows` (13.1) is the one definition of "what a sum counts": a booking or its lines, never an ignored one, never a transfer, with a refund under its original's category. It carries `status`: **budgets and collections count booked rows only; a forecast counts pending ones as already spent** (14.4). Everything that sums (milestone 4's budgets, milestone 6's analysis) selects from it, and a test fails for a store that sums `bookings.amount` for a report (a source scan of `sum(` outside `counted_rows` and the balance code).
+
+### 13.3 How a booking gets its assignments
+
+**One writer.** Three places insert a booking today (`ImportStore`, `BankSyncStore`, `BookingStore.AddManualAsync`). Step C1 makes them one `BookingWriter.InsertAsync`, and a source test fails for any other `insert into bookings`. Everything below happens inside it, so **a booking has its category, its merchant and its transfer mark the moment it exists**, whichever way it came.
+
+1. The writer loads the **assignment context** of the person once per apply or per sync page (`AssignmentContext.LoadAsync`): the categories (id by key), the enabled rules ordered, the merchant index, the transfer rules and the account tokens. A page of 2 000 rows costs six small queries, not 2 000.
+2. For each new row: **merchant** (`MerchantIndex`) → **transfer rule with no target** (account, normalised counterparty, direction) → **`Categorizer.Decide`** → in milestone 4 the **contract** (14.3) → `insert`. A rule with `mark_transfer` sets the transfer by `rule`.
+3. A row that **enriches** an existing booking (3.2: the one-to-one match of a Finanzguru file) gets the file's category and transfer mark with source `import`, unless the existing booking is protected; its own lines are added if it has none.
+   - **The file's category text** (Finanzguru's `Analyse-Hauptkategorie` and `Analyse-Unterkategorie`, the only reader that has one) is matched to the person's categories by name, case-insensitively, the subcategory first and then the main category, **after** the seed. A text that matches none makes **one category of the person's own** (`custom.…`, named as in the file, no parent, once per text), so a first import also fills the tree the person will work with; FullWorth did the same (inv. pages 9.3). A row's category then has source `import`; the lines of a split get theirs the same way (until now the text was the line's note).
+   - `Analyse-Umbuchung` marks the booking `is_transfer` with source `import` and no partner.
+4. A row that a sync **updates** (6.5.3) is judged again only when its counterparty, purpose, amount or MCC changed: the merchant is derived afresh, and the category only if its source is not protected. The update statement still names no owner column; the assignment is its own statement afterwards, in the same transaction.
+5. **After the commit**, `TransferService.DetectAfterAsync(userId, accountIds)` looks for pairs between the new rows and the unlinked rows of other accounts (13.2) and links them in a transaction of their own, taking the two accounts' advisory locks **in the order of their ids** (the apply holds only its own account's lock, so a second lock inside it could deadlock with another apply) and checking again inside that both are still unpaired.
+6. **Supersession keeps the person's work** (6.6 step 3): when a booking replaces a pending row that was touched, a category with source `manual` and the collections of the pending row move to the booking if it has none of its own, in the same transaction.
+7. **Pending rows are assigned too**, so the row looks right while it waits.
+
+**What recategorising does** (`POST /api/rules/reapply`): every booking that is not protected is decided again by `Categorizer.Decide` after a **dry run** (`{changes: n, protected: m, examples: [...]}`, the first 20 changes), and the apply is one batch per account under that account's lock, 2 000 rows to the statement. It is in the request, not in the runner; `dev/measure.sh` gets the target **100 000 bookings under 20 s**, and a miss moves it to the runner instead of changing the rule. Audited with the counts (`rules.reapplied`).
+
+### 13.4 The background runner
+
+**Milestone 3 adds no job on a timer, and says why:** every assignment happens in the writer, so the runner's `bank_sync` job (6.3) already assigns what it reads, and a person's action (a rule, a merchant, a transfer) changes what it changes in its own request. A timer would only make the page lag behind the person's last click. Two things are deliberately **not** done by the runner: catalogue updates (the list is code) and fetching logos (only on a person's action, DECISIONS.md).
+
+### 13.5 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`. Lists come in pages (LIST-01); a small list that is always read whole (categories, merchants without pictures) is not paged and says so.
+
+| Route | What |
+|---|---|
+| `GET/POST /categories`, `PUT/DELETE /categories/{id}`, `POST /categories/{id}/merge`, `POST /categories/{id}/move` (up, down, parent) | the tree, with the number of bookings per category; seeding on first read |
+| `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/preview`, `POST /rules/reapply {dryRun}` | own and learned rules; the preview answers "passt auf n von m" with three examples |
+| `GET/POST /merchants`, `GET/PUT/DELETE /merchants/{id}`, `POST /merchants/{id}/merge`, `POST/DELETE /merchants/{id}/spellings`, `GET /merchants/proposals`, `POST /merchants/{id}/proposals {spelling, accept}` | merchants with their spellings and counts; `GET /merchants?lite=1` is what the list page keeps in memory (id, name, colour, symbol, picture version) |
+| `GET/PUT/DELETE /merchants/{id}/picture`, `POST /merchants/{id}/picture/fetch {domain}` | 13.7 |
+| `GET/POST /collections`, `GET/PUT/DELETE /collections/{id}`, `GET /collections/{id}/bookings`, `POST/DELETE /collections/{id}/bookings {ids}` | the sums per currency come with the collection |
+| `PUT /bookings/{id}/category {categoryId, learn}`, `GET /bookings/{id}/learn-preview`, `PUT /bookings/{id}/lines`, `PUT /bookings/{id}/collections {ids}`, `PUT /bookings/{id}/transfer {mark, targetAccountId?}`, `PUT /bookings/{id}/refund-of {id}` | one route per owner field; the booking's `PUT` keeps note and ignore |
+| `GET /bookings/{id}/refund-candidates`, `POST /bookings/{id}/refund-candidates/dismiss` | the scoring of 13.2 |
+| `POST /bookings/bulk {ids (at most 500), action, …}` | `category`, `confirm_category`, `collection_add`, `collection_remove`, `ignore`; the answer counts what changed and what stayed (protected, not found) |
+| `GET /transfers/candidates`, `POST /transfers/link {firstId, secondId}`, `POST /transfers/unlink {id}`, `POST /transfers/detect {apply}`, `GET/DELETE /transfers/rules` | review, link, detect again (after an account got its IBAN) |
+| `GET /bookings` | gains `categoryId`, `categorySource`, `merchantId`, `collectionIds`, `isTransfer`, and the filters `categoryIds` (with children), `collectionId`, `merchantId`, `unconfirmed`, `transfers` |
+
+Ids in a bulk request that are not the person's are counted as "not found", never as an error that names them. `X-Base: 1` and `Origin` as everywhere.
+
+**Also in this milestone.** *Audit* (section 8; the detail names the subject and counts, never an amount or a text): `category.merged`, `category.deleted`, `rules.reapplied`, `merchant.merged`, `merchant.picture_*`, `collection.deleted`, `transfer.linked` and `transfer.unlinked` when a person did it. *Erasure*: all of it hangs on `users` (AUTH-12); pictures go with their merchants. *Export* (11) gets the categories with their keys, the rules (an IBAN rule keeps its token and last four characters, which a re-import cannot use: it is named in the file's notes), the merchants with their pictures, the collections and their members. *Sharing* (7): categories, rules, merchants and collections belong to the person, not to the account; a person who sees a shared account gets each booking with its category's name, colour and symbol resolved by the owner's tree, and no rule, merchant or collection of the owner.
+
+### 13.6 What Buchungen shows
+
+- **Every row:** the round mark in the order of PAGES (the merchant's picture, else the category's symbol on its colour, else the initial) and, on a wide screen, **the category as a chip** tinted in its colour that opens the picker. Marks of one look: *Umbuchung* (with the other account's name when paired), *Aufgeteilt*, *Erstattung*, *In Sammlung* (a count). A category the app guessed (source `rule`, `learned` or `catalog`) is shown plain; one the person set or confirmed has a small tick in the chip. The filter "Kategorie prüfen" lists exactly the unconfirmed ones; "Bestätigen" (one or many) sets `manual` without changing the category.
+- **The booking's dialog** gains, in this order: *Empfänger bearbeiten*; Kategorie (chip, picker, "Immer so zuordnen"); Sammlungen; Umbuchung (the candidate counterpart with Verknüpfen, or "Ist eine Umbuchung" / "Konto nicht hier geführt"); Erstattung (candidates with a word for their strength, or "Erstattung von …"); Aufteilen (the lines editor with the rest shown).
+- **The filter dialog** gains category (several, with children), collection, merchant, "Kategorie prüfen", "nur Umbuchungen".
+- **The data it needs is small:** the list carries ids; the page keeps the categories (one call) and the lite merchants in memory, so a row never costs a join.
+
+### 13.7 The merchant picture and the logo fetch
+
+The rules of [DECISIONS.md](DECISIONS.md) hold as written; this is how they are built (`Merchants/PictureStore`, `PictureFetcher`, `PictureCheck`). The order of the sources in the app is PAGES': the person's own picture or the fetched logo (one slot), the category's symbol, the initial. A **round** mark everywhere; the image is cut to the circle with `object-fit: cover`.
+
+**The picture itself** (upload and fetch share `PictureCheck`, one function):
+- **Checked by its bytes, never by the name or the header:** a PNG (8-byte signature, `IHDR`), a JPEG (`FF D8`, the size from the first frame marker), a WebP (`RIFF`…`WEBP` with `VP8 `, `VP8L` or `VP8X`). The type that is kept is the one the signature says. Anything else, **every SVG**, and every GIF is refused (`picture.type_refused`).
+- **At most 256 KB and at most 1 024 × 1 024**, read from the file's own header; **and at least 64 × 64 and not wider or taller than 1.25 : 1** (new, not in DECISIONS: a 16 px favicon is a blur in a 40 px circle, and a wide wordmark is unreadable there, the lesson of FullWorth Cloud's brand plan). A person's own upload is held to the first limits and to the size only, not to the shape: it is their choice.
+- **Nothing is decoded or re-encoded** (CODE-02): the bytes are stored as they are. The browser decodes them, which is why the limits are on the header and the size.
+- **Per person at most 64 MB of pictures** (`picture.quota`; new: a bound so a loop cannot fill the volume).
+
+**Serving:** `GET /api/merchants/{id}/picture` with the session; `Content-Type` exactly the stored one, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `ETag` = the hash, `Cache-Control: private, max-age=0, must-revalidate`; the address in the page carries `?v=<first 8 hex of the hash>` so it is cached hard and renewed with the picture. `img-src 'self'` is enough; no `data:` or `blob:`.
+
+**The fetch** ("Logo holen", only a person's action, never while a page is shown; the instance setting `merchants.logo_fetch`, `Bool`, default `true`, lets an administrator switch every outbound call of this kind off, OPS-03):
+1. **The domain is typed by the person**, nothing is guessed from the merchant's name and no search runs (PAGES: no image search). It is cut to the host, lower-cased, converted to punycode, and must have at least one dot and valid labels, at most 253 characters, **no port, no user information, no IP literal, no `localhost`**, and not end in `.local`, `.internal`, `.localhost`, `.test`, `.invalid` or `.lan` (`picture.domain_invalid`).
+2. **The address is built by the app:** `https://<host>` plus a fixed list, in this order, stopping at the first that passes: `/apple-touch-icon.png`, `/apple-touch-icon-precomposed.png`, `/android-chrome-512x512.png`, `/android-chrome-192x192.png`, `/favicon-196x196.png`, `/favicon.png`. The page's own HTML is **not** read to find the icon: a `<link>` would let the other site choose the address. (FullWorth's list was six SVG paths; SVG is refused here.) Reading the page for `rel=apple-touch-icon` is a better hit rate bought with a parser and a site-chosen address; it is an idea (IDEAS.md), not part of this build.
+3. **Public addresses only, checked where it counts:** a `SocketsHttpHandler` whose `ConnectCallback` resolves the host itself, **refuses the connection unless every address it got is public**, and connects to the address it checked (so a name that changes between a check and the connect, DNS rebinding, buys nothing). Refused: loopback, `0.0.0.0/8`, private `10/8`, `172.16/12`, `192.168/16`, link-local `169.254/16` (the cloud metadata address), carrier-grade `100.64/10`, benchmark, documentation and multicast ranges, and the IPv6 equivalents (`::1`, `::`, `fc00::/7`, `fe80::/10`, `ff00::/8`, IPv4-mapped and IPv4-compatible forms judged by the IPv4 inside). One function, `PublicAddress.Is(ip)`, with a table test of all of these and of their IPv4-mapped forms.
+4. **https only, port 443 only.** **No automatic redirect.** A redirect (301, 302, 303, 307, 308) is followed by the app by hand **at most 3 times**, and each `Location` is resolved against the current address and put through the rules above again (https, valid host, public address at connect); a redirect to http, to a literal IP, to another port or to a private name ends the attempt (`picture.address_refused`).
+5. **Small and quick:** 8 s per request and 20 s for the whole fetch (`TimeProvider`); `Accept: image/png, image/jpeg, image/webp`; **automatic decompression off** (a compressed body is not a bomb here); no cookies, no credentials, a fixed `User-Agent` of the app's name; the body read through `BoundedBody` up to 256 KB + 1 byte, and a declared `Content-Length` above 256 KB ends the attempt at once; the answer must be `200` with an image type in its header (a hint only; the bytes decide in step 6).
+6. **Checked before it is kept** by `PictureCheck` as above, then stored and the old picture replaced (the dialog says first that it will replace one). **Nothing of the person leaves:** only the host is asked; the other site sees the server's address and the fixed `User-Agent`, and the dialog says so.
+7. **Limits and answers:** at most 10 fetches a minute and person (in memory, like `connect/finish`, 6.1) and 2 at a time for the instance; failures are codes with texts: `picture.domain_invalid`, `picture.address_refused`, `picture.not_found` (every path answered but none was a usable image), `picture.unreachable`, `picture.too_large`, `picture.type_refused`, `picture.dimensions`, `picture.not_a_mark`, `picture.quota`, `picture.fetch_off`. No body, address or exception text of the other site leaves.
+8. **Audit** (`merchant.picture_set`, `merchant.picture_fetched` with the host, `merchant.picture_removed`): never the bytes. A test reads the log of a whole fetch and finds no address beyond the host.
+
+**The upload:** `PUT /api/merchants/{id}/picture` takes the bytes as the body (`.WithMaxBody(262 144 + 1 024)`, SEC-04), the same `PictureCheck`, the person's choice of shape. On a phone the file field offers the camera (`capture`); the choice is the base's `fileDrop` or a plain file button.
+
+**"Logo is wrong"** is *Bild entfernen*: there is no shared catalogue to reject a logo from (FullWorth's `brands/reject`), so there is nothing to teach.
+
+**Tests** use a handler fake and an address-resolver fake, no network: the fixed paths in order, a redirect to http, to `127.0.0.1`, to `10.0.0.5`, to `169.254.169.254`, to a name that resolves to a private address and to its IPv4-mapped IPv6 form, a fourth redirect, a body one byte over 256 KB, a `Content-Length` over, an SVG answered as `image/png`, a PNG answered as `text/html`, a JPEG whose header says 4 000 × 4 000, a wordmark, a 32 px icon, a gzip answer, a slow answer (the clock moves 9 s), the quota, and that **no log line, audit entry or answer holds more than the host**. The real fetch against a public site is tried once by the owner and is written in STATE.md as not checked by the build.
+
+### 13.8 What is taken from FullWorth, and what is left in milestone 3
+
+| Taken, with its tests | From |
+|---|---|
+| `TransactionRuleEngine`: the order of rules, `stop`, the matching, the key resolution up the dotted path | `Categories/TransactionRuleEngine.cs`, 9 tests |
+| `GermanyCategorizationCatalog`, `DefaultCategoryNames` (without the grocery sub-tree) | `Categories/`, 11 tests |
+| `MerchantNormalization` (as `Counterparty.Normalise`, exists) and the longest-match resolution (as a token run) | `Merchants/` |
+| `ContractIdentity` (as `Counterparty.ProviderKey` and `Counterparty.SameProvider`, also for contracts in 14) | `Contracts/ContractIdentity.cs` |
+| `TransferDetection` (the pure pairing) and the learned rule (`TransferRules`, `TransferRuleStore`) | `Transactions/`, 5 + 6 tests |
+| `RefundCandidateScoring` | `Transactions/`, 6 tests |
+| The category merge, the rule preview and reapply, the collection sums (per currency) | `CategoryMergeStore`, `CategoryStore`, `CollectionStore` |
+
+| Left behind | Why |
+|---|---|
+| `InstanceMerchantMapping`, `LearnedMerchantMapping` in `IntelligenceDbContext`, the `cloud` source, brand assets and their pipeline | the cloud is abolished; AI comes through the hub (milestone 7); logos are the person's, fetched on an action |
+| The grocery sub-tree and the receipt-item rules (`Target` other than the booking) | Belege |
+| Refund modes `exclude` and "counts as income" | nobody set them (reverse is the default and the money rule) |
+| A refund distributed over the original's lines in proportion | the rare case does not earn the code: it goes in full to the largest line's category |
+| `TransferPurpose` | a category does the same job |
+| Category drag-and-drop order | "Nach oben / Nach unten" in the menu (taste, owner questions) |
+| Category "appearances" as a separate table | colour and symbol are columns of the category |
+| `ReviewState` as its own table | "confirmed" is `category_source in (manual, import)` |
+| The Intelligence console's brand and rule-suggestion screens | milestone 7 |
+| Merging categories "across eight tables" by hand | one merge store with a schema-guard test |
+
+### 13.9 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9: the pure parts without a database (`Categorizer`, `CategoryRule.Matches`, `MerchantIndex`, `TransferDetection`, `RefundCandidateScoring`, `PictureCheck`, `PublicAddress`); against PostgreSQL: the gate (a manual category survives a recategorise, a sync update, a catalogue change, a rule), the writer assigns on insert for all three ways in, **a second sync of the same data changes nothing** (not even `category_id`), the guard of 6.5.3 with the new owner columns, `Untouched` with each new owner field, supersession carrying the person's category, merge of a category (the schema guard), seeding once and a deleted default staying deleted, learned rule replacing the older, isolation of every route and of the composite keys (a rule, a booking line, a collection and a transfer rule naming another person's row), refunds (inherit, never widen a filtered report), splits (sum, refund, sync held back), transfers with two accounts' locks in both orders at once (two threads, no deadlock). **The measure** gets: recategorise 100 000 bookings under 20 s; the first page of Buchungen with categories and merchants still under 100 ms.
+
+**The steps** (BUILD-PLAN C1 to C4, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| C1 | `014`, `016` (without the transfer parts), the one `BookingWriter`; categories and the seed; the rules, `Categorizer`, the catalogue; reapply with its dry run; the owner columns of 6.5.3 and `Untouched`; the category in `GET /bookings` | the pure tests and the gate tests pass; a booking from a file, a sync and by hand has its category |
+| C2 | `015`; merchants, spellings, the index, proposals, merging; the picture upload and `PictureCheck`; **the logo fetch** with `PublicAddress` | the table tests of 13.7 pass; no log line beyond the host |
+| C3 | `017`; collections and their sums; transfers (detection, memory, the account's IBAN, review), refunds (scoring, link), splits (the editor's route) | the pure ports pass; two apply paths at once do not deadlock; `dev/smoke-assign.sh` (a fixture, a rule, a merchant, a transfer pair across two accounts, a refund, a split, a collection: its counts, and everything twice) is green |
+| C3p | The pages of 13.6 and PAGES.md: Kategorien, Regeln, Händler, Sammlungen, the picker, the booking's dialog | looked at at 375 px and wide, light and dark |
+| C4 | Independent security review of C, above all the fetch (13.7), the picture's serving, the composite keys of every new table, the bulk route | findings worked off, a table in STATE.md |
+
+## 14. Milestone 4: contracts and budgets, and the expected future
+
+Designed in D0 (2026-11-30, under the owner's mandate) from FullWorth #200 and #199 (questions only; answered here and in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)), #223 for the future's place in the list, inventory data 1.5, 2.8 and 3, and FullWorth's code at 0.90.0. The scripts are `018_contracts.sql` and `019_budgets.sql`. Code lives in `src/Finance/Contracts/`, `Budgets/` and `Expected/`. It builds on section 13: `counted_rows`, the one writer, the category tree and the merchants.
+
+### 14.1 The data in plain SQL
+
+```sql
+-- 018_contracts.sql
+create table contracts (             -- a payment that comes back: a subscription, a rent, an insurance, also a salary (direction 'income')
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  direction text not null default 'expense' check (direction in ('expense','income')),
+  name text not null,
+  provider_key text not null,        -- Counterparty.ProviderKey(name): what a booking's counterparty is matched with (14.2)
+  amount numeric not null check (amount > 0),   -- the magnitude of one payment
+  currency currency_code,
+  cycle text not null check (cycle in ('weekly','monthly','quarterly','yearly')),
+  interval int not null default 1 check (interval between 1 and 52),    -- every 2 weeks, every 6 months ...
+  anchor_on date not null,           -- a day a payment was or will be made; the days of the contract are anchor + n cycles, counted from here (no drift at month ends)
+  ends_on date,                      -- the last day it can be due
+  account_id uuid, category_id uuid, -- the usual payment account (information, never part of the identity); the category
+  is_active boolean not null default true,
+  counts_as_fixed_cost boolean not null default true,   -- false: stays listed, but is left out of the future and of the forecast
+  auto_detected boolean not null default false,
+  min_term_ends_on date, notice_value int check (notice_value >= 0), notice_unit text check (notice_unit in ('days','weeks','months')),
+  auto_renews boolean not null default false,
+  cancel_state text not null default 'none' check (cancel_state in ('none','planned','sent','confirmed')),
+  cancel_sent_on date, cancel_confirmed_on date,
+  customer_number text not null default '' check (length(customer_number) <= 100), contact text not null default '' check (length(contact) <= 300),
+  note text not null default '' check (length(note) <= 2000),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (id, user_id),
+  foreign key (account_id, user_id)  references accounts (id, user_id)   on delete set null (account_id),
+  foreign key (category_id, user_id) references categories (id, user_id) on delete set null (category_id)
+);
+create index contracts_user_idx on contracts (user_id) where is_active;
+create table contract_dismissals (   -- "Nein" to a proposal
+  user_id uuid not null references users (id) on delete cascade, provider_key text not null, currency currency_code, dismissed_at timestamptz not null,
+  primary key (user_id, provider_key, currency)
+);
+create table contract_price_changes (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  contract_id uuid not null, old_amount numeric not null, new_amount numeric not null, percent numeric not null,
+  detected_on date not null, evidence_id uuid,       -- the booking that showed it
+  status text not null default 'pending' check (status in ('pending','confirmed','ignored')), created_at timestamptz not null,
+  unique (contract_id, new_amount),                   -- an ignored amount is not proposed again
+  foreign key (contract_id, user_id) references contracts (id, user_id) on delete cascade,
+  foreign key (evidence_id, user_id) references bookings (id, user_id)  on delete set null (evidence_id)
+);
+alter table bookings
+  add column contract_id uuid,
+  add column contract_source text check (contract_source in ('auto','manual','none')),   -- 'none': the person said "not a payment of any contract"
+  add constraint bookings_contract_link check (contract_id is null or contract_source in ('auto','manual')),
+  add foreign key (contract_id, user_id) references contracts (id, user_id) on delete set null (contract_id);   -- a SET NULL cannot clear the source too: deleting a contract clears it first, in the same transaction, and a test finds no row with a source of 'auto' or 'manual' and no contract
+create index bookings_contract_idx on bookings (user_id, contract_id, day desc) where contract_id is not null;
+
+-- 019_budgets.sql
+create table budgets (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  name text not null, amount numeric not null check (amount >= 0), currency currency_code,
+  period text not null check (period in ('weekly','biweekly','monthly','quarterly','yearly','pay_cycle','custom')),
+  anchor_on date,                    -- weekly, biweekly: a day a period starts (none: Monday 2024-01-01); pay_cycle: its day of the month is the pay day; custom: the first day
+  length_days int check (length_days >= 1),             -- custom only
+  starts_on date, ends_on date,      -- before and after these days nothing is counted
+  carry text not null default 'off' check (carry in ('off','positive','full')),   -- Disabled, PositiveOnly, Enabled
+  carry_start text not null default 'first' check (carry_start in ('first','this_period','from_date')), carry_from date,
+  is_active boolean not null default true,
+  created_at timestamptz not null, updated_at timestamptz not null,
+  check ((period = 'custom') = (length_days is not null)), check ((carry_start = 'from_date') = (carry_from is not null)),
+  check (period <> 'pay_cycle' or anchor_on is not null),
+  unique (id, user_id)
+);
+-- the scope: a booking counts when it matches every kind that has rows, and any row of that kind; a budget with no rows counts all spending
+create table budget_categories  (user_id uuid not null references users (id) on delete cascade, budget_id uuid not null, category_id uuid not null, include_children boolean not null default true, primary key (budget_id, category_id),
+  foreign key (budget_id, user_id) references budgets (id, user_id) on delete cascade, foreign key (category_id, user_id) references categories (id, user_id) on delete restrict);
+create table budget_accounts    (user_id uuid not null references users (id) on delete cascade, budget_id uuid not null, account_id uuid not null,    primary key (budget_id, account_id),
+  foreign key (budget_id, user_id) references budgets (id, user_id) on delete cascade, foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade);
+create table budget_merchants   (user_id uuid not null references users (id) on delete cascade, budget_id uuid not null, merchant_id uuid not null,   primary key (budget_id, merchant_id),
+  foreign key (budget_id, user_id) references budgets (id, user_id) on delete cascade, foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade);
+create table budget_collections (user_id uuid not null references users (id) on delete cascade, budget_id uuid not null, collection_id uuid not null, primary key (budget_id, collection_id),
+  foreign key (budget_id, user_id) references budgets (id, user_id) on delete cascade, foreign key (collection_id, user_id) references collections (id, user_id) on delete cascade);
+```
+
+Nothing is stored for the future: expected payments are computed when read (14.4), so there is no row to drift from the contract. `bookings.contract_id` and `contract_source` are owner columns of the booking: `BookingStore.OwnerColumns` gets them, `Untouched` gets "`contract_source` is not `manual` or `none`", and the guard of 6.5.3 turns red until both are done. An `auto` link is computed, like a merchant, and does not make a pending row touched.
+
+### 14.2 The rules
+
+**What a contract is** (the answer to #200 question 1): **one concept.** A recurring payment with a provider, an amount, a rhythm and, if it has them, a minimum term and a notice period. A "Abo" is a contract with no notice period; the list shows it with that word. A salary or another regular income is the same row with `direction = income`; FullWorth kept contracts and income schedules in two concepts on one page of 2 245 lines (inv. pages 2.9). Bundles of several contracts under one payment are left behind (a note says it).
+
+**Identity and payment account.** A contract is matched to bookings by **provider and currency**, **not by account**: a payment moving to another account keeps its contract. This removes FullWorth's continuity and payment-account-change detection (`ContractContinuityDetectionService`) and its merged-away rows, and it is why `account_id` is only the usual account. `provider_key` is `Counterparty.ProviderKey(name)`: upper case, umlauts folded, non-alphanumerics a space, trailing legal suffixes dropped (`ContractIdentity.Normalize`, ported with the `Matches` rule of 13.2 as `Counterparty.SameProvider`).
+
+**Days.** A contract's days are `anchor + n × (interval cycles)`, **each counted from the anchor** (`ContractCycle.Occurrence(anchor, cycle, interval, n)`): month ends do not drift (31 January, 28 February, 31 March). FullWorth stepped from the previous day (`ContractCycle.Next`: 31 Jan, 28 Feb, 28 Mar, …); that is the one deliberate change to the ported function, with its 6 tests kept and a seventh that pins the month-end case. `daily` is dropped (nobody has one). Periods a year: weekly `52/interval`, monthly `12/interval`, quarterly `4/interval`, yearly `1/interval` (`PeriodsPerYear`, ported). **The cost per month** of a contract is `amount × PeriodsPerYear / 12` and per year `amount × PeriodsPerYear`: derived, never stored, shown rounded to the currency's minor unit with `MidpointRounding.AwayFromZero` and never added into a booking.
+
+**Detection** (`ContractDetection.Find`, pure; the numbers are FullWorth's, `ContractDetectionService`):
+- **Rows:** booked or pending, not ignored, not transferred, with a day and a normalised counterparty, in the last **450 days**; outgoing for expense proposals, incoming for income proposals. Grouped by `ProviderKey` and currency.
+- **At least 3 payments and at least 2 gaps** (a gap is the difference in days between two consecutive payments, and only gaps above 0 count: two on the same day are one).
+- **The cycle** is told by the median gap (the upper middle of the sorted gaps): 5 to 9 days weekly; 12 to 16 every two weeks; 25 to 36 monthly; 55 to 70 every two months; 80 to 100 quarterly; 170 to 195 every six months; 340 to 385 yearly; anything else is no contract.
+- **The amount:** the median (upper middle), and the largest deviation from it divided by it must be **at most 0.35**.
+- **Confidence** = `0.45 × gapScore + 0.35 × amountScore + 0.20 × sampleScore`, with `gapScore = max(0, 1 − mean(|gap − median gap|) / max(1, median gap))`, `amountScore = max(0, 1 − variation)`, `sampleScore = min(1, n / 6)`; **kept at 0.68 or more.** Worked example for the tests: six payments of 9.99 with gaps 30, 31, 28, 31, 30 give a median of 30, a gap score of 0.973 (the mean deviation is 0.8 days), an amount score of 1, a sample score of 1 and a confidence of 0.988; three payments with gaps 30 and 30 give 0.90.
+- **One proposal per provider, currency, cycle, interval and amount** (the one with the higher confidence, then more payments), minus the dismissed (`contract_dismissals`) and minus a provider that already has a contract in that currency (FullWorth also compared accounts; here the account is not part of identity). The category is the most common one among the payments; the next day is the occurrence after the last payment.
+- **Proposals are computed when the page asks and never stored**; they need the person's yes (`POST /api/contracts/proposals/accept`), which makes the contract with `auto_detected` and links its bookings. "Nein" writes the dismissal.
+
+**Linking a booking to a contract** (`ContractMatcher.Match`, pure; new, FullWorth linked by hand and by the account):
+- candidates are the person's active contracts with the same currency and direction as the booking's sign, whose provider matches (`SameProvider`), and whose `ends_on` is not before the booking's day;
+- the booking's amount must be **within 35 %** of the contract's (the bound detection uses): a bigger change is not linked by itself, shows as an unlinked booking and a missing payment, and the person links it with "Zu Vertrag" in the booking's dialog;
+- one candidate: it. Several (two phone lines of one provider): the one whose amount equals the booking's to the cent, if exactly one does; else the nearest, if it is strictly nearer than every other; else none (and a proposal in the booking's dialog);
+- `auto` links are recomputed when a contract is made or changed (`ContractStore.RelinkAsync`: the person's `manual` and `none` are never touched); a link that stopped matching is removed.
+
+**Expected against actual.** For a contract the occurrence `D` is **met** by a booking linked to it whose day lies within a window of `D`: **2 days for a weekly cycle with interval 1, 3 days for every two weeks, else 7**; each booking meets at most one occurrence (the nearest) and each occurrence at most one booking. Pending bookings meet occurrences, which is how "a debit the bank announced replaces the expected one" (PAGES) works. An occurrence that is unmet and in the past by more than its window is **missing**: the contract says "Zahlung fehlt" (a price changed past 35 %, a cancellation, or a new account's bank text). The windows are new numbers, not ported.
+
+**Price changes** (ported, `PriceChanges`): among the booked bookings linked to an active contract in the last **180 days**, the amount of the newest distinct amount (to the cent) is compared with the contract's; when it differs by **5 % or more** a proposal is written (`contract_price_changes`, one pending per contract, refreshed while it stays pending, `evidence_id` the booking). Confirming sets the contract's amount; ignoring remembers that amount (the unique key), so it is not proposed again. FullWorth's optional absolute threshold is left behind (nobody set one).
+
+**Cancellation.** The fields are FullWorth's (`ContractCancellationDetails`): minimum term, notice, auto-renewal, state `none → planned → sent → confirmed`, the dates, customer number, contact. **The deadline is derived, not stored** (`ContractTerm.NextCancelBy`, pure, new, tested): the next end of a term (the minimum term's end; if `auto_renews`, then each following cycle) that is not before today, minus the notice (days, weeks, or months by calendar). A contract with `confirmed` and an `ends_on` stops producing days after it. The page warns **60 days** before a deadline (a constant, shown as a mark, not a notice; push comes in milestone 7). The letter generator is left behind.
+
+**Fixed costs and the family.** `counts_as_fixed_cost = false` leaves a contract out of the expected future and the forecast; it stays listed. `ContractStore.MonthlyFixedCosts(userId, currency)` (the sum of the cost per month of active expense contracts that count) is the one number a capability will hand to Gehalt ("what is left of the net pay after fixed costs", SCOPE) in milestone 8; nothing else of contracts is offered outside.
+
+**Merging** (two proposals or two rows for one provider): the person chooses a survivor and the others; a preview says how many bookings move and what stays (the survivor's fields win; the largest notice and the latest term are not guessed); the merge moves the absorbed contracts' `auto` and `manual` links to the survivor, deletes them, and audits `contract.merged` with the counts. FullWorth kept merged-away rows for history and a preview token; neither is needed once identity ignores the account.
+
+**Budgets.**
+- **What counts** (`BudgetStore.Spent`): rows of `counted_rows` (13.2) that are **booked** (a pending row is not spent yet: inv. data 2.8), in the budget's currency, whose day lies in the period, and that match the scope. **A scope matches** when, for every kind that has rows (categories, accounts, merchants, collections), the booking matches **any** row of that kind (FullWorth's rule: AND between kinds, OR inside one kind, ported from `BudgetReconciliationService`); a category row with `include_children` takes the whole subtree (`ExpandCategoryScopes`, ported); a budget with no rows counts all spending. A refund counts under its original's category and **only when the original's account would count too** (13.2). **The spend of a period is `max(0, −Σ signed amounts)`**: a period with more refunds than spending is spent 0, not negative.
+- **Other currencies:** rows in another currency are **not counted and not guessed at 1:1**. The budget says "ohne 3 Buchungen in USD" with the currencies (`otherCurrencies`), until milestone 5's rates make it a conversion at the booking's day with the incompleteness rule of section 2.
+- **The period** (`BudgetCycleCalculator`, ported with its 10 tests; `Resolve` takes the row's fields): `monthly`, `quarterly`, `yearly` are calendar periods; `weekly` and `biweekly` are cycles of 7 and 14 days counted from `anchor_on` (no anchor: Monday 2024-01-01); `custom` is `length_days` from `anchor_on`; `pay_cycle` runs from the pay day of one month to the day before the next, the anchor's day of the month clamped to the month's length (a 31 falls on 28 February). `daily` is dropped. The current period of a budget is the one that holds today, or its last if it has ended.
+- **Carry-over** (`BudgetCarryOverCalculator` and `BudgetCarryOverWindow`, ported with their 7 + 5 + 6 tests): `off`, `positive` (an overspend never reduces the next period), `full` (the remainder either way). Each prior period's effective budget is the base amount plus what rolled in, its leftover is the next period's carry-in. It starts `first` (the budget's `starts_on`, else its creation's period), `this_period`, or `from_date` (the whole period that holds the date; a half carry exists in no statement). **A pure calculation over the spends of the prior periods, never written down**: history is not rewritten when a booking is corrected. The periods before the current one are at most 20 000 (the guard) and their spends come from **one** query grouped by day, bucketed by the calculator.
+- **What is left** is `effective − spent` and `percent = round(spent / effective × 100, 2)`; for an effective budget of 0 or less, 101 if anything is spent or it is negative, else 0 (`PercentUsed`, ported). The state is `ok`, **`near` from 80 %, `over` from 100 %** (FullWorth's alert thresholds, fixed now; milestone 7 notifies on the same function). A day figure "pro Tag noch" is `left / days left` (nothing more clever; the pace forecast is milestone 6's).
+- **The amount's suggestion** (`BudgetAmountSuggestion`, ported with its tests for the amount): from the closed periods, at most 12 for weekly, 6 monthly, 4 quarterly, 3 otherwise; a period above twice the median is damped to it (from 3 periods on); newer periods weigh more (linear weights); the result is rounded **up** to a number a person writes (to 1 below 20, 5 below 100, 10 below 500, 50 below 2 000, 100 below 10 000, else 500). It fills the field and stays editable. The cadence inference (`BudgetCadenceInference`) is left behind: the person picks a period, monthly by default.
+- **Mixed cycles** (#199 question 8): **budgets are never summed across periods.** The page groups budgets by period (weekly, monthly, …) and shows a total only inside a group of one period and one currency.
+- **Budget groups** of FullWorth (`BudgetGroups`) are left behind: a budget list is short and sorted by period and name.
+
+### 14.3 How it plugs into the ingest and the sync
+
+- **The contract of a new booking** is the last step of 13.3 item 2: `ContractMatcher.Match` against the contracts that are loaded into the assignment context once per page. A pending row links too.
+- **A booking that a sync updates** is linked again only if its counterparty or amount changed and its link is `auto` or none.
+- **Contracts and budgets read bookings; they never write them.** The one write they cause is the link (`contract_id`, in the writer's statement for a new row, in its own statement for a relink).
+- **A budget reads `counted_rows`** at the moment of the question: a booking that arrives, a category that is corrected or a split is in the next answer; nothing is kept up to date (section 0).
+- **Supersession** (6.6) keeps a touched pending row's link when it is `manual` or `none`, as it does the category (13.3 item 6).
+
+### 14.4 The expected future
+
+`Expected` (a pure generator and `ExpectedStore`) is what Buchungen shows after today, **in the same list as the real bookings, not as something to fold away** (PAGES), and what milestone 6's forecast reads, so there is one source of "what is coming".
+
+**A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
+
+- **Pending and future-dated bookings** are real rows (`bookings`): those with status `pending`, or with a day after today, and they come first in their day.
+- **Contracts:** every active contract with `counts_as_fixed_cost` produces its occurrences (`anchor + n cycles`) from `today − window` up to the horizon, **minus the met ones** (14.2) and minus those after `ends_on`. A late occurrence (unmet, within its window of the past) stays, dated its own day, marked late. The row says the contract's name and its amount; the category and the account are the contract's.
+- **Budgets:** a budget with an expected remainder produces **one row per period, on the period's last day**: `−max(0, effective − spent − expected contract rows of the period inside its scope)`, in the budget's currency. The current period uses its real figures (pending rows count as spent here, since they are on the list on their own days); a later period uses the budget's `amount` alone (what will be carried in is not known yet) and the contract rows inside its scope. So a budget and the contracts it covers are **never counted twice**, and a row shrinks with every booking and disappears when the budget is used up. A contract row counts against a budget when its category (with children) and its account match the scope's categories and accounts; a scope with merchants or collections never claims a contract row (a contract has neither). A budget with several accounts in its scope is shown without an account.
+- **Replacement is the rule, not an action:** a booking that arrives (pending or booked) is linked or counted, so the row that stood for it is not generated any more. There is nothing to clean up.
+- **Horizon:** the first request asks for the next 365 days; **later requests continue after the cursor, one year further each time, up to 10 years** (the cap guards the generator). Pages are 100 rows, ascending by day then source then id (LIST-01, a cursor of the last row's place). Generation is lazy: one generator per contract and per budget, merged by day, so a page costs the rows of the page.
+- **The balance at the end of a future day** (PAGES) is the account's current balance (4) plus the sum of every row of the future up to that day, **per account and currency**: the answer carries the sums per day, account and currency of its rows, and the page adds them to the balances it has. With several currencies and no rates it shows none rather than a sum across them. "voraussichtlich" stands beside it.
+- **Filters:** an account filter keeps the rows of that account, and the rows of budgets whose scope holds it or no account at all; a category filter keeps the rows of its category (a budget row has none unless its scope is one category).
+
+### 14.5 The background runner
+
+One job, **`contracts`**, daily, after `bank_sync` in the order of 6.3 and in its own `try`: for every person with an active contract, **price-change detection** (14.2), which needs the history and no click. That is all. The expected future, budgets and proposals are computed when asked, so no job keeps them; milestone 7 adds its jobs to the same table (contract due in 3 days, once per occurrence; budget near and over, once per period and threshold, skipped when the figure is incomplete) and reads the pure functions of this section, so it adds no logic. A failing `contracts` job sets `runner.job_failed` like any other.
+
+### 14.6 Endpoints (outline)
+
+| Route | What |
+|---|---|
+| `GET /contracts?state=active\|ended\|income`, `GET /contracts/{id}`, `POST`, `PUT`, `DELETE` | with next day, cost per month and year, deadline, "missing"; `GET /contracts/{id}/bookings` the linked payments in pages; delete unlinks (set null) and audits |
+| `GET /contracts/proposals`, `POST /contracts/proposals/accept`, `POST /contracts/proposals/dismiss` | detection, computed on demand |
+| `POST /contracts/merge {survivorId, absorbedIds, preview}` | preview, then the merge |
+| `GET /contracts/price-changes`, `POST /contracts/price-changes/{id}/confirm`, `…/ignore` | |
+| `GET /contracts/summary` | per currency: cost per month and per year of the active expense contracts that count |
+| `PUT /bookings/{id}/contract {contractId \| null}` | by hand (`manual`), or "not a contract" (`none`) |
+| `GET /budgets?at=<day>`, `GET /budgets/{id}?at=`, `POST`, `PUT`, `DELETE` | the status of the period holding `at` (default today): amount, carried in, spent, left, percent, state, days left, other currencies; the detail has the last periods' spends for a small line and `…/bookings` the counted rows in pages |
+| `POST /budgets/suggest {scope, period}` | the amount's suggestion with the periods it used |
+| `GET /bookings/ahead?from=&accountId=&cursor=&limit=` | **the future:** pending and future-dated bookings, contract and budget rows, ascending, with the per-day sums |
+
+Each has an isolation test. A budget or a contract naming another person's account, category, merchant or collection answers "not found": the composite keys refuse it and a test names the four.
+
+### 14.7 What Buchungen shows
+
+- **Every row** carries the mark of what it belongs to, in the one look of the marks: *Vertrag* (with its name), *Budget*, *Einkommen*; a booking that is linked shows it on its second line, and the wide screen has the column "Vertrag / Budget" (PAGES).
+- **The future** above today, dashed cards and quieter, in the order of 14.4: a contract's expected payment is a row with the name, the amount and "Vertrag", a budget's remainder "Budget Lebensmittel, noch 120,00" with "Budget". A late one says "überfällig". The day head says the expected balance "voraussichtlich".
+- **A booking that replaces an expected row simply stands in its place:** nothing is shown twice. Tapping an expected row opens its contract or budget, not a booking dialog.
+- **A booking's dialog** gains "Zu Vertrag" (the matching contract, a choice, "Kein Vertrag") and shows the budgets it counts toward ("Zählt zu: Lebensmittel, Dezember").
+- **The filter** gains "Vertrag" and "ohne Zukunft".
+
+### 14.8 What is taken from FullWorth, and what is left in milestone 4
+
+| Taken, with its tests | From |
+|---|---|
+| `ContractCycle` (days, periods a year; the days counted from the anchor) | `Contracts/ContractCycle.cs`, 6 tests + the month-end one |
+| The detection: the thresholds, the cycle table, the confidence, the dismissals | `ContractDetectionService`, `ContractIdentity` (`ContractDetectionCandidateLifecycleTests`, 5) |
+| Price changes | `PriceChanges/`, 4 tests |
+| The cancellation fields | `ContractCancellationDetails` |
+| `BudgetCycleCalculator` and its resolver | `Budgets/Cycles/`, 10 tests |
+| `BudgetCarryOverCalculator`, `BudgetCarryOverWindow` | `Budgets/CarryOver/`, 7 + 6 + 5 tests |
+| The scope expansion and the spend rule; the amount's suggestion | `BudgetScopeStore`, `BudgetReconciliationService`, `BudgetAmountSuggestion` |
+
+| Left behind | Why |
+|---|---|
+| Income schedules as a second concept, `IncomeCandidateDismissals`, the pay-cycle's link to a schedule | one concept: a contract with `direction = income`; the pay day is typed |
+| Continuity and payment-account-change detection, `MergedIntoContractId` rows, the merge preview token | the account is not part of the identity |
+| Contract bundles | rare; a note |
+| Cancellation letters | not needed for the money; an idea |
+| `BudgetCadenceInference`, budget groups, `BudgetAdvancedSettings` (alert percentages, scope version) | the person picks the period; thresholds are constants until milestone 7 |
+| The budget forecast calculator (`BudgetForecastCalculator`) | milestone 6's forecast |
+| `CashflowPlanSettings` (horizon, safety reserve, pace blend) | milestone 6 |
+| The contract due push and the budget push | milestone 7, over the functions above |
+
+### 14.9 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9: the pure parts without a database (the cycle and the month-end case, `Occurrence`, detection with the worked examples and each threshold on both sides of its number, the matcher with its tie rules, the met window for the three cycles, the term and its deadline, `PriceChange`, the cycle calculator, carry-over in all three modes and three starts, the suggestion, the generator of the future: contracts and a budget in one scope never count twice, a booking replaces its row, the horizon's years, the cap, the order of a day); against PostgreSQL: the link on insert for the three ways in, a relink on a changed contract (`manual` and `none` kept), a budget's scope with each kind and `include_children`, a refund inside and outside an account scope, another currency not counted and named, `Untouched` with the contract link, a second sync changing nothing (not even `contract_id`), isolation of every route and of the four scope tables, the merge. **The measure** gets: the first page of `ahead` under 100 ms with 40 contracts and 20 budgets; the status of 20 budgets under 200 ms over 100 000 bookings.
+
+**The steps** (BUILD-PLAN D1 to D4, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| D1 | `018`; contracts by hand, `Counterparty.SameProvider`, the matcher in the writer, the days and the cost, detection as proposals, price changes and the job `contracts`, merging, `MonthlyFixedCosts` | the pure ports pass; a contract links the bookings of three ways in; the job runs under a moved clock |
+| D2 | `019`; budgets with scopes, cycles, carry-over, the status, the suggestion | the ported tests pass; the status of a budget equals a hand sum over a fixture |
+| D3 | `Expected` and `GET /bookings/ahead`; the marks and the future in the timeline | a booking replaces its row in a test; `dev/smoke-plan.sh` (a fixture, a detected contract accepted, a budget, `ahead` before and after the booking arrives, everything twice) is green |
+| D3p | The pages of 14.7 and PAGES.md: Verträge, Budgets, the future in Buchungen | looked at at 375 px and wide, light and dark |
+| D4 | Independent review of D (the composite keys of all new tables, the generator's cap, the isolation of `ahead`, the merge) and fixes | findings worked off, a table in STATE.md |
 
 ## The orchestrator's answers (2026-11-27)
 
