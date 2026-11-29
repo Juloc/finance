@@ -8,6 +8,7 @@ import { accountsPage } from '/pages/accounts.js';
 import { bookingsPage } from '/pages/bookings.js';
 import { importPage } from '/pages/import.js';
 import { settingsPage } from '/pages/settings.js';
+import { banksPage } from '/pages/banks.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -45,6 +46,8 @@ function run(me) {
     '/bookings': () => bookingsPage(app, {}),
     '/bookings/:accountId': (p) => bookingsPage(app, p),
     '/settings': () => settingsPage(app, me),
+    '/settings/banks': () => banksPage(app),
+    '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),
     '/settings/import': () => importPage(app, {}),
     '/settings/import/:accountId': (p) => importPage(app, p),
   }, frame);

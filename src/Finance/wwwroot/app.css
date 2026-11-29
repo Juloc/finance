@@ -22,3 +22,15 @@
 .pad { padding: var(--s4) var(--s4) var(--s2); }
 .pad-x { padding-inline: var(--s2); }
 .grow-end { flex: 1 1 14rem; max-width: 18rem; }
+
+/* Banks: the one warning of a connection or an account, in the tone of what is wrong (the base's own tokens); a bank's refresh button shows beside the row on a wide screen only (on a phone it is in the ⋯) */
+.bank-concern { display: flex; align-items: center; gap: var(--s2); white-space: normal; }
+.bank-concern.warn { color: var(--on-warn-soft); }
+.bank-concern.danger { color: var(--on-danger-soft); }
+.row-refresh { display: none; }
+@media (min-width: 600px) { .row-refresh { display: inline-flex; } }
+
+/* Buchungen: the "Heute" chip is always in the bar and only shown when today is out of sight, so the bar never changes its height (stopgap, see pages/bookings.js) */
+.bk-today.off { visibility: hidden; }
+.steps-text { display: grid; gap: var(--s3); margin: 0; padding-inline-start: var(--s5); list-style: decimal; }
+.redirect-box { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }

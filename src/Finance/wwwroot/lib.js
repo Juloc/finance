@@ -55,7 +55,7 @@ export function accountLine(a) {
 /* ---------- the dialogs ---------- */
 
 /** One try of a request in a form: the fields show the errors of the server, nothing else happens. Returns whether it worked. */
-async function send(form, request) {
+export async function send(form, request) {
   clearErrors(form);
   try { await request(); return true; }
   catch (e) { if (!(e instanceof ApiError)) throw e; showErrors(form, e); return false; }
@@ -137,9 +137,11 @@ export function manualBookingDialog({ account, accounts, onDone }) {
   form.addEventListener('submit', (e) => { e.preventDefault(); dialog.el.querySelector('.dialog-foot .btn.primary').click(); });
 }
 
-/** The menu of an account's ⋯: the same on Konten and on Buchungen. */
+/** The menu of an account's ⋯: the same on Konten and on Buchungen. A bank's account can be refreshed from it (ctx.bankOf, ctx.bankRefresh); where the row has its own ↻ on a wide screen (ctx.rowRefresh) the entry is only for a phone. */
 export function accountMenu(a, ctx) {
+  const refresh = ctx.bankOf && ctx.bankOf(a) && !(ctx.rowRefresh && matchMedia('(min-width: 600px)').matches);
   return [
+    ...(refresh ? [{ label: t('banks.refreshAccount'), icon: 'refresh', run: () => ctx.bankRefresh(a) }, '-'] : []),
     { label: t('menu.balance'), icon: 'edit', run: () => balanceDialog({ account: a, onDone: ctx.refresh }) },
     ...(a.source === 'manual' ? [{ label: t('menu.booking'), icon: 'plus', run: () => manualBookingDialog({ account: a, accounts: ctx.accounts, onDone: ctx.refresh }) }] : []),
     { label: t('menu.import'), icon: 'download', run: () => ctx.openImport(a.id) },
