@@ -24,6 +24,33 @@ The owner: "plan as far as you can, a Sonnet 5.5 builds it all; with questions a
   - commits as `Juloc <25334456+Juloc@users.noreply.github.com>`, with no AI mention.
 - **Something real** (a real bank, the owner's accounts or credentials, the server, a release) is never touched. Those steps belong to the owner and the switch (milestone 9).
 
+## The owner's mandate of 2026-11-30 (replaces the waiting rules above where they differ)
+
+The owner: "continue the whole finance plan, every feature, commit to main in feature chunks, do not stop until every feature is finished; save your questions in one file for later; do not wait for my approval; you may push and change workflows and actions; until Finanzen has every feature of our plan and of FullWorth's finance part, and is compatible with Belege, the hub, its AI and the other apps."
+
+- **Pages are no longer held back.** The builder designs the pages of a phase itself and keeps to PAGES.md, the base's parts and the decided look (white cards on a soft shadow, black and white, round marks, no titles where the page speaks for itself, actions in the floating bar, the bar on top for long lists). Each design is written into PAGES.md, and its choices go into OWNER-QUESTIONS.md as "decided without the owner, to look at", so he can turn them later.
+- **Questions never stop the build.** Each is answered with a proposal, built that way, and listed in OWNER-QUESTIONS.md.
+- **Every phase ends pushed:** after the project chat's review and the independent review, with its findings fixed. Workflows and actions may be changed.
+- **Missing parts of the look** are still asked for at the base. Until the base has them, Finanzen uses a marked stopgap and replaces it when the part arrives.
+
+## Order from 2026-11-30
+
+| Phase | What |
+|---|---|
+| 0 | The base's newest release; the cleanup to-do below (Compose truly minimal, `docs/LESSONS.md`, actions pinned, Dependabot, names, the README kept); CI that runs the tests |
+| B-pages | The pages of milestone 2: bank connections in Einstellungen (profile, connect, accounts, state, TAN, remove), refresh and state on Konten and in Buchungen, pending and "Bank meldet nicht mehr" in Buchungen |
+| C | Categories, rules, merchants (logos, own pictures, spellings), collections, transfers, refunds, splits. Server and pages: Kategorien, Regeln, Händler, Sammlungen; the category in Buchungen and the booking's dialog |
+| D | Contracts and subscriptions, budgets, the expected future in Buchungen. Server and pages |
+| E | Rates, net worth and its history, manual assets, the depot (prices by ISIN from a free source), loans. Server and pages (Vermögen) |
+| F | Analysis, the forecast, a start page (overview). Server and pages |
+| G | Sharing single accounts (DATA-03 shares). Server and pages |
+| H | Export and import of all data |
+| I | The family: capabilities for Belege, Gehalt and the hub (`base/docs/CONTRACT.md` 4); AI through the hub (`base/docs/AI-CLIENT.md`): category suggestions and the coach; push notices and an inbox; the hub's start-page card |
+| J | Taxes (FullWorth's tax assistant: annual overview, exports), as the last feature |
+| K | First release: screenshots by script against the fake bank, README, CHANGELOG, a GitHub Release |
+
+Every phase: design → build in chunks (one commit each) → the independent review → fixes → push.
+
 ## Phase A: finish milestone 1
 
 | Step | What | Done when |
