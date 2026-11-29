@@ -875,7 +875,8 @@ After the switch it is the only way out, so it is designed now:
 | 2 | `PendingSupersession`, FinTS, the Enable Banking client's behaviour |
 | 3 | `TransactionRuleEngine`, the Germany catalogue, `TransferDetection` and `TransferRules`, `RefundCandidateScoring` (section 13.8) |
 | 4 | `ContractCycle` and the contract detection, price changes, `BudgetCycleCalculator`, `BudgetCarryOverCalculator`, `BudgetAmountSuggestion` (section 14.8) |
-| 5 | `AmortizationCalculator`, `InvestmentPerformanceMath` |
+| 5 | `FxSnapshot` and the rate fetch's rules, `AmortizationCalculator`, `InvestmentPerformanceMath`, `SecuritiesBookingMatcher`, the Yahoo preset's two addresses (section 15.8) |
+| 6 | the spend and income rules, the pay-cycle period, the computed insight families (section 16.7) |
 | later | the statement-PDF readers |
 
 **Left behind:**
@@ -1389,7 +1390,7 @@ Nothing is stored for the future: expected payments are computed when read (14.4
 - **Budgets:** a budget with an expected remainder produces **one row per period, on the period's last day**: `−max(0, effective − spent − expected contract rows of the period inside its scope)`, in the budget's currency. The current period uses its real figures (pending rows count as spent here, since they are on the list on their own days); a later period uses the budget's `amount` alone (what will be carried in is not known yet) and the contract rows inside its scope. So a budget and the contracts it covers are **never counted twice**, and a row shrinks with every booking and disappears when the budget is used up. A contract row counts against a budget when its category (with children) and its account match the scope's categories and accounts; a scope with merchants or collections never claims a contract row (a contract has neither). A budget with several accounts in its scope is shown without an account.
 - **Replacement is the rule, not an action:** a booking that arrives (pending or booked) is linked or counted, so the row that stood for it is not generated any more. There is nothing to clean up.
 - **Horizon:** the first request asks for the next 365 days; **later requests continue after the cursor, one year further each time, up to 10 years** (the cap guards the generator). Pages are 100 rows, ascending by day then source then id (LIST-01, a cursor of the last row's place). Generation is lazy: one generator per contract and per budget, merged by day, so a page costs the rows of the page.
-- **The balance at the end of a future day** (PAGES) is the account's current balance (4) plus the sum of every row of the future up to that day, **per account and currency**: the answer carries the sums per day, account and currency of its rows, and the page adds them to the balances it has. With several currencies and no rates it shows none rather than a sum across them. "voraussichtlich" stands beside it.
+- **The balance at the end of a future day** (PAGES) is the account's **booked** balance (the anchor of 15.3, not the preferred one: an available balance already holds the pending rows, which are added again here; corrected in F0) plus the sum of every row of the future up to that day, **per account and currency**: the answer carries the sums per day, account and currency of its rows, and the page adds them to the balances it has. With several currencies and no rates it shows none rather than a sum across them. "voraussichtlich" stands beside it.
 - **Filters:** an account filter keeps the rows of that account, and the rows of budgets whose scope holds it or no account at all; a category filter keeps the rows of its category (a budget row has none unless its scope is one category).
 
 ### 14.5 The background runner
@@ -1456,6 +1457,509 @@ Each has an isolation test. A budget or a contract naming another person's accou
 | D3 | `Expected` and `GET /bookings/ahead`; the marks and the future in the timeline | a booking replaces its row in a test; `dev/smoke-plan.sh` (a fixture, a detected contract accepted, a budget, `ahead` before and after the booking arrives, everything twice) is green |
 | D3p | The pages of 14.7 and PAGES.md: Verträge, Budgets, the future in Buchungen | looked at at 375 px and wide, light and dark |
 | D4 | Independent review of D (the composite keys of all new tables, the generator's cap, the isolation of `ahead`, the merge) and fixes | findings worked off, a table in STATE.md |
+
+## 15. Milestone 5: rates, net worth, depot, loans
+
+Designed in E0 (2026-11-30, under the owner's mandate) from FullWorth #205, #204 and #201 (questions only; each is answered here, and the answers that are a matter of taste or money stand in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"), inventory data 1.6, 2.1, 2.8 to 2.10 and 3.2, the owner's answer on depot prices (2026-11-28: a free source like FullWorth's Yahoo preset, found by the ISIN, values computed here), finance-2025's `FINANCIAL_DATA_CONSISTENCY.md` and FullWorth's code at 0.90.0 (`Fx`, `Portfolio`, `Loans`, `Reconciliation`). The scripts are `020_rates.sql`, `021_loans.sql`, `022_wealth.sql`, `023_depot.sql`. Code lives in `src/Finance/Rates/`, `Loans/`, `Wealth/` and `Depot/`. It builds on sections 1.2 (the FinTS reports B5 stored), 2 (`Fx` and `Sum`, named there), 4 (the current balance), 6.3 (the runner) and 13 (`counted_rows` is not used here: net worth reads balances, not bookings' categories).
+
+**The principle of finance-2025's document, kept in one sentence:** a derived value is never allowed to go stale next to its source. FullWorth answered it with a pipeline that refreshed materialised snapshots after every write; Finanzen answers it by **storing no derived value at all except a measurement**: a position, a debt, a net worth of a past day and a converted amount are all computed when asked (section 0), and the one table that keeps something (`net_worth_parts`, 15.3) keeps what was *measured on its own day*, which cannot go stale because it is a fact about the past. There is no consistency pipeline to port and no "rebuild all history" job.
+
+### 15.1 The data in plain SQL
+
+Every table follows the ownership pattern of section 1, except `fx_rates` (public reference data, like `job_state` it holds nothing of a person and nothing that says which currency a person holds).
+
+```sql
+-- 020_rates.sql
+create table fx_rates (          -- no user_id: the ECB's reference rates, the same for everyone
+  day date not null,
+  currency char(3) not null check (currency ~ '^[A-Z]{3}$' and currency <> 'EUR'),   -- EUR is never stored: its rate is 1
+  rate numeric not null check (rate > 0),      -- the value of 1 EUR in this currency on that day (the ECB's own form)
+  fetched_at timestamptz not null,
+  primary key (day, currency)
+);
+
+-- 021_loans.sql
+create table loans (             -- a debt with an optional repayment plan: one concept (FullWorth had "loans" and "liabilities")
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  name text not null, kind text not null check (kind in ('installment','mortgage','private','other')),
+  currency currency_code,
+  account_id uuid,               -- the loan account kept here (kind 'loan') whose balance IS the debt; then no entered figure is needed (15.5)
+  contract_id uuid,              -- the contract that expects the payments (14): the future reads the payments from there, never from the loan
+  in_net_worth boolean not null default true,
+  interest_rate numeric check (interest_rate between 0 and 100),   -- nominal, percent a year
+  payment numeric check (payment > 0), cycle text check (cycle in ('weekly','monthly','quarterly','yearly')), interval int not null default 1 check (interval between 1 and 52),
+  first_payment_on date,         -- the plan: rate, payment, cycle and this day, all four or none; the days are this day + n cycles (ContractCycle.Occurrence, no drift)
+  ends_on date,                  -- what the lender says; information, the plan computes its own end
+  fees numeric not null default 0 check (fees >= 0),
+  is_active boolean not null default true,
+  note text not null default '' check (length(note) <= 2000),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  check ((interest_rate is null) = (payment is null) and (payment is null) = (cycle is null) and (cycle is null) = (first_payment_on is null)),
+  unique (id, user_id),
+  foreign key (account_id, user_id)  references accounts (id, user_id)  on delete set null (account_id),
+  foreign key (contract_id, user_id) references contracts (id, user_id) on delete set null (contract_id)
+);
+create unique index loans_one_per_account on loans (account_id) where account_id is not null;
+create table loan_balances (     -- the remaining debt as stated: a measurement, append-only like balances; the plan rolls forward from the newest
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  loan_id uuid not null, as_of date not null, amount numeric not null check (amount >= 0),
+  note text not null default '', captured_at timestamptz not null,
+  unique (loan_id, as_of),       -- a second figure for the same day replaces the first
+  foreign key (loan_id, user_id) references loans (id, user_id) on delete cascade
+);
+
+-- 022_wealth.sql
+create table assets (            -- what is owned and is not an account: real estate, a car, metal, a collection, a claim, a stake, a pension claim
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  kind text not null check (kind in ('real_estate','vehicle','precious_metal','collectible','receivable','business_interest','insurance_pension','other')),
+  name text not null, currency currency_code not null,    -- fixed once a value exists: a valuation can never relabel (P2 "asset valuation")
+  share_percent numeric not null default 100 check (share_percent > 0 and share_percent <= 100),   -- shared ownership: the value counts by this share
+  in_net_worth boolean not null default true,
+  acquired_on date, purchase_price numeric check (purchase_price >= 0),
+  facts jsonb not null default '{}',      -- what only this kind has (area, year built, usage; weight; plate): a fixed list of keys per kind, checked by AssetFacts
+  note text not null default '' check (length(note) <= 2000),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (id, user_id)
+);
+create table asset_valuations (  -- history; the currency is the asset's, so a valuation cannot carry another one
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  asset_id uuid not null, amount numeric not null check (amount >= 0),
+  valued_on date not null,       -- the day the value is true for, typed by the person (the form proposes today and says so); never filled in silently
+  recorded_at timestamptz not null,      -- when Finanzen learned it: a second fact, never mixed with the first
+  method text not null check (method in ('manual','purchase_price','estimate','appraisal')),
+  note text not null default '' check (length(note) <= 500),
+  foreign key (asset_id, user_id) references assets (id, user_id) on delete cascade
+);
+create index asset_valuations_idx on asset_valuations (asset_id, valued_on desc, recorded_at desc);
+create table asset_debts (       -- "this loan is the mortgage of that flat": equity is shown, nothing is counted twice (15.3)
+  user_id uuid not null references users (id) on delete cascade, asset_id uuid not null, loan_id uuid not null,
+  allocation_percent numeric not null default 100 check (allocation_percent > 0 and allocation_percent <= 100),
+  relation text not null default 'mortgage' check (relation in ('mortgage','secured','other')),
+  primary key (asset_id, loan_id),
+  foreign key (asset_id, user_id) references assets (id, user_id) on delete cascade,
+  foreign key (loan_id, user_id)  references loans (id, user_id)  on delete cascade
+);
+create table net_worth_parts (   -- what the runner MEASURED on its own day, per source: the only derived thing kept (15.3)
+  user_id uuid not null references users (id) on delete cascade,
+  day date not null, kind text not null check (kind in ('account','depot','asset','loan')),
+  account_id uuid, asset_id uuid, loan_id uuid,           -- exactly the one that fits the kind (a depot is an account)
+  currency currency_code not null,
+  amount numeric,                -- in the ORIGINAL currency, signed as it counts (a debt is negative); null: the source could not be valued that day (a price was missing)
+  captured_at timestamptz not null,
+  check (num_nonnulls(account_id, asset_id, loan_id) = 1 and (kind in ('account','depot')) = (account_id is not null)
+         and (kind = 'asset') = (asset_id is not null) and (kind = 'loan') = (loan_id is not null)),
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade,
+  foreign key (asset_id, user_id)   references assets (id, user_id)   on delete cascade,
+  foreign key (loan_id, user_id)    references loans (id, user_id)    on delete cascade
+);
+create unique index net_worth_parts_one on net_worth_parts (user_id, day, kind, coalesce(account_id, asset_id, loan_id), currency);
+
+-- 023_depot.sql
+create table securities (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  isin text check (isin ~ '^[A-Z]{2}[A-Z0-9]{9}[0-9]$'), wkn text check (wkn ~ '^[A-Z0-9]{6}$'),
+  name text not null,
+  price_symbol text check (length(price_symbol) <= 24),    -- what the price source calls it, found by the ISIN once (15.4); the person may correct it
+  symbol_checked_on date, price_error text,               -- ours: 'prices.not_found', 'prices.unreachable', ...; null when the last try went well
+  created_at timestamptz not null,
+  check (isin is not null or wkn is not null),            -- a holding without ISIN is allowed (P1-8), one without any identifier is not
+  unique (id, user_id)
+);
+create unique index securities_isin on securities (user_id, isin) where isin is not null;
+create unique index securities_wkn on securities (user_id, wkn) where isin is null and wkn is not null;
+create table security_prices (   -- per person on purpose: a shared cache of ISINs would say that somebody holds them
+  user_id uuid not null references users (id) on delete cascade,
+  security_id uuid not null, day date not null,
+  source text not null check (source in ('market','bank','manual')),
+  price numeric not null check (price > 0), currency currency_code not null,    -- the quote currency, in major units (15.4: GBp is divided by 100)
+  primary key (security_id, day, source),
+  foreign key (security_id, user_id) references securities (id, user_id) on delete cascade
+);
+create table depot_trades (      -- THE LEDGER. A position is the replay of it, never stored (1.1)
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null, security_id uuid,             -- null for a deposit, a withdrawal or an account-wide fee
+  type text not null check (type in ('buy','sell','dividend','interest','fee','tax','deposit','withdrawal','transfer_in','transfer_out','split')),
+  day date not null,
+  quantity numeric check (quantity > 0),                  -- pieces; for 'split' the factor (2 = two for one)
+  price numeric check (price > 0), amount numeric check (amount >= 0),     -- unsigned: the direction is in the type; amount is the gross value of the trade
+  fees numeric not null default 0 check (fees >= 0), taxes numeric not null default 0 check (taxes >= 0),
+  currency currency_code not null,
+  cost_price numeric check (cost_price > 0),              -- the bank's or the person's price paid per piece; null = unknown, never 0, never the price
+  source text not null check (source in ('manual','booking','file')),
+  booking_id uuid,               -- the booking of the account that paid for it (type 'buy' from a proposal); one trade per booking
+  note text not null default '' check (length(note) <= 500),
+  created_at timestamptz not null,
+  check ((type in ('buy','sell','transfer_in','transfer_out','dividend','split')) = (security_id is not null)),
+  check (type not in ('buy','sell','transfer_in','transfer_out','split') or quantity is not null),
+  unique (id, user_id),
+  foreign key (account_id, user_id)  references accounts (id, user_id)  on delete cascade,
+  foreign key (security_id, user_id) references securities (id, user_id) on delete restrict,
+  foreign key (booking_id, user_id)  references bookings (id, user_id)  on delete set null (booking_id)
+);
+create unique index depot_trades_booking on depot_trades (booking_id) where booking_id is not null;
+create index depot_trades_idx on depot_trades (account_id, security_id, day);
+create table depot_snapshots (   -- what the BANK said the depot held on a day (MT535): a measurement, like a balance; the ledger is the person's story
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null, as_of date not null, report_id uuid unique, captured_at timestamptz not null,
+  unique (account_id, as_of), unique (id, user_id),      -- a later report of the same day replaces that day's positions
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade,
+  foreign key (report_id) references bank_raw_reports (id) on delete set null
+);
+create table depot_snapshot_positions (
+  snapshot_id uuid not null, user_id uuid not null references users (id) on delete cascade, security_id uuid not null,
+  quantity numeric not null check (quantity > 0),
+  price numeric, price_currency currency_code, price_day date,       -- the bank's price, as it sent it
+  market_value numeric, value_currency currency_code,
+  cost_price numeric, cost_currency currency_code,                   -- per piece (FinTsHolding.CostPrice)
+  primary key (snapshot_id, security_id),
+  foreign key (snapshot_id, user_id) references depot_snapshots (id, user_id) on delete cascade,
+  foreign key (security_id, user_id) references securities (id, user_id) on delete restrict
+);
+create table depot_booking_dismissals (   -- "this booking was not a purchase of a security"
+  user_id uuid not null references users (id) on delete cascade, booking_id uuid not null, at timestamptz not null,
+  primary key (user_id, booking_id),
+  foreign key (booking_id, user_id) references bookings (id, user_id) on delete cascade
+);
+alter table bank_raw_reports add column read_at timestamptz;      -- the depot job has made its snapshot from it (15.4); the report stays for the last-10 rule of 6.9
+```
+
+Four things to know about the scripts. **`fx_rates` has no owner**, and the ECB's table is the same for everyone; nothing in it says what a person holds, because the fetch asks for every currency and not for the ones a person has (15.2). **`net_worth_parts` is written only for today** (15.3). **`depot_trades.security_id` is `on delete restrict`**: a security that a trade or a snapshot names cannot be deleted from under it; the page deletes a security only when nothing names it (`DepotStore.DeleteSecurityAsync`). **A depot's accounts' `kind` is `depot`** (1.1); a depot has no balance of its own from the bank (6.9), so its value comes from its positions, and an entered balance is only the fallback of 15.3.
+
+### 15.2 Rates and conversion
+
+**The source.** The ECB's daily reference rates through Frankfurter (FullWorth's source, inv. data 2.1): no key, history by day, about 30 currencies, EUR as the base. The address is the instance setting `rates.base_url` (default `https://api.frankfurter.dev/v1` [unconfirmed: FullWorth used `api.frankfurter.app`, and the range answer's shape and its weekly thinning of long ranges are read from FullWorth's parser, not from the provider's current documentation: E1 checks both against the live service once and writes the result down]); a self-hoster can point it at his own mirror. `rates.enabled` (instance, `Bool`, default `true`) switches the fetch off: every conversion then says *missing* and every total *incomplete*, and nothing is ever assumed (P2 "rate provenance").
+
+**What leaves the server, and the rules it leaves by.** The same rules as the logo fetch (13.7), written once as a shared handler, `Net/PublicHttp` (extracted from `PictureFetcher` in E1, the moment a second caller needs it; a source test forbids `new HttpClient` and `new SocketsHttpHandler` anywhere else, so no outbound call can skip a rule):
+- **Only the date range and `base=EUR`.** No `symbols` parameter: the answer holds every currency, so **the fetch does not tell the provider which currencies a person holds** (nor that there is a person). The request has no cookie, no credentials and a fixed `User-Agent` of the app's name.
+- **https and port 443 only; the host is the setting's host, fixed; public addresses only, checked where the connection is made** (`PublicAddress.Is`, `ConnectCallback`); **no redirect at all** (a provider that redirects is wrong, and the job fails with `rates.unreachable` instead of following it).
+- **Small and quick:** 15 s per request; the body is read through `BoundedBody` up to 2 MB; **a window of at most 90 days per request** (it also keeps the answer a daily table where the provider thins long ranges [unconfirmed]); at most 10 requests per tick, one second apart.
+- **What is kept of an answer:** only rows with a three-letter upper-case currency that is not EUR and a rate above 0; everything else is counted and dropped. No body, address or exception text is logged or audited, only counts.
+
+**The job `rates`** (a row of 6.3's table, first in the order; no person's id anywhere in it):
+- **Due** every 12 hours, and **at every tick while the table does not reach back far enough**.
+- **How far back:** `need_from = min(today − 400 days, the earliest booked day or balance day of any person)`, never before 1999-01-04, the first ECB fixing. This is FullWorth's rule (`FxRateBackfill.ResolveFrom`, 400 days and the earliest booking) with its reason: the history converts every day with that day's rate, so a foreign amount without a rate makes that day *unknown* and the curve has a hole.
+- **The table stays contiguous**, which is what makes "covered" a question with one answer: the job asks for the window that **ends at the earliest stored day** (the first fill: at today), so the table can never have a hole in the middle, stores the window in one transaction, and stops when `min(day) <= need_from + 7` (the slack for a window that starts on a weekend; without it the earliest stored day is always a little later than asked and every tick would ask again, FullWorth's measured lesson). A failed window changes nothing, and the next tick asks for the same one. At most 10 windows a tick, so 27 years take three ticks.
+- **The daily part:** from the newest stored day minus 14 days to today (FullWorth re-checked 60; a revised ECB fixing is rare and 14 days covers a provider that was down, and a window of 14 days is one small request), `on conflict (day, currency) do update`.
+- **Failure:** `rates.unreachable` (transport, status other than 200, redirect) or `rates.unreadable` (the body); back-off of the runner (6.3); `runner.job_failed` while it lasts. An installation without internet runs on, and every foreign amount is *missing*.
+
+**`RateBook` and `Fx.Convert`** (pure; ported from `FxSnapshot` with its tests, with the changes named):
+- `RateBook.Load(from, to, currencies)` reads the needed rates once (one query: the days of the window minus 14 for the lookback) so a total of 50 000 rows never costs a query per row. FullWorth's `FxAccumulator` is replaced by `Sum`.
+- `Fixing(currency, day)`: the newest stored day at or before `day`, **at most 14 days back** (a weekend and a holiday have no fixing); none: missing. **EUR needs none and reports none** (inv. data 2.1: no invented provenance).
+- `Convert(Money m, string target, DateOnly day)` answers **`Converted(amount, currency, fixing?)` or `Missing(currency)`**; nothing else, never a number for a missing rate, never 1:1, never 0 (P0-2's twin, P1-12). **The same currency is `Converted` with no fixing** (nothing was converted). A cross rate (neither side EUR) is `amount / rate(from) × rate(target)` with **two fixings, and the older day is the one reported**: a total is only as current as its stalest input. A fixing is **stale** when its day is more than **4 days** before the day asked (a label, not a refusal: FullWorth's reasoning, `StaleAfterDays`).
+- **A converted amount is not `Money`.** `Money` refuses more digits than the currency has (2); a converted figure has many and is *derived*, so it is a `Derived(decimal, currency)` that is never stored, never offered as an input to an import, and **rounded once, at the display**, to the target's minor unit with `MidpointRounding.AwayFromZero`. A sum of derived parts is added unrounded and rounded once (a test: three parts that each round up do not add a cent that the whole does not have).
+- **Which day's rate:** a booking, a balance's measured day and a measured net-worth day convert **at their own day** (the money rule: the past is not recomputed with today's rate); a figure that is a *stock today* (the current balance, today's positions) at today's day; **the future (the forecast, 16.3) at today's rate**, labelled as an estimate, because no rate for tomorrow exists.
+
+**`Sum`** (pure, new): `Sum.Add(Converted | Missing)` builds `Total(amount, currency, complete, missing: {currency → how many parts}, oldestFixing, stale)`.
+- **`amount` is the sum of what could be converted, and `complete` says whether that is everything.** A page may show it only with the words ("ohne 2 Beträge in USD: Kurs fehlt"); this is P2 "a subtotal that omits unconvertible money is marked".
+- **An incomplete total is never the input of a derived number.** A change against last month, a percentage, a savings rate and a budget's "ok" are computed only from complete totals and are *unknown* otherwise (`Total.Exact`: the amount when complete, else null). Silence about missing money is the defect; a lower bound that says what it is, is not.
+- **A series is stricter:** `Sum.Series` makes one point per day, and **a day with any unconvertible or unvalued part is `null`, a gap, never a smaller total** (P1-9, P1-12). The chart draws a gap as a gap.
+- **Provenance:** a total carries the fixings it used (currency, rate, fixing day, stale) so "Kurse" can show them: "1 USD = 0,9091 € (EZB, 2. März)", a rate printed with four significant digits (P2).
+
+**Where it is wired in E1** (the places earlier milestones left open, each with a test): Konten's group sums (13's "no sum across currencies before rates exist" becomes a sum in the report currency with the incomplete note, beside the per-currency figures, which stay); a collection's sums (13: "ohne Buchungen in USD: Kurs fehlt" becomes a conversion at each booking's day); a budget's other currencies (14.2: converted at the booking's day into the budget's currency, `otherCurrencies` kept only for the missing ones; **a budget whose spend is incomplete is `over` if the lower bound is over, and `unknown`, never `ok`, otherwise**, since a lower bound that already exceeds the amount is still exceeded, and one that does not proves nothing).
+
+**The report currency.** The person setting `report.currency` (`Text 3`, `^[A-Z]{3}$`): the currency every total is shown in. **Empty means derived, not hard-coded** (P1-10): the declared currency that most of the person's accounts have, a tie going to the one with the larger holding, and EUR only for a person with no account at all. An explicit currency in a request wins. The ECB list is the limit: a report currency the table has no rates for converts nothing and shows everything missing (the settings dialog offers only the table's currencies and EUR).
+
+**Endpoints:** `GET /api/rates/status` (the newest and the oldest stored day, the last fetch's result, whether the fetch is on, what is missing for the person's currencies: the one answer for "why is it incomplete"), `GET /api/rates?on=<day>&currencies=USD,GBP` (the fixings the app would use, with their days; for the provenance dialog). No route writes a rate.
+
+### 15.3 Net worth, today and as a history
+
+**The definition** (inv. data 2.10, P0-3: one implementation for the headline, the page, the start page's tile and the sparkline; `NetWorth.Today` is the only function that adds, and `NetWorthSingleWriterGuard` of FullWorth becomes a source test: nothing outside `Wealth/` adds a balance to a balance). In the report currency, at today's rates, it is the sum of five kinds of **source**, each of which counts only when the person has not turned it off:
+
+| Source | What counts | Left out |
+|---|---|---|
+| **Accounts** (not `depot`, not `loan`) | the current balance per (account, currency) (4), each in its own currency (P0-2) | `in_net_worth = false`, `is_active = false`, and an account whose `counts_as_id` is set (it is the same money as another, which counts: P1-14) |
+| **Loan accounts** (`kind = loan`) | the balance as **a debt: `−|balance|`**; the bank's sign for a loan account is not trusted | the same exclusions |
+| **Depots** (`kind = depot`) | the value of its positions (15.4), in the currencies the prices are in; **if the depot has no position at all** (a depot kept by hand with only an entered figure), its entered balance, flagged "von Hand". **Never both** (P1-7: an entered balance beside a valued portfolio would count the money twice, and the page says "Wert aus Positionen") | an unpriced position: the part is **incomplete**, naming it |
+| **Assets** | the newest valuation (`valued_on` then `recorded_at`) **times the share**, in the asset's currency | `in_net_worth = false`; an asset with no valuation yet (it asks for one) |
+| **Debts** (loans not linked to an account) | the debt of 15.5, as a negative | `in_net_worth = false`, `is_active = false` |
+
+**Nothing is counted twice, by construction** (#204 question 2, #201 question 5): a loan linked to a loan account *is that account* (the loan adds only its plan); a mortgage linked to a flat through `asset_debts` is **counted as a debt once**, and the link only produces the flat's **equity** for display (`value × share − Σ allocation% × debt`, never a second subtraction); a loan's payments are bookings (and a contract), which are cash flows and never a net-worth source; a depot's cash is its own account.
+
+**Today** (`GET /api/wealth`): `{currency, total: Total, parts: [{kind, amount (converted), complete, missing[], count}], holdings: [{currency, amount}], fixings: [...]}`. Every part is a `Total` of 15.2, so the headline says "ohne …" the moment one rate or price is missing; `holdings` is the same money in its **original currencies**, which the page always can show (the converted number is a derived value, the holdings are the facts). **Negative balances count** and the composition says so ("Schulden" is a line, not a hidden subtraction; P3 "negative balances").
+
+**The history: a measurement kept, the rest computed.**
+
+- **`net_worth_parts` holds what was measured on its own day.** The runner job `net_worth` (every 6 hours, in the order of 15.6, after the balances, prices and rates of the same tick) writes **today's** parts: one row per source and currency, the amount in the original currency, exactly what `NetWorth.Today` summed, `null` where a source could not be valued. **Only today's day is ever written** (`WealthStore.WriteTodayAsync` takes no day; a source test forbids another `insert` or `update` of the table), so **every row is observed by construction**: FullWorth's "was it measured on its own day" predicate and its day of slack (`IsObservedSnapshot` against `WasMeasuredOnItsOwnDay`, the P2 "history rewriting" defect) has no counterpart. Today's rows are replaced by each capture; the last capture of a day is the day's measurement, and a past day is never touched again. **Nothing converted is stored** (the money rules): the conversion happens at the day's own rate when the series is built.
+- **Everything else is computed by a back-cast** (`BalanceWalk`, pure) **per source**, for the days a source has no measurement:
+  - **Accounts: the anchors are the account's measured booked balances** (`balances` rows of the booked family `CLBD`, `ITBD`, `OPBD`, `PRCD`, `entered`, and the file's anchors; **never** `ITAV`, `CLAV`, `XPCD`: pending money would shift every past day by the pending amount, P2 "pending offset"). An account whose only balances are of the other kind uses the preferred one, as 4 says. For a day `D` the balance at its end is taken from **the nearest anchor on or after `D`**, minus the booked bookings (**all of them: an ignored booking and a transfer moved real money**) in the same currency on the days after `D` up to the anchor's day; with no anchor after `D`, the newest one before it, flat (the same figure as the headline: the headline is the last point, always). **A measured balance of a past day is kept and the walk re-anchors on it** (4, P2 "history rewriting"). Only bookings in the anchor's own currency move it (subtracting a EUR booking from a USD balance is arithmetic across units, P0-2).
+  - **The first day of an account** is its first booked booking day or its first anchor, whichever is earlier: **before it the account contributes nothing and is not counted as missing**, so a chart over years jumps when an account whose history starts late joins in. **The jump is named, not hidden:** `starts: [{day, kind, id}]` is in the answer and the page marks each ("Konto X ab 12. Sept.; davor nicht bekannt"). The alternative (starting the chart where every account has history) would throw away years of a person's real figures because of one new account.
+  - **Depots:** the position at `D` (15.4) times the price at `D`, in the price's currency; before the depot's first snapshot or trade it contributes nothing and appears in `starts`.
+  - **Assets:** the valuation with the latest `valued_on` at or before `D` (a step), none before the first: **no value is copied into the past** (FullWorth's rule: "dates before the first recorded snapshot stay zero instead of copying today's value"), and an asset before its first valuation is simply not there, not incomplete. Growth rates (FullWorth's `AnnualGrowthRate`) are left behind (15.8).
+  - **Debts:** the loan's debt at `D` (15.5), none before its first entry.
+- **A measured day and the back-cast are joined per source, not per day:** for a day with measured parts, **each source takes its measured value; a source the measurement did not know** (an account imported with years of history after the day was measured, an asset added later with valuations dated earlier) **takes the back-cast**. So a late import fills the past instead of leaving a dent, and no measurement is ever overwritten by an estimate. The sources are filtered by their **current** `in_net_worth` and `counts_as_id` (a person who says "this does not count" means for all days), and a deleted source's parts are gone with it (the composite keys cascade).
+- **The series** (`GET /api/wealth/history?from&to&step=day|week|month&currency`): one `Total` per day, converted **at that day's rate** and made with `Sum.Series`, so **a day with a missing rate or an unvalued part is `null`**. The answer is `{currency, points: [{day, total, measured}], starts, gaps: {days, missing: [...]}}`; `measured` says whether every source of that day was a measurement (the page can draw an estimate quieter) and `gaps` says why there are holes ("14 Tage ohne Kurs für USD"). The default window is 12 months, the page's chips go to all of it; **a request for years is thinned to one point per week or month by the server** (the last day of each), so a chart never gets 3 650 points. A component series (`parts=1`: accounts, depot, assets, debts per point) feeds a stacked view later; it is the same computation.
+- **Cost, measured by `dev/measure.sh`:** 25 accounts and 5 years of bookings, the whole history under 300 ms (one query for the anchors, one for the daily sums grouped by account, currency and day, one for the rates, then the walk in memory). A miss moves the daily sums into a materialised table that only the booking writer refreshes, which is a change of this paragraph and not of the rules.
+- **No second history, no projection.** FullWorth had two wealth histories (`api/wealth/history` and `api/net-worth/history`, inv. pages 2.10) and a dashed projection with growth, inflation and savings assumptions (`wealth.projection`); there is one history here, and the future of money is the forecast page (16.3), which is the only place a dashed line lives. #223 asks for the same.
+
+**Worked examples for the tests** (invented): an account's end-of-day balances with the anchor `CLBD 1 000,00` on day 3 and the booked rows `−50,00` on day 3, `+200,00` on day 2 and `−30,00` on day 1 are `1 000,00`, `1 050,00` and `850,00` on days 3, 2, 1, and nothing before day 1; with an additional measured `1 100,00` on day 2, days 2 and 1 become `1 100,00` and `900,00` and day 3 stays `1 000,00` (the walk re-anchored; the 50,00 the booking does not explain is visible, not smoothed). Rates: USD `1,0800` and GBP `0,8400` on Friday 2026-02-27, USD `1,1000` and GBP `0,8500` on Monday 2026-03-02. 110 USD on Saturday 2026-02-28 are `101,8518…` EUR with the fixing of the 27th (not stale: one day); 110 USD to GBP on 2026-03-02 are exactly `85,00`; 110 USD to GBP on Saturday 2026-03-07 uses the fixing of the 2nd (stale: 5 days) and a cross of USD of the 2nd with GBP of the 2nd; a USD amount on 2026-04-01 with no fixing within 14 days is `Missing(USD)`.
+
+### 15.4 Assets and the depot
+
+**Manual assets** (inv. data 1.6, as FullWorth had them, with what it bolted on left out):
+- **The eight kinds** and the valuation history with its method and **two dates** (`valued_on`: the day the value is true; `recorded_at`: when Finanzen learned it). **A valuation may never relabel a currency** (there is none on a valuation: the asset's own is fixed once a value exists) and **may never stamp today as a valued date the person did not state** (the form proposes today as the field's value and the person confirms it; the API requires the day). **A valuation older than the current one is accepted as history** (it fills the past), and the current one is always the newest `valued_on`; FullWorth refused an older stated date than the current (P2 "asset valuation"), and here it is allowed because it changes nothing about the current value, which is the stricter reading of the same defect.
+- **Real estate** is an asset of kind `real_estate`: `facts` holds the area, the year built and the usage (own, let); a mortgage is a loan linked through `asset_debts` (15.3), and the page shows the **equity** and the share. **Shared ownership** (`share_percent`) is #204 question 4: the value counts by the share, and the mortgage by its allocation. Test values are invented (92.5 m², built 1998, bought 2022-05 for 200 000 are FullWorth's owner's real ones, OWNER-QUESTIONS R3).
+- **Left behind from FullWorth's real-estate stack** (it was 25 tables bolted on by DOM injection, inv. pages 2.11): units and leases, rental cashflows linked to bookings, improvements and their cashflows, energy certificates and their expiry push, documents, housing-cost entries, the external valuation estimate, the asset-to-contract link, receivable payments linked to bookings. A real-estate manager is a product of its own and nothing in the net worth needs it; they go to IDEAS.md with the list, and the owner can ask for any. **Kept:** what a net worth needs, plus a stale-valuation hint (older than 12 months, 16.4).
+- **Vehicles, metals, collectibles, receivables, stakes, pension claims:** a value, a share, a few labelled facts (`facts`: a fixed list of keys per kind in `AssetFacts`, text, a number or a day each, at most 2 KB). No metal price is fetched: a value is typed.
+
+**The depot as a ledger with snapshots of the bank.** FullWorth stored the bank's holdings as trades (`fints_snapshot`, one `security_transfer_in` per security, rewritten on every sync) and then needed `SnapshotRestRule` to stop a bought piece being counted twice, applied in two places that had to agree. Finanzen keeps the two stories apart and joins them in one pure function, because they are two kinds of knowledge: **trades are what the person says happened, snapshots are what the bank says is held**, exactly as bookings and balances are in 4.
+
+- **Securities** are the person's (`securities`), identified by ISIN, else WKN only. The job below makes one for every holding of a report; the person makes one for a trade by hand (by ISIN, which the form checks by its shape and check digit, `Isin.IsValid`).
+- **`depot_snapshots`** are made by the runner job **`depot_snapshots`** (every tick, cheap when nothing is unread) from the reports B5 stored: `FinTsStore.NextUnreadReportsAsync(limit 20)` (the depot module reads through Banks' store and Banks never knows the depot: a direction `ModuleBoundaryTests` holds), `Mt535Parser` as it exists, the position's date is the report's capture day, **oldest report first**, then `read_at` is set. A report that cannot be parsed is `partial` with a code and set `read_at` anyway (it would fail every tick otherwise), and the raw report stays for the last-10 rule. Per holding: the security by ISIN (WKN when there is none; a holding with neither is counted and the run is `partial`, never dropped silently), the position's quantity, **the bank's price as a `bank` price row** (`source = 'bank'`, its price day), the bank's market value, the cost price **per piece** (`null` when the bank gives none). **A holding whose price is missing but whose market value is given gets the price market value ÷ quantity** (inv. data 2.9, P1-8). A report of the same day replaces that day's positions.
+- **A position is a pure function** (`DepotPositions.At(account, security, day)`), the walk of 15.3 over the same two kinds of fact:
+  - **with snapshots:** the quantity on a day is taken from the nearest snapshot on or after it, minus the trades after the day up to it (buys subtract going back, sells add), or from the newest snapshot before it plus the trades since; a split multiplies; **so the bank's figure is always the truth of today and the ledger explains the way there.**
+  - **without a snapshot** (a depot kept by hand): the replay of the ledger from zero.
+  - **The part of a holding the ledger does not explain** is `snapshot quantity − ledger quantity` on the day of the first snapshot: it is shown on the depot page as **"Bestand ohne Kaufbeleg: 12 Stück"** with "Kaufdatum und Preis eintragen" (which adds the trade that explains it). It is **not** stored and it never needs doing: the value is right without it. **A walk that goes negative on any day** (more sold than the bank ever showed) makes that security's quantity `unknown` for those days and the page says "Käufe und Verkäufe passen nicht zum Bestand der Bank" (the ledger over-explains, which FullWorth reported as `Overexplained` and never swallowed). **`DepotLedger.Replay` refuses a trade after which a position would be below zero on any day** (`depot.oversell`, 409; it replaces FullWorth's database trigger `TR_InvestmentTrades_ValidateLedger`, under the account lock of 3.3).
+  - **The average cost** is the moving average over the buys, fees included, `null` (unknown, **never 0 and never the price**, inv. data 2.9) as soon as a buy without a price is in the position, and the bank's `cost_price` is used when there is a snapshot and the ledger cannot say. A gain is shown only where a cost is known.
+- **Securities matched from the giro bookings** (`SecuritiesBookingMatcher`, ported with its tests): MT535 gives only today's holdings, so a purchase is reconstructed from the booking that paid for it. A booking of any account that is not ignored and not a transfer, and has an ISIN (shape and check digit; a `?NN` field break inside it is joined first) or `WKN: xxxxxx` in its purpose, is a **proposal**: the gross value is the booking's amount, the quantity is the gross over the security's price on that day (`null` when there is no price: the proposal is then valid and needs the quantity typed), and **a security's proposals are `confident` together when their sum is within 1 %** (`ConfidenceTolerance`) of the holding's. **Proposals are computed on request, never stored; nothing happens by itself:** `POST /api/depots/{accountId}/proposals/accept` makes the trades (`source = booking`, `booking_id`, one per booking), "Kein Wertpapierkauf" writes `depot_booking_dismissals`. (FullWorth applied the confident ones by itself; the position here is right without them, so there is no step that must be done, and what changes the cost basis is the person's yes.) Only buys are recognised, as in FullWorth, and a sale it cannot see is the over-explained case above.
+- **Dividends, interest, fees, taxes and deposits** are typed trades; no reader turns a booking into a dividend (an idea). **Broker CSV and PDF imports** (FullWorth's `InvestmentImport*`, `BrokerPdf*`) are left behind (the statement-PDF readers are on the list of section 12); the ledger takes manual entries and the matcher.
+
+**Prices: a free source, by ISIN only** (the owner's decision of 2026-11-28; the fetch follows 15.2's rules and 13.7's):
+- **The source** is FullWorth's Yahoo preset, verified there on 2026-09-17: `v1/finance/search?q=<ISIN>` gives the symbol, `v8/finance/chart/<symbol>?period1&period2&interval=1d` gives timestamps, the adjusted close and the currency. **The instance setting `depot.price_source`** (`Choice`: `yahoo`, `none`; default `yahoo` because the owner asked for it) and **the person's `depot.prices`** (`Bool`, default `true`, like `bank.auto_sync`) switch it off; with neither on, prices come from the bank's report and from the person ("Kurs eintragen", `source = manual`). The unofficial endpoint can change or refuse (it says "for private use"): that is a failure code and the positions stay priced with the newest price there is, never a guess. **Not verified by the build: the live endpoint's current behaviour and its answer to a server that is not a browser; the owner tries it once and STATE.md says so.**
+- **Only what the source needs goes out:** the ISIN (to find the symbol, once per security; the symbol is then kept in `securities.price_symbol` and the person may correct it, because a search can pick another listing of the same fund), then the symbol and two timestamps. **Never a quantity, a value, an account, a name, the person's id or any other holding in the same request.** A test records every request of a whole fetch (address, headers, body) and fails on anything but the ISIN, the symbol and the two numbers. **Values are computed here.**
+- **Rules of the fetch:** the host list is fixed in code (`query1.finance.yahoo.com`, and the setting only chooses between the source and none: no free address); everything of 15.2 (`Net/PublicHttp`, https 443, public addresses at the connect, no redirect, 15 s, a bounded body: 1 MB); at most 1 request a second, at most 50 securities a tick; a security is fetched only **while a position is open** (quantity above zero today, or a trade in the last 30 days), from the first day it was held (at most 400 days on the first fetch), later from its newest stored day minus 5 days. Failures are codes with texts (`prices.not_found`: the search found no symbol; `prices.unreachable`; `prices.unreadable`; `prices.currency_unknown`) kept on the security (`price_error`), shown on the depot page next to the holding, **never an exception text**. Logs and audit hold counts only (the ISIN names what a person owns: it is not logged either).
+- **The quote currency in major units:** a price in `GBp` (pence) is divided by 100 and stored as `GBP`, `ZAc` the same; any other currency string that is not an upper-case ISO code is refused (`prices.currency_unknown`). A listing in another currency than the fund's is fine: the value is converted with 15.2.
+- **Which price counts for a day** (`PriceBook.At(security, day)`): the newest `price` row at or before the day **within 10 days**, **a later day beating an earlier one and, on the same day, `manual` beating `bank` beating `market`**; older than 10 days or none is **unpriced** (the position's value is unknown, the net worth is incomplete and names the security, 15.2). A price more than 5 days old is **stale** and the page says so. A price is never carried forward silently across a long gap. Today's valuation uses today's day.
+- **The job `prices`** is due every 12 hours (after `bank_sync` and `depot_snapshots`, 15.6) and for a person's action ("Kurse aktualisieren", at most 6 a minute and person, at most 2 at a time for the instance, `409 prices.running` while one runs). It writes `market` rows only.
+
+**Performance** (`InvestmentPerformanceMath`, ported with its tests): **TWR** chains sub-periods broken at every external flow (`null` when a sub-period has no positive capital), **MWR** is `Xirr` over dated flows by a grid and bisection and **is `null` when it has more than one root** (it prefers "nicht verfügbar" to a misleading number). The inputs are built by `DepotPerformance.Build`:
+- **The portfolio is the securities** of one depot, of every depot, or of one security (cash is not part of it). **External flows** are buys (value plus fees, entering) and sells (value minus fees and taxes, leaving) and transfers at that day's price; **a dividend is a return, not a flow**, and is added to the end value of its sub-period (TWR) and is a positive dated flow (MWR). A holding the ledger does not explain **enters as an inflow on the day of the first snapshot at that day's price**, and the performance of the time before it is not computed (the window starts there).
+- **Windows:** 1 month, 3 months, year to date, 1 year, since the start. **A figure is `null` with a reason (`performance.incomplete`) when a position is unpriced on a boundary day or the walk is inconsistent**, never a percentage from half the data (P1-8).
+- FullWorth's benchmark series and watchlists are left behind (15.8).
+
+### 15.5 Loans and the repayment plan
+
+- **One concept.** `loans`: Ratenkredit (`installment`), Hypothek (`mortgage`), Privatdarlehen (`private`) and `other` (a leasing contract is a contract (14), not a debt: it has no asset against it). **An overdraft is not a loan**: it is the negative balance of an account (#201 question 1). FullWorth's second concept, `Liability` (a manual debt with a rate and a payment), is the same thing without a plan, and is a loan here.
+- **What a person types, and what follows from bookings** (#201 question 2). At the start: name, kind, currency, **the remaining debt on a day** (becomes the first `loan_balances` row, in the same transaction: **a loan always has a figure**, a test), optionally the plan (rate, payment, cycle and interval, the first payment day, fees, the lender's end), the link to a loan account, and the contract. The payments come from the contract (14) and the bookings it links; **a loan does not read bookings by itself**, so a loan has no hidden step. "Vertrag aus der Rate anlegen" makes the contract from the plan (provider asked, amount, cycle, anchor) when there is none.
+- **The debt on a day** (`LoanBalance.At(loan, entries, day)`, pure): **a linked loan account's balance counts, as `−|balance|`, and the plan is only shown**; otherwise **the newest entered figure on or before the day, rolled forward by the plan** to that day (`AmortizationCalculator` from that figure: the payments dated after the figure's day, interest on the balance, `Round(…, 2, AwayFromZero)` at each step, the last payment `balance + interest`), and without a plan the entered figure as it stands. A day before the first figure has no debt (not zero, not counted, as an asset before its first value). **The plan is a model and a figure is a measurement:** entering a new remaining debt (after a special repayment, a rate change, a fee) re-bases the schedule, and that is the whole answer to Sondertilgung, variable rates and fees (#201 question 3): they are not modelled, they are measured, and the page says "laut Plan" or "eingetragen am 3. Nov.". The effective annual rate is left behind (it needs the lender's fee structure).
+- **The schedule** (`GET /api/loans/{id}/schedule`): the periods (number, date, payment, interest, principal, remaining), the payoff day and the total interest, **from the newest figure**. Ported unchanged except two points: **the dates are `first_payment_on + n cycles` by `ContractCycle.Occurrence`, not stepped from the previous date** (`AddMonths` from the 31st drifts, the one change of 14.2, with a test of the 31 January), and the cycle vocabulary is the contracts' (weekly, monthly, quarterly, yearly with an interval; FullWorth's biweekly is weekly with interval 2). A payment that does not cover one period's interest is a refused plan (`loan.payment_too_low`), a schedule of more than 10 000 periods is `loan.schedule_too_long`, both as validation errors, not exceptions.
+- **What it shows** (page): the remaining debt and where it comes from, the next payment (from the contract), the rate, the payoff day, the interest still to pay, a chart of the remaining debt and the schedule by year.
+- **Left behind:** FullWorth's `write-down` and payments store (a loan's payments as rows of their own: the bookings are the payments), the loan's category link (the contract has the category), loan push notices (milestone 7 over the contract's), the second persistence of loans in the Wealth overview. **The interest part of a payment is still spending in the analysis** only if the payment is a normal booking; a payment to a loan account kept here is a transfer and counts as none. Splitting a payment into interest and principal by the plan (booking lines, 13) is an idea.
+
+### 15.6 The background runner
+
+Four jobs join the table of 6.3, in this order within the tick: **`rates`** first (nothing else needs it to start, and every later job converts), then the existing `bank_sync` and `contracts`, then **`depot_snapshots`** (reads what `bank_sync` stored), **`prices`**, and last **`net_worth`** (it measures after the balances, positions, prices and rates of the same tick). Each runs in its own `try` and under the back-off of 6.3; a failure sets `runner.job_failed` like any other.
+
+| Job | Due | What |
+|---|---|---|
+| `rates` | every 12 h, at every tick while the table does not reach back (15.2) | the windows of the ECB table; no person |
+| `depot_snapshots` | every tick | reports without `read_at`, oldest first, at most 20, into snapshots (15.4) |
+| `prices` | every 12 h | the open positions' securities, by the person's `depot.prices` and the instance's source, at most 50 a tick |
+| `net_worth` | every 6 h | today's parts for every person with a counted source (15.3); a person is one transaction |
+
+The jobs read the person's data one person at a time as that person (every statement names `user_id`); `rates` is the only one that works on a table without an owner, and it reads nothing of a person but the earliest day (`Rates.NeedFromAsync`, one aggregate over all persons, which is why it is a method of its own).
+
+### 15.7 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`. Lists in pages (LIST-01); the small ones that are always read whole (securities of a depot, a loan's figures) say so.
+
+| Route | What |
+|---|---|
+| `GET /rates/status`, `GET /rates?on=&currencies=` | 15.2 |
+| `GET /wealth?currency=`, `GET /wealth/history?from=&to=&step=&currency=&parts=` | 15.3 |
+| `GET/POST /assets`, `GET/PUT/DELETE /assets/{id}`, `POST /assets/{id}/valuations`, `DELETE /assets/{id}/valuations/{vid}`, `PUT /assets/{id}/debts` | an asset with its newest value, its share and its equity; a valuation names its day; the currency cannot change once a value exists (`asset.currency_fixed`); the debts replace the asset's links |
+| `GET/POST /loans`, `GET/PUT/DELETE /loans/{id}`, `POST /loans/{id}/balances`, `GET /loans/{id}/schedule`, `POST /loans/{id}/contract` | 15.5 |
+| `GET /depots`, `GET /depots/{accountId}?on=` | the depots with their value (a `Total`), and one depot: positions at a day with quantity, price (day, source, stale), value, cost and gain where known, the part without a purchase, and the securities' price errors |
+| `GET/POST /depots/{accountId}/trades`, `PUT/DELETE …/trades/{id}` | the ledger in pages; `409 depot.oversell` |
+| `GET /depots/{accountId}/proposals`, `POST …/proposals/accept {bookingIds}`, `POST …/proposals/dismiss {bookingIds}` | 15.4 |
+| `GET /depots/{accountId}/performance?from=&to=&securityId=` | TWR and MWR, or `null` with a reason |
+| `GET /securities`, `PUT /securities/{id}` (name, `priceSymbol`), `DELETE /securities/{id}`, `POST /securities/{id}/prices {day, price}`, `POST /depots/prices/refresh` | `409 security.in_use` while a trade or a snapshot names it |
+| `GET /accounts` (exists) | gains the account's value in the report currency as a `Total`, for the group sums of Konten (15.2) |
+
+**Also in this milestone.** *Audit* (section 8; subject and counts, never an amount): `asset.deleted`, `loan.deleted`, `depot.trade_deleted` (a bulk of them counts), `depot.proposals_accepted` (count), `depot.prices_refreshed` (count), `security.deleted`. *Erasure*: all of it hangs on `users` (AUTH-12) and the prices go with their securities. *Export* (11) gets assets with their valuations and debts, loans with their figures, securities, trades and the manual prices; **not** the snapshots (the bank's word, re-readable), the market prices (public, refetchable) or `net_worth_parts` (the measured past, which a re-import cannot make again and which is therefore written: it is the one derived thing the export must carry, as a table of its own in the file). *Sharing* (7): assets, loans, depots' ledgers and the net worth belong to the person, not to an account; a person who sees one shared account sees its balance and bookings and none of this. The family (milestone 8): `ContractStore.MonthlyFixedCosts` (14.2) is still the only number a capability hands out, and a loan's payment is inside it through its contract.
+
+### 15.8 What is taken from FullWorth, and what is left in milestone 5
+
+| Taken, with its tests | From |
+|---|---|
+| `FxSnapshot` (the lookback, the stale label, the cross rate with the older fixing, the rate's provenance), `FxRateProvider.Parse`, `FxRateBackfill.ResolveFrom` | `Fx/`, `FxRateTests` |
+| `AmortizationCalculator` (rounding, the last payment, the checks, the cap), with the occurrence dates changed | `Loans/Amortization/` |
+| `InvestmentPerformanceMath` (TWR, `Xirr` and its ambiguity rule) | `Portfolio/Investments/`, its tests |
+| `SecuritiesBookingMatcher` (the ISIN and WKN readers, the `?NN` rejoin, the confidence) | `Reconciliation/`, its tests |
+| `MarketDataPresets.Yahoo` (the two addresses and the paths), the response reading | `Portfolio/Investments/MarketDataPresets.cs`, `ConfigurableSecurityMarketDataProvider.cs`, `JsonPath` read only as far as these two answers need |
+| The asset kinds, the valuation's two dates and its rules, the debt links with their allocation | `Portfolio/Assets/` (what 15.4 says) |
+
+| Left behind | Why |
+|---|---|
+| The consistency pipeline (`FinancialDataConsistency`), `RebuildAllHistory`, the snapshot worker that rewrote history | nothing derived is stored; only today is measured (15.3) |
+| The second net-worth history and the legacy `Assets`/`Liabilities` columns of the snapshot | one history, per source |
+| `SnapshotRestRule` and the FinTS positions as `security_transfer_in` trades | snapshots are their own kind of fact (15.4) |
+| `DismissedSecuritiesBookings` as a gate that auto-applies | proposals are only applied by the person |
+| The wealth projection (growth, inflation, savings), the asset `AnnualGrowthRate`, the wealth preview basis | the forecast page (16.3) is the one future |
+| The emergency fund preference | an idea |
+| Benchmarks, watchlists, the broker CSV and PDF imports and their OCR | not needed for the net worth or the position; ideas and the statement readers of section 12 |
+| Real estate's units, leases, rentals, improvements, energy certificates, documents, housing costs, the external estimate | 15.4; IDEAS.md |
+| `Liability` as a second concept, the loan write-down and payments tables | 15.5 |
+| The wealth export and backup dialogs | section 11 is the one export |
+| The depot UI on two pages (Accounts and Net worth) | the depot is on Vermögen; a depot account on Konten opens it |
+
+### 15.9 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9. **The money rules each get one by name**, with the worked examples of 15.3: a missing rate is never 1:1 and never 0; a converted amount is never stored and the original is never overwritten; the past converts at its own day; a cross rate reports the older fixing; a day that cannot be converted is a gap and never a smaller total; an incomplete total never feeds a change or a percentage; the same figure is shown by the headline, the page, the start tile and the sparkline (one function). Pure, without a database: `RateBook` and `Convert` (each lookback edge: 14 and 15 days, stale at 4 and 5), `Sum` and its series, the window planner of the job (the contiguity, the slack, the 1999 floor), `BalanceWalk` (the anchors above and below, the booked family only, an ignored booking moving the balance, a foreign-currency booking not moving it, the first day), the join of measurements and back-cast per source, `AssetFacts`, `LoanBalance.At`, `AmortizationCalculator` (the ported cases and the 31 January), `DepotPositions` (snapshots, the ledger alone, a split, the unexplained part, the negative walk), `DepotLedger.Replay` (the oversell), the average cost with an unknown buy, `PriceBook` (the order of sources, the lookback, stale), the quote-currency reader (`GBp`), `InvestmentPerformanceMath` (the ported ones) and `DepotPerformance.Build`, `SecuritiesBookingMatcher`, `Isin.IsValid`. Against PostgreSQL: the job `rates` with a handler fake (a first fill in several windows, a failed window changing nothing, the daily part, `on conflict`, a redirect ending the attempt, a body over 2 MB, a window answered weekly), no request of any job holding anything but its allowed parts (the price fake records them all and the test fails on a quantity, a value or a name), `net_worth_parts` written only for today (the source test and a store test that a past day survives a capture), a late import filling the past per source, a measured day not overwritten, an excluded source leaving every day, the composite keys of every new table (an asset valuation, a trade, a debt link and a part naming another person's row), a loan with its first figure in one transaction, the isolation of every route, the report currency derived, `Untouched`-style guard for `accounts.in_net_worth` (the sync never writes it), the snapshot job from a stored report of the fake FinTS bank (and a report with a holding without ISIN), `depot.oversell` under two threads at once, the proposals (accept, dismiss, one trade per booking). **The measure** gets: the whole history of 25 accounts and 5 years under 300 ms; today's net worth under 100 ms; the first fill of 27 years of rates in three ticks against the fake.
+
+**The steps** (BUILD-PLAN E1 to E4, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| E1 | `020`; `Net/PublicHttp` extracted from the logo fetch; the rates job with its fake; `RateBook`, `Convert`, `Sum`, the report currency; the wiring in Konten's group sums, collections and budgets; `GET /rates*` | the money-rule tests above pass; the logo fetch's tests still pass on the shared handler; a budget with a foreign booking converts at the booking's day |
+| E2 | `021`, `022`; loans with their figures (the plan comes in E4), assets with valuations and debts; `NetWorth.Today`, the back-cast, `net_worth_parts` and the job; `GET /wealth`, `/wealth/history` | the worked examples pass; a late import fills the past; the history over 25 accounts is under 300 ms |
+| E3 | `023`; securities, the ledger, the snapshot job, the positions, the proposals, the prices with `depot.price_source`, the performance; the depot's part in the net worth | the fake-FinTS report makes a snapshot and a priced position; no request leaves with more than the ISIN or the symbol; `dev/smoke-wealth.sh` (a fixture, a foreign account, an asset, a loan, a depot trade, the net worth today and its history, everything twice) is green |
+| E4 | the plan: `AmortizationCalculator`, `LoanBalance.At`, the schedule, "Vertrag aus der Rate" | the ported calculator tests and the 31 January pass; a loan's debt rolls from its newest figure |
+| E2p, E3p, E4p | the pages of 15.3 to 15.5 and PAGES.md: Vermögen (the headline, the history, the composition, Sachwerte), the depot, the loans | looked at at 375 px and wide, light and dark |
+| E5 | Independent review of E (the outbound rules and the request recorder, the composite keys of every new table, `net_worth_parts` written only for today, the money rules' tests, the isolation of every route) and fixes | findings worked off, a table in STATE.md |
+
+**Not built by the build, and said in STATE.md:** the live ECB source (E1 tries Frankfurter's current address once against a fake of the answer's shape and once, by hand, against the real one), the live price source, and a real FinTS depot report; the owner tries them once.
+
+## 16. Milestone 6: analysis, forecast, start page
+
+Designed in F0 (2026-11-30, under the owner's mandate) from FullWorth #209 and #223 (#209 is questions only; #223 has seven open questions and **no proposal of its own, so each is answered here with this design's proposal and listed in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"**), inventory data 2.4, 2.8, 3.2 (P1-9, P1-10, P2 "forecast balance", P2 "allocation donut") and pages 2.1, 2.2 and 2.10, and FullWorth's code at 0.90.0 (`Analytics`, `Reconciliation/ForecastDedup`). The one new script is `024_hints.sql`; the sums and the forecast need no table (section 0). Code lives in `src/Finance/Analysis/`, `Forecast/` and `Start/`. It builds on section 13 (`counted_rows`: the one view every sum reads), 14 (the generator `Expected`) and 15 (`Sum`, `RateBook`, the report currency, `NetWorth.Today`, the booked balance).
+
+### 16.1 The sums
+
+**What is added up, and from where.** Every figure of the analysis reads **`counted_rows`** and nothing else (13.2): ignored bookings and transfers are not in it, a split booking is its lines and never also itself, and a refund carries its original's category. The three questions of #209 question 8 (double counting, misleading colours) are answered there and here: **a booking is counted once, a collection's sum is never added to another's, a budget is not an analysis, and no figure is coloured good or bad** (the page uses colour only for incoming money, PAGES; a change is an arrow and a number).
+
+```sql
+-- one cell of the analysis: a period bucket, a category and a currency (illustrative; Analysis.Cells builds it from the request)
+select date_trunc('month', day)::date as bucket,                     -- month, quarter, year, or none (one figure for the whole range)
+       category_id, merchant_id, currency,
+       case when currency = $report then null else day end as rate_day,   -- a foreign currency is kept by day, so each day converts at its own rate (15.2); base-currency rows need no rate and are grouped whole
+       sum(amount) filter (where amount < 0 or original_account_id is not null) as outgoing_net,   -- expenses, with the refunds that reduce them
+       sum(amount) filter (where amount > 0 and original_account_id is null)    as incoming,        -- income: a positive row that is not a refund
+       count(*) as n
+from counted_rows
+where user_id = $1 and status = 'booked' and day between $2 and $3
+  and (account_id = any($4) or $4 is null)                           -- the accounts of the filter; an empty filter is all
+  and (original_account_id is null or original_account_id = any($4) or $4 is null)   -- a refund never widens a report (13.2)
+group by 1, 2, 3, 4, 5;
+```
+
+**The rules** (inv. data 2.4):
+- **Only booked rows.** A pending row may vanish; the analysis says "3 vorgemerkte Buchungen nicht gezählt" when there are some (budgets decide the same, 14.2). The expected future is the forecast's, not the analysis's.
+- **Spending of a figure is `max(0, −Σ outgoing_net)`** (FullWorth's `Spend = max(0, expense − refund)`): a category with more refunds than spending in the period shows 0, never negative. **The total spending of a period is the unclamped net over all categories, then `max(0, …)`**, so a refund in January for a December purchase reduces January's total and is not lost by a per-category clamp; the table of categories can therefore sum to a little more than the total, and a test names it.
+- **Income is the positive rows that are not refunds**, whatever their category. A positive amount in an expense category that is not a refund (a friend paying back) is income: **the one way to take it out is to link it as a refund** (13.2) or to mark it a transfer.
+- **Savings are set aside, not spent:** the category tree under the key `savings` (and its children, by key, never by name: 13.2) is **not part of spending** and is shown as its own figure, "Zurückgelegt". **The savings rate is `(income − spending) / income`**, so it includes what was set aside and what was simply left over, and is **`null` when income is 0 or the figures are incomplete** (an incomplete total never feeds a derived number, 15.2). It may be negative and is shown with its minus; it is not capped.
+- **Conversion:** every cell is converted at **its own day's rate** into the report currency (`report.currency`, 15.2) and added with `Sum`; **a missing rate makes the figure incomplete and names the currency**, and the cell is shown with its lower bound and the words, never as a smaller exact number. A **rate day is only kept in the grouping for foreign currencies**, which keeps the number of cells small for the usual single-currency person.
+- **The tree:** a root's figure is its own cell plus its subtree's, computed from the flat cells and the category tree in memory (one small query for the tree, 13.1); "Ohne Kategorie" is its own row; an archived category still shows what it holds.
+- **Merchants:** the same cells grouped by `merchant_id`, the top ten by spending, "Weitere" for the rest and "Ohne Händler" for none; a figure per merchant is a net of its refunds.
+- **Periods** (#209 question 2, `Periods.Resolve`, pure): day, week (Monday), month, quarter, year, **the last 12 months**, a custom range, and **the pay cycle** (`BudgetCycleCalculator`'s `pay_cycle`: from the pay day of one month to the day before the next, a 31 clamped to the month's length; **the pay day is the anchor's day of the month of the person's largest active monthly income contract**, and the chip does not exist for a person without one). A **period that has not ended** is *partial*: **its comparison is with the same number of days of the previous period** ("bis zum 14.": 14 days of December against 14 days of November), so a month in progress does not look like a collapse. A change against the previous period is `null` when either side is incomplete.
+- **Drilling back to the bookings** (#209 question 5): every figure carries the filter that makes it, `{from, to, accountIds, categoryIds, merchantId, direction, collectionId}`, and the page opens Buchungen with exactly that. `GET /bookings` gains **`counted=1`** (restrict to what `counted_rows` counts: no transfers, no ignored, refunds under their original's category, the lines of a split) so **the list's own sum equals the figure that opened it**, and a test holds it to the cent for every cell of a fixture. The **account and collection filters** of the page are in the address (`#/analysis?acc=…&col=…`), so a drilldown, a back and a shared link keep them (question 3); there is no "space" or "person" filter, the app has one person.
+- **What FullWorth's analytics did that is left behind:** the custom chart builder (measure × dimension × chart type), **saved analyses**, the Sankey, the allocation donut and the item-level (Belege) allocation, the "forecast preview" of six points. A view is saved by its address; a Sankey is an idea; item allocation is Belege's. FullWorth's `ExpenseAllocationBuilder` (spreading a booking over receipt items) is Belege's too.
+
+**Endpoints:** `GET /api/analysis?period=&from=&to=&accounts=&collection=&compare=1` → `{period: {from, to, partial}, currency, income, spending, saved, setAside, savingsRate (each a Total or null), previous: {…same…}, byMonth: [{bucket, income, spending}], categories: [{id, parent, total, share, n, children?}], merchants: [...], pendingNotCounted: n, incomplete: {missing: [...]}}` — one call, because the page shows all of it at once and each part is a small query over the same cells. Isolation test; the answer carries ids and sums only.
+
+### 16.2 What the analysis does not do
+
+It does not re-derive a budget (`Budgets` answers that, 14.2), it does not add collections, and it does not read the forecast. **Nothing is stored and nothing is refreshed**: a booking that arrives or a category that is corrected is in the next answer (section 0). Cost: `dev/measure.sh` gets **the analysis of a year over 100 000 bookings under 300 ms** and the period "alle" under 800 ms; a miss adds an index on `bookings (user_id, day)` for booked rows, not a table.
+
+### 16.3 The forecast: a day series
+
+**The answers to #223's seven questions** (all "decided without the owner"):
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Which accounts count | **The liquid ones by default: current, savings, cash and wallet accounts that are active and counted in the net worth.** Credit cards, depots and loans are left out (a card's balance is settled by a transfer from the current account, which would count twice). The page's chip "Konten" opens a choice of any account |
+| 2 | A budget: a daily share or an amount at the period's end | **Both, from one source.** The generator (14.4) gives a budget one row per period on its last day, which is what the list of Buchungen shows. The forecast **spreads that row evenly over the remaining days of its period**, which is how spending actually happens; a budget that is used up has no row |
+| 3 | Which horizons, when is it false precision | **30 days, 3 months, 1 year, and a button "+ 1 Jahr" up to 10 years** (the cap of 14.4). The line is **solid for the first 90 days and dashed beyond**, every figure says "voraussichtlich", and the series is thinned to weeks beyond a year; contracts and income are as exact as the person keeps them, and the page says that spending outside a contract or a budget is not in it |
+| 4 | Uncertainty: a range, not a line | **A band between two lines that each name what they assume:** the lower edge is the plan (contracts, income, budgets used up), the upper edge is **only the fixed payments** (contracts and income, no budget spending). No statistics: nothing is shown that cannot be traced to a row |
+| 5 | A salary that did not arrive, a payment moved | **A late row (14.4) is counted on today.** A late **expense** counts in both lines; **a late income counts in the upper line only**, so a salary that is late widens the band instead of being trusted. A row that is unmet after its window is "missing" (14.2) and drops out of the series until the contract is corrected |
+| 6 | Scenarios | **Two, not stored:** "Ohne Vertrag …" (leave contracts out: `skip=<contractId>,…`) and "Einmalige Zahlung" (a day and an amount: `extra=<day>:<amount>,…`). They are request parameters: the address holds the scenario, so it can be linked and nothing is left behind. Other scenarios ("if I buy X") are the second kind |
+| 7 | Where in the menu | **Planung's capsule, third entry** (PAGES), `#/forecast` |
+
+**The series** (`Forecast.Series`, pure over the generator's rows and the starting balances):
+- **The start is the booked balance of each chosen account** (`BookedBalance`, the walk's anchor of 15.3, **not** the preferred one: an available balance (`ITAV`) already holds the pending debits, and adding the pending rows on top would count them twice; P2 "forecast balance" and "pending offset"). **An account whose only balance is an available one starts from it and its pending rows are left out of the series**, and the page says so. An account with no balance at all has no start and is named as missing (it is not 0).
+- **The rows are the generator's** (14.4): pending and future-dated bookings, contract occurrences (met ones removed, late ones on today), the usual income (a contract with `direction = income`), and budget remainders (spread, above). **There is one source of "what is coming" and the timeline of Buchungen and this page read it**; FullWorth had three (`ForecastDedup`, `CashflowStore`, `WealthPreviewBasisService`), and `ForecastDedup`'s job (no expectation counted twice) is done by the generator's replacement rule.
+- **Per day:** the balance at the end of the day for each line, in the report currency. **A row of the future converts at today's rate** (15.2), and **a missing rate makes the series incomplete** and names the currency: the page then shows the series without that currency's rows only if the person chooses to (the default is to show it with the note, as a lower bound is not a forecast). **Several currencies are summed only after conversion**, never before.
+- **The answer** (`GET /api/forecast?to=&accounts=&skip=&extra=&step=day|week|month`): `{currency, from, to, start: [{accountId, amount, currency, kind}], points: [{day, plan, fixed}], lowest: {day, plan}, firstNegative: {day} | null, incomplete: {missing: […]}, assumptions: [...]}`; `assumptions` lists what was left out (an account without a balance, a late salary treated as not arrived, rows after the cap). **`GET /api/forecast/day?day=&…` answers the moves of one day** `[{source, refId, label, amount, currency, late}]`: **every move names where it comes from** (the goal of #223), and a tap on a row opens its contract, budget or booking (14.7's rule).
+- **Cost:** lazy, one generator per contract and budget merged by day (14.4), so 10 years of 40 contracts is about 5 000 rows; `dev/measure.sh`: **three months under 100 ms, ten years under 400 ms** with 40 contracts and 20 budgets.
+- **The dashed line on Vermögen is gone** (15.3), and so is FullWorth's wealth projection.
+
+**What this adds to 14.4:** its `ahead` endpoint keeps answering the list; `Forecast` reads the same `Expected` and adds nothing to the generator except the optional `spread` of a budget row (the period's first and last day), which the list ignores. **A correction to 14.4:** the "balance at the end of a future day" in Buchungen uses the **booked** balance of 4 (the same walk's anchor), not the current one, for the reason above.
+
+### 16.4 The start page and the hints
+
+**The start page** (#209 question 1, "which five figures"): not arranged by the person (FullWorth's widget editor, its catalogue, its per-widget settings and the reset are left behind: a fixed page that is right is cheaper to keep right than a page everyone has to build; a setting to hide a tile is an idea). **Five tiles and one card of hints**, each a small function that already exists, answered together by one call so the page costs one round trip (`GET /api/start`):
+
+| Tile | Shows | From | Opens |
+|---|---|---|---|
+| **Vermögen** | the net worth (a `Total`: "ohne …" when incomplete), its change over 30 days (`null` when either side is incomplete) and a sparkline of the last 90 days | `NetWorth.Today`, the history | `#/wealth` |
+| **Verfügbar** | the liquid accounts' booked balances in the report currency and "bis Monatsende voraussichtlich …" | `Forecast.Series` to the end of the month | `#/forecast` |
+| **Diesen Monat** | income, spending and the savings rate so far, against the same days of the last month | 16.1 | `#/analysis` |
+| **Budgets** | the budgets that are near or over (at most three, with their meters) or "alles im Rahmen" | 14.2 | `#/budgets` |
+| **Als Nächstes** | the next five expected rows (contracts, income, pending), with a *Kündigung* or *Zahlung fehlt* mark where one applies | 14.4 | `#/bookings` (the future) |
+
+**The hints (FullWorth's "insights", decided: worth it, as a computed list and not as a stored feed).** FullWorth's insights were six detector families writing rows that a person could read, snooze, dismiss and rate (inv. pages 2.2). What is worth keeping is the *list of things to look at*; the stored feed, the snooze lengths, the feedback buttons and the learning-shaped vocabulary are not. A hint is a **pure function of data that already exists**, computed when the page asks:
+
+| Hint | When | Source |
+|---|---|---|
+| **Bank braucht dich** | a connection is `tan_needed`, `consent_ended`, or `failing` with a person's action | 6 |
+| **Budget fast aufgebraucht / überzogen** | `near` or `over` (an incomplete budget only when its lower bound is over) | 14.2 |
+| **Kündigungsfrist** | a deadline within 60 days; **Zahlung fehlt**; **Preisänderung** to confirm | 14.2 |
+| **Mögliche Umbuchungen** | transfer candidates exist | 13 |
+| **Kontostand wird knapp** | the forecast's plan line goes below 0 (or its upper line stays above) within 90 days: "Am 14. Dez. fällt der Kontostand voraussichtlich unter 0" | 16.3 |
+| **Ausgaben auffällig** | a category's spending this period is above **150 % of the median of its last 6 closed periods and at least 50 in the report currency above it** (new numbers, deterministic; FullWorth's "spending shift") | 16.1 |
+| **Daten unvollständig** | a rate is missing, an account has no balance, a position is unpriced, a depot's purchase cannot be explained, a valuation is older than 12 months | 15 |
+
+- **A hint has a stable key** (`budget:<id>:<period start>:over`, `rate:USD`, `valuation:<asset id>`), a **text with a code** (I18N-02), and the **link to where it is handled**. **"Ausblenden"** writes `hint_dismissals(user_id, key, until)` (30 days; the key names the specific thing, so the next period's overspend is a new hint). There is no snooze choice, no feedback and no read state.
+- **The same functions are what milestone 7 notifies from** (the budget's `near`, a contract due in 3 days, a bank that needs a TAN): it adds a delivery and no logic, and a hint is exactly what a notice would say.
+- **The start page shows the five most pressing** (a bank that needs the person first, then over, near, deadlines, forecast, data) and "Alle 9 ansehen" opens the whole list in a dialog, each row with its link and "Ausblenden". The endpoint pages the list (LIST-01).
+
+```sql
+-- 024_hints.sql
+create table hint_dismissals (
+  user_id uuid not null references users (id) on delete cascade,
+  key text not null check (length(key) <= 200), until date not null,
+  primary key (user_id, key)
+);   -- the job `hints` deletes the rows whose day has passed
+```
+
+### 16.5 The background runner
+
+One job joins the table: **`hints`**, daily, last in the tick, which **deletes the dismissals whose day has passed** and nothing else. The analysis, the forecast, the start page and the hints are computed when asked; no job keeps them, and a page that shows a hint is as current as the data it reads. Milestone 7 adds its delivery jobs to the same table. The tests do not run it on its own (`TestKit`, 6.3).
+
+### 16.6 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`.
+
+| Route | What |
+|---|---|
+| `GET /analysis?period=&from=&to=&accounts=&collection=&compare=1` | 16.1 |
+| `GET /bookings` (exists) | gains `counted=1`, `direction`, `from`, `to`, `uncategorised`, so every figure drills to its bookings (16.1) |
+| `GET /forecast?to=&accounts=&skip=&extra=&step=`, `GET /forecast/day?day=&…` | 16.3 |
+| `GET /start` | the five tiles and the first five hints (16.4) |
+| `GET /hints?cursor=&limit=`, `POST /hints/dismiss {key}` | the whole list in pages; the dismissal |
+
+**Also in this milestone.** *Audit*: nothing (nothing is written but a dismissal, which is not an important change). *Erasure and export*: `hint_dismissals` hangs on `users` and is not exported (it is a view setting, not data). *Sharing* (8): a person who sees one shared account gets the analysis, the forecast and the start page of **what he owns**, and none of the owner's; whether a shared account may be counted in the guest's own analysis is the sharing milestone's question.
+
+### 16.7 What is taken from FullWorth, and what is left in milestone 6
+
+| Taken, with its tests | From |
+|---|---|
+| The spend rule (`max(0, expense − refund)`), the income rule, the period buckets, the pay-cycle period | `AnalyticsService`, `FinancialReconciliationService`, `BudgetCycleCalculator` |
+| The forecast's idea (a day series from balance and expectations) and its dedup rule's purpose | `ForecastEndpoints`, `Reconciliation/ForecastDedup` (done by the generator, 14.4) |
+| The insight families that are computed: budget, contract, transfer, data quality, cashflow, spending shift | `Insights/` (as pure functions, 16.4) |
+
+| Left behind | Why |
+|---|---|
+| The chart builder, saved analyses, the Sankey, the allocation donut, the "forecast preview" of six points | a view is an address; a Sankey is an idea; the forecast is a page |
+| Item-level allocation (`ExpenseAllocationBuilder`) | Belege |
+| The dashboard's widget editor, its catalogue, configuration, reset and the `dashboard` preference | a fixed start page (16.4) |
+| The stored insight feed, snooze lengths, feedback, the "contract payment account changed" and "continuity" detectors | a computed list; the account is not part of a contract's identity (14.2) |
+| `CashflowStore`, `WealthPreviewBasisService`, the wealth projection, the budget forecast calculator (`BudgetForecastCalculator`), `CashflowPlanSettings` (horizon, reserve, pace blend) | one forecast, one source of expectations; a pace line and a reserve are ideas |
+| The pension widget | Gehalt |
+| Privacy mode as a topbar toggle (`finance.privacy.default`) | the base's, if it wants one |
+
+### 16.8 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9. Pure, without a database: `Periods.Resolve` (each period, the pay cycle with a 31, a partial period and its same-days comparison), the spend rule (the clamp per category, the unclamped total, a refund across a period boundary), the savings rule and rate (`null` on zero income or an incomplete total), the tree roll-up, `Forecast.Series` (the start on the booked balance, an available-only account, a late expense and a late income in the two lines, a budget spread over the remaining days and its row gone when it is used up, a skipped contract, an extra payment, several currencies summed after conversion, a missing rate), the hints (each on both sides of its number, the 150 % and 50 rule, the dismissal's key). Against PostgreSQL: **the money rules** in their analysis form (a transfer and an ignored row never in a figure; a refund reduces its original's category and never widens an account-filtered report; a split's lines and not the booking; a pending row not counted and said; a foreign booking at its own day's rate; a missing rate incomplete and named, with `savingsRate` and the change `null`), **the drilldown equality** (for every cell of a fixture, the sum of `GET /bookings?counted=1` with the cell's filter equals the cell, to the cent), `report.currency` derived, the isolation of every route, the dismissal's isolation, the start page equal to the single functions (one number from one function), the forecast from a fixture equal to a hand sum, `ahead`'s balance on the booked balance. **The measure** gets the three targets above (analysis, forecast, start).
+
+**The steps** (BUILD-PLAN F1 to F3, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| F1 | The sums: `Periods`, `Analysis.Cells`, the tree, merchants, the savings rate, the comparison, `GET /analysis`, the filters of `GET /bookings` | the money rules' tests and the drilldown equality pass; a year over 100 000 bookings is under 300 ms |
+| F2 | The forecast: the budget `spread` in the generator, `Forecast.Series`, the scenarios, `GET /forecast`, `GET /forecast/day`, the correction to 14.4's balance | the hand-sum fixture passes; ten years under 400 ms |
+| F3 | `024`; the hints, `GET /start`, `GET /hints`, the job `hints` | each hint is tested on both sides of its number; the start page's figures equal their single functions; `dev/smoke-analysis.sh` (a fixture, an analysis, a forecast with a contract and a budget, the start page, a dismissal, everything twice) is green |
+| F1p, F2p, F3p | the pages of PAGES.md: Analyse › Auswertung, Planung › Prognose, Start | looked at at 375 px and wide, light and dark |
+| F4 | Independent review of F (the equality of the drilldown, the forecast's anchor, the incomplete rules, the isolation of `start` and `hints`) and fixes | findings worked off, a table in STATE.md |
 
 ## The orchestrator's answers (2026-11-27)
 
