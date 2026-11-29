@@ -112,3 +112,34 @@ ARCHITECTURE 11: one file (JSON in a ZIP, with a version), no secrets, written w
 - **Milestone 9:** the switch, with the owner, on the real installation.
 - **Every page after milestone 1:** designed with the owner after this plan ("Seiten anschauen").
 - **Taxes:** after the switch.
+
+## Cleanup to-do (owner, 2026-11-29, passed on by the base's chief)
+
+Written down now, built only when the owner says go (two chats build at once).
+
+**For every project:**
+- **README rules DOC-01 to DOC-05** (`base/docs/RULES.md`):
+  - The README is the product page, in English and in the user's words.
+  - Screenshots use made-up data, live in `docs/screenshots/` and are made by a script (example: `calendar/dev/screenshots.sh`).
+  - Work notes go to `docs/`.
+  - Every release reads the README again, renews the screenshots when something visible changed, and becomes a GitHub Release with notes for users from `CHANGELOG.md`.
+- **Commits** only as `Juloc <25334456+Juloc@users.noreply.github.com>`.
+- **Nothing private anywhere:** use example.com and 192.0.2.x.
+- **Actions** are pinned by hash. **Dependabot** runs monthly, with one grouped PR per kind.
+- **Since base 0.4.12:**
+  - The Compose file is truly minimal: the app has no `environment`, the db only `POSTGRES_PASSWORD`. An existing database keeps `BASE_DB`, `TZ` can go. The database never gets a port.
+  - Read `base/LESSONS.md` and keep `docs/LESSONS.md`.
+  - Names are in kebab-case.
+  - A missing shared part gets a stopgap, the base is told, and the part is handed over.
+  - Versions are looked up live, never from memory. Npgsql stays on 10 (.NET 10 LTS).
+
+**Finanzen:**
+- The README (product page, "not released yet") and `docs/DEVELOPMENT.md` are new (3c710b5).
+- **Screenshots** come with the first release (DOC-05), made by a script against the fake bank.
+- **Dependencies** follow the base sync. There is no `dependabot.yml` and no GitHub Release yet.
+- **To read from the old repos.** They are private and archived; read them with `gh repo clone Juloc/<name> <empty-folder> -- --depth 1`, read only, run nothing:
+  - `fullworth-demo/src/FullWorth.Demo.Seeder`: a realistic, repeatable test-data generator with profiles, for the screenshots and the measurements;
+  - `finance-2025/docs/LIVE_BANK_TEST_PLAN.md`: a checklist for real banks (milestone 9);
+  - `finance-2025/docs/FINANCIAL_DATA_CONSISTENCY.md`: source data against derived data;
+  - `finance-2025/docs/TAX_ASSISTANT_IMPLEMENTATION_PLAN.md`: a tax assistant, as an idea (after the switch);
+  - `fullworth-cloud/docs/BRAND_ASSET_PIPELINE_PLAN.md`: merchant logos (phase C2).
