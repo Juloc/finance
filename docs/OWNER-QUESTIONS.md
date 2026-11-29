@@ -26,6 +26,17 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 | Dependabot | Monthly, one grouped pull request each for NuGet (no new major), GitHub Actions and Docker (both Dockerfiles); the base's own file is weekly | another interval |
 | CI | A second workflow `test.yml` (tests against a PostgreSQL service) beside `build.yml` (build and image), both on push to `main` and pull requests | one workflow is wanted |
 
+## Decided without the owner, to look at (2026-11-30, B-pages)
+
+| What | Decision | Turn it if |
+|---|---|---|
+| Where the bank pages live | One page `Einstellungen › Bankverbindungen` holds connections, the Enable Banking application and the sync switch; the callback leads into it | the owner wants the application on its own page |
+| FinTS entry | "Per FinTS" is always in the bar, even where the installation has no product id (the error says so) | it should be hidden without a product id (needs an answer of the server) |
+| Warning on Konten | A bank account's warning is a line of its own under the second line, not in place of "aktualisiert vor" | the original rule (replace the text, ellipsis on a phone) is wanted |
+| Choosing accounts | New account, one of the person's own empty manual accounts, or not this one; done in the app after the callback, not on the callback page | only new or skip |
+| "Heute" in the bar | Always in the bar, visible only when needed, so the bar keeps its height (a small permanent gap under the search) | the chip may push the list, or the base offers a slot |
+| Countries in the bank choice | A fixed list of 18 European countries, Germany first | other countries or the provider's own list |
+
 ## Outside Finanzen (kept here so all questions are in one file)
 
 | # | Question | Proposal |

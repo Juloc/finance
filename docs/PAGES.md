@@ -162,6 +162,24 @@ The three drafts:
   - "Finanzen": Import aus Datei, Bankverbindungen (milestone 2), Teilen (milestone 8);
   - "Allgemein": the base's parts (Aussehen, Sicherheit).
 
+## Bankverbindungen (built 2026-11-30, decided without the owner, to look at)
+
+Einstellungen › Bankverbindungen, `#/settings/banks`, a page with a title and a back arrow to Einstellungen. White cards, no buttons at the top; the actions are in the floating bar ("Per FinTS" ghost, "Bank verbinden" main).
+
+- **Verbundene Banken:** one row per connection with its round bank mark. Line one: the bank and its state as a badge in words (Verbunden, TAN nötig, Zugriff beendet, Abruf gestört, Wird getrennt). Line two: provider, number of accounts, "gelesen vor …", "Zugriff bis …", the rest after a rate limit, failures in a row. Line three, only when something is wrong: the one warning in words, in the tone of the problem. The button that fixes it stands in the row (Zugriff erneuern, TAN eingeben, Konten wählen, PIN ändern); everything else is in the ⋯ (Jetzt aktualisieren, Zugriff erneuern, PIN ändern, Verbindung trennen with a confirm). The consent warns from 14 days before its end.
+- **Anwendung bei Enable Banking:** one row with the application id and environment (Sandbox, Produktiv) and when it was checked; "Eintragen" or "Ändern" opens a dialog that explains the three steps and shows the exact redirect address in a box with a copy button, then id, key (a field to paste, or "Schlüsseldatei wählen") and environment. Saving asks the base's "confirm it is you". ⋯: Erneut prüfen, Anwendung entfernen. A production application that is not active yet says so in the row.
+- **Abgleich:** the person's switch "Automatisch abgleichen" (setting `bank.auto_sync`).
+- **Bank verbinden:** without an application it opens the application dialog first. Otherwise a dialog: country, Privat or Geschäftlich, a search field, the banks of the provider as rows; an empty list says why (no bank for that country, or a production application not yet linked to the person's own accounts). A bank sends the browser to the bank's page.
+- **Back from the bank:** the callback page is a base card ("Die Bank wird verbunden") that finishes the connect and leads on to `#/settings/banks/choose/<id>`. There a dialog asks per account: new account, one of the person's own empty manual accounts (same currency), or not this one. A renewed connection has its accounts and only says "Der Zugriff ist erneuert."
+- **FinTS:** "Per FinTS" opens a dialog (login, PIN, TAN medium when the bank asks), confirmed with the password. A TAN is a dialog with the bank's text and a field; for an approval in the bank's app it shows "Warte auf die Bestätigung" and asks the server by itself at the pace the bank announced, with "Jetzt prüfen". "Verwerfen" gives the challenge up. A connection in `tan_needed` has "TAN eingeben" (a refresh makes a new challenge when none is parked).
+
+## Konten and Buchungen with banks (built 2026-11-30)
+
+- A bank account shows "aktualisiert vor …" at the end of its second line. What is wrong takes a line of its own below it (not the place of the text, as first decided: on a phone the second line ends in "…" and a warning must not be cut off).
+- ↻ sits in the row on a wide screen and is the first entry of the ⋯ on a phone; the same entry is in the ⋯ of Buchungen when an account is the filter. The answer is a toast ("Aktualisiert: 3 neue Buchungen", or why not).
+- Buchungen: a pending row has the mark "vorgemerkt"; a pending row the bank no longer reports (only a row the person touched stays) has the warning mark "Bank meldet nicht mehr", explains it in its dialog and can be deleted there.
+- **The bar of Buchungen:** the day bands stick exactly under the bar on a phone and on a wide screen (they hid under it on a wide screen before). "Heute" is always in the bar and only becomes visible when today is out of sight, so the bar never changes its height and the list never jumps.
+
 ## What these pages need from the base
 
 **The owner, 2026-11-28: "Komponenten immer in base".** A part of the interface is built in the base from the start, not first in Finanzen; Finanzen only uses it. (The base's earlier rule, "built in a real app first, moved when a second app uses it", no longer holds for parts of the interface.) So these go into the base before milestone 1's pages are built:

@@ -1,6 +1,6 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-30 (phase 0: base 0.4.12, the stopgaps replaced, cleanup, CI). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-30 (B-pages: bank pages built; phase 0: base 0.4.12, the stopgaps replaced, cleanup, CI). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
 
@@ -99,6 +99,9 @@ Updated 2026-11-30 (phase 0: base 0.4.12, the stopgaps replaced, cleanup, CI). E
   | + | A refresh of a linked-but-skipped account counted as success | `FindBankAccountAsync` only finds a read account (`sync`); a skipped one answers `bank.not_linked` and writes no run. Test. |
 
   **Not checked:** Finanzen against the real provider or a real bank (nothing real is touched); the reviewer's findings were worked from the description of them, not from a second independent read; the production check of `bank.base_url` was exercised by unit tests and not by starting the image without the dev override; the cross-page limit of finding 5 above.
+- **B-pages built (2026-11-30): the pages of milestone 2.** `pages/banks.js` (Einstellungen › Bankverbindungen), `bank/state.js` (the words for a connection and the warning), `bank/dialogs.js` (application, bank choice, account choice, FinTS, TAN with polling, PIN), the callback page restyled with base parts and leading into the app, Konten with "aktualisiert vor", warning and ↻ per account, Buchungen with "vorgemerkt" and "Bank meldet nicht mehr" (delete in its dialog). Decisions in PAGES.md and OWNER-QUESTIONS.md. Looked at in a browser against the fake bank (375 px and 1280 px, light and dark): connect, account choice, refresh, a vanished pending row, a consent that ends and its renewal, the application dialog with the step-up, the FinTS error without a product id, the TAN dialog. Found and fixed: day bands hid under the bar on a wide screen (the page ignored the bar's sticky offset and its growth), and the "Heute" chip changed the bar's height.
+  **Not checked:** FinTS connect with a real or faked bank (no FinTS fake in `dev/`; the TAN dialog was opened with invented data only); the "endet in n Tagen" warning (only the pure function reasoned through); the production environment of the application; touch input; Import and Einstellungen were only looked at wide and dark.
+
 ## Sources
 
 - The old app: the repository Juloc/FullWorth. Its `CLAUDE.md` (money rules), `docs/IMPROVEMENT_PLAN.md` (29 verified defects), `src/FullWorth.Banking`, `src/FullWorth.FinTs`.
