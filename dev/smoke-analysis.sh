@@ -67,5 +67,24 @@ read_all
 check "the analysis" "$(jq -S -c . <<<"$first_analysis" | sha256sum | cut -c1-12)" "$(jq -S -c . <<<"$analysis" | sha256sum | cut -c1-12)"
 check "the forecast" "$(jq -S -c . <<<"$first_forecast" | sha256sum | cut -c1-12)" "$(jq -S -c . <<<"$forecast" | sha256sum | cut -c1-12)"
 
+if [ -n "${HOLD:-}" ]; then
+  echo "== HOLD: more invented history for looking at the pages (five months, a dollar account without a rate)"
+  groceries=$(api GET /api/categories | jq -r '.items[] | select(.key == "food.groceries") | .id')
+  for m in 1 2 3 4 5; do
+    spend "$(date -d "-$m month" +%F)" "-$((60 + m * 7))" "$groceries" "Markt Beispiel"
+    spend "$(date -d "-$m month -3 days" +%F)" "-$((20 + m * 3))" "$leisure" "Kino Beispiel"
+    api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(date -d "-$m month -1 days" +%F)" '{accountId: $a, day: $d, amount: 500, currency: "EUR", counterparty: "Gehalt Beispiel"}')" >/dev/null
+  done
+  usd=$(api POST /api/accounts '{"name": "Dollar", "kind": "current", "currency": "USD"}' | jq -r .id)
+  api POST /api/bookings "$(jq -n --arg a "$usd" --arg d "$(date +%F)" '{accountId: $a, day: $d, amount: -30, currency: "USD", counterparty: "Shop Beispiel"}')" >/dev/null
+  api POST /api/contracts "$(jq -n --arg d "$(ahead 12)" --arg a "$account" '{direction: "income", name: "Gehalt Beispiel", amount: 500, currency: "EUR", cycle: "monthly", anchorOn: $d, accountId: $a}')" >/dev/null
+  # phase E's dialogs need something to open: a loan with a plan, a depot with two trades, a bank debit that looks like a purchase (a proposal)
+  api POST /api/loans "$(jq -n --arg d "$(ago 60)" --arg f "$(ago 30)" '{name: "Kredit Beispiel", kind: "installment", currency: "EUR", amount: 5000, asOf: $d, interestRate: 6, payment: 200, cycle: "monthly", firstPaymentOn: $f}')" >/dev/null
+  depot=$(api POST /api/accounts '{"name": "Depot Beispiel", "kind": "depot", "currency": "EUR"}' | jq -r .id)
+  for n in 40 20; do api POST "/api/depots/$depot/trades" "$(jq -n --arg d "$(ago $n)" '{type: "buy", day: $d, quantity: 10, amount: 1000, fees: 0, currency: "EUR", isin: "XS0000000017", name: "Beispiel-ETF"}')" >/dev/null; done
+  api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(ago 9)" '{accountId: $a, day: $d, amount: -500, currency: "EUR", counterparty: "Wertpapierabrechnung Beispiel", purpose: "Kauf ISIN XS0000000017 Ausfuehrung"}')" >/dev/null
+  echo "holding the stack at $base (the throwaway sign-in is in $work/login: password, then the secret of the one-time code) until the file $work/release is made"
+  while [ ! -e "$work/release" ]; do sleep 2; done
+fi
 echo "== done: $fails claim(s) failed; removing the stack"
 exit "$fails"

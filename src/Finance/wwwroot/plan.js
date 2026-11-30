@@ -4,10 +4,17 @@ import { capsule } from '/base/base.js';
 import { avatar } from '/base/parts.js';
 import { merchantMark, categoryMark } from '/assign.js';
 
-/** The head of every page of Planung. The forecast joins it with milestone 6. */
+/** The head of every page of Planung. */
 export const planCapsule = (current) => capsule({ label: t('plan.title'), items: [
   { label: t('plan.contracts'), href: '#/contracts', current: current === 'contracts' },
   { label: t('plan.budgets'), href: '#/budgets', current: current === 'budgets' },
+  { label: t('plan.forecast'), href: '#/forecast', current: current === 'forecast' },
+] });
+
+/** The head of the pages of Analyse (PAGES.md): Auswertung and Sammlungen. */
+export const analysisCapsule = (current) => capsule({ label: t('analysis.title'), items: [
+  { label: t('analysis.tab'), href: '#/analysis', current: current === 'analysis' },
+  { label: t('collections.title'), href: '#/collections', current: current === 'collections' },
 ] });
 
 export const CYCLES = ['weekly', 'monthly', 'quarterly', 'yearly'];

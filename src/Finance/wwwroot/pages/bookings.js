@@ -12,12 +12,18 @@ import { bookingUi, loadAssignData } from '/booking-ui.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
-const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false };
+const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false };
 
 /** `review` opens with "Kategorie prüfen" on; `offers` opens the review of the transfers that are offered (both come from the start page). */
-export async function bookingsPage(app, { accountId, review, offers }) {
+export async function bookingsPage(app, { accountId, review, offers, filter }) {
   const [groups, accounts, connections, data, pairs] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections(), loadAssignData(), api('GET', '/api/transfers/candidates')]);
   if (review) kept.unconfirmed = true;
+  // a figure of Auswertung opens the list that makes it (ARCHITECTURE 16.1): the filter is in the address, and goes again when the person leaves it
+  if (filter) {
+    const q = new URLSearchParams(filter);
+    Object.assign(kept, { q: '', direction: q.get('direction') || '', from: q.get('from') || '', to: q.get('to') || '', categoryIds: (q.get('categoryIds') || '').split(',').filter(Boolean), collectionId: q.get('collectionId') || '', merchantId: q.get('merchantId') || '',
+      contractId: '', unconfirmed: false, transfers: false, noFuture: true, counted: true, uncategorised: q.get('uncategorised') === '1', accountIds: (q.get('accountIds') || '').split(',').filter(Boolean), drill: true });
+  } else if (kept.drill) Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false });
   const banks = bankOfAccounts(connections);   // accounts a bank fills, by the account's id
   const account = accountId ? accounts.find((a) => a.id === accountId) : null;
   if (accountId && !account) throw new ApiError(404, { error: 'not_found' });
@@ -64,7 +70,9 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     kept.collectionId ? { label: collectionName(kept.collectionId), onRemove: () => change({ collectionId: '' }) } : null,
     kept.merchantId ? { label: (data.merchants.get(kept.merchantId) || { name: '?' }).name, onRemove: () => change({ merchantId: '' }) } : null,
     kept.contractId ? { label: (data.contracts.find((c) => c.id === kept.contractId) || { name: '?' }).name, onRemove: () => change({ contractId: '' }) } : null,
-    kept.noFuture ? { label: t('filter.noFuture'), onRemove: () => change({ noFuture: false }) } : null,
+    kept.counted ? { label: t('filter.counted'), onRemove: () => change({ counted: false, uncategorised: false, accountIds: [], drill: false }) } : null,
+    kept.uncategorised ? { label: t('filter.uncategorised'), onRemove: () => change({ uncategorised: false }) } : null,
+    kept.noFuture && !kept.drill ? { label: t('filter.noFuture'), onRemove: () => change({ noFuture: false }) } : null,
     kept.unconfirmed ? { label: t('filter.review'), onRemove: () => change({ unconfirmed: false }) } : null,
     kept.transfers ? { label: t('filter.transfers'), onRemove: () => change({ transfers: false }) } : null,
   ].filter(Boolean);
@@ -93,7 +101,7 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     openDialog({
       title: t('filter.title'), body: form, size: 's',
       actions: [
-        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false }); if (account) location.hash = '#/bookings'; else change({}); } },
+        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false }); if (account) location.hash = '#/bookings'; else change({}); } },
         { label: t('common.cancel'), kind: 'ghost' },
         { label: t('filter.apply'), kind: 'primary', run: () => {
           const v = formValues(form);
@@ -163,6 +171,9 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     for (const key of ['from', 'to', 'collectionId', 'merchantId']) if (kept[key]) q.set(key, kept[key]);
     if (kept.unconfirmed) q.set('unconfirmed', 'true');
     if (kept.transfers) q.set('transfers', 'true');
+    if (kept.counted) q.set('counted', '1');
+    if (kept.uncategorised) q.set('uncategorised', '1');
+    if (kept.accountIds.length) q.set('accountIds', kept.accountIds.join(','));
     if (withFuture) q.set('past', 'true');
     if (cursor) q.set('cursor', cursor);
     const page = await api('GET', '/api/bookings?' + q);

@@ -106,7 +106,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             if (Spent(0, key) is not { } current) continue;
             var closed = Enumerable.Range(1, HintRules.UsualPeriods).Select(i => Spent(i, key) ?? 0m).ToList();
             if (HintRules.SpendingAboveUsual(current, closed))
-                hints.Add(new($"spending:{key.Replace("-", "")}:{first:yyyy-MM}", HintRules.Spending, "hint.spending", HintRules.Args(("categoryId", key), ("usual", MoneyJson.Text(decimal.Round(HintRules.Median(closed)))), ("currency", currency)), $"#/analysis?period=month&cat={key}"));
+                hints.Add(new($"spending:{key.Replace("-", "")}:{first:yyyy-MM}", HintRules.Spending, "hint.spending", HintRules.Args(("categoryId", key), ("usual", MoneyJson.Text(decimal.Round(HintRules.Median(closed)))), ("currency", currency)), "#/analysis/period=month"));
         }
     }
 

@@ -198,3 +198,19 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | A depot report with no holding (review of milestone 5) | It makes no snapshot and the net worth says "Depotauszug von …" is missing until a later report has holdings; a depot that was really sold out stays incomplete until the sale is typed | he wants an empty statement to count as an empty depot |
 | The price is the plain close (review of milestone 5) | Split-adjusted, not dividend-adjusted, with the splits taken back; a dividend is a trade | he wants total-return prices |
 | A loan nobody can state (review of milestone 5) | A loan with no figure, or whose account has no balance in its currency, makes the total incomplete and is named | he wants it counted as 0 |
+
+
+## Decided without the owner, to look at (2026-11-30, built phase F)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| The forecast question of #223 (open question 2 of the table above) | Answered with the forecast page: the seven decisions of ARCHITECTURE 16.3 are built as written (liquid accounts by default, a budget as an even daily share, 30 days to 10 years, solid 90 days then dashed, a band between "budgets used up" and "only the fixed payments", a late salary only in the upper edge, two scenarios kept in the address) | he wants other accounts by default, a different band or other scenarios |
+| Spending "well above its usual" | Only with at least three of the six closed months with spending (a category begun this month is not unusual); 150 % of the median and at least 50 more | he wants a hint for a new category too |
+| Analysis periods | Month, quarter, year, 12 months, pay cycle (only with a monthly income contract), a range, everything; a period in progress is compared with the same days of the one before; days as the unit up to 62 days | he wants weeks, or other units |
+| A split booking in a drilldown | The list shows the booking whole under each category its lines are in; the figure counts the line (the equality holds for every other cell, to the cent) | he wants the list to show the line only |
+| The forecast starts on | The booked balance, never an available one; a skipped contract is removed before the budgets are worked out (so a budget that covers it still spends it); a one-off payment is in the report currency | he wants a skipped contract to free its budget |
+| The start page | Hints (five, the rest in a dialog), Vermögen, Verfügbar, Diesen Monat, Budgets (near or over), Als Nächstes; "Kategorien prüfen" stays as a row of its own; nothing to arrange | he wants tiles to hide or move |
+| Where Analyse sits | The sixth place of the menu (Start, Konten, Buchungen, Planung, Vermögen, Analyse); Sammlungen is the second entry of its capsule and still reachable from Einstellungen | he wants Sammlungen only in one place |
+| The months of Auswertung | Rows with two meters each, until the base has a bar chart | he wants to wait for the chart |
+| The stopgap chart | `wealth-chart.js` now draws the forecast too (band, dashed stretch, a chosen day); it goes when the base's chart has the same | |
+

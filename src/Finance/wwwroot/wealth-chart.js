@@ -13,9 +13,10 @@ const sv = (tag, attrs = {}) => { const el = document.createElementNS(NS, tag); 
 const compact = (n, currency) => new Intl.NumberFormat(locale(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 }).format(n);
 const num = (n) => (Math.round(n * 100) / 100).toString();
 
-/** points: [{ day, total? (a string; none is a gap), measured }], starts: [{ day, name }]. Returns { el, update(points, starts, currency) }. */
-export function lineChart({ label, height = 190 }) {
-  let points = [], starts = [], currency = 'EUR', at = -1;
+/** points: [{ day, total? (a string; none is a gap), measured, upper? (a string: the upper edge of a band down to the line) }], starts: [{ day, name }]. Returns { el, update(points, starts, currency, { dashedFrom }) }.
+ *  tip(point) may give the words of the hover box ([bold, small]); onSelect(point) is called when a day is tapped or chosen with Enter (the forecast shows the moves of that day). */
+export function lineChart({ label, height = 190, tip: tipWords, onSelect }) {
+  let points = [], starts = [], currency = 'EUR', at = -1, dashedFrom = null, selected = -1;
   const svg = sv('svg', { class: 'wc-svg', viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' });
   const yLabels = h('div', { class: 'wc-y', 'aria-hidden': 'true' });
   const axis = h('div', { class: 'wc-axis', 'aria-hidden': 'true' });
@@ -32,7 +33,8 @@ export function lineChart({ label, height = 190 }) {
   function render() {
     svg.replaceChildren(); yLabels.replaceChildren(); axis.replaceChildren(); marks.replaceChildren();
     hideTip();
-    const vals = points.map(value).filter((v) => v !== null);
+    const upperOf = (p) => (p.upper === undefined || p.upper === null ? null : Number(p.upper));
+    const vals = points.flatMap((p) => [value(p), upperOf(p)]).filter((v) => v !== null);
     empty.hidden = vals.length > 0;
     summary.textContent = vals.length ? t('wealth.chartSummary', { from: fmtDay(points[0].day), to: fmtDay(points[points.length - 1].day), low: fmtMoney(Math.min(...vals), currency), high: fmtMoney(Math.max(...vals), currency) }) : t('wealth.chartEmpty');
     if (!vals.length) return;
@@ -52,24 +54,34 @@ export function lineChart({ label, height = 190 }) {
     }
     if (lo < 0 && hi > 0) svg.append(sv('line', { class: 'wc-zero', x1: 0, x2: 100, y1: num(y(0)), y2: num(y(0)) }));
     // a run of days with a figure is one line; a day without one ends it (never a dip to zero); a stretch that is only back-cast is quieter
-    const draw = (from, to, measured) => {
+    const draw = (from, to, style) => {
       const d = [];
       for (let i = from; i <= to; i++) d.push((d.length ? 'L' : 'M') + num(x(i)) + ' ' + num(y(value(points[i]))));
-      svg.append(sv('path', { class: 'wc-line' + (measured ? '' : ' estimate'), d: d.join(' '), fill: 'none' }));
+      svg.append(sv('path', { class: 'wc-line' + style, d: d.join(' '), fill: 'none' }));
     };
+    // the band between the line and its upper edge, drawn first so the line lies on it
+    const band = (from, to) => {
+      if (upperOf(points[from]) === null) return;
+      const d = [];
+      for (let i = from; i <= to; i++) d.push((d.length ? 'L' : 'M') + num(x(i)) + ' ' + num(y(value(points[i]))));
+      for (let i = to; i >= from; i--) d.push('L' + num(x(i)) + ' ' + num(y(upperOf(points[i]) ?? value(points[i]))));
+      svg.append(sv('path', { class: 'wc-band', d: d.join(' ') + ' Z' }));
+    };
+    // a stretch is quieter when it was only back-cast, dashed from the day the forecast stops being a plan one can lean on
+    const style = (k) => `${points[k].measured && points[k + 1].measured ? '' : ' estimate'}${dashedFrom && points[k].day >= dashedFrom ? ' dashed' : ''}`;
     let i = 0;
     while (i < n) {
       if (value(points[i]) === null) { i++; continue; }
       let j = i;
       while (j + 1 < n && value(points[j + 1]) !== null) j++;
       if (i === j) svg.append(sv('circle', { class: 'wc-dot', cx: num(x(i)), cy: num(y(value(points[i]))), r: 0.9 }));
-      // a stretch whose days were all measured is drawn in full, the rest quieter
+      band(i, j);
       let k = i;
       while (k < j) {
-        const full = points[k].measured && points[k + 1].measured;
+        const kind = style(k);
         let e = k + 1;
-        while (e < j && (points[e].measured && points[e + 1].measured) === full) e++;
-        draw(k, e, full);
+        while (e < j && style(e) === kind) e++;
+        draw(k, e, kind);
         k = e;
       }
       i = j + 1;
@@ -85,7 +97,11 @@ export function lineChart({ label, height = 190 }) {
     const step = Math.max(1, Math.ceil(n / 3));
     for (let k = 0; k < n; k += step) { const l = h('span', { text: fmtDay(points[k].day, n > 120 ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' }) }); l.style.left = num(x(k)) + '%'; axis.append(l); }
   }
-  function hideTip() { tip.hidden = true; cursor.hidden = true; at = -1; }
+  function hideTip() {
+    tip.hidden = true; at = -1;
+    cursor.hidden = selected < 0 || selected >= points.length;
+    if (!cursor.hidden) cursor.style.left = (points.length === 1 ? 50 : (selected / (points.length - 1)) * 100) + '%';
+  }
   function show(i) {
     if (!points.length) return;
     at = Math.max(0, Math.min(points.length - 1, i));
@@ -93,15 +109,19 @@ export function lineChart({ label, height = 190 }) {
     const pct = n === 1 ? 50 : (at / (n - 1)) * 100;
     cursor.hidden = false; cursor.style.left = pct + '%';
     tip.hidden = false; tip.style.left = Math.min(78, Math.max(22, pct)) + '%';
-    tip.replaceChildren(h('b', { text: v === null ? t('wealth.gapDay') : fmtMoney(v, currency) }), h('span', { text: fmtDay(p.day) + (v !== null && !p.measured ? ' · ' + t('wealth.estimated') : '') }));
+    const [bold, small] = tipWords ? tipWords(p, currency) : [v === null ? t('wealth.gapDay') : fmtMoney(v, currency), fmtDay(p.day) + (v !== null && !p.measured ? ' · ' + t('wealth.estimated') : '')];
+    tip.replaceChildren(h('b', { text: bold }), h('span', { text: small }));
   }
   plot.addEventListener('pointermove', (e) => { const r = plot.getBoundingClientRect(); show(Math.round(((e.clientX - r.left) / r.width) * (points.length - 1))); });
   plot.addEventListener('pointerleave', hideTip);
+  const choose = (i) => { if (!onSelect || i < 0 || i >= points.length) return; selected = i; onSelect(points[i]); hideTip(); };
+  plot.addEventListener('click', (e) => { const r = plot.getBoundingClientRect(); choose(Math.round(((e.clientX - r.left) / r.width) * (points.length - 1))); });
   plot.addEventListener('blur', hideTip);
   plot.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') { e.preventDefault(); show(at < 0 ? points.length - 1 : at - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); show(at < 0 ? 0 : at + 1); }
+    else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); choose(at); }
     else if (e.key === 'Escape') hideTip();
   });
-  return { el, update(p, s, c) { points = p; starts = s || []; currency = c || currency; render(); } };
+  return { el, update(p, s, c, options = {}) { points = p; starts = s || []; currency = c || currency; dashedFrom = options.dashedFrom || null; selected = options.selected ?? -1; render(); } };
 }

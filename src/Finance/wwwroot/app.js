@@ -17,6 +17,8 @@ import { collectionsPage, collectionPage } from '/pages/collections.js';
 import { contractsPage } from '/pages/contracts.js';
 import { budgetsPage } from '/pages/budgets.js';
 import { wealthPage } from '/pages/wealth.js';
+import { analysisPage } from '/pages/analysis.js';
+import { forecastPage } from '/pages/forecast.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -33,6 +35,7 @@ function run(me) {
       { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
       { label: t('nav.plan'), icon: 'chart', href: '#/contracts' },
       { label: t('nav.wealth'), icon: 'coins', href: '#/wealth' },
+      { label: t('nav.analysis'), icon: 'activity', href: '#/analysis' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
     person: { name: me.user },
@@ -46,7 +49,7 @@ function run(me) {
   frame.show = (view, path) => {
     showInShell(view, path);
     // the pages of Planung are one place whose address is the first of them
-    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') ? '#/contracts' : null;
+    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') || path === '/forecast' || path.startsWith('/forecast/') ? '#/contracts' : null;
     if (place) for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === place) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   };
 
@@ -66,6 +69,7 @@ function run(me) {
     '/bookings': () => bookingsPage(app, {}),
     '/bookings/review': () => bookingsPage(app, { review: true }),
     '/bookings/transfers': () => bookingsPage(app, { offers: true }),
+    '/bookings/f/:filter': (p) => bookingsPage(app, p),
     '/bookings/:accountId': (p) => bookingsPage(app, p),
     '/categories': () => categoriesPage(app),
     '/rules': () => rulesPage(app),
@@ -75,6 +79,10 @@ function run(me) {
     '/contracts': () => contractsPage(app),
     '/contracts/:id': (p) => contractsPage(app, p),
     '/wealth': () => wealthPage(app),
+    '/forecast': () => forecastPage(app, {}),
+    '/forecast/:q': (p) => forecastPage(app, p),
+    '/analysis': () => analysisPage(app, {}),
+    '/analysis/:q': (p) => analysisPage(app, p),
     '/budgets': () => budgetsPage(app),
     '/budgets/:id': (p) => budgetsPage(app, p),
     '/settings': () => settingsPage(app, me),

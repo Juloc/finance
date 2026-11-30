@@ -360,7 +360,7 @@ For the base's chief chat, by the rule "Komponenten immer in base":
 - **Floating bar:** **"+ Wert"** and **"+ Kredit"**. A depot is an account: it is made on Konten (kind Depot), and a bank's depot arrives with its connection.
 - **First visit without anything counted:** `emptyState` "Hier erscheint dein Vermögen, sobald du Konten oder Werte hast", linking to Konten.
 
-**What the build decided for Vermögen (2026-11-30):** the page is built as above with these differences. The history is the stopgap line chart (`wealth-chart.js`, a gap ends the line, a quieter stretch is a back-cast, a ring marks the day an account joined); the loans show the schedule by year as a folded card and not yet a chart of the remaining debt; the depot's floating "+ Geschäft" appears while a depot is open; the "Kurse" dialog lists the fixings and the state of the fetch; Start has the net-worth tile with its small line and Konten shows a group's sum in the report currency (marked "≈") only for a group with more than one currency.
+**What the build decided for Vermögen (2026-11-30):** the page is built as above with these differences. The history is the stopgap line chart (`wealth-chart.js`, a gap ends the line, a quieter stretch is a back-cast, a ring marks the day an account joined); the loans show a chart of the remaining debt along the plan above the schedule by year (a folded card); the depot's floating "+ Geschäft" appears while a depot is open; the "Kurse" dialog lists the fixings and the state of the fetch; Start has the net-worth tile with its small line and Konten shows a group's sum in the report currency (marked "≈") only for a group with more than one currency.
 
 ### Analyse › Auswertung (`#/analysis`)
 
@@ -391,6 +391,16 @@ For the base's chief chat, by the rule "Komponenten immer in base":
   - **Als Nächstes:** the next five expected rows (contracts, income, pending) as day-less tiles with their marks and amounts, a *Kündigung bis …* or *Zahlung fehlt* mark where one applies; opens the future of `#/bookings`.
 - **A tile with something left out says so in words, and a tile with nothing to show is absent** (no "0" tiles): a new person with one account sees Vermögen, Verfügbar and Als Nächstes only as far as they have data. Before any account exists the page is `emptyState` "Verbinde ein Konto oder lies eine Datei ein" with the two buttons (Konten, Import). Floating bar: none; the page reads.
 - **The start page is `#/`:** the entry "Start" appears in the menu when milestone 6 is built (a menu of what exists, never of promises, above).
+
+### What the build decided for Analyse, Prognose and Start (2026-11-30)
+
+The three pages are built as above with these differences. Every one is also in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).
+
+- **The address holds the state as one path segment**: `#/analysis/period=month&at=2026-11-15&acc=…&col=…` and `#/forecast/h=90&acc=…&skip=…&extra=2027-02-03:-800&day=2026-12-31` (the router matches the path, not a query). A figure of Auswertung opens **`#/bookings/f/<filter>`**: Buchungen shows the filter as chips and the chip "Wie in der Auswertung" says that its list is the figure's own (the past only, no future).
+- **The menu has Analyse as its sixth place** (Start, Konten, Buchungen, Planung, Vermögen, Analyse, then Einstellungen); Prognose is the third entry of Planung's capsule, and Auswertung's capsule is Auswertung · Sammlungen (Sammlungen stays reachable from Einstellungen too).
+- **Auswertung:** the months are rows with two meters each (income, spending), a day per row when the period is 62 days or shorter, until the base has a bar chart; the number strip wraps on a narrow screen instead of swiping where there is room; the right arrow is off while the period is not over; a row whose figure leaves something out says so in words.
+- **Prognose:** built on the stopgap `wealth-chart.js`, now with a **band** (the line up to the upper edge), a **dashed** stretch after 90 days, a persistent day cursor and a tap or Enter that chooses a day. The base was asked for the same parts; when they exist this file goes. The moves of the day chosen (or of the next expected row) are soft rows with the mark of their source; a tap opens the contract, the budget or Buchungen. "Was wäre wenn" is two dialogs (contracts to leave out, one-off payment); the scenario chips are removable in place.
+- **Start:** the hints card shows five rows (a round mark by kind, one sentence, "Ausblenden" in the ⋯) and "Alle N ansehen" opens the whole list; "Kategorien prüfen" stays as its own row (it is no hint: nothing about it is a threshold). The five tiles are cards in two columns on a wide screen; the tile of "Diesen Monat" holds three number boxes. Before any account exists the page is the empty state with "Konten" and "Import".
 
 ### What these pages need from the base (milestones 5 and 6)
 

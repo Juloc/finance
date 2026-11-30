@@ -260,6 +260,10 @@ if [ "${total:-0}" -gt 0 ]; then
     cats=$(jq '.categories | length' "$work/out.json" 2>/dev/null || echo 0)
     verdict "$label" "$(python3 -c "print(int($median < $limit and $cats > 0))")" "median $median ms of 5 calls, $cats category rows in the answer"
   done
+  times=()
+  for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/start")"); done
+  median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+  verdict "the start page (five tiles and the hints, one call) under 500 ms (median)" "$(python3 -c "print(int($median < 500 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"
