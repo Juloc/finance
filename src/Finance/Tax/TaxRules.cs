@@ -45,7 +45,9 @@ public static class TaxRules
 
     private static readonly Family[] Families =
     [
-        new("spenden", 0.78m, "donation_keyword", ["*spende", "spenden", "donation", "hilfswerk", "stiftung"]),
+        new("spenden", 0.78m, "donation_keyword", ["*spende", "spenden", "donation", "hilfswerk"]),
+        // a foundation alone is a name, not a donation (Stiftung Warentest): a low score, "prüfen"
+        new("spenden", 0.45m, "foundation_keyword", ["stiftung"]),
         new("werbungskosten.fortbildung", 0.72m, "education_keyword", ["udemy", "coursera", "linkedin learning", "*fortbildung", "*weiterbildung", "seminar", "fachkurs"]),
         new("werbungskosten.software", 0.62m, "software_keyword", ["adobe", "jetbrains", "microsoft 365", "office 365", "microsoft office", "github", "*software", "saas"]),
         new("haushalt.handwerker", 0.58m, "handyman_keyword", ["handwerker", "elektriker", "installateur", "malerbetrieb", "sanitär", "sanitaer"]),

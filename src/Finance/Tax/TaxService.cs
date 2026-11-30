@@ -39,11 +39,17 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     {
         if (!GermanyTax.Supports(year)) return Error.Invalid("tax.year_unsupported", "There are no rules for this tax year.");
         var mappings = await store.MappingsAsync(userId, ct);
-        var found = new List<(TaxRow, TaxMatch)>();
-        await store.ReadRowsAsync(userId, year, row => { if (TaxRules.Evaluate(row, mappings) is { } match) found.Add((row, match)); }, ct);
-        var done = new TaxApplied(0, 0, 0, false);
+        // only what a match needs is kept (the booking, its line, the match), and no more than a person may have: past that the year is "capped" and what was not seen cannot be pruned
+        var found = new List<TaxStore.Found>();
+        var capped = false;
+        await store.ReadRowsAsync(userId, year, row =>
+        {
+            if (TaxRules.Evaluate(row, mappings) is not { } match) return;
+            if (found.Count < TaxStore.MaxCandidates) found.Add(new(row.BookingId, row.LineId, match)); else capped = true;
+        }, ct);
+        var done = new TaxApplied(0, 0, 0, capped);
         foreach (var batch in found.Chunk(TaxStore.Batch)) done += await store.ApplyAsync(userId, year, batch, ct);
-        done += new TaxApplied(0, 0, await store.PruneAsync(userId, year, [.. found.Select(f => (f.Item1.BookingId, f.Item1.LineId))], ct), false);
+        if (!capped) done += new TaxApplied(0, 0, await store.PruneAsync(userId, year, [.. found.Select(f => (f.BookingId, f.LineId))], ct), false);
         if (byPerson || done.New + done.Refreshed + done.Removed > 0)
             await store.AuditAsync(userId, "tax.analysed", new Dictionary<string, string> { ["year"] = year.ToString(), ["new"] = done.New.ToString(), ["refreshed"] = done.Refreshed.ToString(), ["removed"] = done.Removed.ToString() }, ct);
         return done;
@@ -58,11 +64,14 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
         var failed = 0;
         var year = Today.Year;
         foreach (var person in await store.PeopleDueAsync(ct))
-            foreach (var y in new[] { year, year - 1 }.Where(GermanyTax.Supports))
+            try
             {
-                try { await AnalyseAsync(person, y, false, ct); }
-                catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("A tax run threw {Type}", e.GetType().Name); }
+                // a person whose own run is going on is left for tomorrow
+                await using var hold = await store.TryHoldAsync(person, ct);
+                if (hold is null) continue;
+                foreach (var y in new[] { year, year - 1 }.Where(GermanyTax.Supports)) await AnalyseAsync(person, y, false, ct);
             }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("A tax run threw {Type}", e.GetType().Name); }
         if (failed > 0) throw new InvalidOperationException($"{failed} tax run(s) failed");
     }
 
@@ -129,6 +138,10 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
         if (doubles > 0) list.Add(new("possible_doubles", doubles));
         var changed = await store.PriceChangedAsync(userId, year, ct);
         if (changed > 0) list.Add(new("price_changed", changed));
+        var ignored = await store.DecidedButIgnoredAsync(userId, year, ct);
+        if (ignored > 0) list.Add(new("decided_ignored", ignored));
+        var refunds = await store.RefundsOfEarlierYearsAsync(userId, year, ct);
+        if (refunds > 0) list.Add(new("refund_other_year", refunds));
         if (Today <= new DateOnly(year, 12, 31)) list.Add(new("year_not_over", 0));
         return list;
     }

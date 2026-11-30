@@ -113,6 +113,7 @@ public static class ExportKinds
         new("tax_candidates", "tax_candidates", [U("id"), I("tax_year"), U("booking_id", "bookings"), U("line_id", "booking_lines"), S("tax_code"), S("status"), N("eligible_percent"), S("source"), N("confidence"), S("reason"), S("rule_version"), S("note"),
             T("created_at"), T("updated_at"), T("reviewed_at")], Id),
         new("tax_mappings", "tax_mappings", [U("id"), S("match_kind"), U("merchant_id", "merchants"), S("counterparty_norm"), U("category_id", "categories"), S("action"), S("tax_code"), N("eligible_percent"), T("created_at")], Id),
+        new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],
             ["day", "kind", "account_id", "asset_id", "loan_id", "currency"], Order: "\"day\", \"kind\", coalesce(\"account_id\", \"asset_id\", \"loan_id\"), \"currency\""),
     ];
@@ -147,7 +148,7 @@ public static class ExportKinds
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw),
         new("import_effects", "*", Runs), new("import_sources", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
-        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("job_state", "*", Derived), new("tax_settings", "*", ViewSetting),
+        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("job_state", "*", Derived),
     ];
 
     /// <summary>What the manifest's <c>notExported</c> lists: the distinct codes with what they cover, so a person can read what is not in the file.</summary>

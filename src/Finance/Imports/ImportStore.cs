@@ -354,35 +354,39 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 from import_effects e join import_runs r on r.user_id = e.user_id and r.id = e.run_id
                 where e.user_id = $1 and e.run_id = $2 and b.user_id = $1 and b.id = e.booking_id
                 """;
-            var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and b.updated_at <> r.applied_at) order by b.id", r => r.GetGuid(0), ct, userId, runId);
+            // a booking whose tax case the person decided is theirs as much as one they changed: it goes with its case, so it stays (named in the audit)
+            var decided = BookingStore.DecidedCase("b");
+            var own = $"b.updated_at = r.applied_at and not {decided}";
+            var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and (b.updated_at <> r.applied_at or {decided})) order by b.id", r => r.GetGuid(0), ct, userId, runId);
+            var taxKept = Convert.ToInt64(await conn.Cmd(tx, $"select count(*) from bookings b where {decided} and exists (select 1 {Effects})", userId, runId).ExecuteScalarAsync(ct));
             // What the run touches and still owns (nobody changed it since) loses its links first. A transfer the app linked by itself after the apply left the booking's
             // updated_at alone, so the partner on the other account would keep a transfer_id with no leg left (and fall out of counted_rows), and an enriched leg could not go
             // back to is_transfer = false while it is linked. The partner becomes an ordinary booking again, or keeps the mark a file or a rule gave it (never one the app
             // made). A refund of a booking that is deleted loses its link, which the foreign key would drop without a word.
-            const string Touched = $"select b.id from bookings b where exists (select 1 {Effects} and b.updated_at = r.applied_at)";
+            var touched = $"select b.id from bookings b where exists (select 1 {Effects} and {own})";
             var unlinked = await conn.ExecAsync(tx,
                 $"""
                  update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
-                 where x.user_id = $1 and x.transfer_id in (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id is not null and t.id in ({Touched}))
+                 where x.user_id = $1 and x.transfer_id in (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id is not null and t.id in ({touched}))
                  """, ct, userId, runId);
             await conn.ExecAsync(tx,
-                $"update bookings set refund_of_id = null where user_id = $1 and refund_of_id in (select b.id from bookings b where exists (select 1 {Effects} and e.effect = 'created' and b.updated_at = r.applied_at))",
+                $"update bookings set refund_of_id = null where user_id = $1 and refund_of_id in (select b.id from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}))",
                 ct, userId, runId);
             // an id that existed is remembered as gone (ARCHITECTURE 3.2): another app may keep it as a link
             var deleted = await conn.ExecAsync(tx,
                 $"""
-                 with gone as (delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and b.updated_at = r.applied_at) returning b.id, b.account_id)
+                 with gone as (delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}) returning b.id, b.account_id)
                  insert into booking_successors (user_id, old_id, account_id, at) select $1, id, account_id, $3 from gone
                  """, ct, userId, runId, time.GetUtcNow());
             await conn.ExecAsync(tx,
-                $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at))",
+                $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and {own}))",
                 ct, userId, runId);
             var restored = await conn.ExecAsync(tx,
                 $"""
                  update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (select c.id from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid),
                    category_source = case when exists (select 1 from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid) then e.before ->> 'category_source' end,
                    is_transfer = (e.before ->> 'is_transfer')::boolean, transfer_source = e.before ->> 'transfer_source'
-                 {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at
+                 {Effects} and e.effect = 'enriched' and {own}
                  """,
                 ct, userId, runId);
             await conn.ExecAsync(tx, "delete from balances where user_id = $1 and import_run_id = $2", ct, userId, runId);
@@ -393,6 +397,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             var detail = new Dictionary<string, string> { ["deleted"] = Text(deleted), ["restored"] = Text(restored), ["kept"] = Text(kept.Count), ["unlinked"] = Text(unlinked) };
             // the empty account is the person's own now: a budget's scope names it, so it stays rather than leaving the scope and widening the budget
             if (keptForBudget) detail["account_kept"] = "budget";
+            if (taxKept > 0) detail["tax_kept"] = taxKept.ToString(CultureInfo.InvariantCulture);
             await audit.AddAsync(conn, tx, userId, "import.rolled_back", runId, detail, ct);
             return new RolledBack(deleted, restored, kept, accountDeleted);
         }, ct);

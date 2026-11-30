@@ -9,7 +9,7 @@ public static class GermanyTax
     /// <param name="Code">The stable code, a dotted path: the parent is the part before the last dot of a child, and the roots stand alone.</param>
     /// <param name="Name">The German name, for what is written to a file for the tax return (the page has its own, <c>tax.code.&lt;code&gt;</c>, and a test makes sure the two say the same).</param>
     /// <param name="Parent">The code of the group it belongs to, null for a root.</param>
-    /// <param name="NeedsShare">Whether the code usually needs a share the person decides (work equipment and software are rarely used for work alone): the year's checklist asks about it while it is still 100 %.</param>
+    /// <param name="NeedsShare">Whether the code usually needs a share the person decides (work equipment and software are rarely used for work alone; §35a counts labour and travel only, not the material on the same bill): the year's checklist asks about it while it is still 100 %.</param>
     public sealed record Entry(string Code, string? Parent, string Name, bool NeedsShare = false);
 
     /// <summary>The years the rules are written for (ARCHITECTURE 20.1); another year answers <c>tax.year_unsupported</c>.</summary>
@@ -31,8 +31,8 @@ public static class GermanyTax
         new("werbungskosten.bewerbung", "werbungskosten", "Bewerbungskosten"),
         new("sonderausgaben", null, "Sonderausgaben"),
         new("sonderausgaben.versicherungen", "sonderausgaben", "Versicherungen"),
-        new("haushalt.nahe_dienstleistungen", null, "Haushaltsnahe Dienstleistungen"),
-        new("haushalt.handwerker", null, "Handwerkerleistungen"),
+        new("haushalt.nahe_dienstleistungen", null, "Haushaltsnahe Dienstleistungen", NeedsShare: true),
+        new("haushalt.handwerker", null, "Handwerkerleistungen", NeedsShare: true),
         new("spenden", null, "Spenden"),
         new("aussergewoehnliche_belastungen", null, "Außergewöhnliche Belastungen"),
         new("sonstige", null, "Sonstige mögliche Steuerfälle"),

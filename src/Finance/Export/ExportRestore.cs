@@ -15,6 +15,7 @@ using Finance.Contracts;
 using Finance.Depot;
 using Finance.Loans;
 using Finance.Merchants;
+using Finance.Tax;
 using Npgsql;
 
 namespace Finance.Export;
@@ -67,6 +68,8 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("depot_trades", DepotStore.MaxTrades, "select coalesce(max(c), 0) from (select count(*) c from depot_trades where user_id = $1 group by account_id) x"),
         ("booking_lines", SplitStore.MaxLines, "select coalesce(max(c), 0) from (select count(*) c from booking_lines where user_id = $1 group by booking_id) x"),
         ("booking_collections", CollectionStore.MaxMembers, "select coalesce(max(c), 0) from (select count(*) c from booking_collections where user_id = $1 group by collection_id) x"),
+        ("tax_candidates", TaxStore.MaxCandidates, "select count(*) from tax_candidates where user_id = $1"),
+        ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
     ];
 
     public async Task<Result<RestoreRun>> RunAsync(Guid userId, ExportFile file, string? digest, CancellationToken ct)
@@ -299,6 +302,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     if (outcome[i].Outcome is null && rows[i][at] is { } v && !there.Contains(Guid.Parse(v))) outcome[i] = ("refused", "missing_parent");
             }
             if (kind == ExportKinds.Bookings) await BookingKeysAsync(kind, rows, outcome, existing, ct);
+            if (kind.Name == "tax_candidates") await TaxCasesAsync(kind, rows, outcome, ct);
 
             var inserting = new List<string?[]>();
             for (var i = 0; i < rows.Count; i++)
@@ -407,6 +411,22 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             // the same booking under another id: the person's own stays, and this one is shown as different
             foreach (var i in open)
                 if (found.Contains((rows[i][at.Account]!, rows[i][at.Key]!)) || !inBatch.Add((rows[i][at.Account]!, rows[i][at.Key]!))) outcome[i] = ("differs", null);
+        }
+
+        /// <summary>A tax case of a file names a code of the catalogue, and a line that is a line of its booking (the table's foreign keys cannot tell: a line has no owner pair to key on).</summary>
+        private async Task TaxCasesAsync(Kind kind, List<string?[]> rows, List<(string Outcome, string? Code)> outcome, CancellationToken ct)
+        {
+            var (code, booking, line) = (kind.Index("tax_code"), kind.Index("booking_id"), kind.Index("line_id"));
+            for (var i = 0; i < rows.Count; i++)
+                if (outcome[i].Outcome is null && !GermanyTax.Knows(rows[i][code])) outcome[i] = ("refused", "tax_code_unknown");
+            var open = Enumerable.Range(0, rows.Count).Where(i => outcome[i].Outcome is null && rows[i][line] is not null).ToArray();
+            if (open.Length == 0) return;
+            var ok = new HashSet<(Guid, Guid)>();
+            await using (var cmd = conn.Cmd(tx, "select id, booking_id from booking_lines where user_id = $1 and id = any($2)", userId, open.Select(i => Guid.Parse(rows[i][line]!)).Distinct().ToArray()))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct)) ok.Add((r.GetGuid(0), r.GetGuid(1)));
+            foreach (var i in open)
+                if (!ok.Contains((Guid.Parse(rows[i][line]!), Guid.Parse(rows[i][booking]!)))) outcome[i] = ("refused", "line_mismatch");
         }
 
         private async Task<int> InsertBookingsAsync(List<string?[]> rows, CancellationToken ct)

@@ -71,7 +71,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 
     /// <summary>
     /// The one definition of "untouched" (ARCHITECTURE 6.6) as a condition on the bookings table under <paramref name="a"/>: nothing a person added
-    /// (a note, ignoring, a transfer, a refund, a contract link, split lines) and no other booking pointing at it as its refund. A sync deletes only such a pending row.
+    /// (a note, ignoring, a transfer, a refund, a contract link, split lines, a decided tax case) and no other booking pointing at it as its refund. A sync deletes only such a pending row.
     /// </summary>
     public static string Untouched(string a) =>
         $"""
@@ -81,7 +81,15 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
            and not exists (select 1 from bookings o where o.user_id = {a}.user_id and o.refund_of_id = {a}.id)
+           and not {DecidedCase(a)}
          """;
+
+    /// <summary>
+    /// A condition on the bookings table under <paramref name="a"/>: the person decided a tax case of it (confirmed or rejected it, or touched a suggestion, ARCHITECTURE 20.9). The case is theirs, and it goes with the booking
+    /// (<c>on delete cascade</c>), so nothing automatic may delete or restructure such a booking.
+    /// </summary>
+    public static string DecidedCase(string a) =>
+        $"exists (select 1 from tax_candidates t where t.user_id = {a}.user_id and t.booking_id = {a}.id and (t.status <> 'suggested' or t.reviewed_at is not null))";
 
     private static Booking Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),

@@ -10,6 +10,8 @@
 #   9. the worst case of a plan: 180 more budgets of one-day periods since 2000 with a carry (200 in all, the cap): the status and the future each under 2 s
 #  13. the export of all of that person's data (every kind, the pictures, the CSVs) under 30 s, then, with their rows erased, the dry run and the restore of that file under 60 s
 #      each (ARCHITECTURE 18.8), the peak anonymous memory of the app at most 256 MB through all three, and the second export the same as the first (the round trip)
+#  14. the tax run over one year of those bookings (POST /api/tax/years/2026/analyse, ARCHITECTURE 20.10): under 30 s with a sixth of them matching the rules, the peak anonymous memory of the app
+#      at most 256 MB, and a second run that changes nothing
 # ONLY_EXPORT=1 leaves out the idle samples (1-3) and targets 5 to 12, which is the way to measure target 13 alone (the import of target 4 stays: it makes the data).
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
@@ -347,6 +349,26 @@ print(int(sorted(names) == sorted(n for n in b.namelist() if n.startswith(("data
 PY
 )
 verdict "the second export is the first (data, pictures, csv)" "$same" "round trip"
+echo "== 14. the tax run over a year of $ROWS bookings (a sixth of them name a donation)"
+rm -f "$work/peak14"
+"${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak14" 2>/dev/null &
+sampler=$!
+# its own account of ROWS bookings, all in 2026 (the only year the rules know that is not over in the tests' clock), made by SQL like the account of target 13 (invented texts, a key of its own)
+seed14=$(api POST /api/accounts '{"name": "Steuerkonto Beispiel", "kind": "current", "currency": "EUR"}' | jq -r .id)
+"${compose[@]}" exec -T db psql -U postgres -d postgres -qc "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+  select gen_random_uuid(), '$uid', '$seed14', 'file:tax#' || g, 'booked', date '2026-01-01' + (g % 360), -((g % 9000) + 100) / 100.0, 'EUR',
+         case when g % 6 = 0 then 'Hilfswerk Spende ' || (g % 300) || ' Beispielstadt' else 'Laden ' || (g % 300) || ' Beispielstadt' end,
+         case when g % 6 = 0 then 'HILFSWERK SPENDE ' || (g % 300) || ' BEISPIELSTADT' else 'LADEN ' || (g % 300) || ' BEISPIELSTADT' end, 'Einkauf ' || (g % 10), now(), now() from generate_series(1, $ROWS) g" >/dev/null
+t0=$(now_ms)
+run14=$(api POST /api/tax/years/2026/analyse)
+t1=$(now_ms)
+run14b=$(api POST /api/tax/years/2026/analyse)
+inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
+peak14=$(sort -n "$work/peak14" | tail -1)
+new14=$(jq -r '.new // 0' <<<"$run14")
+verdict "the tax run over $ROWS bookings under 30 s" "$(python3 -c "print(int($t1 - $t0 < 30000 and $new14 >= $ROWS // 7))")" "$((t1 - t0)) ms, $new14 suggestions made, capped=$(jq -r '.capped' <<<"$run14")"
+verdict "peak memory of the app through the tax run at most 256 MB" "$(python3 -c "print(int(${peak14:-0} <= 256 * 1048576))")" "peak anonymous $(mb "${peak14:-0}") MB"
+verdict "a second tax run changes nothing" "$(jq -r '((.new // -1) == 0 and (.refreshed // -1) == 0 and (.removed // -1) == 0) | if . then 1 else 0 end' <<<"$run14b")" "$run14b"
 echo "== afterwards, with ${total:-the bookings above} in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"

@@ -239,7 +239,7 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         var file = await app.ExportAsync(owner);
         await app.EraseAsync(owner.Id);
         await app.ApplyAsync(other, file);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from account_shares", Ct));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from account_shares where person_id = any($1)", Ct, new[] { guest.Id, other.Id }));      // this test's people only: another test's share may still be there
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and made_by is not null", Ct, other.Id));
         Assert.Equal(9, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", Ct, other.Id));
     }

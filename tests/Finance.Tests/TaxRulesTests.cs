@@ -58,7 +58,10 @@ public class TaxRulesTests
     [Fact]
     public void The_text_looked_at_is_the_merchant_the_counterparty_and_the_purpose()
     {
-        Assert.Equal("spenden", Eval(Row("ZXY", merchant: "Stiftung Warentest"))!.Code);
+        // a foundation alone is only worth a look ("prüfen"), never a strong donation
+        var foundation = Eval(Row("ZXY", merchant: "Stiftung Warentest"))!;
+        Assert.Equal(("spenden", "check"), (foundation.Code, TaxRules.Strength(foundation.Confidence)));
+        Assert.Equal("strong", TaxRules.Strength(Eval(Row("Stiftung Beispiel", purpose: "Spende"))!.Confidence));
         Assert.Equal("spenden", Eval(Row("ZXY", purpose: "Spende Dezember"))!.Code);
         Assert.Equal("spenden", Eval(Row("Hilfswerk e.V."))!.Code);
     }

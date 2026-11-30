@@ -73,7 +73,7 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(4, list.Count);
         Assert.All(list, c => Assert.Equal("suggested", c.GetProperty("status").GetString()));
         var byBooking = list.ToDictionary(c => c.GetProperty("bookingId").GetGuid());
-        Assert.Equal(("spenden", "keyword", "donation_keyword", "0.78", "strong"), (byBooking[stiftung].GetProperty("code").GetString(), byBooking[stiftung].GetProperty("source").GetString(), byBooking[stiftung].GetProperty("reason").GetString(), byBooking[stiftung].GetProperty("score").GetString(), byBooking[stiftung].GetProperty("strength").GetString()));
+        Assert.Equal(("spenden", "keyword", "foundation_keyword", "0.45", "check"), (byBooking[stiftung].GetProperty("code").GetString(), byBooking[stiftung].GetProperty("source").GetString(), byBooking[stiftung].GetProperty("reason").GetString(), byBooking[stiftung].GetProperty("score").GetString(), byBooking[stiftung].GetProperty("strength").GetString()));
         // the catalogue calls the donation a donation too, so the category and the keyword agree: the higher plus 0.08
         Assert.Equal(("spenden", "category", "combined", "0.86"), (byBooking[donation].GetProperty("code").GetString(), byBooking[donation].GetProperty("source").GetString(), byBooking[donation].GetProperty("reason").GetString(), byBooking[donation].GetProperty("score").GetString()));
         Assert.Equal(("sonderausgaben.versicherungen", "category", "category_insurance", "check"), (byBooking[insurance].GetProperty("code").GetString(), byBooking[insurance].GetProperty("source").GetString(), byBooking[insurance].GetProperty("reason").GetString(), byBooking[insurance].GetProperty("strength").GetString()));
@@ -459,7 +459,7 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("'=HYPERLINK", lines[1]);                        // never a formula
         Assert.Contains("'@Spende Verein", lines[2]);
         Assert.Contains("…", lines[1]);                                  // the IBAN and the long number are masked
-        Assert.Contains(";50;33.33;16.67;EUR;unbekannt;bestätigt", lines[1]);
+        Assert.Contains(";50;33,33;16,67;EUR;unbekannt;bestätigt", lines[1]);          // a German file: a decimal comma, never a point a spreadsheet would read as a date
         // with suggestions the open one is in, marked
         var more = Encoding.UTF8.GetString((await ExportAsync(p, 2026, new { format = "csv", withSuggestions = true })).Bytes);
         Assert.Contains("vorgeschlagen", more);

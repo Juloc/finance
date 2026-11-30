@@ -129,6 +129,7 @@ public class AccountApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await anna.OkAsync(anna.Post("/api/groups", new { name = "Zweite" }));
         await anna.AccountAsync("Erstes");
         await anna.AccountAsync("Zweites");
+        await anna.AccountAsync("Drittes");               // three of each, whatever other tests of the class made before: the page walk needs more than two
 
         var whole = (await anna.OkAsync(anna.Get(list))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
         var walked = new List<Guid>();

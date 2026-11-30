@@ -116,6 +116,7 @@ internal static class ExportKit
         // a tax case, made by hand, with a share and a note, and what it taught: the kinds tax_candidates and tax_mappings travel with the rest
         var taxCase = (await p.OkAsync(p.Post("/api/tax/candidates", new { bookingId = b1, taxCode = "werbungskosten.fachliteratur", eligiblePercent = 100 }))).GetProperty("id").GetGuid();
         await p.OkAsync(p.Put($"/api/tax/candidates/{taxCase}", new { status = "confirmed", eligiblePercent = 60.5m, note = "Notiz Steuer", learn = true }));
+        await p.OkAsync(p.Put("/api/tax/settings", new { autoSuggest = false }));        // the switch travels too (tax_settings is a kind)
         await db.ExecAsync("update bookings set raw = convert_to($2, 'UTF8'), counter_iban_token = convert_to($2, 'UTF8') where id = $1", ct, b1, Canary);
         await db.ExecAsync("update accounts set iban_token = convert_to($2, 'UTF8'), iban_last4 = '3000' where id = $1", ct, a1, Canary);
         await db.ExecAsync("insert into category_rules (id, user_id, origin, match_field, match_mode, pattern, iban_token, iban_last4, category_id, created_at, updated_at) values (gen_random_uuid(), $1, 'own', 'iban', 'equals', '', convert_to($2, 'UTF8'), '3000', $3, now(), now())", ct, p.Id, Canary, tree["food"]);

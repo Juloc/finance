@@ -57,7 +57,7 @@ internal static class TaxEndpoints
         app.MapPost("/api/tax/years/{year:int}/analyse", async (int year, HttpContext ctx, TaxStore tax, TaxService service) =>
         {
             if (await Gate(ctx, tax) is { } off) return off;
-            await using var hold = await Accounts.PersonLock.TryHoldScanAsync(ctx.RequestServices.GetRequiredService<Npgsql.NpgsqlDataSource>(), ctx.Person().UserId, ctx.RequestAborted, "tax");
+            await using var hold = await tax.TryHoldAsync(ctx.Person().UserId, ctx.RequestAborted);
             if (hold is null) return Error.Conflict("tax.running", "A tax run of yours is running.").ToHttp();
             return (await service.AnalyseAsync(ctx.Person().UserId, year, true, ctx.RequestAborted)).ToHttp(a => Results.Ok(new { @new = a.New, refreshed = a.Refreshed, removed = a.Removed, capped = a.Capped }));
         });

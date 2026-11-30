@@ -2,7 +2,7 @@
  * the year as a stepper, one quiet line that says what this is not. Every figure opens its list and a list's sum is its figure. Nothing is ever confirmed by itself: "Bestätigen" and "Nicht relevant" are
  * the person's, and what a decision teaches ("Immer so zuordnen") is a checkbox with how many other cases it would touch. Wording is "möglicherweise steuerlich relevant", never "absetzbar". */
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, openMenu, field, switchField, formValues, emptyState, toast, errorText, badge, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, openMenu, field, switchField, formValues, showErrors, clearErrors, emptyState, toast, errorText, badge, ApiError } from '/base/base.js';
 import { withStepUp } from '/base/account.js';
 import { chips, numberBox, numberStrip, meter, avatar, dayList, dayLabelOf, foldCard } from '/base/parts.js';
 import { fmtMoney, totalNote, moneyNode, saveFile, send } from '/lib.js';
@@ -42,10 +42,19 @@ function valueOf(c) {
   return h('span', { class: 'tax-value' }, h('span', { class: 'money', text: fmtMoney(c.eligible, c.currency) }), num(c.percent) < 100 ? h('span', { class: 'tax-whole', text: fmtMoney(c.amount, c.currency) }) : null);
 }
 
-/** One case: facts, what the rules said and why, the person's code, share and note, and the decision. Learning is a checkbox with how many other open cases it would touch. */
+/** The share a person typed: a number from 0 to 100, or null with the field shown as wrong (an empty field is never 0 %, which would be a decision nobody made). */
+function shareOf(form, text) {
+  const value = String(text ?? '').trim().replace(',', '.');
+  const percent = value === '' ? NaN : Number(value);
+  if (Number.isFinite(percent)) return percent;
+  showErrors(form, new ApiError(422, { error: 'invalid', fields: { eligiblePercent: value === '' ? 'required' : 'invalid' } }));
+  return null;
+}
+
+/** One case: facts, what the rules said and why, the person's code, share and note, and the decision. Learning is a checkbox with how many other open cases it would touch; it belongs to "Bestätigen" and "Speichern" only: "Nicht relevant" never writes a mapping. */
 function candidateDialog(c, { onDone }) {
   const decided = c.status !== 'suggested';
-  const learn = switchField({ name: 'learn', label: t(c.status === 'rejected' ? 'tax.dialog.learnExclude' : 'tax.dialog.learnInclude', { n: fmtNumber(c.similar) }), hint: t('tax.dialog.learnHint') });
+  const learn = c.status === 'rejected' ? null : switchField({ name: 'learn', label: t('tax.dialog.learnInclude', { n: fmtNumber(c.similar) }), hint: t('tax.dialog.learnHint') });
   const facts = h('div', { class: 'stack s' },
     h('div', { class: 'row-main' }, h('span', { class: 'row-title', text: c.merchant || c.counterparty || t('tax.noName') }), h('span', { class: 'row-sub', text: [c.day ? fmtDay(c.day) : null, c.purpose].filter(Boolean).join(' · ') })),
     h('p', null, h('b', { text: t('tax.dialog.amount') + ' ' }), fmtMoney(c.amount, c.currency), ' · ', h('b', { text: t('tax.dialog.eligible') + ' ' }), fmtMoney(c.eligible, c.currency)),
@@ -57,9 +66,11 @@ function candidateDialog(c, { onDone }) {
     learn);
   const change = async (status) => {
     const v = formValues(form);
-    const percent = Number(String(v.eligiblePercent).replace(',', '.'));
+    clearErrors(form);
+    const percent = shareOf(form, v.eligiblePercent);
+    if (percent === null) return false;
     let answer;
-    if (!await send(form, async () => { answer = await api('PUT', '/api/tax/candidates/' + c.id, { status, taxCode: v.taxCode, eligiblePercent: Number.isFinite(percent) ? percent : null, note: v.note, learn: !!v.learn && status !== 'suggested' }); })) return false;
+    if (!await send(form, async () => { answer = await api('PUT', '/api/tax/candidates/' + c.id, { status, taxCode: v.taxCode, eligiblePercent: percent, note: v.note, learn: !!v.learn && status === 'confirmed' }); })) return false;
     toast(answer.learned ? t('tax.dialog.learned') : t('tax.dialog.saved'), { kind: 'ok' });
     onDone();
   };
@@ -113,7 +124,9 @@ function manualDialog(year, { onDone }) {
   const save = async () => {
     if (!picked) { toast(t('tax.manual.pick'), { kind: 'danger' }); return false; }
     const v = formValues(form);
-    if (!await send(form, () => api('POST', '/api/tax/candidates', { bookingId: picked.id, lineId: line, taxCode: v.taxCode, eligiblePercent: Number(String(v.eligiblePercent).replace(',', '.')) }))) return false;
+    const percent = shareOf(form, v.eligiblePercent);
+    if (percent === null) return false;
+    if (!await send(form, () => api('POST', '/api/tax/candidates', { bookingId: picked.id, lineId: line, taxCode: v.taxCode, eligiblePercent: percent }))) return false;
     toast(t('tax.manual.added'), { kind: 'ok' });
     onDone();
   };
@@ -165,7 +178,7 @@ export async function taxPage(app, params) {
   // ---- by category: the tree of the catalogue, a tap opens the list of that code
   const tree = (c) => {
     const shown = num(c.confirmed.count) + num(c.suggested.count);
-    return h('li', { class: c.parent ? 'an-child' : null }, h('button', { class: 'row link' + (mine.code === c.code ? ' on' : ''), type: 'button', dataset: { code: c.code }, 'aria-pressed': String(mine.code === c.code), onclick: () => { code = mine.code === c.code ? '' : c.code; if (!num(c[mine.status].count)) mine.status = num(c.confirmed.count) ? 'confirmed' : 'suggested'; paintAll(); } },
+    return h('li', { class: c.parent ? 'an-child' : null }, h('button', { class: 'row link' + (mine.code === c.code ? ' on' : ''), type: 'button', dataset: { code: c.code }, 'aria-pressed': String(mine.code === c.code), onclick: () => { mine.code = mine.code === c.code ? '' : c.code; if (!num(c[mine.status].count)) mine.status = num(c.confirmed.count) ? 'confirmed' : 'suggested'; paintAll(); } },
       h('span', { class: 'row-main' }, h('span', { class: c.parent ? 'row-title' : 'row-title an-root', text: codeName(c.code) }),
         meter({ value: num(c.confirmed.count), max: Math.max(1, shown), bare: true, label: codeName(c.code) }).el,
         h('span', { class: 'row-sub', text: [c.confirmed.count ? t('tax.confirmedCount', { n: fmtNumber(c.confirmed.count) }) : null, c.suggested.count ? t('tax.suggestedCount', { n: fmtNumber(c.suggested.count) }) : null, totalNote(c.confirmed.total)].filter(Boolean).join(' · ') })),

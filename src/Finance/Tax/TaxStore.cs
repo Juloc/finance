@@ -37,6 +37,30 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
 
     private static readonly Guid NoLine = Guid.Empty;
 
+    /// <summary>One thing a run found: the booking (and its line) and what the rules said. Nothing else of the row is kept, so a year of matches costs a few dozen bytes each.</summary>
+    public readonly record struct Found(Guid BookingId, Guid? LineId, TaxMatch Match);
+
+    /// <summary>
+    /// The refunds a counted row carries, as the <c>with</c> items <c>rf</c> and <c>rl</c> of a statement (<c>$1</c> the person). A refund counts <b>in the year it was paid back in</b>: one of a later year is never taken off the
+    /// earlier year, which may be filed (ARCHITECTURE 20.10). The refunds of a booking are in its own currency. A split booking's refund is spread over its outgoing lines, the largest first and the rest onward, so a booking refunded in
+    /// full has no case left on any line. <c>rl</c> has one row per booking or line that carries a refund, keyed by the line (the all-zero id for a booking without lines).
+    /// </summary>
+    private const string RefundItems =
+        """
+        rf as (select r.refund_of_id, r.currency, sum(r.amount) as refunded
+               from bookings r join bookings o on o.id = r.refund_of_id and o.user_id = r.user_id
+               where r.user_id = $1 and r.refund_of_id is not null and r.status = 'booked' and not r.is_ignored and not r.is_transfer and r.currency = o.currency
+                 and extract(year from coalesce(r.day, o.day)) = extract(year from o.day)
+               group by r.refund_of_id, r.currency),
+        rl as (select o.id as booking_id, '00000000-0000-0000-0000-000000000000'::uuid as line_key, rf.refunded
+               from rf join bookings o on o.id = rf.refund_of_id and o.user_id = $1
+               where not exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = o.id)
+               union all
+               select l.booking_id, l.id, least(-l.amount, greatest(0, rf.refunded - coalesce(sum(-l.amount) over (partition by l.booking_id order by abs(l.amount) desc, l.sort, l.id rows between unbounded preceding and 1 preceding), 0)))
+               from booking_lines l join rf on rf.refund_of_id = l.booking_id
+               where l.user_id = $1 and l.amount < 0)
+        """;
+
     private sealed record Held(Guid Id, string Status, int Year, string Code, decimal Percent, string Source, decimal? Confidence, string Reason, bool Reviewed);
 
     // ---- the switches
@@ -73,20 +97,18 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
 
     /// <summary>
     /// The counted rows of a tax year, streamed to <paramref name="each"/> from one statement (ARCHITECTURE 20.3): nothing is kept here, so a year of 100 000 bookings costs one read and the memory of what the caller keeps. <c>counted_rows</c> leaves
-    /// out ignored bookings and transfers and has a split booking as its lines; what is read is booked, outgoing and <b>net of the booking's refunds in its own currency</b> (a refund of a split booking belongs to its largest line, as
-    /// <c>counted_rows</c> gives its category).
+    /// out ignored bookings and transfers and has a split booking as its lines; what is read is booked, outgoing and <b>net of the booking's refunds</b> (in its own currency, paid back in the year of the booking; a split booking's refund is spread over its lines, largest first).
     /// </summary>
     public async Task ReadRowsAsync(Guid userId, int year, Action<TaxRow> each, CancellationToken ct)
     {
-        await using var cmd = db.Cmd("""
-            select cr.booking_id, cr.line_id, cr.day, cr.amount + coalesce(rf.refunded, 0), cr.currency, cr.category_id, c.key, cr.merchant_id, coalesce(m.name, ''), b.counterparty, b.counterparty_norm, b.purpose, b.contract_id is not null
+        await using var cmd = db.Cmd($"""
+            with {RefundItems}
+            select cr.booking_id, cr.line_id, cr.day, cr.amount + coalesce(rl.refunded, 0), cr.currency, cr.category_id, c.key, cr.merchant_id, coalesce(m.name, ''), b.counterparty, b.counterparty_norm, b.purpose, b.contract_id is not null
             from counted_rows cr
             join bookings b on b.id = cr.booking_id and b.user_id = cr.user_id
             left join categories c on c.id = cr.category_id and c.user_id = cr.user_id
             left join merchants m on m.id = cr.merchant_id and m.user_id = cr.user_id
-            left join (select refund_of_id, currency, sum(amount) as refunded from bookings where user_id = $1 and refund_of_id is not null and status = 'booked' and not is_ignored and not is_transfer group by refund_of_id, currency) rf
-              on rf.refund_of_id = cr.booking_id and rf.currency = cr.currency
-             and (cr.line_id is null or cr.line_id = (select l.id from booking_lines l where l.booking_id = cr.booking_id and l.user_id = cr.user_id order by abs(l.amount) desc, l.sort, l.id limit 1))
+            left join rl on rl.booking_id = cr.booking_id and rl.line_key = coalesce(cr.line_id, '00000000-0000-0000-0000-000000000000'::uuid)
             where cr.user_id = $1 and cr.status = 'booked' and cr.amount < 0 and cr.day >= make_date($2, 1, 1) and cr.day < make_date($2 + 1, 1, 1)
             """, userId, year);
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -101,7 +123,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     /// One batch of a run (ARCHITECTURE 20.3), in one transaction: what the rules found. A new match becomes <c>suggested</c> (up to the cap, counted under the person's lock); an existing <c>suggested</c> is refreshed only when something differs,
     /// so a second run moves no <c>updated_at</c>; <b>a confirmed or a rejected case is never touched</b>. What no longer matches is <see cref="PruneAsync"/>'s.
     /// </summary>
-    public async Task<TaxApplied> ApplyAsync(Guid userId, int year, IReadOnlyList<(TaxRow Row, TaxMatch Match)> found, CancellationToken ct) =>
+    public async Task<TaxApplied> ApplyAsync(Guid userId, int year, IReadOnlyList<Found> found, CancellationToken ct) =>
         await db.InTransactionAsync(async (conn, tx) =>
         {
             if (found.Count == 0) return new TaxApplied(0, 0, 0, false);
@@ -109,32 +131,45 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             var now = time.GetUtcNow();
             var existing = new Dictionary<(Guid, Guid), Held>();
             await using (var cmd = conn.Cmd(tx, "select id, booking_id, coalesce(line_id, $3), status, tax_year, tax_code, eligible_percent, source, confidence, reason, reviewed_at is not null from tax_candidates where user_id = $1 and booking_id = any($2)",
-                userId, found.Select(f => f.Row.BookingId).Distinct().ToArray(), NoLine))
+                userId, found.Select(f => f.BookingId).Distinct().ToArray(), NoLine))
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) existing[(r.GetGuid(1), r.GetGuid(2))] = new(r.GetGuid(0), r.GetString(3), r.GetInt32(4), r.GetString(5), r.GetDecimal(6), r.GetString(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.GetString(9), r.GetBoolean(10));
             var room = MaxCandidates - Convert.ToInt32(await conn.Cmd(tx, "select count(*) from tax_candidates where user_id = $1", userId).ExecuteScalarAsync(ct));
             var version = GermanyTax.RuleVersion(year);
-            int added = 0, refreshed = 0;
             var capped = false;
-            foreach (var (row, match) in found)
+            var add = new List<Found>();
+            var follow = new List<Guid>();            // a touched suggestion keeps what the person set; only its year follows its booking
+            var change = new List<(Guid Id, Found Now)>();
+            foreach (var f in found)
             {
-                if (!existing.TryGetValue((row.BookingId, row.LineId ?? NoLine), out var have))
-                {
-                    if (room <= 0) { capped = true; continue; }
-                    added += await conn.ExecAsync(tx, """
-                        insert into tax_candidates (id, user_id, tax_year, booking_id, line_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, note, created_at, updated_at)
-                        values ($1, $2, $3, $4, $5, $6, 'suggested', $7, $8, $9, $10, $11, '', $12, $12) on conflict do nothing
-                        """, ct, Ids.New(), userId, year, row.BookingId, row.LineId, match.Code, match.EligiblePercent, match.Source, match.Confidence, match.Reason, version, now);
-                    room--;
-                }
+                var match = f.Match;
+                if (!existing.TryGetValue((f.BookingId, f.LineId ?? NoLine), out var have)) { if (add.Count >= room) capped = true; else add.Add(f); }
                 else if (have.Status != "suggested") continue;
-                // a suggestion the person has touched (a share or a code changed, a note) keeps what they set; only its year follows its booking
                 else if (have.Reviewed ? have.Year != year : have.Year != year || have.Code != match.Code || have.Percent != match.EligiblePercent || have.Source != match.Source || have.Confidence != match.Confidence || have.Reason != match.Reason)
-                    refreshed += have.Reviewed
-                        ? await conn.ExecAsync(tx, "update tax_candidates set tax_year = $3, rule_version = $4, updated_at = $5 where user_id = $1 and id = $2 and status = 'suggested'", ct, userId, have.Id, year, version, now)
-                        : await conn.ExecAsync(tx, "update tax_candidates set tax_year = $3, tax_code = $4, eligible_percent = $5, source = $6, confidence = $7, reason = $8, rule_version = $9, updated_at = $10 where user_id = $1 and id = $2 and status = 'suggested'", ct,
-                            userId, have.Id, year, match.Code, match.EligiblePercent, match.Source, match.Confidence, match.Reason, version, now);
+                {
+                    if (have.Reviewed) follow.Add(have.Id); else change.Add((have.Id, f));
+                }
             }
+            // one statement per kind of write, not one per row
+            var added = 0;
+            if (add.Count > 0)
+                added = await conn.ExecAsync(tx, """
+                    insert into tax_candidates (id, user_id, tax_year, booking_id, line_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, note, created_at, updated_at)
+                    select n.id, $1, $2, n.booking_id, nullif(n.line_id, $4), n.code, 'suggested', n.percent, n.source, n.confidence, n.reason, $3, '', $5, $5
+                    from unnest($6::uuid[], $7::uuid[], $8::uuid[], $9::text[], $10::numeric[], $11::text[], $12::numeric[], $13::text[]) n (id, booking_id, line_id, code, percent, source, confidence, reason)
+                    on conflict do nothing
+                    """, ct, userId, year, version, NoLine, now, add.Select(_ => Ids.New()).ToArray(), add.Select(f => f.BookingId).ToArray(), add.Select(f => f.LineId ?? NoLine).ToArray(), add.Select(f => f.Match.Code).ToArray(),
+                    add.Select(f => f.Match.EligiblePercent).ToArray(), add.Select(f => f.Match.Source).ToArray(), add.Select(f => f.Match.Confidence).ToArray(), add.Select(f => f.Match.Reason).ToArray());
+            var refreshed = 0;
+            if (follow.Count > 0)
+                refreshed += await conn.ExecAsync(tx, "update tax_candidates set tax_year = $3, rule_version = $4, updated_at = $5 where user_id = $1 and id = any($2) and status = 'suggested'", ct, userId, follow.ToArray(), year, version, now);
+            if (change.Count > 0)
+                refreshed += await conn.ExecAsync(tx, """
+                    update tax_candidates tc set tax_year = $2, tax_code = n.code, eligible_percent = n.percent, source = n.source, confidence = n.confidence, reason = n.reason, rule_version = $3, updated_at = $4
+                    from unnest($5::uuid[], $6::text[], $7::numeric[], $8::text[], $9::numeric[], $10::text[]) n (id, code, percent, source, confidence, reason)
+                    where tc.user_id = $1 and tc.id = n.id and tc.status = 'suggested'
+                    """, ct, userId, year, version, now, change.Select(c => c.Id).ToArray(), change.Select(c => c.Now.Match.Code).ToArray(), change.Select(c => c.Now.Match.EligiblePercent).ToArray(),
+                    change.Select(c => c.Now.Match.Source).ToArray(), change.Select(c => c.Now.Match.Confidence).ToArray(), change.Select(c => c.Now.Match.Reason).ToArray());
             return new TaxApplied(added, refreshed, 0, capped);
         }, ct);
 
@@ -148,16 +183,15 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     // ---- reading candidates
 
     private const string CandidateSelect =
-        """
+        $"""
+        with {RefundItems}
         select tc.id, tc.tax_year, tc.booking_id, tc.line_id, tc.tax_code, tc.status, tc.eligible_percent, tc.source, tc.confidence, tc.reason, tc.note, tc.reviewed_at,
-               b.day, b.counterparty, b.purpose, b.merchant_id, coalesce(m.name, ''), b.counterparty_norm, coalesce(l.amount, b.amount) + coalesce(rf.refunded, 0), b.currency, b.contract_id is not null, b.contract_id
+               b.day, b.counterparty, b.purpose, b.merchant_id, coalesce(m.name, ''), b.counterparty_norm, coalesce(l.amount, b.amount) + coalesce(rl.refunded, 0), b.currency, b.contract_id is not null, b.contract_id
         from tax_candidates tc
         join bookings b on b.id = tc.booking_id and b.user_id = tc.user_id
         left join booking_lines l on l.id = tc.line_id and l.user_id = tc.user_id
         left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
-        left join (select refund_of_id, currency, sum(amount) as refunded from bookings where user_id = $1 and refund_of_id is not null and status = 'booked' and not is_ignored and not is_transfer group by refund_of_id, currency) rf
-          on rf.refund_of_id = b.id and rf.currency = b.currency
-         and (tc.line_id is null or tc.line_id = (select l2.id from booking_lines l2 where l2.booking_id = b.id and l2.user_id = b.user_id order by abs(l2.amount) desc, l2.sort, l2.id limit 1))
+        left join rl on rl.booking_id = b.id and rl.line_key = coalesce(tc.line_id, '00000000-0000-0000-0000-000000000000'::uuid)
         """;
 
     private static TaxCandidate Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetInt32(1), r.GetGuid(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetDecimal(6), r.GetString(7),
@@ -178,12 +212,19 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     public Task<TaxCandidate?> GetAsync(Guid userId, Guid id, CancellationToken ct) =>
         db.FirstAsync(CandidateSelect + " where tc.user_id = $1 and tc.id = $2", Read, ct, userId, id);
 
-    /// <summary>For each candidate of a page: how many other <c>suggested</c> ones are about the same merchant (else the same counterparty), what "Immer so zuordnen" would touch (ARCHITECTURE 20.2).</summary>
+    /// <summary>
+    /// For each candidate of a page: how many other cases of its year "Immer so zuordnen" would change, the same merchant (else the same counterparty). For a case that is not rejected that is every other counted, booked expense of the year with no
+    /// decided case (it gets a suggestion, or a suggestion it has is made over); for a rejected one ("do not suggest again") it is the other open suggestions, the only thing an exclusion takes away (ARCHITECTURE 20.2).
+    /// </summary>
     public async Task<Dictionary<Guid, int>> SimilarAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         ids.Count == 0 ? [] : (await db.QueryAsync("""
-            select tc.id, (select count(*) from tax_candidates o join bookings ob on ob.id = o.booking_id and ob.user_id = o.user_id
-                           where o.user_id = tc.user_id and o.status = 'suggested' and o.id <> tc.id
-                             and case when b.merchant_id is not null then ob.merchant_id = b.merchant_id else ob.merchant_id is null and b.counterparty_norm <> '' and ob.counterparty_norm = b.counterparty_norm end)
+            select tc.id, (select count(*) from counted_rows o join bookings ob on ob.id = o.booking_id and ob.user_id = o.user_id
+                           where o.user_id = tc.user_id and o.status = 'booked' and o.amount < 0 and o.day >= make_date(tc.tax_year, 1, 1) and o.day < make_date(tc.tax_year + 1, 1, 1)
+                             and not (o.booking_id = tc.booking_id and o.line_id is not distinct from tc.line_id)
+                             and case when b.merchant_id is not null then ob.merchant_id = b.merchant_id else ob.merchant_id is null and b.counterparty_norm <> '' and ob.counterparty_norm = b.counterparty_norm end
+                             and case when tc.status = 'rejected'
+                                      then exists (select 1 from tax_candidates x where x.user_id = o.user_id and x.booking_id = o.booking_id and x.line_id is not distinct from o.line_id and x.status = 'suggested')
+                                      else not exists (select 1 from tax_candidates x where x.user_id = o.user_id and x.booking_id = o.booking_id and x.line_id is not distinct from o.line_id and (x.status <> 'suggested' or x.reviewed_at is not null)) end)
             from tax_candidates tc join bookings b on b.id = tc.booking_id and b.user_id = tc.user_id where tc.user_id = $1 and tc.id = any($2)
             """, r => (r.GetGuid(0), r.GetInt32(1)), ct, userId, ids.ToArray())).ToDictionary(x => x.Item1, x => x.Item2);
 
@@ -202,6 +243,25 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             where tc.user_id = $1 and tc.tax_year = $2 and tc.status <> 'rejected'
               and exists (select 1 from contract_price_changes p where p.user_id = b.user_id and p.contract_id = b.contract_id and p.status = 'pending')
             """, ct, userId, year);
+
+    /// <summary>Confirmed cases of a year whose booking was ignored or marked a transfer after the decision: the case stays counted (the person decided it), and the checklist says so.</summary>
+    public async Task<long> DecidedButIgnoredAsync(Guid userId, int year, CancellationToken ct) =>
+        await db.ScalarAsync<long>("""
+            select count(*) from tax_candidates tc join bookings b on b.id = tc.booking_id and b.user_id = tc.user_id
+            where tc.user_id = $1 and tc.tax_year = $2 and tc.status = 'confirmed' and (b.is_ignored or b.is_transfer)
+            """, ct, userId, year);
+
+    /// <summary>Refunds paid in a year for an expense of an earlier year that has a case which counts (not a rejected one): they lower this year, never the earlier one (ARCHITECTURE 20.10).</summary>
+    public async Task<long> RefundsOfEarlierYearsAsync(Guid userId, int year, CancellationToken ct) =>
+        await db.ScalarAsync<long>("""
+            select count(*) from bookings r join bookings o on o.id = r.refund_of_id and o.user_id = r.user_id
+            where r.user_id = $1 and r.refund_of_id is not null and r.status = 'booked' and not r.is_ignored and not r.is_transfer and r.day >= make_date($2, 1, 1) and r.day < make_date($2 + 1, 1, 1)
+              and o.day < make_date($2, 1, 1)
+              and exists (select 1 from tax_candidates tc where tc.user_id = o.user_id and tc.booking_id = o.id and tc.status <> 'rejected')
+            """, ct, userId, year);
+
+    /// <summary>The person's own tax run holds this while it works: a second one (a request, or the daily job) finds it taken and leaves the person alone. Null when it is taken.</summary>
+    public Task<IAsyncDisposable?> TryHoldAsync(Guid userId, CancellationToken ct) => PersonLock.TryHoldScanAsync(db, userId, ct, "tax");
 
     // ---- what a person decides
 
@@ -224,8 +284,9 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             if (percent != have.Percent) fields.Add("percent");
             if (note != have.Note) fields.Add("note");
             if (status == have.Status && fields.Count == 0 && !c.Learn) return new Changed(have, false);
-            // whatever the person touches is stamped: a later run leaves a touched suggestion as it is
-            await conn.ExecAsync(tx, "update tax_candidates set status = $3, tax_code = $4, eligible_percent = $5, note = $6, reviewed_at = $7, updated_at = $7 where user_id = $1 and id = $2", ct, userId, id, status, code, percent, note, now);
+            // whatever the person touches is stamped: a later run leaves a touched suggestion as it is. A plain reopening hands the case back to the sorter (no stamp), which is also what lets its booking be split again
+            DateTimeOffset? reviewed = status == "suggested" && fields.Count == 0 ? null : now;
+            await conn.ExecAsync(tx, "update tax_candidates set status = $3, tax_code = $4, eligible_percent = $5, note = $6, reviewed_at = $7, updated_at = $8 where user_id = $1 and id = $2", ct, userId, id, status, code, percent, note, reviewed, now);
             if (status != have.Status) await audit.AddAsync(conn, tx, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, null, ct);
             foreach (var field in fields) await audit.AddAsync(conn, tx, userId, "tax.changed", id, new Dictionary<string, string> { ["field"] = field }, ct);
             var learned = false;
