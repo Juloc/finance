@@ -177,6 +177,12 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NotFound, (await anna.Get($"/api/bookings/{benBooking}")).Status);
         Assert.DoesNotContain(carlaBooking.ToString(), (await ben.OkAsync(ben.Get($"/api/bookings?accountId={w.Shared}"))).GetRawText());
         Assert.Equal(HttpStatusCode.NotFound, (await ben.Get($"/api/bookings/{carlaBooking}")).Status);
+        // the guest's rules and merchants are his own: his "reapply" never touches a booking of the shared account
+        var benTree = (await ben.OkAsync(ben.Get("/api/categories"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("key").GetString()!, c => c.GetProperty("id").GetGuid());
+        var before = await app.Db.ScalarAsync<string>("select category_id::text || coalesce(category_source, '') || merchant_id::text from bookings where id = $1", None, w.Booking);
+        await ben.OkAsync(ben.Post("/api/rules", new { matchField = "counterparty", pattern = "Kiosk", categoryId = benTree["housing"] }));
+        await ben.OkAsync(ben.Post("/api/rules/reapply", new { dryRun = false }));
+        Assert.Equal(before, await app.Db.ScalarAsync<string>("select category_id::text || coalesce(category_source, '') || merchant_id::text from bookings where id = $1", None, w.Booking));
         // two people can both categorise their own: a transfer across persons is never made, by hand or by detection
         var out1 = await anna.BookingAsync(w.Private, "2026-11-06", -55m, "Umbuchung nach Ben");
         var in1 = await ben.BookingAsync(benAccount, "2026-11-06", 55m, "Umbuchung von Anna");
