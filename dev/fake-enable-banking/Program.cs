@@ -42,6 +42,24 @@ app.MapGet("/fake/rates/{range}", (string range) =>
             rates[d.ToString("yyyy-MM-dd")] = new JsonObject { ["USD"] = 1.05m + d.DayNumber % 10 * 0.005m, ["GBP"] = 0.85m, ["JPY"] = 160m };
     return Results.Json(new JsonObject { ["amount"] = 1.0, ["base"] = "EUR", ["rates"] = rates });
 });
+// ---- the price source of development (ARCHITECTURE 15.4): the shape of the two answers, invented prices, never the last two days (so a price typed for yesterday stays the newest)
+app.MapGet("/fake/prices/v1/finance/search", (string q) => Results.Json(new JsonObject { ["quotes"] = new JsonArray(new JsonObject { ["symbol"] = "BSPL.AS" }) }));
+app.MapGet("/fake/prices/v8/finance/chart/{symbol}", (string symbol, long period1, long period2) =>
+{
+    var (stamps, closes) = (new JsonArray(), new JsonArray());
+    var last = DateTimeOffset.UtcNow.AddDays(-2).Date;
+    for (var d = DateTimeOffset.FromUnixTimeSeconds(period1).UtcDateTime.Date; d <= last && d <= DateTimeOffset.FromUnixTimeSeconds(period2).UtcDateTime.Date; d = d.AddDays(1))
+    {
+        if (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+        stamps.Add(new DateTimeOffset(d, TimeSpan.Zero).ToUnixTimeSeconds());
+        closes.Add(100m + d.DayNumberOf() % 12);
+    }
+    return Results.Json(new JsonObject { ["chart"] = new JsonObject { ["result"] = new JsonArray(new JsonObject
+    {
+        ["meta"] = new JsonObject { ["currency"] = "EUR" }, ["timestamp"] = stamps,
+        ["indicators"] = new JsonObject { ["adjclose"] = new JsonArray(new JsonObject { ["adjclose"] = closes }) },
+    }) } });
+});
 app.MapGet("/fake/authorize", (string state) => bank.Authorize(state) is { } to ? Results.Redirect(to) : Results.NotFound());
 
 // ---- the provider's API, as far as the app uses it
@@ -318,4 +336,9 @@ namespace FakeEnableBanking
             Ref = newRef ?? "ER-B-" + pending.Ref, Day = Today, Status = "BOOK", Amount = pending.Amount, Counterparty = pending.Counterparty, Purpose = pending.Purpose,
         };
     }
+}
+
+static class DateExtensions
+{
+    public static int DayNumberOf(this DateTime d) => DateOnly.FromDateTime(d).DayNumber;
 }

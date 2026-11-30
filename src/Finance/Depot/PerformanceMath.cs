@@ -110,6 +110,8 @@ public static class DepotPerformance
             var flowAtStart = -flows.Where(f => f.Date == s).Sum(f => f.Amount);
             periods.Add(new(start.Value, flowAtStart, end.Value + dividends.Where(d => d.Date >= s && d.Date <= e).Sum(d => d.Amount)));
         }
+        // the time before anything was held has no capital and no return: it is not a sub-period (a window that starts before the first purchase)
+        periods = [.. periods.SkipWhile(p => p.StartValue + p.ExternalFlowAtStart == 0m && p.EndValue == 0m)];
         var twr = PerformanceMath.TimeWeightedReturn(periods);
         var all = new List<DatedCashFlow>();
         if (startValue.Value > 0) all.Add(new(from.AddDays(-1), -startValue.Value));

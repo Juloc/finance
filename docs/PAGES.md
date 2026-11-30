@@ -360,6 +360,8 @@ For the base's chief chat, by the rule "Komponenten immer in base":
 - **Floating bar:** **"+ Wert"** and **"+ Kredit"**. A depot is an account: it is made on Konten (kind Depot), and a bank's depot arrives with its connection.
 - **First visit without anything counted:** `emptyState` "Hier erscheint dein Vermögen, sobald du Konten oder Werte hast", linking to Konten.
 
+**What the build decided for Vermögen (2026-11-30):** the page is built as above with these differences. The history is the stopgap line chart (`wealth-chart.js`, a gap ends the line, a quieter stretch is a back-cast, a ring marks the day an account joined); the loans show the schedule by year as a folded card and not yet a chart of the remaining debt; the depot's floating "+ Geschäft" appears while a depot is open; the "Kurse" dialog lists the fixings and the state of the fetch; Start has the net-worth tile with its small line and Konten shows a group's sum in the report currency (marked "≈") only for a group with more than one currency.
+
 ### Analyse › Auswertung (`#/analysis`)
 
 - **No title** (the capsule Auswertung · Sammlungen is the head, as Planung's is). **A toolbar** with the period as `chips()` (Monat · Quartal · Jahr · 12 Monate · Gehaltszyklus when the person has an income contract · Zeitraum, which opens two day fields) and, beside it, **previous and next arrows with the period's name in words** ("Dezember 2026", "1.–14. Dez. (bis heute)"); the filter dialog holds accounts and a collection, and its chips show what is on. The address holds all of it.

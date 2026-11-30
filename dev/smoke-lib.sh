@@ -54,6 +54,11 @@ smoke_start() {
   code=$("${compose[@]}" logs app 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3)
   password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
   secret=$(api POST /api/setup/begin "$(jq -n --arg c "$code" --arg p "$password" '{code: $c, user: "smoke", password: $p}')" | jq -r .secret)
+  # the throwaway values of this run stay in its temporary folder (removed with the stack), so a person can sign in to a held stack in a browser
+  printf '%s\n%s\n' "$password" "$secret" > "$work/login"
   api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" '{code: $c, user: "smoke", totp: $t}')" >/dev/null
   [ "$(api GET /api/auth/me | jq -r .user)" = smoke ] && pass "signed in as the throwaway first account" || { fail "setup"; exit 1; }
+  # nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake)
+  api PUT /api/instance-settings/rates.enabled '{"value": false}' >/dev/null
+  api PUT /api/instance-settings/depot.price_source '{"value": "none"}' >/dev/null
 }

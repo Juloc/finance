@@ -188,3 +188,10 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Dates of contracts and budgets | From 2000-01-01 to ten years ahead; outside, a clear refusal | he has a contract older than 2000 or a plan further ahead |
 | A confirmed cancellation | Needs the last payment day | he wants a confirmed cancellation without a day |
 | A day with more than 2 000 real rows of the future | The answer ends before that day and says so; the page asks on | he wants a higher limit |
+| The history's walk after the newest figure | An account's balance goes on with the booked rows after its newest measured figure (ARCHITECTURE 15.3 said "flat") | he wants the old flat line |
+| A depot with positions | Its value is the positions at the newest prices; an entered balance only counts for a depot with no trade and no report, never both | he wants the entered balance to win |
+| Prices | A person's typed price beats the bank's and the source's on that day; a price older than 10 days is no price (the position is then unvalued and the total says so) | he wants a longer carry |
+| The price source | Yahoo is the default (his answer of 2026-11-28), switched off by `depot.price_source` = none or a person's `depot.prices`; the live endpoint was never called by the build | the source refuses a server |
+| Performance of a depot with a part the bank held before the ledger | The window starts the day after the first report; before it nothing is computed | he wants it started at the first purchase he types |
+| Real estate and the rest | Eight kinds with a fixed list of facts each; a loan against a flat shows the equity and is a debt once; nothing of FullWorth's rental, lease or energy-certificate stack | he asks for any of it |
+| Loans | A plan is a model and a typed remaining debt re-bases it (special repayments, rate changes, fees are not modelled); a payment below one period's interest is refused | he wants variable rates modelled |

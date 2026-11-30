@@ -7,7 +7,8 @@ import { avatar } from '/base/parts.js';
 /* ---------- money ---------- */
 
 /** What a total of the server leaves out, in words ("ohne 2 JPY: Kurs fehlt"), or null when it is complete: a figure that leaves something out says so next to the number. */
-export const totalNote = (total) => (!total || total.complete ? null : t('total.missing', { what: Object.entries(total.missing).map(([k, n]) => `${n} ${k}`).join(', ') }));
+export const missingWords = (keys) => keys.map((k) => (k.startsWith('price:') ? t('total.price', { name: k.slice(6) }) : k)).join(', ');
+export const totalNote = (total) => (!total || total.complete ? null : t('total.missing', { what: Object.entries(total.missing).map(([k, n]) => `${n} ${k.startsWith('price:') ? t('total.price', { name: k.slice(6) }) : k}`).join(', ') }));
 
 const formats = new Map();
 /** An amount of the API (a string such as "-54.23") in its currency, in the person's language; incoming money has a "+". Display only: the figure stays a string everywhere else. */

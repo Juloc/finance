@@ -24,6 +24,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 
 - **A test run called the real rate provider** (E1, 2026-11-30). The fetcher bypassed the guarded handler "in development", and the test host runs as Development, so the first test fetched a year of real rates. Found because the stored rows were real and the fake saw no request. *Prevents it:* only plain `http` bypasses the handler, and the tests answer through the fake handler; a new outbound call is first run against a fake that counts requests.
 
+- **A measurement stack called the real rate provider** (E1, 2026-11-30). The runner's first tick, a minute after any stack starts, fetches rates from the real address; the smokes and `dev/measure.sh` had no way to stop it, and one measurement run fetched a year of the ECB's public table (no personal data left, but a script must never call a real provider). *Prevents it:* `dev/smoke-lib.sh` and `dev/measure.sh` switch `rates.enabled` and `depot.price_source` off right after the sign-in; a script that wants them points them at the fake.
+
 ## Review
 
 - **Own review finds what the builder cannot see** (phases A and B). Both independent reviews found real faults (bounded answers, read keys, the step-up for the bank key, the provider's address). *Prevents it:* an independent review at the end of every phase, its findings in a table in STATE.md, fixed before the push.

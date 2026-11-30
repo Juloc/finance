@@ -81,6 +81,9 @@ password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 secret=$(api POST /api/setup/begin "$(jq -n --arg c "$code" --arg p "$password" '{code: $c, user: "measure", password: $p}')" | jq -r .secret)
 api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" '{code: $c, user: "measure", totp: $t}')" >/dev/null
 [ "$(api GET /api/auth/me | jq -r .user)" = measure ] || { echo "FAIL  setup"; exit 1; }
+# nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake)
+api PUT /api/instance-settings/rates.enabled '{"value": false}' >/dev/null
+api PUT /api/instance-settings/depot.price_source '{"value": "none"}' >/dev/null
 
 echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
 sleep "$SETTLE"
@@ -214,6 +217,26 @@ if [ "${total:-0}" -gt 0 ]; then
     for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
     median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
     verdict "$what with $budgets budgets of one-day periods under 2 s (median)" "$(python3 -c "print(int($median < 2000 and $budgets == 200))")" "median $median ms of 5 calls, $budgets budgets, $total bookings"
+  done
+fi
+echo "== 10 and 11. the net worth: 25 accounts with 5 years of bookings (about 45 000 rows), today's figure and the whole history"
+if [ "${total:-0}" -gt 0 ]; then
+  for n in $(seq 1 24); do api POST /api/accounts "$(jq -n --arg n "Konto $n" '{name: $n, kind: "current", currency: "EUR"}')" >/dev/null; done
+  # the rows are written straight into the database (45 000 calls of the API would be the measurement); one entered balance each anchors the walk
+  "${compose[@]}" exec -T db psql -U postgres -q -c "
+    insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+    select gen_random_uuid(), a.user_id, a.id, 'm' || g, 'booked', current_date - (g % 1825), ((g * 37) % 20000 - 10000) / 100.0, 'EUR', 'Posten', 'POSTEN', '', now(), now()
+    from accounts a, generate_series(1, 1800) g where a.name like 'Konto %';
+    insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, note, captured_at)
+    select gen_random_uuid(), user_id, id, 1000, 'EUR', 'entered', 'manual', current_date, '', now() from accounts where name like 'Konto %';" >"$work/seed.log" 2>&1 || cat "$work/seed.log"
+  accounts=$(api GET /api/accounts | jq '.items | length')
+  for what in "/api/wealth" "/api/wealth/history?from=$(date -d '5 years ago' +%F)&parts=1"; do
+    times=()
+    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    points=$(jq '(.points // .parts // []) | length' "$work/out.json" 2>/dev/null || echo 0)
+    if [ "$what" = "/api/wealth" ]; then limit=100; label="today's net worth under 100 ms (median)"; else limit=300; label="the whole history of the net worth under 300 ms (median)"; fi
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $accounts >= 25 and $points > 0))")" "median $median ms of 5 calls, $accounts accounts, $points points or parts in the answer"
   done
 fi
 echo "== afterwards, with $total bookings in the database"

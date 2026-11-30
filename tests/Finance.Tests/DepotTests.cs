@@ -173,6 +173,8 @@ public class DepotTests
         Assert.Equal(0.10m, plain.Twr);
         var withDividend = DepotPerformance.Compute(D("2026-01-01"), D("2026-12-31"), Value, flows, [new(D("2026-06-01"), 5m)]);
         Assert.Equal(0.15m, withDividend.Twr);
+        // a window that starts before the first purchase: the empty time before it is no sub-period
+        Assert.Equal(0.10m, DepotPerformance.Compute(D("2025-06-01"), D("2026-12-31"), Value, flows, []).Twr);
         var unpriced = DepotPerformance.Compute(D("2026-01-01"), D("2026-12-31"), d => d == D("2026-12-31") ? null : Value(d), flows, []);
         Assert.Equal((null, null, DepotPerformance.Incomplete), (unpriced.Twr, unpriced.Mwr, unpriced.Reason));
         Assert.Equal(DepotPerformance.NoData, DepotPerformance.Compute(D("2026-01-01"), D("2026-01-01"), Value, flows, []).Reason);

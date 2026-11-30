@@ -16,6 +16,7 @@ import { merchantsPage } from '/pages/merchants.js';
 import { collectionsPage, collectionPage } from '/pages/collections.js';
 import { contractsPage } from '/pages/contracts.js';
 import { budgetsPage } from '/pages/budgets.js';
+import { wealthPage } from '/pages/wealth.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -31,6 +32,7 @@ function run(me) {
       { label: t('nav.accounts'), icon: 'wallet', href: '#/accounts' },
       { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
       { label: t('nav.plan'), icon: 'chart', href: '#/contracts' },
+      { label: t('nav.wealth'), icon: 'coins', href: '#/wealth' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
     person: { name: me.user },
@@ -72,6 +74,7 @@ function run(me) {
     '/collections/:id': (p) => collectionPage(app, p),
     '/contracts': () => contractsPage(app),
     '/contracts/:id': (p) => contractsPage(app, p),
+    '/wealth': () => wealthPage(app),
     '/budgets': () => budgetsPage(app),
     '/budgets/:id': (p) => budgetsPage(app, p),
     '/settings': () => settingsPage(app, me),

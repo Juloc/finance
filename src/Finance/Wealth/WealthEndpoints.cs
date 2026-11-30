@@ -16,13 +16,14 @@ internal static class WealthEndpoints
             return v.Error is { } error ? error.ToHttp() : Results.Ok(await wealth.TodayAsync(ctx.Person().UserId, currency, ctx.RequestAborted));
         });
 
-        app.MapGet("/api/wealth/history", async (DateOnly? from, DateOnly? to, string? step, string? currency, bool? parts, HttpContext ctx, WealthService wealth) =>
+        app.MapGet("/api/wealth/history", async (DateOnly? from, DateOnly? to, string? step, string? currency, string? parts, HttpContext ctx, WealthService wealth) =>
         {
             var v = new Validator();
             Currency(v, currency);
             if (step is not null && !WealthService.Steps.Contains(step)) v.Fail("step", Validator.NotValid);
+            if (parts is not (null or "0" or "1" or "true" or "false")) v.Fail("parts", Validator.NotValid);
             if (from is { } f && to is { } t && t < f) v.Fail("to", Validator.OutOfRange);
-            return v.Error is { } error ? error.ToHttp() : Results.Ok(await wealth.HistoryAsync(ctx.Person().UserId, from, to, step, currency, parts ?? false, ctx.RequestAborted));
+            return v.Error is { } error ? error.ToHttp() : Results.Ok(await wealth.HistoryAsync(ctx.Person().UserId, from, to, step, currency, parts is "1" or "true", ctx.RequestAborted));
         });
     }
 
