@@ -63,3 +63,12 @@ A person has at most 500 contracts and 200 budgets (`contract.too_many`, `budget
 ## The price is the plain close, with the splits taken back
 
 Prices come from the source's plain `close` (split-adjusted, not dividend-adjusted) and a day before a split is multiplied back by its ratio, so a past value stays what it was on its day and dividends stay trades; the adjusted close moved every past price with each dividend (ARCHITECTURE 15.4, 15.11).
+
+## PostgreSQL runs without JIT
+
+The database's compose service starts `postgres -c jit=off`: the queries of Finanzen are short, and the JIT compiler's start (about 20 ms for a ledger that reads 17 000 rows) cost more than the query. Measured on the start page and the budgets; if a person's data ever makes one query run for seconds, JIT may pay for itself on that one, and a setting for the database is then the place (ARCHITECTURE 16.10).
+
+## An offer of a transfer reaches back six months
+
+The hint of the start page and the card of offers in Buchungen read the same window (`TransferService.OfferMonths`): the full look over a long history (about 200 ms at 100 000 bookings) is too slow for a page that opens at once, and two windows made the number in the hint differ from the rows on the page. A pair older than that is linked by hand; "Erneut suchen" (`POST /transfers/detect`) still looks at everything and links what is sure.
+

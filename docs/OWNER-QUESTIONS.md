@@ -224,3 +224,15 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | What a guest sees of the owner's other rows | Nothing of the account's links: no contract, no collections, no rules, no transfer partner; a merchant by its name and picture only | he wants the contract of a booking shown |
 | What the owner's own rows say about sharing | Nothing yet (no "geteilt mit 2" on his Konten row); the dialog under ⋯ shows it | he wants a mark on the row |
 
+## Decided without the owner, to look at (2026-11-30, review of phase F)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| Targets for the start page and the forecast of three months | **Answered by the lead; restored.** Under 300 ms and under 100 ms (they had been moved to 700 and 150 after the first measurement; both are met again, ARCHITECTURE 16.10) | |
+| How far back an offer of a transfer reaches | Six months, for the hint and for the card in Buchungen alike; older pairs are linked by hand, "Erneut suchen" looks at everything | he wants old offers on the card again (a slower hint) |
+| A contract without an account and a budget for other accounts in the forecast | They stay in under any choice of accounts and the page says so quietly under the chart ("Verträge ohne Konto zählen bei jeder Kontoauswahl mit", "Das Budget … gilt auch für andere Konten") | he wants them left out under a choice |
+| A hint when a currency has no rate | None for "the balance falls below 0" (the forecast says it itself, as a lower bound); a month with no rate is left out of "above the usual" | he wants the hint with a warning instead |
+| A part of the start page that fails | Its tile is left out and one quiet line says "Nicht alles konnte berechnet werden"; the same for the hints ("Hinweise unvollständig"); the log has the kind of failure only | he wants an error page |
+| A one-off payment in the past in the forecast | Refused (400); the dialog does not offer one | he wants to see what a past payment would have done |
+| PostgreSQL without JIT | `-c jit=off` in the compose file (DECISIONS) | he runs another database or finds a query that needs it |
+
