@@ -2,6 +2,7 @@ using Base.Web;
 using Finance.Contracts;
 using Finance.Imports;
 using Finance.Rates;
+using Finance.Wealth;
 
 namespace Finance.Banks;
 
@@ -57,6 +58,21 @@ public static class RunnerJobs
 
     /// <summary>Daily, after <c>bank_sync</c> (ARCHITECTURE 14.5): the price changes of the contracts, which need the history and no click. The expected future, the budgets and the proposals are computed when asked.</summary>
     public static RunnerJob Contracts(ContractStore contracts) => new("contracts", TimeSpan.FromDays(1), contracts.DetectPriceChangesAsync);
+
+    /// <summary>
+    /// Every 6 hours, last in the order (ARCHITECTURE 15.6): today's net-worth parts of every person who has a source, after the balances, positions, prices and rates of the same tick. A person is one transaction
+    /// and a person who fails does not stop the next: only counts are logged, never an amount or a name.
+    /// </summary>
+    public static RunnerJob NetWorth(WealthService wealth, WealthStore store, ILogger<WealthService> log) => new("net_worth", TimeSpan.FromHours(6), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await store.PeopleAsync(ct))
+        {
+            try { await wealth.CaptureAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("A net-worth capture threw {Type}", e.GetType().Name); }
+        }
+        if (failed > 0) throw new InvalidOperationException($"{failed} capture(s) failed");
+    });
 
     public const string FailingSignal = "bank.failing";
 }

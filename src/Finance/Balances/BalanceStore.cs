@@ -45,4 +45,13 @@ public sealed class BalanceStore(NpgsqlDataSource db, TimeProvider time)
         var all = await db.QueryAsync($"select {Columns} from balances where user_id = $1 and account_id = any($2) and currency = $3", Read, ct, userId, accountIds, currency);
         return [.. all.GroupBy(b => (b.AccountId, b.AsOf)).Select(g => (g.Key.AccountId, g.Key.AsOf, CurrentBalance.Choose(g, currency).Headline!.Amount))];
     }
+
+    /// <summary>The figures of the booked family (<c>CLBD</c>, <c>ITBD</c>, <c>OPBD</c>, <c>PRCD</c>, entered) of the accounts, one per account, currency and day (the one <see cref="CurrentBalance.Choose"/> would pick among them): what a net-worth history anchors on. Never <c>ITAV</c>, <c>CLAV</c> or <c>XPCD</c>: pending money would shift every past day by the pending amount.</summary>
+    public static readonly string[] BookedTypes = ["CLBD", "ITBD", "OPBD", "PRCD", CurrentBalance.Entered];
+
+    public async Task<List<Balance>> BookedAnchorsAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default)
+    {
+        var all = await db.QueryAsync($"select {Columns} from balances where user_id = $1 and account_id = any($2) and type = any($3)", Read, ct, userId, accountIds, BookedTypes);
+        return [.. all.GroupBy(b => (b.AccountId, b.Currency, b.AsOf)).Select(g => CurrentBalance.Choose(g, g.Key.Currency).Headline!)];
+    }
 }

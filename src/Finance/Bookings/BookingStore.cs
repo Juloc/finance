@@ -158,6 +158,14 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
             where user_id = $1 and account_id = any($2) and currency = $3 and status = 'booked' and day is not null group by account_id, day
             """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), ct, userId, accountIds, currency);
 
+    /// <summary>The same for every currency at once: the booked rows of each account, currency and day (the walk of a net-worth history).</summary>
+    public Task<List<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)>> DailySumsAllAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default) =>
+        db.QueryAsync(
+            """
+            select account_id, currency, day, sum(amount) from bookings
+            where user_id = $1 and account_id = any($2) and status = 'booked' and day is not null group by account_id, currency, day
+            """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), ct, userId, accountIds);
+
     /// <summary>
     /// A booking by hand on a manual account, booked on <paramref name="day"/>, under the account's lock: an import of the same account is not
     /// reading its bookings while this one is written (<see cref="AccountLock"/>). It is inserted by <see cref="BookingWriter"/> like every booking, so it has

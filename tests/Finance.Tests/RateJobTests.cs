@@ -31,6 +31,9 @@ public class RateJobTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         app.Logos.Reset();
         await app.Db.ExecAsync("delete from fx_rates", None);
+        // how far back the table must reach follows the earliest booking or balance of anybody in this schema: a test that fills the table starts from none
+        await app.Db.ExecAsync("delete from bookings", None);
+        await app.Db.ExecAsync("delete from balances", None);
         await app.Anna.Put("/api/instance-settings/rates.enabled", new { value = true });
     }
 

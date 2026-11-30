@@ -19,7 +19,9 @@ using Finance.Contracts;
 using Finance.Transfers;
 using Finance.Imports;
 using Finance.Merchants;
+using Finance.Loans;
 using Finance.Rates;
+using Finance.Wealth;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -83,6 +85,13 @@ builder.Services.AddSingleton<RateStore>();
 builder.Services.AddSingleton<RateFetcher>();
 builder.Services.AddSingleton<RateService>();
 builder.Services.AddSingleton<ReportCurrency>();
+builder.Services.AddSingleton<LoanStore>();
+builder.Services.AddSingleton<LoanService>();
+builder.Services.AddSingleton<AssetStore>();
+builder.Services.AddSingleton<AssetService>();
+builder.Services.AddSingleton<WealthSources>();
+builder.Services.AddSingleton<WealthStore>();
+builder.Services.AddSingleton<WealthService>();
 builder.Services.AddSingleton<AccountTotals>();
 builder.Services.AddSingleton(sp => RunnerJobs.Rates(sp.GetRequiredService<RateService>()));
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
@@ -91,6 +100,8 @@ builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredServic
 builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<BankConfig>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<BankSyncService>>()));
 builder.Services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
+// last in the order: it measures after everything of the same tick (ARCHITECTURE 15.6)
+builder.Services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
 builder.Services.AddHostedService<BankRunner>();
 // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
 builder.Services.AddSingleton(sp => new BankConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
@@ -134,6 +145,9 @@ app.MapTransfers();
 app.MapImports();
 app.MapBank();
 app.MapRates();
+app.MapLoans();
+app.MapAssets();
+app.MapWealth();
 app.Run();
 return 0;
 

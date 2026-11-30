@@ -1,0 +1,47 @@
+namespace Finance.Balances;
+
+/// <summary>
+/// The balance of one account in one currency at the end of any day, from its measured figures and the sums of its booked rows per day (ARCHITECTURE 15.3). The same rule as
+/// <see cref="BalanceHistory.At"/> (the nearest figure on or after the day, minus the booked rows after the day up to it; with none after, the newest before it plus the rows since), made for
+/// many days at once: the rows are summed once into a running total and a day is a binary search. <b>A measured figure of a past day is kept and the walk re-anchors on it</b>
+/// (it is the nearest figure of the days before it). Before the first booked row or the first figure the account has no balance: null, and the account is not counted as missing.
+/// </summary>
+public sealed class BalanceWalk
+{
+    private readonly (DateOnly Day, decimal Amount)[] _anchors;
+    private readonly DateOnly[] _days;
+    private readonly decimal[] _running;
+
+    public BalanceWalk(IEnumerable<(DateOnly AsOf, decimal Amount)> anchors, IEnumerable<(DateOnly Day, decimal Sum)> daily)
+    {
+        _anchors = [.. anchors.OrderBy(a => a.AsOf).Select(a => (a.AsOf, a.Amount))];
+        var rows = daily.GroupBy(d => d.Day).OrderBy(g => g.Key).ToArray();
+        _days = [.. rows.Select(g => g.Key)];
+        _running = new decimal[rows.Length];
+        decimal sum = 0;
+        for (var i = 0; i < rows.Length; i++) _running[i] = sum += rows[i].Sum(d => d.Sum);
+        FirstDay = new[] { _anchors.Length > 0 ? _anchors[0].Day : (DateOnly?)null, _days.Length > 0 ? _days[0] : null }.Where(d => d is not null).Min();
+    }
+
+    /// <summary>The first day the account has a balance: its first booked row or its first figure, whichever is earlier; null for an account with neither.</summary>
+    public DateOnly? FirstDay { get; }
+
+    /// <summary>The rows up to and including <paramref name="day"/>, added up.</summary>
+    private decimal Upto(DateOnly day)
+    {
+        int lo = 0, hi = _days.Length - 1, found = -1;
+        while (lo <= hi) { var mid = (lo + hi) / 2; if (_days[mid] <= day) { found = mid; lo = mid + 1; } else hi = mid - 1; }
+        return found < 0 ? 0m : _running[found];
+    }
+
+    public decimal? At(DateOnly day)
+    {
+        if (FirstDay is not { } first || day < first) return null;
+        // the nearest figure on or after the day
+        int lo = 0, hi = _anchors.Length - 1, next = -1;
+        while (lo <= hi) { var mid = (lo + hi) / 2; if (_anchors[mid].Day >= day) { next = mid; hi = mid - 1; } else lo = mid + 1; }
+        if (next >= 0) return _anchors[next].Amount - (Upto(_anchors[next].Day) - Upto(day));
+        var last = _anchors[^1];
+        return last.Amount + (Upto(day) - Upto(last.Day));
+    }
+}
