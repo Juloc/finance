@@ -322,6 +322,15 @@ All in the decided look; nothing is moved.
 - "Logo holen" stores the logo at once (the server keeps it when it is fetched); "Abbrechen" does not take it back, "Bild entfernen" does.
 - Collections: adding and taking out are two routes; the bookings of a collection are the list of bookings with its filter.
 
+### What milestone 4 built, and where it differs (2026-11-30)
+
+- **Planung is in the menu** (`#/contracts`, the capsule Verträge · Budgets; Prognose joins it with milestone 6); `#/contracts/<id>` and `#/budgets/<id>` open the page with the dialog on top, so back and a shared link work. A page of Planung marks the one place.
+- **Verträge:** the numbers strip (per month and per year, per currency), the card "Vorschläge" with Anlegen and Nein (a word, "sicher" from 0.85, else "wahrscheinlich"), the card "Preisänderungen", the list as tiles with the marks *Kündigung bis*, *Zahlung fehlt*, *gekündigt*, *zählt nicht als Fixkosten*, *beendet*, the filter chips Aktiv · Beendet · Einnahmen, and the dialog in the three groups with the small line of the payments. "Zusammenführen" is in the floating bar, a dialog with the survivor, the others and the number of payments that move. The payments' "Zu diesem Vertrag" is in the **booking's dialog** ("Zu Vertrag": Automatisch, a contract, Kein Vertrag), not in the contract's list.
+- **Budgets:** grouped by period, a total tile only in a group of one period and one currency with more than one budget, tiles with the meter (calm, warm from 80 %, strong from 100 %), the words, and the dialog with the figures, the small line of the last six periods, the counted bookings, the suggestion button and the scope as chips. **One switch for "mit Unterkategorien" is not offered**: a category picked with the picker brings its subtree (the picker ticks it), and the server keeps the rows as they were sent.
+- **Buchungen:** the future above today in the same list (`dayList`'s newer direction): pending bookings first in their day, then contracts' expected payments (*Vertrag*, or *Einkommen* in the strong green), then the budgets' rests ("Budget Essen, noch 60,00 €", *Budget*), each quiet and italic in a dashed card; a late row says *überfällig*; a day's head says "voraussichtlich" with the balance; a tap on an expected row opens its contract or budget; the next year is asked for in the background when the list reaches the end of the one it has. The filter gains **Vertrag** and **Zukunft ausblenden**; a filter only a booking can answer (merchant, collection, review of categories, transfers) leaves the future out. A booking's row carries *Vertrag* or *Einkommen* on its second line when it is linked.
+- **The booking's dialog** gains "Zu Vertrag" and the line "Zählt zu: Essen, Dezember 2026".
+- **Differences from the draft:** the wide screen's own column "Vertrag / Budget" is not built (the mark is on the second line on every width); the merge is not in the selection bar.
+
 ### What these pages need from the base (milestones 3 and 4)
 
 For the base's chief chat, by the rule "Komponenten immer in base":

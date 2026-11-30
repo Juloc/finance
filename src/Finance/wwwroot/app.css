@@ -98,3 +98,16 @@
 .pad-t { padding-top: var(--s2); }
 .pad-b { padding-bottom: var(--s2); }
 .rule-preview { display: block; }
+
+/* Milestone 4 (PAGES.md "Planung"): the future in Buchungen is dashed and quiet; a budget's tile holds its meter between its two lines; the small line of a contract's payments */
+.day.future { box-shadow: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; }
+.budget-tile .meter { margin-block: var(--s1); }
+.budget-total { min-height: 0; }
+.contract-spark { height: 48px; }
+.contract-spark .spark { width: 100%; height: 100%; }
+.proposal-row { flex-wrap: wrap; }
+.proposal-row > .row-main { flex: 1 1 11rem; }
+.proposal-row > .row-end { margin-left: auto; }
+.contract-sub .badge { max-width: 26ch; }
+.budget-total .row-sub { white-space: normal; }
+@media (max-width: 480px) { .bk-exp-word { display: none; } }

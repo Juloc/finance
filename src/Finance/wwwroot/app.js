@@ -14,6 +14,8 @@ import { categoriesPage } from '/pages/categories.js';
 import { rulesPage } from '/pages/rules.js';
 import { merchantsPage } from '/pages/merchants.js';
 import { collectionsPage, collectionPage } from '/pages/collections.js';
+import { contractsPage } from '/pages/contracts.js';
+import { budgetsPage } from '/pages/budgets.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -28,6 +30,7 @@ function run(me) {
       { label: t('nav.start'), icon: 'home', href: '#/' },
       { label: t('nav.accounts'), icon: 'wallet', href: '#/accounts' },
       { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
+      { label: t('nav.plan'), icon: 'chart', href: '#/contracts' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
     person: { name: me.user },
@@ -40,8 +43,9 @@ function run(me) {
   const showInShell = frame.show;
   frame.show = (view, path) => {
     showInShell(view, path);
-    if (['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')))
-      for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === '#/settings') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+    // the pages of Planung are one place whose address is the first of them
+    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') ? '#/contracts' : null;
+    if (place) for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === place) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   };
 
   // what every page gets: the bar at the bottom (a page makes it anew each time it is drawn, and it goes when the page changes), a way to draw the page again,
@@ -66,6 +70,10 @@ function run(me) {
     '/merchants': () => merchantsPage(app),
     '/collections': () => collectionsPage(app),
     '/collections/:id': (p) => collectionPage(app, p),
+    '/contracts': () => contractsPage(app),
+    '/contracts/:id': (p) => contractsPage(app, p),
+    '/budgets': () => budgetsPage(app),
+    '/budgets/:id': (p) => budgetsPage(app, p),
     '/settings': () => settingsPage(app, me),
     '/settings/banks': () => banksPage(app),
     '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),

@@ -156,3 +156,18 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Rollback and transfers | An import's rollback frees the partner of an auto-linked leg (it becomes an ordinary booking), or keeps the mark a file or the person gave it | he wants the pair kept and re-detected |
 | Manual link of a pending row | Refused (`transfer.pending`): a pair is two settled legs | he wants to pair pending rows |
 | Test addresses for SEC-06 | `PictureTests` use 8.8.8.8, 1.1.1.1 and 2606:4700:4700::1111 because the documentation ranges are refused by design. **Question for the base's chief:** may SEC-06 allow well-known public resolver literals in tests? | the base says no |
+
+## Decided without the owner, to look at (2026-11-30, built phase D)
+
+| What | Decision | Turn it if |
+|---|---|---|
+| One provider with two plans | Detection judges each size for itself, so Apple-like providers give two proposals | he wants one proposal per provider |
+| A merge | The moved payments become the person's own links (`manual`); contracts of another currency or direction cannot be merged | he wants them recomputed |
+| A deadline that has passed | For a contract that renews itself the page shows the next deadline that is still ahead; without renewal the one deadline stays as it is | he wants the missed one named |
+| "Zahlung fehlt" | An occurrence past its window (2, 3 or 7 days) with no linked booking, not before the day the contract was made or its anchor, up to 120 days back | he wants other windows |
+| Budgets: spending | Outgoing bookings and refunds only; an incoming booking that is no refund never reduces a budget | he wants income to count |
+| Budgets: a deleted account | Takes its row out of the scope; the budget then counts every account | he wants a budget with a missing account to say so or to stop |
+| The expected remainder of a budget | One row on the last day of each period (a late one is dated its own day); a contract inside its scope is never counted twice | he wants a daily share |
+| The future in Buchungen | Above today, dashed and quiet, a year at a time up to ten years; hidden by "Zukunft ausblenden" and by filters a booking alone can answer | he wants it folded away |
+| "Voraussichtlich" balance | Today's booked day end plus the rows of the future, per day; no figure when the rows hold another currency | he wants a figure by rates later (milestone 5) |
+| Caps | 500 contracts, 200 budgets | anyone gets near it |

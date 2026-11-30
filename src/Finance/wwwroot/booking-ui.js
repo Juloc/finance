@@ -1,16 +1,16 @@
 /* How a booking looks in a list and what its dialog holds (PAGES.md "Buchungen: what milestone 3 adds"): shared by Buchungen and the page of one collection.
  * The row has the round mark (the merchant's picture, else the category's symbol, else the initial), on a wide screen the category as a chip, and the quiet marks
  * Umbuchung, Aufgeteilt, Erstattung, In Sammlung. The dialog, from the top: Empfänger bearbeiten, the facts, Kategorie, Sammlungen, Umbuchung, Erstattung, Aufteilen. */
-import { t, tp, fmtDay } from '/base/i18n.js';
+import { t, tp, fmtDay, locale } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, openMenu, field, switchField, formValues, badge, notice, toast, errorText, ApiError } from '/base/base.js';
 import { fmtMoney, moneyNode, readAmount } from '/lib.js';
 import { fill, bookingMark, categoryChip, categoryMark, pickCategory, loadCategories, loadMerchants } from '/assign.js';
 import { merchantDialog } from '/merchant-dialog.js';
 
-/** What the rows and dialogs of bookings need besides the bookings: the categories, the merchants, the collections (three small calls). */
+/** What the rows and dialogs of bookings need besides the bookings: the categories, the merchants, the collections and the contracts (four small calls). */
 export async function loadAssignData() {
-  const [cats, merchants, collections] = await Promise.all([loadCategories(), loadMerchants(), api('GET', '/api/collections').then((r) => r.items)]);
-  return { cats, merchants, collections };
+  const [cats, merchants, collections, contracts] = await Promise.all([loadCategories(), loadMerchants(), api('GET', '/api/collections').then((r) => r.items), api('GET', '/api/contracts').then((r) => r.items)]);
+  return { cats, merchants, collections, contracts };
 }
 
 /**
@@ -26,6 +26,7 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
     b.isTransfer ? badge(t('booking.transfer')) : null,
     b.hasLines ? badge(t('booking.split')) : null,
     b.refundOfId ? badge(t('booking.refund')) : null,
+    b.contractId ? badge((data.contracts || []).find((c) => c.id === b.contractId)?.direction === 'income' ? t('booking.incomeMark') : t('booking.contractMark')) : null,
     b.collectionIds && b.collectionIds.length ? badge(b.collectionIds.length === 1 ? (collections.find((c) => c.id === b.collectionIds[0]) || { name: t('booking.inCollection') }).name : tp('booking.inCollections', b.collectionIds.length)) : null,
   ].filter(Boolean);
 
@@ -97,6 +98,18 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
         !chips.length && !free.length ? h('span', { class: 'muted', text: t('booking.noCollections') }) : null));
     };
     paintCollections();
+
+    /* ---- Vertrag und Budgets ---- */
+    // "Zu Vertrag": what the app judged, a contract of the person's, or "Kein Vertrag"; the budgets are what the booking counts toward in the period of its day
+    const contractSection = () => {
+      const fits = (data.contracts || []).filter((c) => !c.ended && c.currency === b.currency && (c.direction === 'income') === (Number(b.amount) > 0));
+      const value = b.contractSource === 'none' ? 'none' : b.contractSource === 'manual' ? b.contractId : 'auto';
+      const auto = b.contractSource === 'auto' && detail.contract ? t('booking.contractAuto', { name: detail.contract.name }) : t('booking.contractAutoNone');
+      if (!fits.length && value === 'auto' && !b.contractId) return null;
+      return field({ label: t('booking.contractLabel'), name: 'contract', type: 'select', value, search: false, options: [['auto', auto], ...fits.map((c) => [c.id, c.name]), ['none', t('booking.contractNone')]],
+        onchange: (v) => act(() => api('PUT', `/api/bookings/${b.id}/contract`, v === 'none' ? { none: true } : v === 'auto' ? {} : { contractId: v }), t('booking.updated')) });
+    };
+    const budgetLine = detail.budgets && detail.budgets.length ? h('p', { class: 'muted', text: t('booking.countsToward', { budgets: detail.budgets.map((x) => `${x.name}, ${x.period === 'monthly' ? new Date(x.periodStart + 'T00:00:00').toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) : `${fmtDay(x.periodStart)} – ${fmtDay(x.periodEnd)}`}`).join('; ') }) }) : null;
 
     /* ---- Umbuchung ---- */
     const transferSection = async () => {
@@ -189,7 +202,7 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
         b.purpose ? [t('booking.purpose'), h('span', { class: 'pre', text: b.purpose })] : null,
         [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? 'booking.byHand' : banks.has(b.accountId) ? 'booking.fromBank' : 'booking.fromFile')],
       ].filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', null, v)])),
-      categoryRow, learnRow, collRow,
+      categoryRow, learnRow, collRow, contractSection(), budgetLine,
       await transferSection(), await refundSection(), splitSection(),
       field({ label: t('booking.note'), name: 'note', type: 'textarea', value: b.note, rows: 3, maxlength: 2000 }),
       switchField({ label: t('booking.ignore'), hint: t('booking.ignoreHint'), name: 'isIgnored', checked: b.isIgnored })].filter(Boolean));

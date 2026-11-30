@@ -3,16 +3,16 @@
  * mark, and a chip on a wide screen), the merchant's picture, the marks Umbuchung, Aufgeteilt, Erstattung and In Sammlung, and in the filter category, collection, merchant,
  * "Kategorie prüfen" and "Nur Umbuchungen" (booking-ui.js has the row and the dialog). */
 import { t, tp, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, field, switchField, formValues, toast, errorText, ApiError } from '/base/base.js';
-import { dayList, dayLabelOf, toolbar } from '/base/parts.js';
+import { h, icon, api, openDialog, field, switchField, formValues, toast, errorText, badge, ApiError } from '/base/base.js';
+import { dayList, dayLabelOf, toolbar, avatar } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, refreshNow } from '/bank/state.js';
-import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll } from '/lib.js';
+import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll, today } from '/lib.js';
 import { pickCategory, loadCategories } from '/assign.js';
 import { bookingUi, loadAssignData } from '/booking-ui.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
-const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', unconfirmed: false, transfers: false };
+const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false };
 
 /** `review` opens with "Kategorie prüfen" on; `offers` opens the review of the transfers that are offered (both come from the start page). */
 export async function bookingsPage(app, { accountId, review, offers }) {
@@ -24,7 +24,7 @@ export async function bookingsPage(app, { accountId, review, offers }) {
   const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh) };
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const manual = accounts.filter((a) => a.source === 'manual' && a.isActive);
-  const ui = bookingUi({ data, names, banks, accounts, showAccount: !account, changed: (b) => list.update(b), reload: () => list.reload() });
+  const ui = bookingUi({ data, names, banks, accounts, showAccount: !account, changed: (b) => list.update(b.day && b.day >= today() && (b.status === 'pending' || b.day > today()) ? { ...b, ahead: true, key: b.id } : b), reload: () => list.reload() });
 
   // without an account the balance is the sum of the accounts in the currency most accounts are in (no rates before milestone 5)
   const counts = new Map();
@@ -42,6 +42,8 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     for (const d of res.days) ends.set(d.day, { ...d, currency: res.currency });
   }
   const dayValue = (items, day) => {
+    const ahead = futureValue(day);
+    if (ahead && (day > today() || items.some((x) => x.ahead || x.expected))) return ahead;
     const e = ends.get(day);
     if (!e || e.amount === undefined) return '';
     return h('span', { class: 'bk-bal' }, fmtMoney(e.amount, e.currency),
@@ -61,6 +63,8 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     ...kept.categoryIds.map((id) => ({ label: data.cats.name(id) || '?', onRemove: () => change({ categoryIds: kept.categoryIds.filter((x) => x !== id) }) })),
     kept.collectionId ? { label: collectionName(kept.collectionId), onRemove: () => change({ collectionId: '' }) } : null,
     kept.merchantId ? { label: (data.merchants.get(kept.merchantId) || { name: '?' }).name, onRemove: () => change({ merchantId: '' }) } : null,
+    kept.contractId ? { label: (data.contracts.find((c) => c.id === kept.contractId) || { name: '?' }).name, onRemove: () => change({ contractId: '' }) } : null,
+    kept.noFuture ? { label: t('filter.noFuture'), onRemove: () => change({ noFuture: false }) } : null,
     kept.unconfirmed ? { label: t('filter.review'), onRemove: () => change({ unconfirmed: false }) } : null,
     kept.transfers ? { label: t('filter.transfers'), onRemove: () => change({ transfers: false }) } : null,
   ].filter(Boolean);
@@ -82,16 +86,18 @@ export async function bookingsPage(app, { accountId, review, offers }) {
       categoryRow,
       field({ label: t('filter.collection'), name: 'collectionId', type: 'select', value: kept.collectionId, options: [['', t('filter.anyCollection')], ...data.collections.map((c) => [c.id, c.name])], search: data.collections.length > 10 }),
       merchantOptions.length > 1 ? field({ label: t('filter.merchant'), name: 'merchantId', type: 'select', value: kept.merchantId, options: merchantOptions, search: true }) : null,
+      data.contracts.length ? field({ label: t('filter.contract'), name: 'contractId', type: 'select', value: kept.contractId, options: [['', t('filter.anyContract')], ...data.contracts.map((c) => [c.id, c.name])], search: data.contracts.length > 10 }) : null,
+      switchField({ label: t('filter.noFuture'), hint: t('filter.noFutureHint'), name: 'noFuture', checked: kept.noFuture }),
       switchField({ label: t('filter.review'), hint: t('filter.reviewHint'), name: 'unconfirmed', checked: kept.unconfirmed }),
       switchField({ label: t('filter.transfers'), name: 'transfers', checked: kept.transfers }));
     openDialog({
       title: t('filter.title'), body: form, size: 's',
       actions: [
-        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', unconfirmed: false, transfers: false }); if (account) location.hash = '#/bookings'; else change({}); } },
+        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false }); if (account) location.hash = '#/bookings'; else change({}); } },
         { label: t('common.cancel'), kind: 'ghost' },
         { label: t('filter.apply'), kind: 'primary', run: () => {
           const v = formValues(form);
-          Object.assign(kept, { direction: v.direction, from: v.from, to: v.to, categoryIds, collectionId: v.collectionId || '', merchantId: v.merchantId || '', unconfirmed: v.unconfirmed, transfers: v.transfers });
+          Object.assign(kept, { direction: v.direction, from: v.from, to: v.to, categoryIds, collectionId: v.collectionId || '', merchantId: v.merchantId || '', contractId: v.contractId || '', noFuture: v.noFuture, unconfirmed: v.unconfirmed, transfers: v.transfers });
           if ((v.accountId || '') !== (account ? account.id : '')) location.hash = '#/bookings' + (v.accountId ? '/' + v.accountId : '');
           else change({});
         } },
@@ -110,25 +116,84 @@ export async function bookingsPage(app, { accountId, review, offers }) {
   paintActive();
 
   /* ---------- the list ---------- */
-  async function load({ dir, cursor, limit }) {
-    // nothing is booked in the future; what is expected comes with contracts and budgets (milestone 4); a pending row of a bank stands at its own day
-    if (dir === 'newer') return { items: [], next: null };
-    const q = new URLSearchParams({ limit });
+  // the future is part of the list (PAGES.md): pending bookings, the expected payments of contracts and the rest of budgets, from today on. A filter that only bookings can answer
+  // (a merchant, a collection, the review of categories, transfers) leaves it out, and so does "Zukunft ausblenden"; then the past list is every booking again
+  const withFuture = !kept.noFuture && !kept.merchantId && !kept.collectionId && !kept.unconfirmed && !kept.transfers;
+  const filterParams = () => {
+    const q = new URLSearchParams();
     if (account) q.set('accountId', account.id);
-    for (const key of ['q', 'direction', 'from', 'to', 'collectionId', 'merchantId']) if (kept[key]) q.set(key, kept[key]);
+    for (const key of ['q', 'direction']) if (kept[key]) q.set(key, kept[key]);
     if (kept.categoryIds.length) q.set('categoryIds', kept.categoryIds.join(','));
+    if (kept.contractId) q.set('contractId', kept.contractId);
+    return q;
+  };
+  const future = { from: null, running: 0, foreign: false, balance: new Map(), base: null };
+  const scopeCurrency = account ? account.currency : currency;
+  /** The sums of a page of the future added to today's balance: what the balance will be at the end of each day ("voraussichtlich"). */
+  function addSums(sums) {
+    const touched = new Set();
+    for (const s of sums) {
+      if (s.currency !== scopeCurrency) { future.foreign = true; continue; }
+      if (account && s.accountId && s.accountId !== account.id) continue;
+      future.running += Math.round(Number(s.amount) * 100);
+      touched.add(s.day);
+      future.balance.set(s.day, future.running);
+    }
+  }
+  async function load({ dir, cursor, limit }) {
+    if (dir === 'newer') {
+      if (!withFuture) return { items: [], next: null };
+      if (cursor === null || cursor === undefined) { future.running = 0; future.foreign = false; future.balance.clear(); future.from = null; await fetchEnds([{ day: today() }]); future.base = ends.get(today()) || null; }
+      // a cursor is "year:<from>" to begin the next year, or the server's cursor within the year asked for
+      const year = cursor && cursor.startsWith('year:') ? cursor.slice(5) : null;
+      if (year) { future.from = year; }
+      const q = filterParams();
+      q.set('limit', limit);
+      if (future.from) q.set('from', future.from);
+      if (cursor && !year) q.set('cursor', cursor);
+      const page = await api('GET', '/api/bookings/ahead?' + q);
+      addSums(page.sums);
+      const items = page.items.map((r) => (r.booking ? { ...r.booking, key: r.booking.id, ahead: true } : { ...r, key: `${r.source}:${r.refId}:${r.day}`, expected: true }));
+      const next = page.next || (page.more ? 'year:' + new Date(new Date(page.horizonEnd + 'T00:00:00').getTime() + 86400000).toISOString().slice(0, 10) : null);
+      // the oldest first, as the list asks for the newer direction
+      return { items, next };
+    }
+    const q = filterParams();
+    q.set('limit', limit);
+    for (const key of ['from', 'to', 'collectionId', 'merchantId']) if (kept[key]) q.set(key, kept[key]);
     if (kept.unconfirmed) q.set('unconfirmed', 'true');
     if (kept.transfers) q.set('transfers', 'true');
+    if (withFuture) q.set('past', 'true');
     if (cursor) q.set('cursor', cursor);
     const page = await api('GET', '/api/bookings?' + q);
     await fetchEnds(page.items);
     return page;
   }
 
+  /** A row of the future that is not a booking: the mark of its kind, its name, the word Vertrag or Budget, and its amount in the quiet look. */
+  function expectedRow(r) {
+    const contract = r.source === 'contract';
+    const income = Number(r.amount) > 0;
+    return {
+      lead: contract ? (r.categoryId ? categoryMarkOf(r.categoryId) : avatar({ name: r.label })) : avatar({ name: r.label, icon: 'piggy', cat: 4 }),
+      title: contract ? r.label : t('booking.budgetOf', { name: r.label, left: fmtMoney(Math.abs(Number(r.amount)), r.currency) }),
+      sub: h('span', { class: 'bk-sub' }, badge(t(contract ? (income ? 'booking.incomeMark' : 'booking.contractMark') : 'booking.budgetMark')), r.late ? badge(t('booking.late'), 'warn') : null),
+      value: moneyNode(r.amount, r.currency),
+      quiet: true,
+    };
+  }
+  const categoryMarkOf = (id) => avatar({ name: data.cats.name(id), icon: data.cats.icon(id), cat: data.cats.color(id) });
+  const futureValue = (day) => {
+    if (!future.base || future.base.amount === undefined || future.foreign || !future.balance.has(day) || day < today()) return null;
+    const amount = Math.round(Number(future.base.amount) * 100) + future.balance.get(day);
+    const money = fmtMoney(amount / 100, future.base.currency);
+    return h('span', { class: 'bk-bal', title: t('bookings.expectedBalance', { amount: money }) }, h('span', { class: 'bk-exp-word', text: t('bookings.expectedWord') + ' ' }), money);
+  };
+
   /** Several bookings changed by one action: the server counts, the list is read again (a rule may have changed more than the ones that were chosen). */
   async function bulk(picked, l, body, text) {
     try {
-      const r = await api('POST', '/api/bookings/bulk', { ids: picked.map((b) => b.id), ...body });
+      const r = await api('POST', '/api/bookings/bulk', { ids: picked.filter((b) => !b.expected).map((b) => b.id), ...body });
       toast(text ? text(r) : t('booking.updated'), { kind: 'ok' });
       l.clearSelection(); l.reload();
     } catch (e) { toast(errorText(e), { kind: 'danger' }); }
@@ -147,9 +212,9 @@ export async function bookingsPage(app, { accountId, review, offers }) {
     dayLabel: (key) => (key === NO_DAY ? t('bookings.noDay') : dayLabelOf(key)),
     onChoose: paintBar,
     dayValue,
-    row: ui.row,
-    rowKey: (b) => b.id,
-    onRowClick: (b) => ui.open(b),
+    row: (b) => (b.expected ? expectedRow(b) : { ...ui.row(b), quiet: b.ahead || b.isIgnored }),
+    rowKey: (b) => b.key || b.id,
+    onRowClick: (b) => (b.expected ? (location.hash = (b.source === 'contract' ? '#/contracts/' : '#/budgets/') + b.refId) : ui.open(b)),
     selection: { button: false, actions: [
       { label: t('bulk.category'), icon: 'tag', run: async (picked, l) => { const id = await pickCategory({ cats: data.cats, title: t('bulk.category'), reload: async () => (data.cats = await loadCategories()) }); if (id !== undefined) await bulk(picked, l, { action: 'category', categoryId: id }); } },
       { label: t('bulk.toCollection'), icon: 'folder', run: async (picked, l) => { const id = await chooseCollection(); if (id) await bulk(picked, l, { action: 'collection_add', collectionId: id }); } },
