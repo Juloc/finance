@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -227,7 +226,7 @@ public static class FinanzguruReader
     {
         try
         {
-            if (EndRecord(bytes) is not { } end || end.Entries == 0) return Error.Invalid("import.xlsx_invalid", "The file is not a readable workbook.");
+            if (ZipGuard.EndRecord(bytes, 0) is not { } end || end.Entries == 0) return Error.Invalid("import.xlsx_invalid", "The file is not a readable workbook.");
             if (end.Entries > MaxEntries || end.Size > MaxDirectory) return Error.Invalid("import.zip_refused", $"The workbook has more than {MaxEntries} parts.");
             // the directory must end where the end record starts: else it is not where it says, and reading it would go by the file's say-so alone
             if (end.Start + end.Size != end.At) return Error.Invalid("import.xlsx_invalid", "The file is not a readable workbook.");
@@ -356,20 +355,7 @@ public static class FinanzguruReader
         return text.ToString();
     }
 
-    private static XmlReader Part(ZipArchiveEntry entry) => XmlReader.Create(new CappedStream(entry.Open(), entry.Length), ImportFile.Xml);
-
-    /// <summary>What the end record of a ZIP says: its entries, the size of its directory and where that starts, and where the end record itself stands.</summary>
-    private readonly record struct End(int Entries, long Size, long Start, int At);
-
-    /// <summary>The end record of a ZIP, read before <see cref="ZipArchive"/> reads the whole directory into memory; null when there is none. ZIP64 (which an export never needs) has marker values that no limit lets through.</summary>
-    private static End? EndRecord(byte[] bytes)
-    {
-        // the end record is 22 bytes plus a comment of at most 65 535, at the very end
-        for (var i = bytes.Length - 22; i >= Math.Max(0, bytes.Length - 22 - ushort.MaxValue); i--)
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i)) == 0x06054b50)
-                return new(BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(i + 10)), BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i + 12)), BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i + 16)), i);
-        return null;
-    }
+    private static XmlReader Part(ZipArchiveEntry entry) => XmlReader.Create(new ZipGuard.CappedStream(entry.Open(), entry.Length), ImportFile.Xml);
 
     /// <summary>The column of a cell reference ("C7" is 3).</summary>
     private static int? Column(string? reference)
@@ -377,32 +363,5 @@ public static class FinanzguruReader
         var column = 0;
         foreach (var c in (reference ?? "").TakeWhile(char.IsAsciiLetter)) column = column * 26 + char.ToUpperInvariant(c) - 'A' + 1;
         return column == 0 || column > 16384 ? null : column;
-    }
-
-    /// <summary>A part of the ZIP as it is unpacked, refused as soon as it gives more bytes than its entry declares: the declared size is what the limits checked.</summary>
-    private sealed class CappedStream(Stream inner, long max) : Stream
-    {
-        private long _read;
-
-        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
-        public override int Read(Span<byte> buffer) => Count(inner.Read(buffer));
-
-        private int Count(int n) => (_read += n) > max ? throw new InvalidDataException("A part of the ZIP is larger than it declares.") : n;
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) inner.Dispose();
-            base.Dispose(disposing);
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

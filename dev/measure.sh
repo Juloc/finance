@@ -8,6 +8,9 @@
 #   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
 #   8. the status of those 20 budgets (GET /api/budgets) under 200 ms
 #   9. the worst case of a plan: 180 more budgets of one-day periods since 2000 with a carry (200 in all, the cap): the status and the future each under 2 s
+#  13. the export of all of that person's data (every kind, the pictures, the CSVs) under 30 s, then, with their rows erased, the dry run and the restore of that file under 60 s
+#      each (ARCHITECTURE 18.8), the peak anonymous memory of the app at most 256 MB through all three, and the second export the same as the first (the round trip)
+# ONLY_EXPORT=1 leaves out the idle samples (1-3) and targets 5 to 12, which is the way to measure target 13 alone (the import of target 4 stays: it makes the data).
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
@@ -85,6 +88,7 @@ api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" 
 api PUT /api/instance-settings/rates.enabled '{"value": false}' >/dev/null
 api PUT /api/instance-settings/depot.price_source '{"value": "none"}' >/dev/null
 
+if [ -z "${ONLY_EXPORT:-}" ]; then
 echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
 sleep "$SETTLE"
 c0=$(cpu); t0=$(now_ms); sleep "$IDLE"; c1=$(cpu); t1=$(now_ms)
@@ -95,6 +99,7 @@ verdict "idle memory of the app below 80 MB (anonymous)" "$(python3 -c "print(in
 read -r db dbn <<<"$(dbmem)"
 verdict "PostgreSQL memory below 100 MB, idle (shared parts counted once)" "$(python3 -c "print(int($db < 100 * 1048576))")" "$(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"
 
+fi
 echo "== 4. import of $ROWS Finanzguru rows (generated, invented)"
 # The workbook as Finanzguru writes it: header, one account, newest row first, repeated texts as shared strings, amounts as number cells, a consistent
 # running balance in "Kontostand". Everything here is made up: the IBAN is the public sample one, the names are invented.
@@ -168,6 +173,7 @@ else
 fi
 [ -z "$run" ] && { inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null; }
 
+if [ -z "${ONLY_EXPORT:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
 total=$(jq -r '.counts.new // 0' <<<"$dry")
 times=()
@@ -269,6 +275,47 @@ if [ "${total:-0}" -gt 0 ]; then
     verdict "$label" "$(python3 -c "print(int($median < $limit and $accounts >= 25 and $points > 0))")" "median $median ms of 5 calls, $accounts accounts, $points points or parts in the answer"
   done
 fi
+fi
+echo "== 13. the export of all data, its dry run and its restore ($ROWS bookings and what the sections above made)"
+confirm() { api POST /api/auth/step-up "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" >/dev/null; }
+rm -f "$work/peak13"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak13" 2>/dev/null &
+sampler=$!
+confirm
+e0=$(now_ms)
+code1=$(curl -s -o "$work/export1.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
+e1=$(now_ms)
+bookings1=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sum(1 for _ in z.open('data/bookings.ndjson')))" "$work/export1.zip" 2>/dev/null || echo 0)
+verdict "export of all data under 30 s" "$(python3 -c "print(int('$code1' == '200' and $e1 - $e0 < 30000 and $bookings1 >= $ROWS))")" "$((e1 - e0)) ms, HTTP $code1, $(du -h "$work/export1.zip" | cut -f1), $bookings1 bookings"
+# the person's rows are erased, as the base's deletion of the data of one person would do (the pointers that restrict go first)
+uid=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select id from users where name = 'measure'" | tr -d '\r')
+for t in budgets accounts securities contracts loans assets category_rules categories merchants collections account_groups category_seeds transfer_rules net_worth_parts import_runs contract_dismissals user_settings app_audit; do
+  "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "delete from $t where user_id = '$uid'" >/dev/null
+done
+confirm
+r0=$(now_ms)
+plan=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/plan")
+r1=$(now_ms)
+digest=$(jq -r '.digest // empty' <<<"$plan"); planned=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$plan")
+verdict "dry run of the restore under 60 s, writes nothing" "$(python3 -c "print(int('$digest' != '' and $r1 - $r0 < 60000 and $planned >= $ROWS))")" "$((r1 - r0)) ms, $planned bookings new"
+confirm
+a0=$(now_ms)
+done13=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/apply?digest=$digest")
+a1=$(now_ms)
+restored=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$done13")
+verdict "restore of all data under 60 s" "$(python3 -c "print(int($a1 - $a0 < 60000 and $restored >= $ROWS))")" "$((a1 - a0)) ms, $restored bookings restored"
+confirm
+curl -s -o "$work/export2.zip" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export" >/dev/null
+inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
+peak13=$(sort -n "$work/peak13" | tail -1)
+verdict "peak memory of the app through export, dry run, restore and export at most 256 MB" "$(python3 -c "print(int(${peak13:-0} <= 256 * 1048576))")" "peak anonymous $(mb "${peak13:-0}") MB"
+same=$(python3 - "$work/export1.zip" "$work/export2.zip" <<'PY'
+import sys, zipfile
+a, b = zipfile.ZipFile(sys.argv[1]), zipfile.ZipFile(sys.argv[2])
+names = [n for n in a.namelist() if n.startswith(("data/", "pictures/", "csv/"))]
+print(int(sorted(names) == sorted(n for n in b.namelist() if n.startswith(("data/", "pictures/", "csv/"))) and all(a.read(n) == b.read(n) for n in names)))
+PY
+)
+verdict "the second export is the first (data, pictures, csv)" "$same" "round trip"
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"

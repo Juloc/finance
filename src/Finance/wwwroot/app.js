@@ -20,6 +20,7 @@ import { wealthPage } from '/pages/wealth.js';
 import { analysisPage } from '/pages/analysis.js';
 import { forecastPage } from '/pages/forecast.js';
 import { sharingPage } from '/share-ui.js';
+import { dataPage } from '/pages/data.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -90,6 +91,7 @@ function run(me) {
     '/settings/sharing': () => sharingPage(app),
     '/settings/banks': () => banksPage(app),
     '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),
+    '/settings/data': () => dataPage(app),
     '/settings/import': () => importPage(app, {}),
     '/settings/import/:accountId': (p) => importPage(app, p),
   }, frame);

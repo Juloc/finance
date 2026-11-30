@@ -1,8 +1,15 @@
 # State: where Finanzen stands (hand-over page)
 
-Updated 2026-11-30 (phase G, phase F, leftovers of E; phase D: contracts, budgets, the expected future and their pages; B-pages; phase 0). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
+Updated 2026-11-30 (phase H: export and restore; phase G, phase F, leftovers of E; phase D: contracts, budgets, the expected future and their pages; B-pages; phase 0). Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out.
 
 ## Where we are
+
+## Phase H built (2026-11-30): export and restore of all data
+
+- **Built:** `src/Finance/Export/` (ARCHITECTURE 18.9, format in [EXPORT-FORMAT.md](EXPORT-FORMAT.md)): the export as a stream of one ZIP (one NDJSON file per kind, pictures, two CSVs, README, manifest last) from one repeatable-read snapshot; the restore with a dry run (one code path, rolled back), the ZIP guard, hashes checked before reading, ids kept, bookings through `BookingWriter` (its one insert now takes a `RestoredBooking`), natural-key mapping for categories, merchants, collections, securities and the default group; step-up (fresh, 60 s, for the export), audit without amounts, limits; the page Einstellungen › Daten (looked at: see below); `dev/smoke-export.sh`, `dev/measure.sh` target 13.
+- **Tested:** `ExportTests` (the schema walk, no canary in any byte, the round trip byte for byte, a restore into another person and a second run that writes nothing, `differs` and never changes, onto a seeded person, id_taken, own rows only and nothing of a share, no share and no `made_by` from a restore, step-up/limit/audit, every refusal of the list, digest and two at once, formula injection, CSV equals NDJSON).
+- **Not checked:** the 60 s limit of the fresh proof against a real browser's clock skew; a restore of a file made by another installation (other key: only the IBAN tokens differ, which are not in it); a file of a newer version beyond the refusal; the `Blob` of a very large export in a phone's browser.
+
 
 - **Scope agreed:** [SCOPE.md](SCOPE.md) (owner, 2026-11-27; Juloc/FullWorth#231, #232).
 - **Repository:** start project from base 0.4.0 (`scripts/new-app.sh finance … --accent 150 --title Finanzen`), on base 0.4.12 since 2026-11-30 (0.4.9 to 0.4.12: README rules, current versions, a minimal Compose file, lessons; before: 0.4.8 since 2026-11-28, releases v0.4.6 to v0.4.8; 0.4.7 brought the step-up, `.income`, no empty head, `dayLabelOf` and `onChoose`; 0.4.5 brought dayList, choosing after "Auswählen", table() by its own width, avatar). Nothing built.

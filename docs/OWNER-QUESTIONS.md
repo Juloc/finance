@@ -249,3 +249,16 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Does a guest's own history record what he changed on someone else's account | Yes: kind of change, account name and day, no amount or text (`shared.changed`) | he does not want the guest's history to name the account |
 | The yes to an invitation | Carries the mode the person saw; a changed mode is "Die Einladung wurde inzwischen geändert" and the card shows the new one | he wants the person to accept any mode |
 
+
+
+## Decided without the owner, to look at (2026-11-30, phase H built)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| What the dry run of a restore costs | It runs the whole restore in a transaction and rolls it back: exact, but as long as the apply (about the time of the import) and it holds the person's locks meanwhile | he prefers a quick, approximate dry run |
+| A restore onto a person who already has the default categories | The file's rows that the person has by key (categories, merchants, collections, securities, the default group) are mapped onto theirs, and the rest is compared | he wants duplicates instead, or a refusal |
+| The fresh proof for an export | The proof must be younger than 60 s (the base has only five minutes; a stopgap, the base is told); the restore uses the five minutes | he wants five minutes for the export too |
+| Who booked on a shared account | Left out of the owner's export (`made_by`) and the names in the audit history are removed; a restore sets none | he wants a pseudonym ("person 1") kept |
+| Hidden hints | Not exported (a view setting) | he wants them in the file |
+| An IBAN rule | Comes back switched off with its last four characters as text, and the page links to the rules | he wants it refused instead |
+| The saved file | A `Blob` in the page, no streaming save helper yet | he exports more than a phone's browser holds |

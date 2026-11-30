@@ -28,6 +28,7 @@ using Finance.Loans;
 using Finance.Rates;
 using Finance.Wealth;
 using Finance.Shares;
+using Finance.Export;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -119,6 +120,11 @@ builder.Services.AddSingleton<SharedReadStore>();
 builder.Services.AddSingleton<SharedWrites>();
 builder.Services.AddSingleton<SharedPlanning>();
 builder.Services.AddSingleton<SharedAnswers>();
+// the export of all data and its restore (ARCHITECTURE 18): written as a stream, read in through the one insert of bookings
+builder.Services.AddSingleton<ExportLimits>();
+builder.Services.AddSingleton<ExportLimiter>();
+builder.Services.AddSingleton<ExportWriter>();
+builder.Services.AddSingleton<ExportRestore>();
 builder.Services.AddSingleton<HintStore>();
 builder.Services.AddSingleton<HintService>();
 builder.Services.AddSingleton<StartService>();
@@ -187,6 +193,7 @@ app.MapAssets();
 app.MapWealth();
 app.MapDepots();
 app.MapShares();
+app.MapExport();
 app.Run();
 return 0;
 

@@ -18,26 +18,26 @@ public static class PersonLock
     public static Task LimitStatementsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct) => conn.ExecAsync(tx, "set local statement_timeout = '30s'", ct);
 
     /// <summary>
-    /// "One in-request scan per person at a time" (a rule preview, a recategorising): a lock of the session that is held while other connections do the work.
+    /// "One in-request scan per person at a time" (a rule preview, a recategorising; an export, with its own <paramref name="name"/>): a lock of the session that is held while other connections do the work.
     /// Null when this person's scan is running already. Dispose it to let the next one in; a dropped connection frees it, too.
     /// </summary>
-    public static async Task<IAsyncDisposable?> TryHoldScanAsync(NpgsqlDataSource db, Guid userId, CancellationToken ct)
+    public static async Task<IAsyncDisposable?> TryHoldScanAsync(NpgsqlDataSource db, Guid userId, CancellationToken ct, string name = "scan")
     {
         var conn = await db.OpenConnectionAsync(ct);
         try
         {
-            if (await conn.Cmd(null, "select pg_try_advisory_lock(hashtextextended('scan:' || $1::text, 0))", userId).ExecuteScalarAsync(ct) is true) return new Hold(conn, userId);
+            if (await conn.Cmd(null, "select pg_try_advisory_lock(hashtextextended($2 || ':' || $1::text, 0))", userId, name).ExecuteScalarAsync(ct) is true) return new Hold(conn, userId, name);
         }
         catch { await conn.DisposeAsync(); throw; }
         await conn.DisposeAsync();
         return null;
     }
 
-    private sealed class Hold(NpgsqlConnection conn, Guid userId) : IAsyncDisposable
+    private sealed class Hold(NpgsqlConnection conn, Guid userId, string name) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
-            try { await conn.Cmd(null, "select pg_advisory_unlock(hashtextextended('scan:' || $1::text, 0))", userId).ExecuteScalarAsync(); }
+            try { await conn.Cmd(null, "select pg_advisory_unlock(hashtextextended($2 || ':' || $1::text, 0))", userId, name).ExecuteScalarAsync(); }
             finally { await conn.DisposeAsync(); }
         }
     }
