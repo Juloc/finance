@@ -35,6 +35,16 @@ public sealed record Money
         return new Money(amount, currency);
     }
 
+    /// <summary>
+    /// A share of an amount (ARCHITECTURE 20.1): <c>amount × percent / 100</c>, <b>rounded once</b> to the currency's minor unit, a half away from zero. It is the one place that rounds a share of money, and the
+    /// only rounding of a tax candidate's eligible amount: a sum of such amounts is a sum of rounded parts and is never rounded again.
+    /// </summary>
+    public static Money Percent(Money amount, decimal percent)
+    {
+        if (percent is < 0 or > 100) throw new ArgumentOutOfRangeException(nameof(percent), "A share is between 0 and 100 percent.");
+        return new Money(decimal.Round(amount.Amount * percent / 100m, Digits(amount.Currency), MidpointRounding.AwayFromZero), amount.Currency);
+    }
+
     /// <summary>The digits after the decimal mark of a currency (two for a code this table does not know: only a sum that is only shown uses this, an amount is checked by <see cref="Of"/>).</summary>
     public static int Digits(string currency) => MinorUnits.GetValueOrDefault(currency, 2);
 
