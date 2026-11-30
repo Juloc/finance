@@ -40,17 +40,19 @@ public static class BudgetCarryOver
         return startsOn ?? cycle.Current(madeOn).Start;
     }
 
-    /// <summary>Every closed period from <paramref name="activeFrom"/> to the one before <paramref name="current"/>, oldest first.</summary>
+    /// <summary>Every closed period from <paramref name="activeFrom"/> to the one before <paramref name="current"/>, oldest first; past <see cref="MaxPeriods"/> the <b>newest</b> are kept (the oldest are the least of the balance).</summary>
     public static List<BudgetPeriod> PriorPeriods(BudgetCycle cycle, DateOnly activeFrom, BudgetPeriod current)
     {
         var periods = new List<BudgetPeriod>();
         if (activeFrom >= current.Start) return periods;
-        var cursor = cycle.Current(activeFrom);
-        while (cursor.Start < current.Start && periods.Count < MaxPeriods)
+        var first = cycle.Current(activeFrom).Start;
+        var cursor = cycle.Current(current.Start.AddDays(-1));
+        while (cursor.Start >= first && periods.Count < MaxPeriods)
         {
             periods.Add(cursor);
-            cursor = cycle.Current(cursor.EndExclusive);
+            cursor = cycle.Current(cursor.Start.AddDays(-1));
         }
+        periods.Reverse();
         return periods;
     }
 

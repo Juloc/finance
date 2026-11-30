@@ -30,6 +30,13 @@ public class ErrorTextTests
         }
     }
 
+    /// <summary>The code of a date outside the window of a contract or a budget is made from a constant, which the scan above does not see.</summary>
+    [Fact]
+    public void The_code_of_a_date_outside_the_window_has_a_text_in_both_languages()
+    {
+        foreach (var language in new[] { "de", "en" }) Assert.Contains("err." + PlanDates.DateRange, Keys(language));
+    }
+
     /// <summary>The codes of the picture check and the logo fetch are made from constants, which the scan above does not see.</summary>
     [Fact]
     public void Every_code_of_the_picture_check_and_the_logo_fetch_has_a_text_in_both_languages()

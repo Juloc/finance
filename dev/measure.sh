@@ -7,6 +7,7 @@
 #   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
 #   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
 #   8. the status of those 20 budgets (GET /api/budgets) under 200 ms
+#   9. the worst case of a plan: 180 more budgets of one-day periods since 2000 with a carry (200 in all, the cap): the status and the future each under 2 s
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
@@ -199,6 +200,20 @@ if [ "${total:-0}" -gt 0 ]; then
     median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
     if [ "$what" = "/api/budgets" ]; then limit=200; label="the status of $budgets budgets under 200 ms (median)"; else limit=100; label="the first page of the future under 100 ms (median)"; fi
     verdict "$label" "$(python3 -c "print(int($median < $limit and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
+  done
+fi
+echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the status of the budgets and the first page of the future"
+if [ "${total:-0}" -gt 0 ]; then
+  cat1=$(api GET /api/categories | jq -r '[.items[] | select(.parent_id == null or .parentId == null)] | .[0].id')
+  for n in $(seq 1 180); do
+    api POST /api/budgets "$(jq -n --arg n "Tag $n" --arg c "$cat1" '{name: $n, amount: 5, currency: "EUR", period: "custom", lengthDays: 1, anchorOn: "2000-01-01", startsOn: "2000-01-01", carry: "full", carryStart: "first", categories: [{id: $c, includeChildren: true}]}')" >/dev/null
+  done
+  budgets=$(api GET /api/budgets | jq '.items | length')
+  for what in "/api/budgets" "/api/bookings/ahead?limit=100"; do
+    times=()
+    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    verdict "$what with $budgets budgets of one-day periods under 2 s (median)" "$(python3 -c "print(int($median < 2000 and $budgets == 200))")" "median $median ms of 5 calls, $budgets budgets, $total bookings"
   done
 fi
 echo "== afterwards, with $total bookings in the database"

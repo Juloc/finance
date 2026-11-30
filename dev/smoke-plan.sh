@@ -25,10 +25,10 @@ echo "== detection proposes, a yes makes the contract with its payments"
 proposals=$(api GET /api/contracts/proposals)
 check "one proposal" 1 "$(jq '.items | length' <<<"$proposals")"
 check "monthly, 9.99, four payments" "monthly 9.99 4" "$(jq -r '.items[0] | "\(.cycle) \(.amount) \(.payments)"' <<<"$proposals")"
-made=$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval}' <<<"$proposals")")
+made=$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval, amount: (.amount | tonumber)}' <<<"$proposals")")
 check "the contract is made from the detection, with its four payments" "true 4" "$(jq -r '"\(.autoDetected) \(.payments)"' <<<"$made")"
 contract=$(jq -r .id <<<"$made")
-check "the same proposal a second time is gone" contract.proposal_gone "$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval}' <<<"$proposals")" | jq -r .error)"
+check "the same proposal a second time is gone" contract.proposal_gone "$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval, amount: (.amount | tonumber)}' <<<"$proposals")" | jq -r .error)"
 check "no proposal is left" 0 "$(api GET /api/contracts/proposals | jq '.items | length')"
 
 echo "== a budget over a category, and what the future holds"

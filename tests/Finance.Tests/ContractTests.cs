@@ -87,7 +87,7 @@ public class ContractTests
     }
 
     private static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, IReadOnlySet<(string, string)>? dismissed = null, params (string, string)[] existing) =>
-        ContractDetection.Find(rows, Today, dismissed ?? NoDismissals, existing);
+        ContractDetection.Find(rows, Today, dismissed ?? NoDismissals, [.. existing.Select(e => (e.Item1, e.Item2, "expense", 9.99m))]);
 
     [Fact]
     public void Six_payments_of_the_same_amount_a_month_apart_are_a_monthly_contract_with_the_worked_confidence()
@@ -171,6 +171,19 @@ public class ContractTests
 
         Assert.Empty(Find(shaky));
         Assert.Equal(0.8m, Assert.Single(Find(steady)).Confidence);
+    }
+
+    [Fact]
+    public void A_contract_covers_the_size_it_has_and_the_other_plan_of_the_same_provider_is_still_proposed()
+    {
+        List<DetectionRow> Rows() => [.. Payments("Cloud Beispiel", 9.99m, D(2026, 8, 1), 30, 31, 30), .. Payments("Cloud Beispiel", 49.99m, D(2026, 8, 3), 30, 31, 30)];
+
+        var found = ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 9.99m)]);
+
+        Assert.Equal([49.99m], found.Select(p => p.Amount));                                                                    // the small plan has its contract, the large one has none
+        Assert.Empty(ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 9.99m), ("CLOUD BEISPIEL", "EUR", "expense", 49.99m)]));
+        Assert.Equal(2, ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "income", 9.99m)]).Count);      // a contract of the other direction covers nothing
+        Assert.Single(ContractDetection.Find(Payments("Cloud Beispiel", 9.99m, D(2026, 8, 1), 30, 31, 30), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 20m)]));      // 9.99 is not within 35 % of 20
     }
 
     [Fact]

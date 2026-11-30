@@ -18,21 +18,22 @@ internal static class BudgetEndpoints
     public static void MapBudgets(this IEndpointRouteBuilder app)
     {
         // a person's budgets are a short list (at most 200) the page keeps whole, so it is not paged
-        app.MapGet("/api/budgets", async (DateOnly? at, HttpContext ctx, BudgetStore budgets) => Results.Ok(new { items = await budgets.ListAsync(ctx.Person().UserId, at, ctx.RequestAborted) }));
+        app.MapGet("/api/budgets", async (DateOnly? at, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
+            At(at, time) is { } bad ? bad.ToHttp() : Results.Ok(new { items = await budgets.ListAsync(ctx.Person().UserId, at, ctx.RequestAborted) }));
 
-        app.MapGet("/api/budgets/{id:guid}", async (Guid id, DateOnly? at, HttpContext ctx, BudgetStore budgets) =>
-            await budgets.GetAsync(ctx.Person().UserId, id, at, ctx.RequestAborted) is { } b ? Results.Ok(b) : Error.NotFound().ToHttp());
+        app.MapGet("/api/budgets/{id:guid}", async (Guid id, DateOnly? at, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
+            At(at, time) is { } bad ? bad.ToHttp() : await budgets.GetAsync(ctx.Person().UserId, id, at, ctx.RequestAborted) is { } b ? Results.Ok(b) : Error.NotFound().ToHttp());
 
-        app.MapPost("/api/budgets", async (BudgetRequest body, HttpContext ctx, BudgetStore budgets) =>
+        app.MapPost("/api/budgets", async (BudgetRequest body, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
         {
-            if (Fields(body, out var error) is not { } fields) return error!.ToHttp();
+            if (Fields(body, Day(time), out var error) is not { } fields) return error!.ToHttp();
             if (!await budgets.ScopeOwnedAsync(ctx.Person().UserId, fields.Scope, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             return (await budgets.CreateAsync(ctx.Person().UserId, fields, ctx.RequestAborted)).ToHttp(b => Results.Ok(b));
         });
 
-        app.MapPut("/api/budgets/{id:guid}", async (Guid id, BudgetRequest body, HttpContext ctx, BudgetStore budgets) =>
+        app.MapPut("/api/budgets/{id:guid}", async (Guid id, BudgetRequest body, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
         {
-            if (Fields(body, out var error) is not { } fields) return error!.ToHttp();
+            if (Fields(body, Day(time), out var error) is not { } fields) return error!.ToHttp();
             if (!await budgets.ScopeOwnedAsync(ctx.Person().UserId, fields.Scope, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             return (await budgets.UpdateAsync(ctx.Person().UserId, id, fields, ctx.RequestAborted)).ToHttp(b => Results.Ok(b));
         });
@@ -40,9 +41,10 @@ internal static class BudgetEndpoints
         app.MapDelete("/api/budgets/{id:guid}", async (Guid id, HttpContext ctx, BudgetStore budgets) =>
             await budgets.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted) ? Results.NoContent() : Error.NotFound().ToHttp());
 
-        app.MapPost("/api/budgets/suggest", async (SuggestRequest body, HttpContext ctx, BudgetStore budgets) =>
+        app.MapPost("/api/budgets/suggest", async (SuggestRequest body, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
         {
             var v = new Validator();
+            PlanDates.Check(v, "anchorOn", body.AnchorOn, Day(time));
             var currency = MoneyJson.Currency(v, body.Currency);
             var period = v.OneOf("period", body.Period ?? "monthly", BudgetCycle.Periods);
             if (period is "pay_cycle" or "custom" && body.AnchorOn is null) v.Fail("anchorOn", Validator.Required);
@@ -53,8 +55,9 @@ internal static class BudgetEndpoints
             return Results.Ok(await budgets.SuggestAsync(ctx.Person().UserId, currency, period, body.AnchorOn, period == "custom" ? body.LengthDays : null, scope, ctx.RequestAborted));
         });
 
-        app.MapGet("/api/budgets/{id:guid}/bookings", async (Guid id, DateOnly? at, int? limit, string? cursor, HttpContext ctx, BudgetStore budgets, BookingStore bookings) =>
+        app.MapGet("/api/budgets/{id:guid}/bookings", async (Guid id, DateOnly? at, int? limit, string? cursor, HttpContext ctx, BudgetStore budgets, BookingStore bookings, TimeProvider time) =>
         {
+            if (At(at, time) is { } bad) return bad.ToHttp();
             var userId = ctx.Person().UserId;
             if (await budgets.BookingIdsAsync(userId, id, at, ctx.RequestAborted) is not { } ids) return Error.NotFound().ToHttp();
             var page = await bookings.ListAsync(userId, null, new BookingFilter(Ids: ids), PageRequest.From(limit, cursor), ctx.RequestAborted);
@@ -72,7 +75,17 @@ internal static class BudgetEndpoints
         return v.Ok ? new([.. (categories ?? []).Select(c => new ScopeCategory(c.Id!.Value, c.IncludeChildren ?? true))], [.. accounts ?? []], [.. merchants ?? []], [.. collections ?? []]) : BudgetScope.Everything;
     }
 
-    private static BudgetFields? Fields(BudgetRequest b, out Error? error)
+    private static DateOnly Day(TimeProvider time) => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+
+    /// <summary>The day a status is asked for lies in the same window as the days of a budget: a day at the end of the calendar would overflow its period.</summary>
+    private static Error? At(DateOnly? at, TimeProvider time)
+    {
+        var v = new Validator();
+        PlanDates.Check(v, "at", at, Day(time));
+        return v.Error;
+    }
+
+    private static BudgetFields? Fields(BudgetRequest b, DateOnly today, out Error? error)
     {
         var v = new Validator();
         var name = v.Text("name", b.Name, 100);
@@ -85,6 +98,7 @@ internal static class BudgetEndpoints
         var start = v.OneOf("carryStart", b.CarryStart ?? "first", BudgetCarryOver.Starts);
         if (start == "from_date" && b.CarryFrom is null) v.Fail("carryFrom", Validator.Required);
         if (b.StartsOn is { } from && b.EndsOn is { } to && to < from) v.Fail("endsOn", "budget.dates");
+        foreach (var (field, day) in new[] { ("anchorOn", b.AnchorOn), ("startsOn", b.StartsOn), ("endsOn", b.EndsOn), ("carryFrom", b.CarryFrom) }) PlanDates.Check(v, field, day, today);
         var scope = Scope(v, b.Categories, b.Accounts, b.Merchants, b.Collections);
         error = v.Error;
         return v.Ok ? new BudgetFields(name, money!.Amount, money.Currency, period, b.AnchorOn, length, b.StartsOn, b.EndsOn, carry, start, start == "from_date" ? b.CarryFrom : null, b.IsActive ?? true, scope) : null;

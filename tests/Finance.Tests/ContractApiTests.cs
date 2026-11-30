@@ -221,7 +221,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(("monthly", 1, "9.99", 4, "expense"), (streaming.GetProperty("cycle").GetString(), streaming.GetProperty("interval").GetInt32(), streaming.GetProperty("amount").GetString(), streaming.GetProperty("payments").GetInt32(), streaming.GetProperty("direction").GetString()));
         Assert.True(streaming.GetProperty("sure").GetBoolean());
 
-        var body = new { providerKey = "STREAMING BEISPIEL", currency = "EUR", direction = "expense", cycle = "monthly", interval = 1 };
+        var body = new { providerKey = "STREAMING BEISPIEL", currency = "EUR", direction = "expense", cycle = "monthly", interval = 1, amount = 9.99m };
         var made = await p.OkAsync(p.Post("/api/contracts/proposals/accept", body));
         Assert.Equal((true, 4L, "Streaming Beispiel GmbH"), (made.GetProperty("autoDetected").GetBoolean(), made.GetProperty("payments").GetInt64(), made.GetProperty("name").GetString()));
         Assert.Equal(Ago(4), made.GetProperty("anchorOn").GetString());                                          // a day a payment was made
@@ -273,7 +273,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var contract = await MakeAsync(p, Contract());
         var (old, fresh) = (await p.BookingAsync(account, Ago(40), -9.99m, "Streaming Beispiel"), await p.BookingAsync(account, Ago(5), -11.99m, "Streaming Beispiel"));
         var clock = new ManualTime(DateTimeOffset.UtcNow);
-        var store = new ContractStore(app.Db, new AppAuditStore(clock), clock);
+        var store = new ContractStore(app.Db, new AppAuditStore(clock), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
         var runner = new BankRunner(app.Db, new JobStateStore(app.Db), [RunnerJobs.Contracts(store)], new RunnerWake(), new Base.Web.HealthState(), clock, app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<BankRunner>.Instance);
 

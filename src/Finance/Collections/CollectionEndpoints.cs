@@ -34,7 +34,7 @@ internal static class CollectionEndpoints
         });
 
         app.MapDelete("/api/collections/{id:guid}", async (Guid id, HttpContext ctx, CollectionStore collections) =>
-            await collections.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted) ? Results.NoContent() : Error.NotFound().ToHttp());
+            (await collections.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
 
         // adding and taking out are two routes: a DELETE has no body to carry up to 500 ids
         app.MapPost("/api/collections/{id:guid}/bookings", async (Guid id, MembersRequest body, HttpContext ctx, CollectionStore collections) =>

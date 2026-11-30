@@ -621,10 +621,11 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Post("/api/contracts", new { name = "x", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day, categoryId = annaCategory }));
         await NotFound(ben.Put($"/api/contracts/{benContract}", new { name = "x", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day, accountId = annaAccount }));
         // a dismissal is written for him only, and a proposal of the same provider is still hers
-        await ben.DoneAsync(ben.Post("/api/contracts/proposals/dismiss", new { providerKey = "STREAMING BEISPIEL", currency = "EUR" }));
+        foreach (var ago in new[] { 95, 65, 34, 4 }) await ben.BookingAsync(benAccount, DateOnly.FromDateTime(DateTime.Now).AddDays(-ago).ToString("yyyy-MM-dd"), -8m, "Fernsehen Beispiel");     // a proposal of his own: only one that is there can be dismissed
+        await ben.DoneAsync(ben.Post("/api/contracts/proposals/dismiss", new { providerKey = "FERNSEHEN BEISPIEL", currency = "EUR" }));
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from contract_dismissals where user_id = $1", CancellationToken.None, ben.Id));
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from contract_dismissals where user_id = $1", CancellationToken.None, anna.Id));
-        Assert.Equal(HttpStatusCode.Conflict, (await ben.Post("/api/contracts/proposals/accept", new { providerKey = "STREAMING BEISPIEL", currency = "EUR", direction = "expense", cycle = "monthly", interval = 1 })).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await ben.Post("/api/contracts/proposals/accept", new { providerKey = "STREAMING BEISPIEL", currency = "EUR", direction = "expense", cycle = "monthly", interval = 1, amount = 9.99m })).Status);
 
         Assert.Equal(before.Item1, await ContractSnapshotAsync(anna.Id));
         Assert.NotEqual(before.Item2, await ContractSnapshotAsync(ben.Id));              // only his own dismissal was written

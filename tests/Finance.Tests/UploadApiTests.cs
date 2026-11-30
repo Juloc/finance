@@ -115,6 +115,24 @@ public class UploadApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_rollback_keeps_the_account_it_made_when_a_budgets_scope_names_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("u" + Guid.NewGuid().ToString("N")[..8]);
+        var run = (await ApplyAllAsync(p, await DryRunAsync(p, "auszug.sta", Fixture("statement.mt940")))).Single();
+        var account = await AccountOfRunAsync(p.Id, run);
+        var budget = (await p.OkAsync(p.Post("/api/budgets", new { name = "Giro", amount = 100m, currency = "EUR", period = "monthly", accounts = new[] { account } }))).GetProperty("id").GetGuid();
+
+        var rolledBack = await p.OkAsync(p.Post($"/api/imports/{run}/rollback"));
+
+        Assert.False(rolledBack.GetProperty("accountDeleted").GetBoolean());      // deleting it would have taken it out of the scope and made the budget count every account
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and id = $2", None, p.Id, account));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, p.Id, account));
+        Assert.Equal([account], (await p.OkAsync(p.Get($"/api/budgets/{budget}"))).GetProperty("scope").GetProperty("accounts").EnumerateArray().Select(a => a.GetGuid()));
+        Assert.Equal("budget", await app.Db.ScalarAsync<string>("select detail ->> 'account_kept' from app_audit where user_id = $1 and action = 'import.rolled_back'", None, p.Id));
+    }
+
+    [Fact]
     public async Task A_new_mapping_plans_the_file_again_for_the_chosen_account_and_is_remembered()
     {
         FinanceApp.SkipIfMissing();

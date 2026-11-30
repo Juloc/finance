@@ -128,13 +128,17 @@ public sealed class CollectionStore(NpgsqlDataSource db, RateStore rates, Report
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("collection.exists", "There is a collection of this name already."); }
     }
 
-    /// <summary>Deletes the collection and its memberships; the bookings stay.</summary>
-    public async Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.InTransactionAsync(async (conn, tx) =>
+    /// <summary>Deletes the collection and its memberships; the bookings stay. A collection that a budget's scope names is refused with <c>collection.in_use</c> (taking it out of the scope would widen the budget).</summary>
+    public async Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        await db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            var deleted = await conn.ExecAsync(tx, "delete from collections where user_id = $1 and id = $2", ct, userId, id) > 0;
-            if (deleted) await conn.ExecAsync(tx, "insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, 'collection.deleted', $4, '{}'::jsonb)", ct, Ids.New(), userId, time.GetUtcNow(), id);
-            return deleted;
+            await using (var find = conn.Cmd(tx, "select 1 from collections where user_id = $1 and id = $2 for update", userId, id))
+                if (await find.ExecuteScalarAsync(ct) is null) return Error.NotFound();
+            var budgets = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from budget_collections where user_id = $1 and collection_id = $2", userId, id).ExecuteScalarAsync(ct));
+            if (budgets > 0) return new Error(ErrorKind.Conflict, "collection.in_use", "The collection is in the scope of a budget.", new Dictionary<string, string> { ["budgets"] = budgets.ToString() });
+            await conn.ExecAsync(tx, "delete from collections where user_id = $1 and id = $2", ct, userId, id);
+            await conn.ExecAsync(tx, "insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, 'collection.deleted', $4, '{}'::jsonb)", ct, Ids.New(), userId, time.GetUtcNow(), id);
+            return Result.Success;
         }, ct);
 
     /// <summary>Adds bookings to the collection (those that are not the person's are counted, never named) or takes them out.</summary>

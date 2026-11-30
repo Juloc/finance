@@ -34,6 +34,7 @@ export async function contractDialog({ contract, data, accounts, onDone, prefill
   const form = h('form', { class: 'form' },
     h('h3', { class: 'section-title', text: t('contract.general') }),
     field({ label: t('contract.name'), name: 'name', value: c.name || '', maxlength: 100, required: true, autocomplete: 'off' }),
+    field({ label: t('contract.matchText'), name: 'matchText', value: c.matchText || '', maxlength: 100, autocomplete: 'off', hint: t('contract.matchTextHint') }),
     segmented({ name: 'direction', label: t('contract.direction'), value: c.direction, options: [['expense', t('contract.expense')], ['income', t('contract.income')]], onchange: (v) => { state.direction = v; } }),
     h('div', { class: 'bk-two' }, field({ label: t('contract.amount'), name: 'amount', inputmode: 'decimal', value: c.amount || '', required: true, autocomplete: 'off' }),
       field({ label: t('contract.currency'), name: 'currency', value: c.currency, maxlength: 3, autocomplete: 'off' })),
@@ -64,7 +65,7 @@ export async function contractDialog({ contract, data, accounts, onDone, prefill
         h('ul', { class: 'list' }, items.slice(0, 6).map((b) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtDay(b.day) }), h('span', { class: 'row-sub', text: b.counterparty })), h('span', { class: 'row-end' }, moneyNode(b.amount, b.currency)))))));
     }).catch(() => {});
   }
-  const body = (extra) => ({ name: extra.name, direction: state.direction, amount: readAmount(extra.amount), currency: (extra.currency || '').toUpperCase(), cycle: extra.cycle, interval: Number(extra.interval) || 1, anchorOn: extra.anchorOn,
+  const body = (extra) => ({ name: extra.name, matchText: extra.matchText || '', direction: state.direction, amount: readAmount(extra.amount), currency: (extra.currency || '').toUpperCase(), cycle: extra.cycle, interval: Number(extra.interval) || 1, anchorOn: extra.anchorOn,
     endsOn: extra.endsOn || null, accountId: extra.accountId || null, categoryId: state.categoryId, countsAsFixedCost: extra.countsAsFixedCost, minTermEndsOn: extra.minTermEndsOn || null,
     noticeValue: extra.noticeValue === '' || extra.noticeValue === undefined ? null : Number(extra.noticeValue), noticeUnit: extra.noticeValue === '' ? null : extra.noticeUnit, autoRenews: extra.autoRenews,
     cancelState: extra.cancelState, cancelSentOn: extra.cancelSentOn || null, cancelConfirmedOn: extra.cancelConfirmedOn || null, customerNumber: extra.customerNumber, contact: extra.contact, note: extra.note, isActive: c.isActive });
@@ -134,7 +135,7 @@ export async function contractsPage(app, { id } = {}) {
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: p.name }),
       h('span', { class: 'row-sub', text: [cycleText(p.cycle, p.interval), fmtMoney(p.amount, p.currency), tp('contract.proposalPayments', p.payments), t(p.sure ? 'contract.sure' : 'contract.likely')].join(' · ') })),
     h('span', { class: 'row-end' },
-      h('button', { class: 'btn mini primary', type: 'button', onclick: () => guard(async () => { await api('POST', '/api/contracts/proposals/accept', { providerKey: p.providerKey, currency: p.currency, direction: p.direction, cycle: p.cycle, interval: p.interval }); toast(t('contract.added'), { kind: 'ok' }); }) }, t('contract.proposalYes')),
+      h('button', { class: 'btn mini primary', type: 'button', onclick: () => guard(async () => { await api('POST', '/api/contracts/proposals/accept', { providerKey: p.providerKey, currency: p.currency, direction: p.direction, cycle: p.cycle, interval: p.interval, amount: Number(p.amount) }); toast(t('contract.added'), { kind: 'ok' }); }) }, t('contract.proposalYes')),
       h('button', { class: 'btn mini', type: 'button', onclick: () => guard(async () => { await api('POST', '/api/contracts/proposals/dismiss', { providerKey: p.providerKey, currency: p.currency }); }) }, t('contract.proposalNo')))));
   const proposalCard = proposals.items.length ? foldCard({ title: t('contract.proposals'), sub: tp('contract.proposalCount', proposals.items.length), body: () => h('ul', { class: 'list pad-x' }, proposals.items.map(proposalTile)), open: true }).el : null;
 

@@ -380,11 +380,12 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             await conn.ExecAsync(tx, "delete from balances where user_id = $1 and import_run_id = $2", ct, userId, runId);
             // the account this run made goes with it, unless something else is on it now (a later import, a figure the person entered)
             var accountDeleted = madeAccount && accountId is { } made && await accounts.DeleteIfEmptyAsync(conn, tx, userId, made, ct);
+            var keptForBudget = madeAccount && !accountDeleted && accountId is { } scoped && await accounts.InBudgetScopeAsync(conn, tx, userId, scoped, ct);
             await conn.ExecAsync(tx, "update import_runs set state = 'rolled_back' where user_id = $1 and id = $2", ct, userId, runId);
-            await audit.AddAsync(conn, tx, userId, "import.rolled_back", runId, new Dictionary<string, string>
-            {
-                ["deleted"] = Text(deleted), ["restored"] = Text(restored), ["kept"] = Text(kept.Count), ["unlinked"] = Text(unlinked),
-            }, ct);
+            var detail = new Dictionary<string, string> { ["deleted"] = Text(deleted), ["restored"] = Text(restored), ["kept"] = Text(kept.Count), ["unlinked"] = Text(unlinked) };
+            // the empty account is the person's own now: a budget's scope names it, so it stays rather than leaving the scope and widening the budget
+            if (keptForBudget) detail["account_kept"] = "budget";
+            await audit.AddAsync(conn, tx, userId, "import.rolled_back", runId, detail, ct);
             return new RolledBack(deleted, restored, kept, accountDeleted);
         }, ct);
 

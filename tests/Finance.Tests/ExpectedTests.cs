@@ -76,23 +76,23 @@ public class ExpectedTests
     private static BudgetPlan Plan(string name = "Essen", decimal amount = 100m, ScopeSet? scope = null, DateOnly? ends = null, DateOnly? starts = null, string period = "monthly") =>
         new(Guid.NewGuid(), name, "EUR", amount, BudgetCycle.Resolve(period, null, null), starts, ends, scope ?? new([], [], [], []), null, null);
 
-    private static (BudgetPlan, BudgetPeriod, decimal, decimal) Now(BudgetPlan plan, decimal spent, decimal? effective = null) =>
-        (plan, plan.Cycle.Current(Today), effective ?? plan.Amount, spent);
+    private static PlanFigures Now(BudgetPlan plan, decimal spent, decimal? effective = null, Func<BudgetPeriod, decimal>? spentIn = null) =>
+        new(plan, plan.Cycle.Current(Today), effective ?? plan.Amount, spent, spentIn ?? (_ => 0m));
 
     [Fact]
     public void A_budget_gives_one_row_per_period_on_its_last_day_with_what_is_left_and_shrinks_as_money_is_spent()
     {
         var plan = Plan();
 
-        var rows = ExpectedGenerator.Budgets([Now(plan, 30m)], [], D(2027, 1, 31));
+        var rows = ExpectedGenerator.Budgets([Now(plan, 30m)], [], Today, D(2027, 1, 31));
 
         Assert.Equal([(D(2026, 11, 30), -70m), (D(2026, 12, 31), -100m), (D(2027, 1, 31), -100m)], rows.Select(r => (r.Day, r.Amount)));      // the current period uses its figures, later ones the amount alone
         Assert.All(rows, r => Assert.Equal((ExpectedGenerator.BudgetSource, "Essen", false), (r.Source, r.Label, r.Late)));
         // used up (or over): no row for the current period; the next one is whole again
-        Assert.Equal([D(2026, 12, 31)], ExpectedGenerator.Budgets([Now(plan, 100m)], [], D(2026, 12, 31)).Select(r => r.Day));
-        Assert.Equal([D(2026, 12, 31)], ExpectedGenerator.Budgets([Now(plan, 140m)], [], D(2026, 12, 31)).Select(r => r.Day));
+        Assert.Equal([D(2026, 12, 31)], ExpectedGenerator.Budgets([Now(plan, 100m)], [], Today, D(2026, 12, 31)).Select(r => r.Day));
+        Assert.Equal([D(2026, 12, 31)], ExpectedGenerator.Budgets([Now(plan, 140m)], [], Today, D(2026, 12, 31)).Select(r => r.Day));
         // a carry that made the effective budget larger shows in the current period only
-        Assert.Equal(-170m, ExpectedGenerator.Budgets([Now(plan, 30m, 200m)], [], D(2026, 11, 30)).Single().Amount);
+        Assert.Equal(-170m, ExpectedGenerator.Budgets([Now(plan, 30m, 200m)], [], Today, D(2026, 11, 30)).Single().Amount);
     }
 
     [Fact]
@@ -104,14 +104,14 @@ public class ExpectedTests
         var outside = Contract("Miete Beispiel", 800m, D(2026, 11, 30), category: Guid.NewGuid());
         var contractRows = ExpectedGenerator.Contracts([inside, outside], Today, D(2026, 12, 31));
 
-        var rows = ExpectedGenerator.Budgets([Now(plan, 0m)], contractRows, D(2026, 12, 31));
+        var rows = ExpectedGenerator.Budgets([Now(plan, 0m)], contractRows, Today, D(2026, 12, 31));
 
         Assert.Equal([-60m, -60m], rows.Select(r => r.Amount));                                              // 100 less the 40 of the contract inside its scope, in both periods
         // the contract row is there once, and the budget's row is what is left
         Assert.Equal(2, contractRows.Count(r => r.RefId == inside.Id));
         // the booking arrives: the contract row is not made, the spent amount holds it, and the budget's row is the same 60
         var paid = Contract("Kochbox Beispiel", 40m, D(2026, 11, 30), category: food, payments: [new Payment(Guid.NewGuid(), Today)]);
-        var afterwards = ExpectedGenerator.Budgets([Now(plan, 40m)], ExpectedGenerator.Contracts([paid], Today, D(2026, 12, 31)), D(2026, 11, 30));
+        var afterwards = ExpectedGenerator.Budgets([Now(plan, 40m)], ExpectedGenerator.Contracts([paid], Today, D(2026, 12, 31)), Today, D(2026, 11, 30));
         Assert.Equal(-60m, afterwards.Single().Amount);
     }
 
@@ -120,7 +120,7 @@ public class ExpectedTests
     {
         var (food, giro) = (Guid.NewGuid(), Guid.NewGuid());
         var contract = ExpectedGenerator.Contracts([Contract(amount: 40m, anchor: D(2026, 11, 30), category: food, account: giro)], Today, D(2026, 11, 30));
-        decimal Row(ScopeSet scope) => ExpectedGenerator.Budgets([Now(Plan(scope: scope), 0m)], contract, D(2026, 11, 30)).Single().Amount;
+        decimal Row(ScopeSet scope) => ExpectedGenerator.Budgets([Now(Plan(scope: scope), 0m)], contract, Today, D(2026, 11, 30)).Single().Amount;
 
         Assert.Equal(-60m, Row(new([food], [giro], [], [])));
         Assert.Equal(-60m, Row(new([], [], [], [])));                                    // a budget of all spending covers every contract
@@ -135,10 +135,46 @@ public class ExpectedTests
     {
         var plan = Plan(ends: D(2027, 1, 15));
 
-        var rows = ExpectedGenerator.Budgets([Now(plan, 0m)], [], D(2027, 6, 30));
+        var rows = ExpectedGenerator.Budgets([Now(plan, 0m)], [], Today, D(2027, 6, 30));
 
         Assert.Equal([D(2026, 11, 30), D(2026, 12, 31), D(2027, 1, 15)], rows.Select(r => r.Day));
-        Assert.Empty(ExpectedGenerator.Budgets([Now(Plan(starts: D(2027, 3, 1)), 0m)], [], D(2027, 1, 31)));       // it has not begun
+        Assert.Empty(ExpectedGenerator.Budgets([Now(Plan(starts: D(2027, 3, 1)), 0m)], [], Today, D(2027, 1, 31)));       // it has not begun
+    }
+
+    [Fact]
+    public void A_budget_that_has_ended_gives_nothing_and_no_row_is_dated_before_today()
+    {
+        Assert.Empty(ExpectedGenerator.Budgets([Now(Plan(ends: D(2026, 11, 29)), 0m)], [], Today, D(2027, 6, 30)));                    // ended yesterday
+        Assert.Equal([D(2026, 11, 30)], ExpectedGenerator.Budgets([Now(Plan(ends: D(2026, 11, 30)), 0m)], [], Today, D(2027, 6, 30)).Select(r => r.Day));      // ends today: its last row is today
+        // a plan whose current period was worked out for a day after its end (the last period) has its row in the past: not made
+        var past = new PlanFigures(Plan(), new BudgetPeriod(D(2026, 10, 1), D(2026, 10, 31)), 100m, 0m, _ => 0m);
+        Assert.DoesNotContain(ExpectedGenerator.Budgets([past], [], Today, D(2026, 12, 31)), r => r.Day < Today);
+    }
+
+    [Fact]
+    public void A_later_period_is_the_amount_less_what_is_already_spent_in_it()
+    {
+        var plan = Plan();
+
+        var rows = ExpectedGenerator.Budgets([Now(plan, 30m, spentIn: p => p.Start.Month == 12 ? 45m : 0m)], [], Today, D(2027, 1, 31));
+
+        Assert.Equal([-70m, -55m, -100m], rows.Select(r => r.Amount));      // the bank's 45 in December is a row of its own, so the budget's row is 55
+        Assert.DoesNotContain(ExpectedGenerator.Budgets([Now(plan, 30m, spentIn: _ => 130m)], [], Today, D(2027, 1, 31)), r => r.Day > Today);      // a period that is already used up
+    }
+
+    [Fact]
+    public void Two_hundred_budgets_of_one_day_periods_over_a_year_with_contracts_stay_fast()
+    {
+        var oneDay = BudgetCycle.Resolve("custom", D(2026, 1, 1), 1);
+        var plans = Enumerable.Range(0, 200).Select(i => Now(Plan("B" + i, 10m) with { Cycle = oneDay }, 0m)).ToList();
+        var contracts = ExpectedGenerator.Contracts(Enumerable.Range(0, 300).Select(i => Contract("C" + i, 0.001m, D(2026, 12, 1), cycle: "weekly")), Today, Today.AddDays(364));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var rows = ExpectedGenerator.Budgets(plans, contracts, Today, Today.AddDays(364));
+
+        clock.Stop();
+        Assert.Equal(200 * 365, rows.Count);
+        Assert.True(clock.ElapsedMilliseconds < 2000, $"took {clock.ElapsedMilliseconds} ms");      // the contract rows of a period are walked once per budget, not scanned for every period
     }
 
     [Fact]
@@ -146,10 +182,10 @@ public class ExpectedTests
     {
         var weekly = Plan(period: "weekly");
 
-        var rows = ExpectedGenerator.Budgets([Now(weekly, 0m)], [], D(2026, 12, 20));
+        var rows = ExpectedGenerator.Budgets([Now(weekly, 0m)], [], Today, D(2026, 12, 20));
 
         Assert.Equal([D(2026, 12, 6), D(2026, 12, 13), D(2026, 12, 20)], rows.Select(r => r.Day));            // the weeks end on Sundays; the current one ends on 6 December
-        Assert.Empty(ExpectedGenerator.Budgets([Now(Plan(), 0m)], [], D(2026, 11, 29)));
+        Assert.Empty(ExpectedGenerator.Budgets([Now(Plan(), 0m)], [], Today, D(2026, 11, 29)));
     }
 
     [Fact]

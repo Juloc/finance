@@ -19,6 +19,9 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
     public Guid? MatchContract(string counterparty, decimal amount, string currency, DateOnly? day, bool transfer) => transfer ? null : contracts.Match(counterparty, amount, currency, day);
 
+    /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
+    public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
+
     public Assigned Assign(Guid accountId, Facts f)
     {
         var merchant = Merchants.Find(f.CounterpartyNorm);
@@ -106,8 +109,9 @@ public sealed class Assigner(CategoryStore categories)
                 var movable = !row.Linked && row.TransferSource is null or "rule";
                 var (transfer, transferSource) = movable ? (a.Transfer, a.Transfer ? "rule" : null) : (row.IsTransfer, row.TransferSource);
                 var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
-                // a contract a person chose (or refused) stays; an automatic link follows the contracts as they are now
-                var (contract, contractSource) = row.ContractSource is "manual" or "none" ? (row.ContractId, row.ContractSource)
+                // a contract a person chose (or refused) stays, and so does an automatic link to a contract that is not active any more (its history, as RelinkAsync leaves it);
+                // any other automatic link follows the contracts as they are now
+                var (contract, contractSource) = row.ContractSource is "manual" or "none" || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
                     : ctx.MatchContract(row.Counterparty, row.Amount, row.Currency, row.Day, transfer) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
                 if (!assigned && a.MerchantId == row.MerchantId && contract == row.ContractId) continue;
                 if (assigned)

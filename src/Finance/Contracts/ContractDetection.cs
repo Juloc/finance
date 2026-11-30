@@ -40,23 +40,23 @@ public static class ContractDetection
     }
 
     /// <param name="dismissed">The (provider key, currency) pairs the person said "no" to.</param>
-    /// <param name="existing">The (provider key, currency) pairs that already have a contract; a provider that matches one is not proposed again.</param>
-    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlySet<(string Key, string Currency)> dismissed, IReadOnlyCollection<(string Key, string Currency)> existing)
+    /// <param name="existing">The contracts that already exist: a proposal of the same provider, currency and direction whose amount lies within 35 % of one of them is not made again; another size of the provider is.</param>
+    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlySet<(string Key, string Currency)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing)
     {
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
+        bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey) && Math.Abs(p.Amount - e.Amount) <= e.Amount * MaxVariation);
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
         foreach (var group in groups)
         {
             if (dismissed.Contains((group.Key.Key, group.Key.Currency))) continue;
-            if (existing.Any(e => e.Currency == group.Key.Currency && Counterparty.SameKey(e.Key, group.Key.Key))) continue;
             var all = group.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
             var whole = Evaluate(all, group.Key.Key, group.Key.Income);
-            if (whole is not null) { found.Add(whole); continue; }
-            // one provider with two payments of different size (two plans): each size is looked at for itself
+            if (whole is not null) { if (!Covered(whole)) found.Add(whole); continue; }
+            // one provider with two payments of different size (two plans): each size is looked at for itself, and is covered by a contract of its own size
             foreach (var cluster in Cluster(all))
-                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p) found.Add(p);
+                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !Covered(p)) found.Add(p);
         }
         // one per provider, currency, cycle, interval and amount: the one with the higher confidence, then more payments
         return [.. found.GroupBy(p => (p.ProviderKey, p.Currency, p.Direction, p.Cycle, p.Interval, p.Amount))

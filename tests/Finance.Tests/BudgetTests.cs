@@ -162,6 +162,31 @@ public class BudgetTests
         Assert.Equal(BudgetCarryOver.MaxPeriods, BudgetCarryOver.PriorPeriods(BudgetCycle.Resolve("custom", D(1900, 1, 1), 1), D(1900, 1, 1), current).Count);      // the guard
     }
 
+    [Fact]
+    public void Past_the_guard_the_newest_periods_are_kept_not_the_oldest()
+    {
+        var current = Cycle.Current(Reference);
+
+        var periods = BudgetCarryOver.PriorPeriods(BudgetCycle.Resolve("custom", D(1900, 1, 1), 1), D(1900, 1, 1), current);
+
+        Assert.Equal(D(2026, 7, 31), periods[^1].End);      // the one just before the current period: the carry that matters most
+        Assert.Equal(BudgetCarryOver.MaxPeriods, periods.Count);
+        Assert.Equal(periods.Select(p => p.Start).Order(), periods.Select(p => p.Start));      // still oldest first
+    }
+
+    [Fact]
+    public void Running_totals_give_the_sum_of_any_range_of_days()
+    {
+        var totals = new DayTotals(new() { [D(2026, 1, 5)] = -10m, [D(2026, 1, 7)] = -5m, [D(2026, 2, 1)] = 3m });
+
+        Assert.Equal(-15m, totals.Sum(D(2026, 1, 1), D(2026, 1, 31)));
+        Assert.Equal(-10m, totals.Sum(D(2026, 1, 5), D(2026, 1, 6)));
+        Assert.Equal(-5m, totals.Sum(D(2026, 1, 7), D(2026, 1, 7)));
+        Assert.Equal(-12m, totals.Sum(D(2026, 1, 1), D(2026, 2, 1)));
+        Assert.Equal(0m, totals.Sum(D(2026, 3, 1), D(2026, 3, 9)));
+        Assert.Equal(0m, totals.Sum(D(2026, 1, 31), D(2026, 1, 1)));      // an empty range
+    }
+
     [Theory]
     [InlineData(100, 0, 0)]
     [InlineData(100, 37.5, 37.5)]

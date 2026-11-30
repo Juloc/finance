@@ -15,7 +15,12 @@ public sealed class ContractIndex(IReadOnlyList<ContractRef> contracts)
 {
     public static readonly ContractIndex Empty = new([]);
 
+    private readonly HashSet<Guid> ids = [.. contracts.Select(c => c.Id)];
+
     public bool IsEmpty => contracts.Count == 0;
+
+    /// <summary>Whether the contract is one of those the index matches against (an active one): a link to any other is history and is left as it is.</summary>
+    public bool Has(Guid contractId) => ids.Contains(contractId);
 
     /// <summary>The contract of a booking, or null. <paramref name="amount"/> is signed; a booking of 0 is no payment.</summary>
     public Guid? Match(string counterparty, decimal amount, string currency, DateOnly? day)

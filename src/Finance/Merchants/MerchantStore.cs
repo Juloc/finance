@@ -28,6 +28,13 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
 {
     public const int MaxSpellings = 50, MaxProposals = 10, CommonLimit = 50, MaxMerchants = 20000;
 
+    /// <summary>
+    /// Every column that points at <c>merchants</c>, each of which <see cref="MergeAsync"/> moves to the target or deliberately drops with the source (a dismissal of a spelling the target
+    /// does not share). A test asks the database which columns point at the table and fails for one that is missing here, so a new table cannot be forgotten by a merge: a budget's
+    /// scope that did not follow a merge would count something else than the person meant.
+    /// </summary>
+    public static readonly string[] MovedColumns = ["bookings.merchant_id", "budget_merchants.merchant_id", "category_rules.merchant_id", "merchant_dismissals.merchant_id", "merchant_pictures.merchant_id", "merchant_spellings.merchant_id"];
+
     private const string Rows =
         """
         select m.id, m.name, m.color, m.icon, (select encode(substring(p.sha256 from 1 for 4), 'hex') from merchant_pictures p where p.user_id = m.user_id and p.merchant_id = m.id),
@@ -232,13 +239,18 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             return null;
         }, ct);
 
-    /// <summary>Deletes a merchant: its spellings and its rules go, its bookings lose the merchant and are decided again without it (they keep their categories only where the app would still choose them).</summary>
+    /// <summary>
+    /// Deletes a merchant: its spellings and its rules go, its bookings lose the merchant and are decided again without it (they keep their categories only where the app would still choose them).
+    /// A merchant that a budget's scope names is refused with <c>merchant.in_use</c>: taking it out of the scope would make the budget count more than the person meant.
+    /// </summary>
     public Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
             await AccountLock.TakeAllAsync(conn, tx, userId, ct);
             await using (var find = conn.Cmd(tx, "select 1 from merchants where user_id = $1 and id = $2 for update", userId, id))
                 if (await find.ExecuteScalarAsync(ct) is null) return Error.NotFound();
+            var budgets = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from budget_merchants where user_id = $1 and merchant_id = $2", userId, id).ExecuteScalarAsync(ct));
+            if (budgets > 0) return new Error(ErrorKind.Conflict, "merchant.in_use", "The merchant is in the scope of a budget.", new Dictionary<string, string> { ["budgets"] = budgets.ToString() });
             await conn.ExecAsync(tx, "delete from merchant_spellings where user_id = $1 and merchant_id = $2", ct, userId, id);
             await conn.ExecAsync(tx, "delete from category_rules where user_id = $1 and merchant_id = $2", ct, userId, id);
             var context = await assigner.LoadAsync(conn, tx, userId, ct);
@@ -268,6 +280,9 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
                 "delete from category_rules s where s.user_id = $1 and s.merchant_id = $2 and s.origin = 'learned' and exists (select 1 from category_rules t where t.user_id = $1 and t.merchant_id = $3 and t.origin = 'learned' and t.direction = s.direction)",
                 ct, userId, source, target);
             counts["rules"] = (await conn.ExecAsync(tx, "update category_rules set merchant_id = $3 where user_id = $1 and merchant_id = $2", ct, userId, source, target)).ToString();
+            // a budget that counted the source counts the target now (a budget that names both keeps the one row)
+            counts["budgets"] = (await conn.ExecAsync(tx, "insert into budget_merchants (user_id, budget_id, merchant_id) select user_id, budget_id, $3 from budget_merchants where user_id = $1 and merchant_id = $2 on conflict do nothing", ct, userId, source, target)).ToString();
+            await conn.ExecAsync(tx, "delete from budget_merchants where user_id = $1 and merchant_id = $2", ct, userId, source);
             await conn.ExecAsync(tx, "update merchant_pictures set merchant_id = $3 where user_id = $1 and merchant_id = $2 and not exists (select 1 from merchant_pictures where user_id = $1 and merchant_id = $3)", ct, userId, source, target);
             var context = await assigner.LoadAsync(conn, tx, userId, ct);
             await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(MerchantId: source), false, 0, ct);

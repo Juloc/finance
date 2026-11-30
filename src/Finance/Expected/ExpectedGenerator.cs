@@ -39,22 +39,31 @@ public static class ExpectedGenerator
     }
 
     /// <summary>
-    /// The rows of the budgets up to <paramref name="to"/>. The current period uses its real figures (<paramref name="plans"/> carry its effective amount and what is spent,
-    /// pending rows included); a later one uses the budget's amount alone, because what will be carried in is not known yet.
+    /// The rows of the budgets from <paramref name="today"/> up to <paramref name="to"/>. The current period uses its real figures (<paramref name="plans"/> carry its effective amount and what
+    /// is spent, pending rows included); a later one uses the budget's amount alone, because what will be carried in is not known yet, less what is already spent in it (a pending or
+    /// future-dated booking the bank announced is a row of its own, so it is not counted twice). A budget that has ended gives nothing, and no row is dated before today.
     /// </summary>
-    public static List<ExpectedItem> Budgets(IEnumerable<(BudgetPlan Plan, BudgetPeriod Current, decimal Effective, decimal Spent)> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly to)
+    public static List<ExpectedItem> Budgets(IEnumerable<PlanFigures> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly today, DateOnly to)
     {
         var rows = new List<ExpectedItem>();
-        foreach (var (plan, current, effective, spent) in plans)
+        var payments = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0).OrderBy(r => r.Day).ToList();      // sorted once for every budget
+        foreach (var (plan, current, effective, spent, spentIn) in plans)
+        {
+            if (plan.EndsOn is { } finished && finished < today) continue;
+            // the expected payments of contracts inside this scope are already a row of their own: found once per plan, in day order, and walked with the periods
+            var claimed = payments.Where(r => r.Currency == plan.Currency && plan.Scope.ClaimsContract(r.CategoryId, r.AccountId)).ToList();
+            var first = 0;
             for (var period = current; period.Start <= to && (plan.EndsOn is not { } end || period.Start <= end); period = plan.Cycle.Current(period.EndExclusive))
             {
                 var day = plan.EndsOn is { } last && last < period.End ? last : period.End;
-                if (plan.StartsOn is { } begin && day < begin) continue;
-                // the expected payments of contracts inside this period and this scope are already a row of their own
-                var covered = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0 && r.Currency == plan.Currency && r.Day >= period.Start && r.Day <= period.End && plan.Scope.ClaimsContract(r.CategoryId, r.AccountId)).Sum(r => -r.Amount);
-                var left = (period.Start == current.Start ? effective - spent : plan.Amount) - covered;
+                if (day < today || (plan.StartsOn is { } begin && day < begin)) continue;
+                while (first < claimed.Count && claimed[first].Day < period.Start) first++;
+                var covered = 0m;
+                for (var i = first; i < claimed.Count && claimed[i].Day <= period.End; i++) covered -= claimed[i].Amount;
+                var left = (period.Start == current.Start ? effective - spent : plan.Amount - spentIn(period)) - covered;
                 if (left > 0 && day <= to) rows.Add(new ExpectedItem(BudgetSource, plan.Id, day, -left, plan.Currency, plan.SingleAccount, plan.SingleCategory, plan.Name, false));
             }
+        }
         return rows;
     }
 

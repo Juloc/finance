@@ -117,10 +117,19 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     private static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
         [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today];
 
-    /// <summary>The pending rows and those dated after today, from <paramref name="today"/> to <paramref name="to"/>, oldest day first (at most 2 000): the real rows of the future (ARCHITECTURE 14.4).</summary>
-    public Task<List<Booking>> AheadAsync(Guid userId, Guid? accountId, BookingFilter filter, DateOnly today, DateOnly to, CancellationToken ct = default) =>
-        db.QueryAsync($"{With} select {Columns} from bookings where {Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", Read, ct,
-            Arguments(userId, accountId, null, null, 2000, filter with { To = to, Part = "ahead", Today = today }));
+    /// <summary>Most real rows of the future one answer holds.</summary>
+    public const int AheadLimit = 2000;
+
+    /// <summary>
+    /// The pending rows and those dated after today, from <paramref name="today"/> to <paramref name="to"/>, oldest day first (at most <see cref="AheadLimit"/>): the real rows of the future
+    /// (ARCHITECTURE 14.4). <c>Truncated</c> says there were more: the caller then ends its answer before the last day it has and the rest is asked for from there.
+    /// </summary>
+    public async Task<(List<Booking> Rows, bool Truncated)> AheadAsync(Guid userId, Guid? accountId, BookingFilter filter, DateOnly today, DateOnly to, CancellationToken ct = default)
+    {
+        var rows = await db.QueryAsync($"{With} select {Columns} from bookings where {Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", Read, ct,
+            Arguments(userId, accountId, null, null, AheadLimit + 1, filter with { To = to, Part = "ahead", Today = today }));
+        return rows.Count > AheadLimit ? (rows[..AheadLimit], true) : (rows, false);
+    }
 
     /// <summary>
     /// The timeline, newest day first, then newest id; bookings without a day come last (LIST-01). The cursor is the (day, id) of the last row,

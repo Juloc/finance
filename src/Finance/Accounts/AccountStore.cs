@@ -146,7 +146,11 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
     public Task<int> SetReferenceIfMissingAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, byte[] token, string last4, CancellationToken ct) =>
         conn.ExecAsync(tx, "update accounts set iban_token = coalesce(iban_token, $3), iban_last4 = coalesce(iban_last4, $4) where user_id = $1 and id = $2 and source in ('manual', 'file')", ct, userId, id, token, last4);
 
-    /// <summary>Deletes an account an import made once its rollback left nothing on it (no booking, no balance); one with anything on it stays.</summary>
+    /// <summary>Whether a budget's scope names the account: it is then neither deleted nor taken out of the scope by a rollback (that would widen the budget to every account).</summary>
+    public async Task<bool> InBudgetScopeAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid id, CancellationToken ct) =>
+        (bool)(await conn.Cmd(tx, "select exists (select 1 from budget_accounts where user_id = $1 and account_id = $2)", userId, id).ExecuteScalarAsync(ct))!;
+
+    /// <summary>Deletes an account an import made once its rollback left nothing on it (no booking, no balance); one with anything on it stays, and so does one that a budget's scope names (it then stays empty).</summary>
     public async Task<bool> DeleteIfEmptyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
     {
         await using var delete = conn.Cmd(tx,
@@ -154,6 +158,7 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
             delete from accounts a where a.user_id = $1 and a.id = $2
               and not exists (select 1 from bookings b where b.user_id = $1 and b.account_id = a.id)
               and not exists (select 1 from balances x where x.user_id = $1 and x.account_id = a.id)
+              and not exists (select 1 from budget_accounts s where s.user_id = $1 and s.account_id = a.id)
             returning a.kind
             """, userId, id);
         if (await delete.ExecuteScalarAsync(ct) is not string kind) return false;
@@ -166,7 +171,7 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         db.FirstAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, active, time.GetUtcNow());
 
     /// <summary>
-    /// Deletes a manual account that has no bookings. An account that came from a file or a bank is hidden instead, and one with bookings keeps
+    /// Deletes a manual account that has no bookings and that no budget's scope names (<c>account.in_use</c>). An account that came from a file or a bank is hidden instead, and one with bookings keeps
     /// them: deleting would take history with it that no import brings back.
     /// </summary>
     public Task<Result> DeleteManualAsync(Guid userId, Guid id, CancellationToken ct = default) =>
@@ -183,6 +188,7 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
             if (source != "manual") return Error.Conflict("account.not_manual", "Only a manual account can be deleted; hide this one instead.");
             await using var bookings = conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, id);
             if ((bool)(await bookings.ExecuteScalarAsync(ct))!) return Error.Conflict("account.has_bookings", "An account with bookings cannot be deleted.");
+            if (await InBudgetScopeAsync(conn, tx, userId, id, ct)) return Error.Conflict("account.in_use", "The account is in the scope of a budget.");
             await conn.ExecAsync(tx, "delete from accounts where user_id = $1 and id = $2", ct, userId, id);
             await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
             return Result.Success;

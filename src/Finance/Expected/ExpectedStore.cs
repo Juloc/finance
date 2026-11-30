@@ -14,8 +14,8 @@ public sealed record AheadRow(string Source, Guid RefId, DateOnly Day, string Am
 /// <summary>The sum of the rows of a page for one day, account and currency: the page adds them to the balances it has. A row with no account (a budget over several) has none.</summary>
 public sealed record DaySum(DateOnly Day, Guid? AccountId, string Currency, string Amount);
 
-/// <summary><see cref="HorizonEnd"/> is the last day this answer looks at; with <see cref="More"/> the next year is asked for with <c>from</c> one day after it (up to ten years from today).</summary>
-public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, DateOnly HorizonEnd, bool More, IReadOnlyList<DaySum> Sums);
+/// <summary><see cref="HorizonEnd"/> is the last day this answer looks at; with <see cref="More"/> the next year is asked for with <c>from</c> one day after it (up to ten years from today). <see cref="Truncated"/>: the real rows of the year were too many (more than <see cref="BookingStore.AheadLimit"/>), so the answer ends earlier, before the last day it holds, and <see cref="More"/> is true.</summary>
+public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, DateOnly HorizonEnd, bool More, IReadOnlyList<DaySum> Sums, bool Truncated);
 
 /// <summary>What narrows the future: the account, words, the direction, categories (with their subcategories) and one contract.</summary>
 public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null);
@@ -47,14 +47,14 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
         var today = Today;
         var start = from is { } f && f > today ? f : today;
         var capDay = today.AddDays(Years * 365);
+        if (start > capDay) return new([], null, capDay, false, [], false);      // before any AddDays: a day near the end of the calendar must not overflow
         var to = start.AddDays(364) < capDay ? start.AddDays(364) : capDay;
-        if (start > capDay) return new([], null, capDay, false, []);
 
         var categories = filter.CategoryIds is { } ids ? (await budgets.ExpandAsync(userId, new BudgetScope([.. ids.Select(i => new ScopeCategory(i, true))], [], [], []), ct)).Categories : null;
         var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, to);
         // a budget needs the contract rows of its whole current period, which may begin before today
-        var plans = await budgets.PlansAsync(userId, today, ct);
-        var budgetRows = ExpectedGenerator.Budgets(plans, contractRows, to);
+        var plans = await budgets.PlansAsync(userId, today, to, ct);
+        var budgetRows = ExpectedGenerator.Budgets(plans, contractRows, today, to);
         var scopes = plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope);
 
         bool Keeps(ExpectedItem r)
@@ -70,10 +70,15 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
             return filter.Text is not { Length: > 0 } text || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase);
         }
 
-        var real = await bookings.AheadAsync(userId, filter.AccountId, new BookingFilter(filter.Text, filter.Direction, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId), today, to, ct);
+        var (real, truncated) = await bookings.AheadAsync(userId, filter.AccountId, new BookingFilter(filter.Text, filter.Direction, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId), today, to, ct);
+        if (truncated && real[^1].Day is { } cut && cut > start)
+        {
+            to = cut.AddDays(-1);      // the cut day may be half there: this answer ends before it and the next one starts on it
+            real = [.. real.Where(b => b.Day is { } d && d <= to)];
+        }
         // the first answer (from today) also holds the late rows: unmet and within their window of the past
         var lower = start == today ? DateOnly.MinValue : start;
-        var rows = contractRows.Concat(budgetRows).Where(r => r.Day >= lower && Keeps(r))
+        var rows = contractRows.Concat(budgetRows).Where(r => r.Day >= lower && r.Day <= to && Keeps(r))
             .Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, r.Amount, Row: new AheadRow(r.Source, r.RefId, r.Day, MoneyJson.Text(r.Amount), r.Currency, r.AccountId, r.CategoryId, r.Label, r.Late, null)))
             .Concat(real.Where(b => b.Day is { } d && d >= start).Select(b => (Day: b.Day!.Value, Rank: 0, Id: b.Id, b.Amount,
                 Row: new AheadRow(ExpectedGenerator.PendingSource, b.Id, b.Day!.Value, MoneyJson.Text(b.Amount), b.Currency, b.AccountId, b.CategoryId, b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose, false, BookingEndpoints.ToDto(b)))))
@@ -84,6 +89,6 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
         var taken = rows.Take(page.Limit).ToList();
         string? next = rows.Count > page.Limit ? Cursor.Encode(taken[^1].Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), taken[^1].Rank.ToString(CultureInfo.InvariantCulture), taken[^1].Id.ToString("N")) : null;
         var sums = taken.GroupBy(r => (r.Day, r.Row.AccountId, r.Row.Currency)).Select(g => new DaySum(g.Key.Day, g.Key.AccountId, g.Key.Currency, MoneyJson.Text(g.Sum(r => r.Amount)))).ToList();
-        return new([.. taken.Select(r => r.Row)], next, to, to < capDay, sums);
+        return new([.. taken.Select(r => r.Row)], next, to, to < capDay, sums, truncated);
     }
 }
