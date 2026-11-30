@@ -204,4 +204,26 @@ public class TaxRulesTests
         Assert.Equal(0.06m, each.Amount * 3);
         Assert.NotEqual(Money.Percent(Money.Of(0.09m, "EUR").Value, 50m).Amount, each.Amount * 3);
     }
+
+    private static string Texts(string language) => File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "i18n", language + ".js"));
+
+    [Fact]
+    public void Every_code_reason_strength_and_checklist_line_has_a_text_in_both_languages_and_the_german_names_are_the_pages()
+    {
+        var checks = new[] { "open_suggestions", "share_unchecked", "receipt_missing", "possible_doubles", "price_changed", "year_not_over", "none" };
+        foreach (var language in new[] { "de", "en" })
+        {
+            var texts = Texts(language);
+            var wanted = GermanyTax.Catalogue.SelectMany(e => new[] { $"tax.code.{e.Code}", $"tax.code.{e.Code}.sub" })
+                .Concat(TaxRules.Reasons.Select(r => "tax.reason." + r)).Concat(["tax.strength.strong", "tax.strength.check"]).Concat(checks.Select(c => "tax.check." + c))
+                .Concat(["tax.status.suggested", "tax.status.confirmed", "tax.status.rejected", "hint.tax.year", "data.kind.tax_candidates", "data.kind.tax_mappings"]);
+            Assert.All(wanted, key => Assert.Contains($"'{key}':", texts));
+        }
+        // the file for the tax return speaks German, and says what the page says
+        var de = Texts("de");
+        Assert.All(GermanyTax.Catalogue, e => Assert.Contains($"'tax.code.{e.Code}': '{e.Name}',", de));
+        // and the page's list of codes is the catalogue
+        var list = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "pages", "tax.js")), @"const CODES = \[(.*?)\];", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        Assert.Equal(GermanyTax.Catalogue.Select(e => e.Code), System.Text.RegularExpressions.Regex.Matches(list, "'([a-z_.]+)'").Select(m => m.Groups[1].Value));
+    }
 }

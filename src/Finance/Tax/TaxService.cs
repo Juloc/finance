@@ -32,27 +32,18 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     // ---- the run
 
     /// <summary>
-    /// "Jahr prüfen" and the daily job (ARCHITECTURE 20.3): the rules over the person's counted rows of the year, in batches of <see cref="TaxStore.BatchRows"/> rows, each its own transaction. <b>Idempotent</b>: a second run changes nothing. A person's own
-    /// request is audited; the job's run is, when it changed anything.
+    /// "Jahr prüfen" and the daily job (ARCHITECTURE 20.3): the rules over the person's counted rows of the year, which are read by one streaming statement while only the matches are kept, then written in batches of <see cref="TaxStore.Batch"/>, each
+    /// its own transaction, and what no longer matches is taken away at the end. <b>Idempotent</b>: a second run changes nothing. A person's own request is audited; the job's run is, when it changed anything.
     /// </summary>
     public async Task<Result<TaxApplied>> AnalyseAsync(Guid userId, int year, bool byPerson, CancellationToken ct)
     {
         if (!GermanyTax.Supports(year)) return Error.Invalid("tax.year_unsupported", "There are no rules for this tax year.");
         var mappings = await store.MappingsAsync(userId, ct);
-        var (done, seen) = (new TaxApplied(0, 0, 0, false), new List<(Guid, Guid?)>());
-        var (booking, line) = (Guid.Empty, Guid.Empty);
-        while (true)
-        {
-            var rows = await store.RowsAsync(userId, year, booking, line, TaxStore.BatchRows, ct);
-            if (rows.Count == 0) break;
-            var matches = new Dictionary<(Guid, Guid?), TaxMatch>();
-            foreach (var row in rows)
-                if (TaxRules.Evaluate(row, mappings) is { } match) { matches[(row.BookingId, row.LineId)] = match; seen.Add((row.BookingId, row.LineId)); }
-            done += await store.ApplyAsync(userId, year, rows, matches, ct);
-            (booking, line) = (rows[^1].BookingId, rows[^1].LineId ?? Guid.Empty);
-            if (rows.Count < TaxStore.BatchRows) break;
-        }
-        done += new TaxApplied(0, 0, await store.PruneAsync(userId, year, seen, ct), false);
+        var found = new List<(TaxRow, TaxMatch)>();
+        await store.ReadRowsAsync(userId, year, row => { if (TaxRules.Evaluate(row, mappings) is { } match) found.Add((row, match)); }, ct);
+        var done = new TaxApplied(0, 0, 0, false);
+        foreach (var batch in found.Chunk(TaxStore.Batch)) done += await store.ApplyAsync(userId, year, batch, ct);
+        done += new TaxApplied(0, 0, await store.PruneAsync(userId, year, [.. found.Select(f => (f.Item1.BookingId, f.Item1.LineId))], ct), false);
         if (byPerson || done.New + done.Refreshed + done.Removed > 0)
             await store.AuditAsync(userId, "tax.analysed", new Dictionary<string, string> { ["year"] = year.ToString(), ["new"] = done.New.ToString(), ["refreshed"] = done.Refreshed.ToString(), ["removed"] = done.Removed.ToString() }, ct);
         return done;
