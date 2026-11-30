@@ -110,7 +110,7 @@ internal static class ExportEndpoints
         // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
         if (limiter.Try(who.UserId, limits.RestoresPerHour, "restore") is > 0 and var wait) return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait).ToHttp();
         job.Step(apply ? "applying" : "checking");
-        var run = await restore.RunAsync(who.UserId, file, apply ? digest : null, ctx.RequestAborted);
+        var run = await restore.RunAsync(who.UserId, file, apply ? digest : null, ctx.RequestAborted, job);
         if (!run.Ok) return run.Error!.ToHttp();
         if (apply && !run.Value.Applied)
             return Results.Json(new { error = "export.digest_changed", message = "The file or your data is not what the plan was made from.", plan = run.Value.Plan }, statusCode: 409);

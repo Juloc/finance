@@ -2,7 +2,7 @@
  * a button that shows it works, an error that is said and can be tried again, and the live progress of a long job. Parts of the base come first (CODE-07);
  * what stands here is a STOPGAP for base 0.5.2 (progress(), a menu whose actions are awaited, an unhandled rejection said aloud), marked so it goes when the base has it. */
 import { t } from '/base/i18n.js';
-import { h, icon, api, busy, openMenu, toast, errorText, notice, skeleton } from '/base/base.js';
+import { h, icon, api, busy, openMenu, openDialog, toast, errorText, notice, skeleton } from '/base/base.js';
 
 /* ---------- an action that ends visibly ---------- */
 
@@ -43,6 +43,23 @@ export function sayUnhandled() {
 }
 
 /* ---------- a part that loads ---------- */
+
+/**
+ * A dialog that needs a read before it can be drawn: a dialog with a skeleton opens at once; when `load` has the data, it gives way to the real dialog `open(data)`;
+ * a failure says why inside it, with a retry.
+ */
+export function openAfterLoad({ title, load, open, lines = 6 }) {
+  const slot = h('div', { class: 'stack' }, skeleton(lines));
+  const dialog = openDialog({ title, body: slot, size: 'm' });
+  const run = async () => {
+    slot.replaceChildren(skeleton(lines));
+    let data;
+    try { data = await load(); } catch (e) { slot.replaceChildren(failure(e, run)); return; }
+    dialog.close();
+    open(data);
+  };
+  run();
+}
 
 /** What stands in place of a part that could not be loaded: the reason in words and a button that tries again. */
 export function failure(error, retry) {

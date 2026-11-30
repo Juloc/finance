@@ -1723,4 +1723,10 @@ export default {
   'contract.priceConfirmed': 'Neuer Preis übernommen.',
   'contract.priceIgnored': 'Preisänderung ignoriert.',
   'start.hintDismissed': 'Hinweis ausgeblendet.',
+  'tax.reason.refund_other_year': 'Erstattung für eine Ausgabe eines früheren Jahres: sie mindert dieses Jahr.',
+  'job.year': 'Das Jahr wird gelesen …',
+  'job.saving': 'Fälle werden gespeichert',
+  'job.restoring': 'Daten werden geprüft',
+  'tax.dialog.never': 'Nicht mehr vorschlagen',
+  'reapply.nothing': 'Es gibt nichts zu ändern.',
 };

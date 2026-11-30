@@ -260,6 +260,20 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
               and exists (select 1 from tax_candidates tc where tc.user_id = o.user_id and tc.booking_id = o.id and tc.status <> 'rejected')
             """, ct, userId, year);
 
+    /// <summary>
+    /// The negative cases of a year (ARCHITECTURE 20.10): a refund paid back in this year for an expense of an earlier year whose case counts (not a rejected one) becomes a <c>suggested</c> case on the refund's own booking, with the code and the share
+    /// of the original's case; its amount is negative, so it lowers this year's sum and never the earlier one. The refund must be in the original's currency.
+    /// </summary>
+    public async Task<List<Found>> RefundCasesAsync(Guid userId, int year, CancellationToken ct) =>
+        [.. await db.QueryAsync("""
+            select distinct on (r.id) r.id, tc.tax_code, tc.eligible_percent
+            from bookings r join bookings o on o.id = r.refund_of_id and o.user_id = r.user_id
+            join tax_candidates tc on tc.user_id = o.user_id and tc.booking_id = o.id and tc.status <> 'rejected'
+            where r.user_id = $1 and r.status = 'booked' and not r.is_ignored and not r.is_transfer and r.amount > 0 and r.currency = o.currency
+              and r.day >= make_date($2, 1, 1) and r.day < make_date($2 + 1, 1, 1) and o.day < make_date($2, 1, 1)
+            order by r.id, tc.eligible_percent desc, tc.id
+            """, r => new Found(r.GetGuid(0), null, new TaxMatch(r.GetString(1), 1m, "mapping", TaxService.RefundReason, r.GetDecimal(2))), ct, userId, year)];
+
     /// <summary>The person's own tax run holds this while it works: a second one (a request, or the daily job) finds it taken and leaves the person alone. Null when it is taken.</summary>
     public Task<IAsyncDisposable?> TryHoldAsync(Guid userId, CancellationToken ct) => PersonLock.TryHoldScanAsync(db, userId, ct, "tax");
 

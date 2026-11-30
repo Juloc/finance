@@ -2,7 +2,7 @@
  * no account (Sachwerte), the depots with their positions, trades and returns, and the loans with their plan. One column of white cards; no title; every figure is a derived one beside its facts. */
 import { t, tp, fmtDay, fmtNumber, hasKey } from '/base/i18n.js';
 import { h, icon, api, prefs, emptyState, toast, errorText, confirmDialog, skeleton } from '/base/base.js';
-import { openActions, attempt, failure, progress, withJob, waiting } from '/feedback.js';
+import { openActions, attempt, failure, progress, withJob, openAfterLoad } from '/feedback.js';
 import { tabs, chips, numberBox, numberStrip, foldCard, avatar, meter, table } from '/base/parts.js';
 import { fmtMoney, totalNote, missingWords, loadAll } from '/lib.js';
 import { lineChart } from '/wealth-chart.js';
@@ -89,7 +89,7 @@ export async function wealthPage(app) {
       columns: [{ key: 'name', label: t('asset.name'), render: (a) => h('span', { class: 'row-main' }, avatar({ name: a.name, icon: KIND_MARKS[a.kind][0], cat: KIND_MARKS[a.kind][1], size: 's' }), ' ', a.name, h('span', { class: 'row-sub', text: a.value ? t('asset.valuedAt', { day: fmtDay(a.value.valuedOn) }) + (a.value.stale ? ' · ' + t('asset.stale') : '') : t('asset.noValueShort') })) },
         { key: 'value', label: t('asset.value'), align: 'end', render: (a) => (a.value ? fmtMoney(a.value.counted, a.currency) : '–') }],
       groups: kinds.map(([kind, list]) => ({ id: kind, title: t('asset.kind.' + kind), count: list.length, rows: list })),
-      onRowClick: (a) => attempt(null, async () => openAsset(await waiting(api('GET', '/api/assets/' + a.id)))),
+      onRowClick: (a) => openAfterLoad({ title: a.name, load: () => api('GET', '/api/assets/' + a.id), open: openAsset }),
     }).el : h('p', { class: 'wealth-sub', text: t('wealth.assetsEmpty') }));
 
   // ---- Depots

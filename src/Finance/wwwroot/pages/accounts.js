@@ -55,6 +55,7 @@ export async function accountsPage(app) {
       body: h('ul', { class: 'list lines' }, list.map(row)),
       open: !folded.has(id),
       onToggle: (open) => {
+        if (open === !folded.has(id)) return;          // the card calls this once when it is made open: only a real change is written
         if (open) folded.delete(id); else folded.add(id);
         prefs.set('accounts.folded', [...folded]).catch((e) => toast(errorText(e), { kind: 'danger' }));
       },

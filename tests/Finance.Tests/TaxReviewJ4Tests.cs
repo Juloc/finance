@@ -228,6 +228,35 @@ public class TaxReviewJ4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_refund_of_a_later_year_is_a_negative_case_of_that_year_with_the_code_of_its_original()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Giro");
+        var spend = await p.BookingAsync(account, "2025-12-20", -30m, "Hilfswerk Beispiel");
+        var back = await p.BookingAsync(account, "2026-01-10", 12m, "Hilfswerk Beispiel");
+        await p.DoneAsync(p.Put($"/api/bookings/{back}/refund-of", new { id = spend }));
+        await AnalyseAsync(p, 2025);
+        var original = Assert.Single(await CasesAsync(p, 2025));
+
+        await AnalyseAsync(p, 2026);
+        await AnalyseAsync(p, 2026);                                                            // a second run changes nothing
+
+        var negative = Assert.Single(await CasesAsync(p, 2026));
+        Assert.Equal(back, negative.GetProperty("bookingId").GetGuid());
+        Assert.Equal(original.GetProperty("code").GetString(), negative.GetProperty("code").GetString());
+        Assert.Equal("suggested", negative.GetProperty("status").GetString());
+        Assert.Equal("-12", negative.GetProperty("eligible").GetString());
+        Assert.Equal("30", Assert.Single(await CasesAsync(p, 2025)).GetProperty("amount").GetString());   // the earlier year is as it was
+        var year = await p.OkAsync(p.Get("/api/tax/years/2026"));
+        Assert.Equal(-12m, decimal.Parse(year.GetProperty("suggested").GetProperty("total").GetProperty("amount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+
+        await DecideAsync(p, original, "rejected");                                              // the original no longer counts: the negative line goes with it
+        await AnalyseAsync(p, 2026);
+        Assert.Empty(await CasesAsync(p, 2026));
+    }
+
+    [Fact]
     public async Task A_confirmed_case_whose_booking_is_ignored_afterwards_stays_counted_and_the_checklist_names_it()
     {
         FinanceApp.SkipIfMissing();

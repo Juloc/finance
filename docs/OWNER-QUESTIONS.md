@@ -8,7 +8,6 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 ## Answered (2026-11-30, in chat)
 
-- **Sharing rights:** called **Lesen** and **Schreiben** (en Read, Write).
 - **Contract detection:** one proposal per amount (two plans of one provider are two proposals), as built.
 - **Menu:** seven places as built; Kategorien, Regeln and Händler stay under Einstellungen › Ordnen.
 - **Start page:** a **full editor** (arrange, hide, add, configure widgets), designed in ARCHITECTURE 16.11.
@@ -289,7 +288,7 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 
 | Question | Decision | He turns it if |
 |---|---|---|
-| A refund paid in a later year than its expense | It counts in the year of the refund, never in the earlier, possibly filed, year; the later year's checklist names it, its figure is not lowered yet (that needs a negative case) | he wants the later year's sum lowered by it |
+| A refund paid in a later year than its expense | It counts in the year of the refund, never in the earlier, possibly filed, year; the later year gets a negative case that lowers its sum (decided by the lead, 2026-11-30) | he does not want a negative line |
 | A confirmed case whose booking is ignored or marked a transfer later | It stays counted; the checklist names it | he wants it to drop out |
 | The switch of the tax assistant | It is exported and restored with the rest | he wants it left to the defaults |
 | The tax CSV | Amounts with a decimal comma (German spreadsheets read a point as a date); the data export keeps the point | he opens it in a program that wants the point |

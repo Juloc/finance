@@ -13,8 +13,6 @@ public class FeedbackGuardTests
     private static IEnumerable<(string File, string Text)> Modules() =>
         Directory.EnumerateFiles(Root, "*.js", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}i18n{Path.DirectorySeparatorChar}") && Path.GetFileName(f) != "feedback.js")
-            // TEMPORARY: the tax page is worked in after the taxes fixer's change is on dev; this line goes with it
-            .Where(f => Path.GetFileName(f) != "tax.js")
             .Select(f => (Path.GetRelativePath(Root, f), File.ReadAllText(f)));
 
     [Fact]

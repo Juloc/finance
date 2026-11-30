@@ -13,6 +13,7 @@ using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
 using Finance.Depot;
+using Finance.Jobs;
 using Finance.Loans;
 using Finance.Merchants;
 using Finance.Tax;
@@ -72,7 +73,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
     ];
 
-    public async Task<Result<RestoreRun>> RunAsync(Guid userId, ExportFile file, string? digest, CancellationToken ct)
+    public async Task<Result<RestoreRun>> RunAsync(Guid userId, ExportFile file, string? digest, CancellationToken ct, JobProgress? progress = null)
     {
         // one token for the whole run: a restore that takes longer than it may is cut and rolled back, whatever it is waiting for
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -88,7 +89,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             // the person's lock first, then the accounts' in the order of their ids: two restores at once are one after the other, and a sync of an account waits
             await PersonLock.TakeAsync(conn, tx, userId, token);
             await AccountLock.TakeAllAsync(conn, tx, userId, token);
-            run = new Run(userId, conn, tx, file, this);
+            run = new Run(userId, conn, tx, file, this) { Progress = progress, TotalRows = ExportKinds.All.Sum(k => file.Rows(k.File)) };
             foreach (var kind in ExportKinds.All)
                 if (await run.KindAsync(kind, token) is { } error) return error;
             var plan = run.Plan();
@@ -150,6 +151,9 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         private readonly Dictionary<Guid, decimal> _lineSums = [];
         private readonly List<ComingBooking> _coming = [];
         private long _rows;
+        /// <summary>Where the page reads how far the restore is: rows read of the rows the manifest names.</summary>
+        public JobProgress? Progress { get; init; }
+        public long TotalRows { get; init; }
         public string Current { get; private set; } = "";
 
         private Counts Of(Kind k) => _counts.TryGetValue(k.Name, out var c) ? c : _counts[k.Name] = new();
@@ -161,13 +165,15 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         {
             Current = kind.Name;
             if (!file.Has(kind.File)) return null;
+            Progress?.Step("restoring", _rows, TotalRows);
             if (kind.Natural is not null) await PrescanAsync(kind, ct);
             var deferred = new List<Pointer>();
             var size = kind == ExportKinds.Bookings ? BookingBatch : Batch;
             var batch = new List<byte[]>(size);
             foreach (var line in file.Lines(kind.File))
             {
-                if (++_rows > owner.Limits.MaxRows) return Error.Invalid("export.too_many_rows", "The file has more rows than a restore takes.");
+                if (++_rows % 500 == 0) Progress?.Step("restoring", _rows, TotalRows);
+                if (_rows > owner.Limits.MaxRows) return Error.Invalid("export.too_many_rows", "The file has more rows than a restore takes.");
                 batch.Add(ExportMigrations.Line(line, kind.Name, file.Manifest.Version));
                 if (batch.Count == size) { await BatchAsync(kind, batch, deferred, ct); batch.Clear(); }
             }

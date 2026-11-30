@@ -2,7 +2,8 @@
  * the year as a stepper, one quiet line that says what this is not. Every figure opens its list and a list's sum is its figure. Nothing is ever confirmed by itself: "Bestätigen" and "Nicht relevant" are
  * the person's, and what a decision teaches ("Immer so zuordnen") is a checkbox with how many other cases it would touch. Wording is "möglicherweise steuerlich relevant", never "absetzbar". */
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, openMenu, field, switchField, formValues, showErrors, clearErrors, emptyState, toast, errorText, badge, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, field, switchField, formValues, showErrors, clearErrors, emptyState, toast, errorText, badge, ApiError } from '/base/base.js';
+import { openActions, attempt, progress, withJob } from '/feedback.js';
 import { withStepUp } from '/base/account.js';
 import { chips, numberBox, numberStrip, meter, avatar, dayList, dayLabelOf, foldCard } from '/base/parts.js';
 import { fmtMoney, totalNote, moneyNode, saveFile, send } from '/lib.js';
@@ -64,13 +65,13 @@ function candidateDialog(c, { onDone }) {
     field({ label: t('tax.dialog.percent'), name: 'eligiblePercent', inputmode: 'decimal', value: String(num(c.percent)), hint: t('tax.dialog.percentHint'), autocomplete: 'off' }),
     field({ label: t('tax.dialog.note'), name: 'note', type: 'textarea', rows: 2, value: c.note, maxlength: 500 }),
     learn);
-  const change = async (status) => {
+  const change = async (status, forget = false) => {
     const v = formValues(form);
     clearErrors(form);
     const percent = shareOf(form, v.eligiblePercent);
     if (percent === null) return false;
     let answer;
-    if (!await send(form, async () => { answer = await api('PUT', '/api/tax/candidates/' + c.id, { status, taxCode: v.taxCode, eligiblePercent: percent, note: v.note, learn: !!v.learn && status === 'confirmed' }); })) return false;
+    if (!await send(form, async () => { answer = await api('PUT', '/api/tax/candidates/' + c.id, { status, taxCode: v.taxCode, eligiblePercent: percent, note: v.note, learn: forget || (!!v.learn && status === 'confirmed') }); })) return false;
     toast(answer.learned ? t('tax.dialog.learned') : t('tax.dialog.saved'), { kind: 'ok' });
     onDone();
   };
@@ -81,6 +82,7 @@ function candidateDialog(c, { onDone }) {
       { label: t('tax.dialog.openBooking'), icon: 'external', kind: 'ghost', side: 'start', run: () => { location.hash = open; } },
       ...(decided ? [{ label: t('tax.dialog.reopen'), kind: 'ghost', side: 'start', run: () => change('suggested') }] : []),
       { label: t('common.cancel'), kind: 'ghost' },
+      ...(c.status === 'rejected' || c.reason === 'refund_other_year' ? [] : [{ label: t('tax.dialog.never'), icon: 'x', kind: 'ghost', side: 'start', run: () => change('rejected', true) }]),
       ...(c.status === 'rejected' ? [] : [{ label: t('tax.dialog.reject'), kind: 'ghost', run: () => change('rejected') }]),
       c.status === 'confirmed' ? { label: t('tax.dialog.save'), kind: 'primary', run: () => change('confirmed') } : { label: t('tax.dialog.confirm'), kind: 'primary', run: () => change('confirmed') },
     ],
@@ -95,7 +97,7 @@ async function mappingsDialog({ onDone }) {
   const paint = () => body.replaceChildren(items.length
     ? h('ul', { class: 'list' }, items.map((m) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: m.name || t('tax.noName') }),
       h('span', { class: 'row-sub', text: m.action === 'include' ? t('tax.mappings.include', { code: codeName(m.code), p: fmtNumber(num(m.percent)) }) : t('tax.mappings.exclude') })),
-      h('button', { class: 'btn ghost', type: 'button', text: t('tax.mappings.delete'), onclick: async () => { await api('DELETE', '/api/tax/mappings/' + m.id); items.splice(items.indexOf(m), 1); toast(t('tax.mappings.forgotten'), { kind: 'ok' }); paint(); onDone(); } }))))) : h('p', { class: 'muted', text: t('tax.mappings.empty') }));
+      h('button', { class: 'btn ghost', type: 'button', text: t('tax.mappings.delete'), onclick: (e) => attempt(e.currentTarget, async () => { await api('DELETE', '/api/tax/mappings/' + m.id); items.splice(items.indexOf(m), 1); paint(); onDone(); }, t('tax.mappings.forgotten')) }))))) : h('p', { class: 'muted', text: t('tax.mappings.empty') }));
   paint();
   openDialog({ title: t('tax.mappings.title'), body, size: 's', actions: [{ label: t('common.close'), kind: 'ghost' }] });
 }
@@ -225,7 +227,7 @@ export async function taxPage(app, params) {
   const empty = !o.codes.length;
   app.bar([
     { label: t('tax.more'), icon: 'more', kind: 'ghost', run: (bar) => {
-      openMenu(bar.el.querySelector('button'), [
+      openActions(bar.el.querySelector('button'), [
         { label: t('tax.export'), icon: 'download', run: () => exportDialog(year) },
         { label: t('tax.print'), icon: 'file', href: `#/tax/${year}/print` },
         { label: t('tax.mappings'), icon: 'tag', run: () => mappingsDialog({ onDone: () => {} }) },
@@ -234,7 +236,11 @@ export async function taxPage(app, params) {
       return false;
     } },
     { label: t('tax.run'), icon: 'refresh', kind: 'primary', run: async () => {
-      const r = await api('POST', `/api/tax/years/${year}/analyse`);
+      // the check of the year says where it is (reading the year, saving the cases n of m) in a small dialog that closes with the answer
+      const bar = progress({ label: t('job.year') });
+      const dialog = openDialog({ title: t('tax.run'), body: bar.el, size: 's' });
+      let r;
+      try { r = await withJob((job) => api('POST', `/api/tax/years/${year}/analyse?job=${job}`), bar); } finally { dialog.close(); }
       toast(r.capped ? t('tax.capped') : t('tax.ran', { new: fmtNumber(r.new), refreshed: fmtNumber(r.refreshed), removed: fmtNumber(r.removed) }), { kind: r.capped ? 'danger' : 'ok' });
       app.refresh();
       return false;

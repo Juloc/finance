@@ -1723,4 +1723,10 @@ export default {
   'contract.priceConfirmed': 'New price taken over.',
   'contract.priceIgnored': 'Price change ignored.',
   'start.hintDismissed': 'Hint hidden.',
+  'tax.reason.refund_other_year': 'A refund for an expense of an earlier year: it lowers this year.',
+  'job.year': 'Reading the year …',
+  'job.saving': 'Saving the cases',
+  'job.restoring': 'Checking the data',
+  'tax.dialog.never': 'Stop suggesting',
+  'reapply.nothing': 'Nothing to change.',
 };

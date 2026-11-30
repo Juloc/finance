@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Export;
+using Finance.Jobs;
 
 namespace Finance.Tax;
 
@@ -59,7 +60,8 @@ internal static class TaxEndpoints
             if (await Gate(ctx, tax) is { } off) return off;
             await using var hold = await tax.TryHoldAsync(ctx.Person().UserId, ctx.RequestAborted);
             if (hold is null) return Error.Conflict("tax.running", "A tax run of yours is running.").ToHttp();
-            return (await service.AnalyseAsync(ctx.Person().UserId, year, true, ctx.RequestAborted)).ToHttp(a => Results.Ok(new { @new = a.New, refreshed = a.Refreshed, removed = a.Removed, capped = a.Capped }));
+            using var job = ctx.Job();
+            return (await service.AnalyseAsync(ctx.Person().UserId, year, true, ctx.RequestAborted, job)).ToHttp(a => Results.Ok(new { @new = a.New, refreshed = a.Refreshed, removed = a.Removed, capped = a.Capped }));
         });
 
         app.MapPut("/api/tax/candidates/{id:guid}", async (Guid id, TaxChangeRequest body, HttpContext ctx, TaxStore tax, TaxService service) =>

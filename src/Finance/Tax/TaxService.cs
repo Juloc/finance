@@ -1,5 +1,6 @@
 using System.Globalization;
 using Base.Core;
+using Finance.Jobs;
 using Finance.Rates;
 
 namespace Finance.Tax;
@@ -35,8 +36,9 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     /// "Jahr prüfen" and the daily job (ARCHITECTURE 20.3): the rules over the person's counted rows of the year, which are read by one streaming statement while only the matches are kept, then written in batches of <see cref="TaxStore.Batch"/>, each
     /// its own transaction, and what no longer matches is taken away at the end. <b>Idempotent</b>: a second run changes nothing. A person's own request is audited; the job's run is, when it changed anything.
     /// </summary>
-    public async Task<Result<TaxApplied>> AnalyseAsync(Guid userId, int year, bool byPerson, CancellationToken ct)
+    public async Task<Result<TaxApplied>> AnalyseAsync(Guid userId, int year, bool byPerson, CancellationToken ct, JobProgress? progress = null)
     {
+        progress?.Step("year");
         if (!GermanyTax.Supports(year)) return Error.Invalid("tax.year_unsupported", "There are no rules for this tax year.");
         var mappings = await store.MappingsAsync(userId, ct);
         // only what a match needs is kept (the booking, its line, the match), and no more than a person may have: past that the year is "capped" and what was not seen cannot be pruned
@@ -47,8 +49,15 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
             if (TaxRules.Evaluate(row, mappings) is not { } match) return;
             if (found.Count < TaxStore.MaxCandidates) found.Add(new(row.BookingId, row.LineId, match)); else capped = true;
         }, ct);
+        foreach (var refund in await store.RefundCasesAsync(userId, year, ct))
+            if (found.Count < TaxStore.MaxCandidates) found.Add(refund); else capped = true;
         var done = new TaxApplied(0, 0, 0, capped);
-        foreach (var batch in found.Chunk(TaxStore.Batch)) done += await store.ApplyAsync(userId, year, batch, ct);
+        var batches = found.Chunk(TaxStore.Batch).ToList();
+        foreach (var batch in batches)
+        {
+            progress?.Step("saving", batches.IndexOf(batch) + 1, batches.Count);
+            done += await store.ApplyAsync(userId, year, batch, ct);
+        }
         if (!capped) done += new TaxApplied(0, 0, await store.PruneAsync(userId, year, [.. found.Select(f => (f.BookingId, f.LineId))], ct), false);
         if (byPerson || done.New + done.Refreshed + done.Removed > 0)
             await store.AuditAsync(userId, "tax.analysed", new Dictionary<string, string> { ["year"] = year.ToString(), ["new"] = done.New.ToString(), ["refreshed"] = done.Refreshed.ToString(), ["removed"] = done.Removed.ToString() }, ct);
@@ -80,9 +89,13 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     /// <summary>What the candidate costs (the net amount of its booking, refunds off, never below zero) and what part of it counts (<see cref="Money.Percent"/>, rounded once).</summary>
     public static (Money Cost, Money Eligible) Amounts(TaxCandidate c)
     {
-        var cost = Money.Of(Math.Max(0m, -c.Net), c.Currency).Value;
+        // the case of a refund of an earlier year is a negative line: what was paid back lowers this year (20.10)
+        var cost = Money.Of(c.Reason == RefundReason ? -c.Net : Math.Max(0m, -c.Net), c.Currency).Value;
         return (cost, Money.Percent(cost, c.Percent));
     }
+
+    /// <summary>The reason of a case that is the refund of an expense of an earlier year.</summary>
+    public const string RefundReason = "refund_other_year";
 
     private static DateOnly DayOf(TaxCandidate c) => c.Day ?? new DateOnly(c.Year, 12, 31);
 

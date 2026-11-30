@@ -60,7 +60,8 @@ export async function categoriesPage(app) {
         actions: [h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('category.more', { name: root.name }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, menu(root)) }, icon('more'))],
         body: () => h('ul', { class: 'list pad-x' }, kids.length ? kids.map(tile) : [h('li', null, h('p', { class: 'muted pad', text: t('categories.noChildren') }))]),
         open: !!q || !folded.has(root.id),
-        onToggle: (open) => { if (open) folded.delete(root.id); else folded.add(root.id); prefs.set('categories.folded', [...folded]).catch(() => {}); },
+        // the base's card calls onToggle once when it is made open: only a real change is written (it was 22 writes on every load)
+        onToggle: (open) => { if (open === !folded.has(root.id)) return; if (open) folded.delete(root.id); else folded.add(root.id); prefs.set('categories.folded', [...folded]).catch((e) => toast(errorText(e), { kind: 'danger' })); },
       });
       if (root.archivedAt) card.el.classList.add('acct-hidden');
       cards.push(card.el);

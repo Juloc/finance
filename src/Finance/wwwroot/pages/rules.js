@@ -98,7 +98,8 @@ export async function rulesPage(app) {
     const work = (label) => { const bar = progress({ label }); slot.replaceChildren(bar.el); return bar; };
     let dry = null;
     openDialog({ title: t('reapply.title'), body: slot, size: 'm', actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('reapply.apply'), kind: 'primary', run: async () => {
-      if (!dry || !dry.changes) return false;
+      if (!dry) return false;
+      if (!dry.changes) { toast(t('reapply.nothing')); return; }
       const r = await withJob((job) => api('POST', '/api/rules/reapply?job=' + job, { dryRun: false }), work(t('reapply.applying')));
       toast(t('reapply.done', { n: fmtNumber(r.changes) }), { kind: 'ok' });
       app.refresh();

@@ -3,7 +3,7 @@
  * its dialog: the figures with the last six periods, the bookings it counts, and the fields (amount with a suggestion, period, scope, carry-over). */
 import { t, tp, locale, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, emptyState, toast } from '/base/base.js';
-import { openActions, attempt, loadInto, waiting } from '/feedback.js';
+import { openActions, attempt, loadInto, openAfterLoad } from '/feedback.js';
 import { toolbar, meter, spark, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, readAmount, loadAll, send } from '/lib.js';
 import { pickCategory, loadCategories, loadMerchants, categoryMark } from '/assign.js';
@@ -125,9 +125,9 @@ export async function budgetsPage(app, { id } = {}) {
   const [budgets, cats, merchants, accounts, collections] = await Promise.all([api('GET', '/api/budgets'), loadCategories(), loadMerchants(), loadAll('/api/accounts'), api('GET', '/api/collections').then((r) => r.items)]);
   const data = { cats, merchants };
   let query = '';
-  const open = async (b) => budgetDialog({ budget: await api('GET', '/api/budgets/' + b.id), data, accounts, collections, onDone: app.refresh });
+  const open = (b) => openAfterLoad({ title: b.name, load: () => api('GET', '/api/budgets/' + b.id), open: (budget) => budgetDialog({ budget, data, accounts, collections, onDone: app.refresh }) });
   const mark = (b) => (b.scope.categories.length === 1 ? categoryMark(cats, b.scope.categories[0].id) : avatar({ name: b.name, icon: 'piggy', cat: 4 }));
-  const tile = (b) => h('li', null, h('button', { class: 'row row-button budget-tile' + (b.isActive ? '' : ' archived'), type: 'button', onclick: () => attempt(null, () => waiting(open(b))) }, mark(b),
+  const tile = (b) => h('li', null, h('button', { class: 'row row-button budget-tile' + (b.isActive ? '' : ' archived'), type: 'button', onclick: () => open(b) }, mark(b),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: b.name }), h('span', { class: 'row-sub', text: periodWords(b) }), meterOf(b).el, h('span', { class: 'row-sub', text: line(b) })),
     h('span', { class: 'row-end' }, h('span', { class: 'muted', text: Math.round(b.percent) + ' %' }))));
   // a total only inside a group of one period and one currency, and not for a single budget
