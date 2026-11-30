@@ -730,4 +730,10 @@ export default {
   'collection.removed': 'Aus der Sammlung entfernt.',
   'collection.empty.title': 'Noch keine Buchung in dieser Sammlung',
   'collection.empty.text': 'Füge Buchungen hinzu, die zusammengehören.',
+  'err.contract.too_many': 'Es gibt zu viele Verträge.',
+  'err.contract.proposal_gone': 'Diesen Vorschlag gibt es nicht mehr.',
+  'err.contract.merge_self': 'Wähle mindestens einen anderen Vertrag.',
+  'err.contract.merge_mismatch': 'Verträge in einer anderen Währung oder Richtung lassen sich nicht zusammenführen.',
+  'err.contract.mismatch': 'Eine Zahlung in anderer Währung oder Richtung gehört nicht zu diesem Vertrag.',
+  'err.contract.amount': 'Der Betrag muss größer als 0 sein.',
 };

@@ -4,6 +4,7 @@ using Base.Web.Auth;
 using Finance.Accounts;
 using Finance.Categories;
 using Finance.Collections;
+using Finance.Contracts;
 using Finance.Merchants;
 using Finance.Transfers;
 
@@ -15,7 +16,7 @@ public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored);
 public sealed record BookingDto(
     Guid Id, Guid AccountId, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, string Amount, string Currency,
     string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt,
-    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines);
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource);
 
 public sealed record LineRequest(decimal? Amount, Guid? CategoryId, string? Note);
 public sealed record LinesRequest(LineRequest[]? Lines);
@@ -30,8 +31,8 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, bool? unconfirmed, bool? transfers,
-            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections) =>
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers,
+            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
@@ -50,7 +51,8 @@ internal static class BookingEndpoints
             }
             if (merchantId is { } merchant && !await merchants.ExistsAsync(userId, merchant, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (collectionId is { } collection && !await collections.ExistsAsync(userId, collection, ctx.RequestAborted)) return Error.NotFound().ToHttp();
-            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId);
+            if (contractId is { } contract && !await contracts.ExistsAsync(userId, contract, ctx.RequestAborted)) return Error.NotFound().ToHttp();
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId);
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         });
@@ -132,5 +134,5 @@ internal static class BookingEndpoints
     public static BookingDto ToDto(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
         b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,
-        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines);
+        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource);
 }

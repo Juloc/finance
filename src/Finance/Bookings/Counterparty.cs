@@ -33,9 +33,11 @@ public static class Counterparty
     }
 
     /// <summary>Whether two texts are the same provider: equal by <see cref="ProviderKey"/>, or one contains the other with the spaces taken out and both have at least six characters.</summary>
-    public static bool SameProvider(string? a, string? b)
+    public static bool SameProvider(string? a, string? b) => SameKey(ProviderKey(a), ProviderKey(b));
+
+    /// <summary><see cref="SameProvider"/> for two texts that are provider keys already (a caller that compares one booking with many contracts makes each key once).</summary>
+    public static bool SameKey(string left, string right)
     {
-        var (left, right) = (ProviderKey(a), ProviderKey(b));
         if (left.Length == 0 || right.Length == 0) return false;
         if (left == right) return true;
         (left, right) = (left.Replace(" ", "", StringComparison.Ordinal), right.Replace(" ", "", StringComparison.Ordinal));

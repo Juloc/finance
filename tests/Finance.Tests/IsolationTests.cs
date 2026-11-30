@@ -24,7 +24,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/groups?limit&cursor", "POST /api/groups", "PUT /api/groups/{id:guid}", "DELETE /api/groups/{id:guid}",
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
-        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&unconfirmed&transfers&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
@@ -42,6 +42,9 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/collections", "POST /api/collections", "GET /api/collections/{id:guid}", "PUT /api/collections/{id:guid}", "DELETE /api/collections/{id:guid}",
         "POST /api/collections/{id:guid}/bookings", "POST /api/collections/{id:guid}/bookings/remove",
         "GET /api/transfers/candidates", "POST /api/transfers/link", "POST /api/transfers/unlink", "POST /api/transfers/detect", "GET /api/transfers/rules", "DELETE /api/transfers/rules/{id:guid}",
+        "GET /api/contracts?state", "GET /api/contracts/summary", "GET /api/contracts/{id:guid}", "POST /api/contracts", "PUT /api/contracts/{id:guid}", "DELETE /api/contracts/{id:guid}",
+        "GET /api/contracts/proposals", "POST /api/contracts/proposals/accept", "POST /api/contracts/proposals/dismiss", "POST /api/contracts/merge",
+        "GET /api/contracts/price-changes", "POST /api/contracts/price-changes/{id:guid}/confirm", "POST /api/contracts/price-changes/{id:guid}/ignore", "PUT /api/bookings/{id:guid}/contract",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];
@@ -563,6 +566,68 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         }
         while (cursor is not null);
         return ids;
+    }
+
+    /// <summary>
+    /// The contracts from Ben's side (ARCHITECTURE 14.6): Anna's contract, its price change and its payments are not his, also where he names them from his own rows
+    /// (a booking's link, a merge, a filter, an account or a category of hers on a contract), his proposals and his dismissals are his own, and nothing of hers changes.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_contracts_and_cannot_name_them_from_his_own_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var day = DateOnly.FromDateTime(DateTime.Now).AddDays(-3).ToString("yyyy-MM-dd");
+        var annaAccount = await anna.AccountAsync("Annas Vertragskonto");
+        var annaBooking = await anna.BookingAsync(annaAccount, day, -9.99m, "Streaming Beispiel");
+        var annaContract = (await anna.OkAsync(anna.Post("/api/contracts", new { name = "Streaming Beispiel", amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
+        var annaOther = (await anna.OkAsync(anna.Post("/api/contracts", new { name = "Zeitung Beispiel", amount = 5m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
+        var annaChange = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values ($1, $2, $3, 9.99, 12, 20.12, current_date, now())", CancellationToken.None, annaChange, anna.Id, annaContract);
+        var annaCategory = (await anna.OkAsync(anna.Get("/api/categories"))).GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
+        var benAccount = await ben.AccountAsync("Bens Vertragskonto");
+        var benBooking = await ben.BookingAsync(benAccount, day, -9.99m, "Streaming Beispiel");
+        var benContract = (await ben.OkAsync(ben.Post("/api/contracts", new { name = "Strom Beispiel", amount = 50m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
+        var before = (await ContractSnapshotAsync(anna.Id), await ContractSnapshotAsync(ben.Id));
+
+        // reading: nothing of hers in his lists, his own proposals and sums are his
+        Assert.Equal([benContract], (await ben.OkAsync(ben.Get("/api/contracts"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/contracts/price-changes"))).GetProperty("items").EnumerateArray());
+        Assert.Equal("50", (await ben.OkAsync(ben.Get("/api/contracts/summary"))).GetProperty("items")[0].GetProperty("perMonth").GetString());
+        // her rows by their ids
+        await NotFound(ben.Get($"/api/contracts/{annaContract}"));
+        await NotFound(ben.Put($"/api/contracts/{annaContract}", new { name = "taken", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day }));
+        await NotFound(ben.Delete($"/api/contracts/{annaContract}"));
+        await NotFound(ben.Post($"/api/contracts/price-changes/{annaChange}/confirm"));
+        await NotFound(ben.Post($"/api/contracts/price-changes/{annaChange}/ignore"));
+        await NotFound(ben.Put($"/api/bookings/{annaBooking}/contract", new { contractId = benContract }));
+        await NotFound(ben.Put($"/api/bookings/{annaBooking}/contract", new { none = true }));
+        await NotFound(ben.Get($"/api/bookings?contractId={annaContract}"));
+        // her rows named from his own: the composite keys refuse them
+        await NotFound(ben.Put($"/api/bookings/{benBooking}/contract", new { contractId = annaContract }));
+        await NotFound(ben.Post("/api/contracts/merge", new { survivorId = benContract, absorbedIds = new[] { annaContract }, preview = false }));
+        await NotFound(ben.Post("/api/contracts/merge", new { survivorId = annaContract, absorbedIds = new[] { benContract }, preview = true }));
+        await NotFound(ben.Post("/api/contracts", new { name = "x", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day, accountId = annaAccount }));
+        await NotFound(ben.Post("/api/contracts", new { name = "x", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day, categoryId = annaCategory }));
+        await NotFound(ben.Put($"/api/contracts/{benContract}", new { name = "x", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day, accountId = annaAccount }));
+        // a dismissal is written for him only, and a proposal of the same provider is still hers
+        await ben.DoneAsync(ben.Post("/api/contracts/proposals/dismiss", new { providerKey = "STREAMING BEISPIEL", currency = "EUR" }));
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from contract_dismissals where user_id = $1", CancellationToken.None, ben.Id));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from contract_dismissals where user_id = $1", CancellationToken.None, anna.Id));
+        Assert.Equal(HttpStatusCode.Conflict, (await ben.Post("/api/contracts/proposals/accept", new { providerKey = "STREAMING BEISPIEL", currency = "EUR", direction = "expense", cycle = "monthly", interval = 1 })).Status);
+
+        Assert.Equal(before.Item1, await ContractSnapshotAsync(anna.Id));
+        Assert.NotEqual(before.Item2, await ContractSnapshotAsync(ben.Id));              // only his own dismissal was written
+        _ = annaOther;
+    }
+
+    private async Task<string> ContractSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "contracts", "contract_price_changes", "contract_dismissals" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        rows.AddRange(await app.Db.QueryAsync("select id || ' ' || coalesce(contract_id::text, '') || ' ' || coalesce(contract_source, '') from bookings where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
     }
 
     private static async Task NotFound(Task<(HttpStatusCode Status, System.Text.Json.JsonElement Body)> call)

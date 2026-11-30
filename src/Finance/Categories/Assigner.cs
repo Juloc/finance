@@ -1,4 +1,5 @@
 using Base.Data;
+using Finance.Contracts;
 using Finance.Merchants;
 using Npgsql;
 
@@ -6,15 +7,18 @@ namespace Finance.Categories;
 
 /// <summary>
 /// What a person's own data decides for a new booking, loaded once per apply or per sync page (ARCHITECTURE 13.3): the categories and rules
-/// (<see cref="Categorizer"/>), the merchant spellings and the transfer rules that mark a booking by themselves. A page of 2 000 rows costs a few small
+/// (<see cref="Categorizer"/>), the merchant spellings, the transfer rules that mark a booking by themselves and the active contracts it may be a payment of. A page of 2 000 rows costs a few small
 /// queries, not 2 000.
 /// </summary>
-public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules)
+public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts)
 {
     public Categorizer Categorizer { get; } = categorizer;
     public MerchantIndex Merchants { get; } = merchants;
 
     /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
+    /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
+    public Guid? MatchContract(string counterparty, decimal amount, string currency, DateOnly? day, bool transfer) => transfer ? null : contracts.Match(counterparty, amount, currency, day);
+
     public Assigned Assign(Guid accountId, Facts f)
     {
         var merchant = Merchants.Find(f.CounterpartyNorm);
@@ -60,7 +64,7 @@ public sealed class Assigner(CategoryStore categories)
         await using (var cmd = conn.Cmd(tx, "select spelling_norm, merchant_id, created_at from merchant_spellings where user_id = $1", userId))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct)) spellings.Add((r.GetString(0), r.GetGuid(1), r.Time(2)));
-        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(conn, tx, userId, ct));
+        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(conn, tx, userId, ct), await ContractStore.LoadIndexAsync(conn, tx, userId, ct));
     }
 
     /// <summary>
@@ -78,7 +82,7 @@ public sealed class Assigner(CategoryStore categories)
             await using (var cmd = conn.Cmd(tx,
                 """
                 select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
-                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day
+                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source
                 from bookings b
                 where b.user_id = $1 and b.id > $2 and ($3::uuid is null or b.account_id = $3) and ($4::uuid[] is null or b.id = any($4))
                   and ($5::uuid is null or b.merchant_id = $5) and ($6::text is null or b.counterparty_norm = $6) and ($7::boolean is null or (b.amount > 0) = $7)
@@ -87,11 +91,11 @@ public sealed class Assigner(CategoryStore categories)
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct))
                     rows.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6), r.GetDecimal(7), r.GetString(8),
-                        r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15)));
+                        r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17)));
             if (rows.Count == 0) break;
             after = rows[^1].Id;
 
-            var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource)>();
+            var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource, Guid? Contract, string? ContractSource)>();
             foreach (var row in rows)
             {
                 var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
@@ -102,28 +106,32 @@ public sealed class Assigner(CategoryStore categories)
                 var movable = !row.Linked && row.TransferSource is null or "rule";
                 var (transfer, transferSource) = movable ? (a.Transfer, a.Transfer ? "rule" : null) : (row.IsTransfer, row.TransferSource);
                 var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
-                if (!assigned && a.MerchantId == row.MerchantId) continue;
+                // a contract a person chose (or refused) stays; an automatic link follows the contracts as they are now
+                var (contract, contractSource) = row.ContractSource is "manual" or "none" ? (row.ContractId, row.ContractSource)
+                    : ctx.MatchContract(row.Counterparty, row.Amount, row.Currency, row.Day, transfer) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
+                if (!assigned && a.MerchantId == row.MerchantId && contract == row.ContractId) continue;
                 if (assigned)
                 {
                     changes++;
                     if (shown.Count < examples) shown.Add(new(row.Id, row.Day, row.Counterparty, MoneyJson.Text(row.Amount), row.Currency, row.CategoryId, category));
                 }
-                else merchantsOnly++;
-                write.Add((row, a, source, category, transfer, transferSource));
+                else if (a.MerchantId != row.MerchantId) merchantsOnly++;
+                write.Add((row, a, source, category, transfer, transferSource, contract, contractSource));
             }
             if (dryRun) continue;
             foreach (var batch in write.Chunk(Batch))
                 await conn.ExecAsync(tx,
                     """
-                    update bookings b set merchant_id = t.m, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts
-                    from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[]) as t(id, m, c, s, it, ts)
+                    update bookings b set merchant_id = t.m, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts, contract_id = t.k, contract_source = t.ks
+                    from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[], $8::uuid[], $9::text[]) as t(id, m, c, s, it, ts, k, ks)
                     where b.user_id = $1 and b.id = t.id
                     """, ct, userId, batch.Select(w => w.Row.Id).ToArray(), batch.Select(w => w.Now.MerchantId).ToArray(), batch.Select(w => w.Category).ToArray(),
-                    batch.Select(w => w.CategorySource).ToArray(), batch.Select(w => w.Transfer).ToArray(), batch.Select(w => w.TransferSource).ToArray());
+                    batch.Select(w => w.CategorySource).ToArray(), batch.Select(w => w.Transfer).ToArray(), batch.Select(w => w.TransferSource).ToArray(),
+                    batch.Select(w => w.Contract).ToArray(), batch.Select(w => w.ContractSource).ToArray());
         }
         return new(changes, blocked, merchantsOnly, shown);
     }
 
     private sealed record Row(Guid Id, Guid AccountId, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency,
-        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day);
+        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource);
 }

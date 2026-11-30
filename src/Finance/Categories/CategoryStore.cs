@@ -20,7 +20,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public const int MaxDepth = 4;
 
     /// <summary>The columns that point at a category, which <see cref="MergeAsync"/> moves; a test asks the database and fails when another one exists.</summary>
-    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "categories.parent_id", "category_rules.category_id"];
+    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id"];
 
     /// <summary>
     /// Makes the person's default set, once: the marker goes in first (<c>on conflict do nothing</c>) and only the caller whose marker it was inserts the
@@ -214,7 +214,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
 
     /// <summary>
     /// Everything of <paramref name="source"/> goes to <paramref name="target"/> in one transaction (bookings, split lines, rules, children), then the source
-    /// is archived or deleted. Neither changes a booking's <c>category_source</c>. Budget scopes follow in milestone 4; a test asks the database which
+    /// is archived or deleted. Neither changes a booking's <c>category_source</c>. Budget scopes and contracts follow it; a test asks the database which
     /// columns point at <c>categories</c> and fails for one this does not move.
     /// </summary>
     public Task<Result> MergeAsync(Guid userId, Guid source, Guid target, bool archive, CancellationToken ct = default) =>
@@ -239,6 +239,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
                 ["lines"] = (await conn.ExecAsync(tx, "update booking_lines set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
                 ["rules"] = (await conn.ExecAsync(tx, "update category_rules set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
                 ["children"] = (await conn.ExecAsync(tx, "update categories set parent_id = $3 where user_id = $1 and parent_id = $2", ct, userId, source, target)).ToString(),
+                ["contracts"] = (await conn.ExecAsync(tx, "update contracts set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
             };
             if (archive) await conn.ExecAsync(tx, "update categories set archived_at = $3, updated_at = $3 where user_id = $1 and id = $2", ct, userId, source, time.GetUtcNow());
             else await conn.ExecAsync(tx, "delete from categories where user_id = $1 and id = $2", ct, userId, source);

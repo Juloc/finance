@@ -1,4 +1,5 @@
 using Base.Web;
+using Finance.Contracts;
 using Finance.Imports;
 
 namespace Finance.Banks;
@@ -46,6 +47,9 @@ public static class RunnerJobs
 
     /// <summary>At every tick: tells the health whether some connection keeps failing on its own (<see cref="FailingSignal"/>). A consent that ended or a TAN that is wanted is the person's to deal with, not a fault of the installation.</summary>
     public static RunnerJob BankHealth(BankStore banks, HealthState health) => new("bank_health", TimeSpan.Zero, async ct => health.Set(FailingSignal, await banks.AnyFailingAsync(ct)));
+
+    /// <summary>Daily, after <c>bank_sync</c> (ARCHITECTURE 14.5): the price changes of the contracts, which need the history and no click. The expected future, the budgets and the proposals are computed when asked.</summary>
+    public static RunnerJob Contracts(ContractStore contracts) => new("contracts", TimeSpan.FromDays(1), contracts.DetectPriceChangesAsync);
 
     public const string FailingSignal = "bank.failing";
 }

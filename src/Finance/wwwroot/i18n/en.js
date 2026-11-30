@@ -730,4 +730,10 @@ export default {
   'collection.removed': 'Removed from the collection.',
   'collection.empty.title': 'No booking in this collection yet',
   'collection.empty.text': 'Add bookings that belong together.',
+  'err.contract.too_many': 'There are too many contracts.',
+  'err.contract.proposal_gone': 'This proposal is not there any more.',
+  'err.contract.merge_self': 'Choose at least one other contract.',
+  'err.contract.merge_mismatch': 'Contracts in another currency or direction cannot be merged.',
+  'err.contract.mismatch': 'A payment in another currency or direction does not belong to this contract.',
+  'err.contract.amount': 'The amount must be greater than 0.',
 };

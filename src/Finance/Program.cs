@@ -13,6 +13,7 @@ using Finance.Banks.FinTs;
 using Finance.Bookings;
 using Finance.Categories;
 using Finance.Collections;
+using Finance.Contracts;
 using Finance.Transfers;
 using Finance.Imports;
 using Finance.Merchants;
@@ -58,6 +59,8 @@ builder.Services.AddSingleton<TransferService>();
 builder.Services.AddSingleton<RefundStore>();
 builder.Services.AddSingleton<SplitStore>();
 builder.Services.AddSingleton<PictureStore>();
+// contracts and budgets (ARCHITECTURE 14): read the bookings, write only the link
+builder.Services.AddSingleton<ContractStore>();
 // the logo fetch (ARCHITECTURE 13.7): the name is resolved and checked where the connection is made, so only public addresses are ever connected to
 builder.Services.AddSingleton<IAddressResolver, DnsAddressResolver>();
 builder.Services.AddSingleton<PublicHttp>();
@@ -72,6 +75,7 @@ builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService
 builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredService<BankService>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<BankConfig>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<BankSyncService>>()));
+builder.Services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
 builder.Services.AddHostedService<BankRunner>();
 // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
@@ -109,6 +113,7 @@ app.MapBookings();
 app.MapCategories();
 app.MapMerchants();
 app.MapCollections();
+app.MapContracts();
 app.MapTransfers();
 app.MapImports();
 app.MapBank();

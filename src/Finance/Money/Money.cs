@@ -35,6 +35,9 @@ public sealed record Money
         return new Money(amount, currency);
     }
 
+    /// <summary>The digits after the decimal mark of a currency (two for a code this table does not know: only a sum that is only shown uses this, an amount is checked by <see cref="Of"/>).</summary>
+    public static int Digits(string currency) => MinorUnits.GetValueOrDefault(currency, 2);
+
     /// <summary>Two currencies never add up to one sum; trying it is a bug in the caller, which converts first and says so (milestone 5).</summary>
     public static Money operator +(Money left, Money right) =>
         left.Currency == right.Currency

@@ -13,7 +13,7 @@ namespace Finance.Bookings;
 public sealed record Booking(
     Guid Id, Guid AccountId, string Key, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, decimal Amount, string Currency,
     string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, DateTimeOffset? EndedAt,
-    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid[] CollectionIds, bool HasLines)
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid[] CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource)
 {
     /// <summary>A booking made by hand has the key <c>manual:&lt;id&gt;</c> (ARCHITECTURE 3.2).</summary>
     public bool IsManual => Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal);
@@ -37,9 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers.</summary>
+/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract.</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -59,7 +59,8 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
         id, account_id, key, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, transfer_id, refund_of_id, ended_at,
         category_id, category_source, merchant_id, is_transfer, transfer_source,
         array(select m.collection_id from booking_collections m where m.user_id = bookings.user_id and m.booking_id = bookings.id order by m.collection_id),
-        exists (select 1 from booking_lines l where l.user_id = bookings.user_id and l.booking_id = bookings.id)
+        exists (select 1 from booking_lines l where l.user_id = bookings.user_id and l.booking_id = bookings.id),
+        contract_id, contract_source
         """;
 
     /// <summary>
@@ -67,16 +68,17 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     /// person chose, a collection, a contract link) is added here <b>and</b> to <see cref="Untouched"/>; the test over the table's columns turns red
     /// until it is.
     /// </summary>
-    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "is_transfer", "transfer_source"];
+    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "is_transfer", "transfer_source", "contract_id", "contract_source"];
 
     /// <summary>
     /// The one definition of "untouched" (ARCHITECTURE 6.6) as a condition on the bookings table under <paramref name="a"/>: nothing a person added
-    /// (a note, ignoring, a transfer, a refund, split lines) and no other booking pointing at it as its refund. A sync deletes only such a pending row.
+    /// (a note, ignoring, a transfer, a refund, a contract link, split lines) and no other booking pointing at it as its refund. A sync deletes only such a pending row.
     /// </summary>
     public static string Untouched(string a) =>
         $"""
          {a}.note = '' and not {a}.is_ignored and {a}.transfer_id is null and {a}.refund_of_id is null
            and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import')
+           and coalesce({a}.contract_source, '') not in ('manual', 'none')
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
            and not exists (select 1 from bookings o where o.user_id = {a}.user_id and o.refund_of_id = {a}.id)
@@ -85,7 +87,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     private static Booking Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),
         r.GetString(9), r.GetString(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetGuid(14),
-        r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22));
+        r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22), r.IsDBNull(23) ? null : r.GetGuid(23), r.TextOrNull(24));
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
@@ -116,11 +118,12 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                and (not $12 or category_source in ('rule', 'learned', 'catalog'))
                and (not $13 or is_transfer)
                and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
+               and ($15::uuid is null or contract_id = $15)
                and ($3::uuid is null
                     or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
-             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId);
+             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId, filter.ContractId);
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
 
