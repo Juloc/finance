@@ -2323,6 +2323,29 @@ Without Gehalt: the estimate from the last payments (14.4) and the incoming paym
 
 **What Finanzen needs from Belege and Gehalt** is listed at the end of this section, field by field, as **requests to their chief chats**; this design asks nothing of them directly.
 
+### 19.3a Agreed with Belege (its chief chat, 2026-11-30)
+
+`finance.bookings` v1 gets:
+- **A successors feed:** `GET /successors?since=<cursor>` → `{ items: [{ oldId, newId | null, at }], cursor }` per person, from `booking_successors`. Belege keeps a link to a pending booking that is replaced the next day, and one background call fixes all of its links.
+- **The merchant:**
+  - every booking in an answer carries `merchant`: the recognised merchant's stable key and name, null when none is recognised;
+  - `search` takes a filter `merchant=`;
+  - text search stays whole words.
+- **Days:**
+  - `day` is the booking day;
+  - `valueDay` is given when the bank sends it;
+  - `search` takes a window (`from`, `to`), and Belege searches from the purchase day −1 to +7.
+- **Background calls:**
+  - Belege may call without a signed-in person, with the hub `sub` it stored from that person's sign-in; the person's existing consent is enough;
+  - `search` is limited to 30 a minute per person, and Belege throttles itself.
+- **Sharing:** `search` also returns bookings of accounts shared with the person, as far as the share allows reading, marked `shared: true`.
+
+`receipts.documents` v1 (Belege writes the capability file as its provider):
+- **Lines:** `{ name, quantity, unit, amount }`. The quantity may be a weight (`unit: "kg"`); `amount` is the line's total; a discount or a deposit is its own line with a negative amount. There is an optional `bookingAmount` when one receipt is paid by several payments.
+- **Confirmed receipts only.** A receipt longer than 64 KB is cut, with `linesTruncated: true`.
+- **An answer for every id:** `by-bookings` answers each id it was asked, with 0 receipts where there is none, so "no receipt" and "no answer" differ. An optional `kind: receipt | invoice | order` helps the tax view (20.4).
+- **Only what the asking person may see in Belege** is answered.
+
 ### 19.4 AI through the hub
 
 **What exists** (AI-CLIENT.md and the JulOS chief's answers): the app asks `ai.AskAsync(person, purpose, system, text)` and gets `Result<string>` or one of `ai_off`, `ai_limit`, `ai_used_up`, `ai_unavailable`, `ai_failed`. The **key is an AI-only app key** that opens `/api/ai/v1` and nothing else, there is **no `X-Hub-Token`**, the hub counts per app, day, month and model, and **the app counts per person** (`ai.enabled` per person, `ai.daily_calls`, `ai_usage` with the base). The model is the base's level (a model id and an effort from `GET /models`). **Until the base ships `HubAi`, Finanzen has `IAi` with one implementation, `AiOff`, that always answers `ai_off`**: every feature below then says "KI ist nicht eingerichtet" and the rest of the app is unchanged. When the base's client arrives, `IAi` is the base's interface and `AiOff` is deleted.
