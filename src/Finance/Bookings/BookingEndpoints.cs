@@ -32,13 +32,15 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past,
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past, string? counted, string? uncategorised, string? accountIds,
             int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
             var text = v.OptionalText("q", q, BookingLimits.Counterparty);
             if (direction is not null) v.OneOf("direction", direction, BookingFilter.Directions);
+            if (counted is not (null or "0" or "1" or "true" or "false")) v.Fail("counted", Validator.NotValid);
+            if (uncategorised is not (null or "0" or "1" or "true" or "false")) v.Fail("uncategorised", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
             if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
             // the categories (several, comma-separated, with their subcategories) and the merchant are the person's own or "not found", like the account
@@ -50,10 +52,19 @@ internal static class BookingEndpoints
                 if (await categories.CountOwnedAsync(userId, parsed, ctx.RequestAborted) != parsed.Length) return Error.NotFound().ToHttp();
                 categoryIdList = parsed;
             }
+            // several accounts (an analysis' filter): each the person's own or "not found"
+            Guid[]? accountIdList = null;
+            if (!string.IsNullOrEmpty(accountIds))
+            {
+                var parsed = accountIds.Split(',', 50).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct().ToArray();
+                if (parsed.Contains(Guid.Empty)) { v.Fail("accountIds", Validator.NotValid); return v.Error!.ToHttp(); }
+                if ((await accounts.AllAsync(userId, ctx.RequestAborted)).Count(a => parsed.Contains(a.Id)) != parsed.Length) return Error.NotFound().ToHttp();
+                accountIdList = parsed;
+            }
             if (merchantId is { } merchant && !await merchants.ExistsAsync(userId, merchant, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (collectionId is { } collection && !await collections.ExistsAsync(userId, collection, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (contractId is { } contract && !await contracts.ExistsAsync(userId, contract, ctx.RequestAborted)) return Error.NotFound().ToHttp();
-            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null);
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null, counted is "1" or "true", uncategorised is "1" or "true", accountIdList);
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         });

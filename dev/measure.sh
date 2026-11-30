@@ -239,6 +239,17 @@ if [ "${total:-0}" -gt 0 ]; then
     verdict "$label" "$(python3 -c "print(int($median < $limit and $accounts >= 25 and $points > 0))")" "median $median ms of 5 calls, $accounts accounts, $points points or parts in the answer"
   done
 fi
+echo "== 12. the analysis of a year and of everything over the $total imported bookings (and the 43 000 more of the accounts above)"
+if [ "${total:-0}" -gt 0 ]; then
+  for what in "/api/analysis?period=year&at=$(date -d '1 year ago' +%F)" "/api/analysis?period=all"; do
+    times=()
+    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    if [ "$what" = "/api/analysis?period=all" ]; then limit=800; label="the analysis of everything under 800 ms (median)"; else limit=300; label="the analysis of a year under 300 ms (median)"; fi
+    cats=$(jq '.categories | length' "$work/out.json" 2>/dev/null || echo 0)
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $cats > 0))")" "median $median ms of 5 calls, $cats category rows in the answer"
+  done
+fi
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"

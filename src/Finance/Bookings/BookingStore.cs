@@ -37,9 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
+/// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -95,15 +95,17 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 
     /// <summary>
     /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
-    /// <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
+    /// <c>$19</c> to <c>$21</c> counted, uncategorised and several accounts, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
     /// </summary>
     private const string Conditions =
         """
         user_id = $1 and ($2::uuid is null or account_id = $2)
                and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
-               and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
+               and ($7::text is null or $19 or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
                and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
-               and ($10::uuid[] is null or category_id in (select id from wanted))
+               and ($10::uuid[] is null or $19 or category_id in (select id from wanted))
+               and (not $20 or $19 or category_id is null)
+               and ($21::uuid[] is null or $19 or account_id = any($21))
                and ($11::uuid is null or merchant_id = $11)
                and (not $12 or category_source in ('rule', 'learned', 'catalog'))
                and (not $13 or is_transfer)
@@ -112,10 +114,16 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                and ($16::uuid[] is null or id = any($16))
                and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked')))
                     or ($17 = 'ahead' and day >= $18 and (status = 'pending' or day > $18)))
+               and (not $19 or id in (select cr.booking_id from counted_rows cr
+                                      where cr.user_id = $1 and cr.status = 'booked'
+                                        and ($10::uuid[] is null or cr.category_id in (select id from wanted))
+                                        and (not $20 or cr.category_id is null)
+                                        and ($7::text is null or ($7 = 'in' and cr.amount > 0 and cr.original_account_id is null) or ($7 = 'out' and (cr.amount < 0 or cr.original_account_id is not null)))
+                                        and ($21::uuid[] is null or (cr.account_id = any($21) and (cr.original_account_id is null or cr.original_account_id = any($21))))))
         """;
 
     private static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
-        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today];
+        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds];
 
     /// <summary>Most real rows of the future one answer holds.</summary>
     public const int AheadLimit = 2000;
@@ -155,6 +163,20 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
              """, Read, ct, Arguments(userId, accountId, afterId, afterDay, page.Limit + 1, filter));
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
+
+    /// <summary>One row that has not moved the booked balance yet: a pending one (whatever its day) or a booked one dated after <c>today</c>.</summary>
+    public sealed record Coming(Guid Id, Guid AccountId, DateOnly? Day, decimal Amount, string Currency, string Label, bool Pending);
+
+    /// <summary>
+    /// The rows the forecast adds to the booked balance (ARCHITECTURE 16.3): every pending row and every booked row dated after <paramref name="today"/>, of the accounts named, never an ignored one. A transfer counts: it moves the
+    /// money of the account the forecast looks at. At most <see cref="AheadLimit"/> (a person has a handful).
+    /// </summary>
+    public Task<List<Coming>> ComingAsync(Guid userId, Guid[] accountIds, DateOnly today, CancellationToken ct = default) =>
+        db.QueryAsync(
+            """
+            select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, status = 'pending' from bookings
+            where user_id = $1 and account_id = any($2) and not is_ignored and (status = 'pending' or day > $3) order by day nulls first, id limit $4
+            """, r => new Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)), ct, userId, accountIds, today, AheadLimit);
 
     /// <summary>
     /// The sum of the booked rows of each day, per account, in one currency: what the walk of a balance from one day to another adds up

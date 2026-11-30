@@ -1,0 +1,67 @@
+using Finance.Accounts;
+using Finance.Categories;
+using Finance.Rates;
+
+namespace Finance.Analysis;
+
+public sealed record AnalysisQuery(string Period, DateOnly? At, DateOnly? From, DateOnly? To, Guid[]? Accounts, Guid? CollectionId, bool Compare, string? Currency);
+public sealed record PeriodDto(string Kind, DateOnly From, DateOnly To, DateOnly Through, bool Partial);
+public sealed record IncompleteDto(IReadOnlyList<string> Missing);
+
+/// <summary>
+/// The analysis in one answer (ARCHITECTURE 16.1): the page shows all of it at once and each part is a small query over the same cells. Nothing is stored and nothing is refreshed: a booking that arrives or a category that
+/// is corrected is in the next answer. <see cref="ByMonth"/> holds the buckets of the period (a month, or a day when the period is shorter than about two months, see <see cref="BucketUnit"/>).
+/// </summary>
+public sealed record AnalysisAnswer(PeriodDto Period, PeriodDto? PreviousPeriod, string Currency, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, string BucketUnit, IReadOnlyList<BucketDto> ByMonth,
+    IReadOnlyList<CategoryNode> Categories, IReadOnlyList<MerchantNode> Merchants, long PendingNotCounted, IncompleteDto Incomplete);
+
+public sealed class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, TimeProvider time)
+{
+    public const int DayBucketsUpTo = 62;
+
+    public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+
+    /// <summary>The ids of the category tree <c>savings</c> (by key, never by name): set aside, not spent.</summary>
+    public static HashSet<Guid> SavingsTree(IReadOnlyList<Category> all)
+    {
+        var tree = new HashSet<Guid>(all.Where(c => c.Key == "savings").Select(c => c.Id));
+        for (var grown = true; grown;)
+        {
+            grown = false;
+            foreach (var c in all) if (c.ParentId is { } p && tree.Contains(p) && tree.Add(c.Id)) grown = true;
+        }
+        return tree;
+    }
+
+    /// <summary>The range a query asks for, or null when it cannot be (a pay cycle without an income contract, a custom range that ends before it begins).</summary>
+    public async Task<PeriodRange?> ResolveAsync(Guid userId, AnalysisQuery q, CancellationToken ct) =>
+        Periods.Resolve(q.Period, q.At, Today(time), q.From, q.To, q.Period == "pay_cycle" ? await store.PayDayAsync(userId, ct) : null, q.Period == "all" ? await store.FirstDayAsync(userId, ct) : null);
+
+    public async Task<AnalysisAnswer?> AnalyzeAsync(Guid userId, AnalysisQuery q, CancellationToken ct)
+    {
+        if (await ResolveAsync(userId, q, ct) is not { } range) return null;
+        var currency = await report.ResolveAsync(userId, q.Currency, ct);
+        var all = await categories.ListAsync(userId, ct);
+        var savings = SavingsTree(all);
+        var filter = new AnalysisFilter(q.Accounts, q.CollectionId);
+        var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
+        var savingsIds = savings.ToArray();
+
+        var buckets = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savingsIds, ct);
+        var byCategory = await store.CellsAsync(userId, AnalysisStore.ByCategory, range.From, range.Through, filter, currency, savingsIds, ct);
+        var byMerchant = await store.CellsAsync(userId, AnalysisStore.ByMerchant, range.From, range.Through, filter, currency, savingsIds, ct);
+        List<Cell>? before = q.Compare && range.PreviousFrom is { } pf && range.PreviousThrough is { } pt ? await store.CellsAsync(userId, unit, pf, pt, filter, currency, savingsIds, ct) : null;
+        var pending = await store.PendingAsync(userId, range.From, range.Through, filter, ct);
+
+        var currencies = buckets.Concat(byCategory).Concat(before ?? []).Select(c => c.Currency).Append(currency);
+        var book = await rates.LoadAsync(currencies, range.PreviousFrom ?? range.From, range.Through, ct);
+        var now = AnalysisMath.Totals(buckets, book, currency, range.Through);
+        var previous = before is null ? null : AnalysisMath.Totals(before, book, currency, range.PreviousThrough!.Value);
+        var missing = now.Income.Missing.Keys.Concat(now.Spending.Missing.Keys).Concat(now.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
+        return new(new(range.Kind, range.From, range.To, range.Through, range.Partial),
+            before is null ? null : new(range.Kind, range.PreviousFrom!.Value, range.PreviousThrough!.Value, range.PreviousThrough!.Value, false), currency,
+            AnalysisMath.Dto(now), previous is null ? null : AnalysisMath.Dto(previous), previous is null ? null : AnalysisMath.Change(now, previous), unit,
+            AnalysisMath.Buckets(buckets, book, currency, range.Through), AnalysisMath.Categories(byCategory, all, savings, book, currency, range.Through, now.Spending),
+            AnalysisMath.Merchants(byMerchant, book, currency, range.Through), pending, new(missing));
+    }
+}
