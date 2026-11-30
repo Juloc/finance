@@ -40,14 +40,16 @@ internal static class ExportEndpoints
             ctx.Response.Headers.XContentTypeOptions = "nosniff";
             ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
 
-            // the ZIP is written by a thread of its own into a pipe that the answer reads from: a slow reader holds the writer back, so nothing is ever kept
+            // the ZIP is written by a thread of its own into a pipe that the answer reads from: a slow reader holds the writer back, so nothing is ever kept.
+            // When the answer ends early (the client left) the pipe is completed and the writer told to stop, so no snapshot, connection or lock stays held by a writer that waits for a reader that is gone.
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
             var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 256 * 1024, resumeWriterThreshold: 64 * 1024));
             var producer = Task.Run(async () =>
             {
                 try
                 {
-                    var result = await writer.WriteAsync(who.UserId, pipe.Writer.AsStream(), ctx.RequestAborted);
-                    await pipe.Writer.CompleteAsync(result.Ok ? null : new InvalidOperationException(result.Error!.Code));
+                    var result = await writer.WriteAsync(who.UserId, pipe.Writer.AsStream(), stop.Token);
+                    await pipe.Writer.CompleteAsync(result.Ok ? null : new ExportFailed(result.Error!.Code));
                     return result;
                 }
                 catch (Exception e)
@@ -58,23 +60,31 @@ internal static class ExportEndpoints
             });
             try
             {
-                await pipe.Reader.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+                await pipe.Reader.CopyToAsync(ctx.Response.Body, stop.Token);
                 var done = await producer;
                 await db.InTransactionAsync((conn, tx) => audit.AddAsync(conn, tx, who.UserId, "export.written", null, Detail(done.Value), CancellationToken.None));
             }
             catch (Exception e)
             {
+                await stop.CancelAsync();
+                await pipe.Reader.CompleteAsync(e);
+                try { await producer; } catch { /* the reason is the code that is written below, never the text of an exception */ }
                 // a ZIP that was cut has no manifest; the connection is dropped so that no client takes it for a finished one
-                try { await producer; } catch { /* the reason is the one that is written below */ }
-                var code = producer.Exception?.GetBaseException().Message ?? "failed";
-                await db.InTransactionAsync((conn, tx) => audit.AddAsync(conn, tx, who.UserId, "export.failed", null, new Dictionary<string, string> { ["code"] = e is OperationCanceledException ? "cancelled" : code }, CancellationToken.None));
+                var code = e is ExportFailed failed ? failed.Code : e is OperationCanceledException ? "cancelled" : "failed";
+                await db.InTransactionAsync((conn, tx) => audit.AddAsync(conn, tx, who.UserId, "export.failed", null, new Dictionary<string, string> { ["code"] = code }, CancellationToken.None));
                 ctx.Abort();
             }
             return Results.Empty;
         });
 
-        app.MapPost("/api/export/import/plan", (HttpContext ctx, ExportRestore restore, ExportLimits limits, NpgsqlDataSource db) => RestoreAsync(ctx, restore, limits, db, null, false)).RequireStepUp("export.import").WithMaxBody(MaxBody);
-        app.MapPost("/api/export/import/apply", (string? digest, HttpContext ctx, ExportRestore restore, ExportLimits limits, NpgsqlDataSource db) => RestoreAsync(ctx, restore, limits, db, digest, true)).RequireStepUp("export.import").WithMaxBody(MaxBody);
+        app.MapPost("/api/export/import/plan", (HttpContext ctx, ExportRestore restore, ExportLimits limits, ExportLimiter limiter, NpgsqlDataSource db) => RestoreAsync(ctx, restore, limits, limiter, db, null, false)).RequireStepUp("export.import").WithMaxBody(MaxBody);
+        app.MapPost("/api/export/import/apply", (string? digest, HttpContext ctx, ExportRestore restore, ExportLimits limits, ExportLimiter limiter, NpgsqlDataSource db) => RestoreAsync(ctx, restore, limits, limiter, db, digest, true)).RequireStepUp("export.import").WithMaxBody(MaxBody);
+    }
+
+    /// <summary>An export that ended with one of its own codes (the snapshot ran too long): the audit names the code, never the text of an exception.</summary>
+    private sealed class ExportFailed(string code) : Exception(code)
+    {
+        public string Code { get; } = code;
     }
 
     private static Dictionary<string, string> Detail(ExportResult r)
@@ -84,7 +94,7 @@ internal static class ExportEndpoints
         return detail;
     }
 
-    private static async Task<IResult> RestoreAsync(HttpContext ctx, ExportRestore restore, ExportLimits limits, NpgsqlDataSource db, string? digest, bool apply)
+    private static async Task<IResult> RestoreAsync(HttpContext ctx, ExportRestore restore, ExportLimits limits, ExportLimiter limiter, NpgsqlDataSource db, string? digest, bool apply)
     {
         var who = ctx.Person();
         if (apply && string.IsNullOrEmpty(digest)) return new Error(ErrorKind.Invalid, "validation", "The digest of the plan is needed.", new Dictionary<string, string> { ["digest"] = "required" }).ToHttp();
@@ -93,6 +103,8 @@ internal static class ExportEndpoints
         var opened = await ExportFile.OpenAsync(ctx.Request.Body, limits, ctx.RequestAborted);
         if (!opened.Ok) return opened.Error!.ToHttp();
         using var file = opened.Value;
+        // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
+        if (limiter.Try(who.UserId, limits.RestoresPerHour, "restore") is > 0 and var wait) return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait).ToHttp();
         var run = await restore.RunAsync(who.UserId, file, apply ? digest : null, ctx.RequestAborted);
         if (!run.Ok) return run.Error!.ToHttp();
         if (apply && !run.Value.Applied)

@@ -8,6 +8,12 @@ using Base.Web.Settings;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
+using Finance.Budgets;
+using Finance.Categories;
+using Finance.Collections;
+using Finance.Contracts;
+using Finance.Depot;
+using Finance.Loans;
 using Finance.Merchants;
 using Npgsql;
 
@@ -43,32 +49,68 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
 
     private const int Batch = 1000, BookingBatch = 2000, ComingShown = 100, KnownCap = 100_000, ExamplesPerOutcome = 10;
 
+    /// <summary>
+    /// What a person may have of a kind, the stores' own caps: a restore that would go past one is refused whole (<c>export.cap_exceeded</c>, naming the kind), never cut. The statement says the largest count a
+    /// single owner of that kind has (per account, per merchant, per booking, or all of the person's).
+    /// </summary>
+    private static readonly (string Kind, int Max, string Count)[] Caps =
+    [
+        ("categories", CategoryStore.MaxCategories, "select count(*) from categories where user_id = $1"),
+        ("merchants", MerchantStore.MaxMerchants, "select count(*) from merchants where user_id = $1"),
+        ("merchant_spellings", MerchantStore.MaxSpellings, "select coalesce(max(c), 0) from (select count(*) c from merchant_spellings where user_id = $1 group by merchant_id) x"),
+        ("category_rules", RuleStore.MaxOwnRules, "select count(*) from category_rules where user_id = $1 and origin = 'own'"),
+        ("collections", CollectionStore.MaxCollections, "select count(*) from collections where user_id = $1"),
+        ("contracts", ContractStore.MaxContracts, "select count(*) from contracts where user_id = $1"),
+        ("budgets", BudgetStore.MaxBudgets, "select count(*) from budgets where user_id = $1"),
+        ("loans", LoanStore.MaxLoans, "select count(*) from loans where user_id = $1"),
+        ("securities", SecurityStore.MaxSecurities, "select count(*) from securities where user_id = $1"),
+        ("depot_trades", DepotStore.MaxTrades, "select coalesce(max(c), 0) from (select count(*) c from depot_trades where user_id = $1 group by account_id) x"),
+        ("booking_lines", SplitStore.MaxLines, "select coalesce(max(c), 0) from (select count(*) c from booking_lines where user_id = $1 group by booking_id) x"),
+        ("booking_collections", CollectionStore.MaxMembers, "select coalesce(max(c), 0) from (select count(*) c from booking_collections where user_id = $1 group by collection_id) x"),
+    ];
+
     public async Task<Result<RestoreRun>> RunAsync(Guid userId, ExportFile file, string? digest, CancellationToken ct)
     {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        await using var tx = await conn.BeginTransactionAsync(ct);
-        // the person's lock first, then the accounts' in the order of their ids: two restores at once are one after the other, and a sync of an account waits
-        await PersonLock.TakeAsync(conn, tx, userId, ct);
-        await AccountLock.TakeAllAsync(conn, tx, userId, ct);
-        var run = new Run(userId, conn, tx, file, this);
+        // one token for the whole run: a restore that takes longer than it may is cut and rolled back, whatever it is waiting for
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(limits.MaxRestore);
+        var token = timeout.Token;
+        Run? run = null;
         try
         {
+            await using var conn = await db.OpenConnectionAsync(token);
+            await using var tx = await conn.BeginTransactionAsync(token);
+            // no single statement runs longer than the limit either (PostgreSQL cancels it, SQLSTATE 57014)
+            await conn.ExecAsync(tx, $"set local statement_timeout = '{(int)limits.MaxStatement.TotalSeconds}s'", token);
+            // the person's lock first, then the accounts' in the order of their ids: two restores at once are one after the other, and a sync of an account waits
+            await PersonLock.TakeAsync(conn, tx, userId, token);
+            await AccountLock.TakeAllAsync(conn, tx, userId, token);
+            run = new Run(userId, conn, tx, file, this);
             foreach (var kind in ExportKinds.All)
-                if (await run.KindAsync(kind, ct) is { } error) return error;
+                if (await run.KindAsync(kind, token) is { } error) return error;
+            var plan = run.Plan();
+            if (digest is not null && digest == plan.Digest)
+            {
+                await audit.AddAsync(conn, tx, userId, "export.restored", null, run.AuditDetail(), token);
+                await tx.CommitAsync(token);
+                return new RestoreRun(plan, true);
+            }
+            await tx.RollbackAsync(CancellationToken.None);
+            return new RestoreRun(plan, false);
+        }
+        catch (PostgresException e) when (e.SqlState == "57014" || e.SqlState is "22P05" or "22021")
+        {
+            return e.SqlState == "57014" ? Error.Conflict("export.too_slow", "The restore took too long and was cut. Nothing was written.")
+                : new Error(ErrorKind.Invalid, "export.row_invalid", "A row of the file is not valid.", new Dictionary<string, string> { ["kind"] = run?.Current ?? "" });
         }
         catch (PostgresException e) when (e.SqlState is { } s && (s.StartsWith("22", StringComparison.Ordinal) || s.StartsWith("23", StringComparison.Ordinal)))
         {
-            return new Error(ErrorKind.Invalid, "export.row_invalid", "A row of the file is not valid.", new Dictionary<string, string> { ["kind"] = run.Current });
+            return new Error(ErrorKind.Invalid, "export.row_invalid", "A row of the file is not valid.", new Dictionary<string, string> { ["kind"] = run?.Current ?? "" });
         }
-        var plan = run.Plan();
-        if (digest is not null && digest == plan.Digest)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            await audit.AddAsync(conn, tx, userId, "export.restored", null, run.AuditDetail(), ct);
-            await tx.CommitAsync(ct);
-            return new RestoreRun(plan, true);
+            return Error.Conflict("export.too_slow", "The restore took too long and was cut. Nothing was written.");
         }
-        await tx.RollbackAsync(CancellationToken.None);
-        return new RestoreRun(plan, false);
     }
 
     private sealed class Counts
@@ -101,29 +143,47 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         private readonly Dictionary<string, Counts> _counts = [];
         private readonly Dictionary<string, Dictionary<Guid, Guid>> _remap = [];
         private readonly Dictionary<string, HashSet<Guid>> _known = [];
-        private readonly HashSet<Guid> _newBookings = [];
+        private readonly Dictionary<Guid, decimal> _newBookings = [];
+        private readonly Dictionary<Guid, decimal> _lineSums = [];
         private readonly List<ComingBooking> _coming = [];
         private long _rows;
         public string Current { get; private set; } = "";
 
         private Counts Of(Kind k) => _counts.TryGetValue(k.Name, out var c) ? c : _counts[k.Name] = new();
 
+        /// <summary>A pointer that waits for the end of its kind: the row, which column, and the row it names. Nothing of the row itself is kept.</summary>
+        private readonly record struct Pointer(Guid Id, string Column, Guid To);
+
         public async Task<Error?> KindAsync(Kind kind, CancellationToken ct)
         {
             Current = kind.Name;
             if (!file.Has(kind.File)) return null;
             if (kind.Natural is not null) await PrescanAsync(kind, ct);
-            var deferred = new List<string?[]>();
+            var deferred = new List<Pointer>();
             var size = kind == ExportKinds.Bookings ? BookingBatch : Batch;
             var batch = new List<byte[]>(size);
             foreach (var line in file.Lines(kind.File))
             {
                 if (++_rows > owner.Limits.MaxRows) return Error.Invalid("export.too_many_rows", "The file has more rows than a restore takes.");
-                batch.Add(line);
+                batch.Add(ExportMigrations.Line(line, kind.Name, file.Manifest.Version));
                 if (batch.Count == size) { await BatchAsync(kind, batch, deferred, ct); batch.Clear(); }
             }
             if (batch.Count > 0) await BatchAsync(kind, batch, deferred, ct);
             await DeferredAsync(kind, deferred, ct);
+            if (kind.Name == "booking_lines" && SplitMismatch() is { } mismatch) return mismatch;
+            return await CapAsync(kind, ct);
+        }
+
+        /// <summary>The lines of a new booking add up to its amount (inv. data 2.4): a file that says otherwise is not a file of this app, and is refused whole.</summary>
+        private Error? SplitMismatch() =>
+            _lineSums.Any(l => _newBookings.TryGetValue(l.Key, out var amount) && amount != l.Value)
+                ? new Error(ErrorKind.Invalid, "export.split_mismatch", "The lines of a booking do not add up to its amount.", new Dictionary<string, string> { ["kind"] = "booking_lines" }) : null;
+
+        private async Task<Error?> CapAsync(Kind kind, CancellationToken ct)
+        {
+            foreach (var (name, max, count) in Caps.Where(c => c.Kind == kind.Name))
+                if (Convert.ToInt64(await conn.Cmd(tx, count, userId).ExecuteScalarAsync(ct)) > max)
+                    return new Error(ErrorKind.Invalid, "export.cap_exceeded", "The restore would give you more than there may be of this.", new Dictionary<string, string> { ["kind"] = name });
             return null;
         }
 
@@ -140,7 +200,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             {
                 var wanted = new Dictionary<string, Guid>(StringComparer.Ordinal);
                 foreach (var line in chunk)
-                    if (ExportRows.Parse(kind, line) is { } row && row[0] is { } id && Guid.TryParse(id, out var g) && kind.Natural!.Of(ToObject(kind, row)) is { } nk) wanted[nk] = g;
+                    if (ExportRows.Parse(kind, ExportMigrations.Line(line, kind.Name, file.Manifest.Version)) is { } row && row[0] is { } id && Guid.TryParse(id, out var g) && kind.Natural!.Of(ToObject(kind, row)) is { } nk) wanted[nk] = g;
                 if (wanted.Count == 0) continue;
                 await using var cmd = conn.Cmd(tx, $"select \"id\", {kind.Natural!.Sql} from {Quote(kind.Table)} where \"user_id\" = $1 and {kind.Natural.Sql} = any($2)", userId, wanted.Keys.ToArray());
                 await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -157,43 +217,78 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             return o;
         }
 
+        /// <summary>
+        /// The id a row gets here when the one it has in the file is another person's: made from the person and the file's id, so the same file read in again meets its own copies (and says "same") instead of making
+        /// more, and nobody can tell from the answer whose id it was.
+        /// </summary>
+        private Guid Fresh(Guid fileId)
+        {
+            Span<byte> hash = stackalloc byte[32];
+            SHA256.HashData([.. userId.ToByteArray(), .. fileId.ToByteArray()], hash);
+            hash[6] = (byte)(hash[6] & 0x0F | 0x80);        // a version 8 id: made from a name, not random
+            hash[8] = (byte)(hash[8] & 0x3F | 0x80);
+            return new Guid(hash[..16]);
+        }
+
         private Guid Mapped(string table, Guid id) => _remap.TryGetValue(table, out var m) && m.TryGetValue(id, out var to) ? to : id;
 
-        private async Task BatchAsync(Kind kind, List<byte[]> lines, List<string?[]> deferred, CancellationToken ct)
+        /// <summary>
+        /// Why a row of a valid shape is still not an amount or a currency of this app: every amount of money passes <see cref="Money.Of"/> with its row's currency (28 digits, a currency that has no minor unit, too many
+        /// decimals are refused, never rounded), and every currency column holds an ISO 4217 code.
+        /// </summary>
+        private static string? Invalid(Kind kind, string?[] row)
+        {
+            for (var i = 0; i < row.Length; i++)
+                if (row[i] is { } v && kind.Cols[i].Type == ColType.Text && kind.Cols[i].Name.EndsWith("currency", StringComparison.Ordinal) && !Money.Of(0, v).Ok) return "currency_invalid";
+            for (var i = 0; i < row.Length; i++)
+                if (row[i] is { } v && kind.Cols[i].Money && (ExportRows.Number(v) is not { } amount || row[kind.Index("currency")] is not { } currency || !Money.Of(amount, currency).Ok)) return "money_invalid";
+            return null;
+        }
+
+        private async Task BatchAsync(Kind kind, List<byte[]> lines, List<Pointer> deferred, CancellationToken ct)
         {
             var counts = Of(kind);
             var rows = new List<string?[]>(lines.Count);
+            var outcome = new List<(string Outcome, string? Code)>(lines.Count);
             foreach (var line in lines)
             {
                 if (ExportRows.Parse(kind, line) is not { } row) { counts.Add("refused", "line_invalid", ""); continue; }
-                if (kind.Name == "settings" ? Setting(kind, row, counts) : Adjust(kind, row, counts)) rows.Add(row);
+                if (Invalid(kind, row) is { } why) { counts.Add("refused", why, Label(kind, row)); continue; }
+                if (kind.Name == "settings" ? Setting(kind, row, counts) : Adjust(kind, row, counts)) { rows.Add(row); outcome.Add(default); }
             }
             if (rows.Count == 0) return;
             var idCol = kind.HasId ? 0 : -1;
             var skip = (kind.Ignore ?? []).Select(kind.Index).ToHashSet();
+            // a picture is the file of the merchant it had in the file, whatever the merchant is called here
+            var original = kind == ExportKinds.Pictures ? rows.ToDictionary(r => r, r => r[0]!) : null;
 
-            // pointers to rows the person already had under another id (a category's key) point there now
+            // pointers to rows the person already had under another id (a category's key) or that got a new id here point there now
             for (var i = 0; i < kind.Cols.Length; i++)
                 foreach (var row in rows)
                     if (kind.Cols[i].Parent is { } parent && row[i] is { } v && _remap.ContainsKey(parent) && Mapped(parent, Guid.Parse(v)) is var to && to.ToString() != v) row[i] = to.ToString("D");
             if (idCol >= 0 && _remap.ContainsKey(kind.Table))
                 foreach (var row in rows) row[0] = Mapped(kind.Table, Guid.Parse(row[0]!)).ToString("D");
 
-            var outcome = new (string Outcome, string? Code)[rows.Count];
             Dictionary<Guid, string?[]> existing = [];
             if (idCol >= 0)
             {
                 var ids = rows.Select(r => Guid.Parse(r[0]!)).ToArray();
+                // an id that is another person's is not given away to a crafted file, and not told either: the row simply gets an id of its own here, and what points at it is mapped (no oracle for ids)
+                var other = new HashSet<Guid>();
                 await using (var taken = conn.Cmd(tx, $"select \"id\" from {Quote(kind.Table)} where \"id\" = any($1) and \"user_id\" <> $2", ids, userId))
                 await using (var r = await taken.ExecuteReaderAsync(ct))
-                {
-                    var other = new HashSet<Guid>();
                     while (await r.ReadAsync(ct)) other.Add(r.GetGuid(0));
-                    for (var i = 0; i < rows.Count; i++) if (other.Contains(ids[i])) outcome[i] = ("refused", "id_taken");
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (!other.Contains(ids[i])) continue;
+                    var fresh = Fresh(ids[i]);
+                    (_remap.TryGetValue(kind.Table, out var map) ? map : _remap[kind.Table] = [])[ids[i]] = fresh;
+                    rows[i][0] = fresh.ToString("D");
+                    ids[i] = fresh;
                 }
-                await using (var found = conn.Cmd(tx, ExportRows.Select(kind, "and \"id\" = any($2)"), userId, ids))
-                await using (var r = await found.ExecuteReaderAsync(ct))
-                    while (await r.ReadAsync(ct)) existing[Guid.Parse(r.GetString(Array.FindIndex(kind.Cols, c => c.Name == "id")))] = ExportRows.Read(kind, r);
+                await using var found = conn.Cmd(tx, ExportRows.Select(kind, "and \"id\" = any($2)"), userId, ids);
+                await using var rd = await found.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct)) existing[Guid.Parse(rd.GetString(0))] = ExportRows.Read(kind, rd);
             }
 
             // every pointer must lead to a row of the person (a parent that is refused leaves its children without one)
@@ -216,22 +311,34 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     continue;
                 }
                 // the lines and memberships of a booking that is not new here are the person's own (18.4): they stay as they are
-                if (kind.RidesWith is { } ride && !_newBookings.Contains(Guid.Parse(row[kind.Index(ride)]!))) { counts.Add("same", null, Label(kind, row)); continue; }
+                if (kind.RidesWith is { } ride && !_newBookings.ContainsKey(Guid.Parse(row[kind.Index(ride)]!))) { counts.Add("same", null, Label(kind, row)); continue; }
                 inserting.Add(row);
             }
             if (inserting.Count == 0) return;
 
-            var inserted = kind == ExportKinds.Bookings ? await InsertBookingsAsync(inserting, ct) : kind == ExportKinds.Pictures ? await InsertPicturesAsync(inserting, counts, ct) : await InsertAsync(kind, inserting, ct);
-            // a row the database already had under a unique rule of its own (a spelling, a learned rule) is the person's and stays; a key-only row that is there is the same
-            var left = inserting.Count - inserted;
-            for (var i = 0; i < inserted; i++) counts.Add("new", null, Label(kind, inserting[i]));
-            for (var i = 0; i < left; i++) counts.Add(kind.HasId ? "differs" : "same", null, Label(kind, inserting[inserted + i]));
+            HashSet<Guid>? insertedIds = null;
+            int inserted;
+            if (kind == ExportKinds.Bookings) inserted = await InsertBookingsAsync(inserting, ct);
+            else if (kind == ExportKinds.Pictures) inserted = await InsertPicturesAsync(inserting, original!, counts, ct);
+            else (inserted, insertedIds) = await InsertAsync(kind, inserting, ct);
+
+            // a row the database already had under a unique rule of its own (a spelling, a learned rule) is the person's and stays; a key-only row that is there is the same.
+            // Which rows went in is what the statement answers (returning), never a guess from their place in the batch.
+            var wentIn = new List<string?[]>();
+            var stayed = 0;
+            for (var i = 0; i < inserting.Count; i++)
+            {
+                var went = insertedIds is null ? i < inserted : insertedIds.Contains(Guid.Parse(inserting[i][0]!));
+                if (went) { wentIn.Add(inserting[i]); counts.Add("new", null, Label(kind, inserting[i])); }
+                else { stayed++; counts.Add(kind.HasId ? "differs" : "same", null, Label(kind, inserting[i])); }
+            }
+            _ = stayed;
             if (kind == ExportKinds.Bookings)
-                foreach (var row in inserting) _newBookings.Add(Guid.Parse(row[0]!));
-            if (kind == ExportKinds.Bookings)
-                foreach (var row in inserting.Take(inserted).Where(r => r[kind.Index("refund_of_id")] is not null || r[kind.Index("ended_by_id")] is not null)) deferred.Add(row);
-            else if (kind.Cols.Any(c => c.Deferred))
-                foreach (var row in inserting.Take(inserted).Where(r => kind.Cols.Select((c, at) => (c, at)).Any(x => x.c.Deferred && r[x.at] is not null))) deferred.Add(row);
+                foreach (var row in wentIn) _newBookings[Guid.Parse(row[0]!)] = ExportRows.Number(row[kind.Index("amount")])!.Value;
+            if (kind.Name == "booking_lines")
+                foreach (var row in wentIn) _lineSums[Guid.Parse(row[kind.Index("booking_id")]!)] = _lineSums.GetValueOrDefault(Guid.Parse(row[kind.Index("booking_id")]!)) + ExportRows.Number(row[kind.Index("amount")])!.Value;
+            foreach (var (c, at) in kind.Cols.Select((c, at) => (c, at)).Where(x => x.c.Deferred))
+                foreach (var row in wentIn.Where(r => r[at] is not null)) deferred.Add(new(Guid.Parse(row[0]!), c.Name, Guid.Parse(row[at]!)));
         }
 
         private static string Label(Kind kind, string?[] row)
@@ -286,7 +393,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             return true;
         }
 
-        private async Task BookingKeysAsync(Kind kind, List<string?[]> rows, (string Outcome, string? Code)[] outcome, Dictionary<Guid, string?[]> existing, CancellationToken ct)
+        private async Task BookingKeysAsync(Kind kind, List<string?[]> rows, List<(string Outcome, string? Code)> outcome, Dictionary<Guid, string?[]> existing, CancellationToken ct)
         {
             var at = (Account: kind.Index("account_id"), Key: kind.Index("key"));
             var inBatch = new HashSet<(string, string)>();
@@ -331,21 +438,29 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             _coming.AddRange(keep);
         }
 
-        /// <summary>One statement per batch: the rows go back into the table by the database's own reading of the JSON, the person's id as the owner, a row that is there by a rule of its own left alone.</summary>
-        private async Task<int> InsertAsync(Kind kind, List<string?[]> rows, CancellationToken ct)
+        /// <summary>
+        /// One statement per batch: the rows go back into the table by the database's own reading of the JSON, the person's id as the owner, a row the database already has by a rule of its own left alone. A kind with an
+        /// id answers the ids that went in (<c>returning</c>), so the rows are told apart by what happened and not by where they stood.
+        /// </summary>
+        private async Task<(int Count, HashSet<Guid>? Ids)> InsertAsync(Kind kind, List<string?[]> rows, CancellationToken ct)
         {
             var cols = kind.Cols.Where(c => !c.Deferred && c.Sql is null).ToArray();
             var list = string.Join(", ", cols.Select(c => Quote(c.Name)));
             var source = string.Join(", ", cols.Select(c => "r." + Quote(c.Name)));
-            return await conn.ExecAsync(tx, $"insert into {Quote(kind.Table)} (\"user_id\", {list}) select $1, {source} from jsonb_populate_recordset(null::{Quote(kind.Table)}, $2::text::jsonb) r on conflict do nothing",
-                ct, userId, ExportRows.Batch(kind, rows));
+            var sql = $"insert into {Quote(kind.Table)} (\"user_id\", {list}) select $1, {source} from jsonb_populate_recordset(null::{Quote(kind.Table)}, $2::text::jsonb) r on conflict do nothing";
+            if (!kind.HasId) return (await conn.ExecAsync(tx, sql, ct, userId, ExportRows.Batch(kind, rows)), null);
+            var ids = new HashSet<Guid>();
+            await using var cmd = conn.Cmd(tx, sql + " returning \"id\"", userId, ExportRows.Batch(kind, rows));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) ids.Add(r.GetGuid(0));
+            return (ids.Count, ids);
         }
 
         /// <summary>
         /// A picture comes back through the same check as an upload (its own header, 256 KB, 1024 px) and the quota of 64 MB; one that fails is refused with its code and the rest still come in. The row of the
-        /// file tells the merchant and where the picture came from; the bytes are the file in <c>pictures/</c>, whose hash must be the one the row names.
+        /// file tells the merchant and where the picture came from; the bytes are the file in <c>pictures/</c> under the id the merchant had in the file (it may be another one here), whose hash must be the one the row names.
         /// </summary>
-        private async Task<int> InsertPicturesAsync(List<string?[]> rows, Counts counts, CancellationToken ct)
+        private async Task<int> InsertPicturesAsync(List<string?[]> rows, Dictionary<string?[], string> original, Counts counts, CancellationToken ct)
         {
             var k = ExportKinds.Pictures;
             var used = Convert.ToInt64(await conn.Cmd(tx, "select coalesce(sum(octet_length(bytes)), 0) from merchant_pictures where user_id = $1", userId).ExecuteScalarAsync(ct));
@@ -353,7 +468,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             foreach (var row in rows.ToArray())
             {
                 var merchant = Guid.Parse(row[0]!);
-                var bytes = file.Picture(merchant);
+                var bytes = file.Picture(Guid.Parse(original[row]));
                 string? refusal = bytes is null ? "picture.missing" : null;
                 PictureFacts? facts = null;
                 if (bytes is not null) (facts, refusal) = PictureCheck.Check(bytes, fetched: false);
@@ -368,19 +483,19 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             return inserted;
         }
 
-        /// <summary>The pointers that wait for the end of the kind (a refund's original, a category's parent): each is set where the row it names is there, and left empty where it is not.</summary>
-        private async Task DeferredAsync(Kind kind, List<string?[]> rows, CancellationToken ct)
+        /// <summary>The pointers that wait for the end of a kind (a refund's original, a category's parent): each is set where the row it names is there, and left empty where it is not.</summary>
+        private async Task DeferredAsync(Kind kind, List<Pointer> pointers, CancellationToken ct)
         {
-            if (rows.Count == 0) return;
-            foreach (var (c, at) in kind.Cols.Select((c, at) => (c, at)).Where(x => x.c.Deferred))
+            foreach (var group in pointers.GroupBy(p => p.Column))
             {
-                var set = rows.Where(r => r[at] is not null).Select(r => (Id: Guid.Parse(r[0]!), To: Mapped(c.Parent!, Guid.Parse(r[at]!)))).ToArray();
+                var parent = kind.Cols[kind.Index(group.Key)].Parent!;
+                var set = group.Select(p => (p.Id, To: Mapped(parent, p.To))).ToArray();
                 for (var from = 0; from < set.Length; from += 2000)
                 {
                     var part = set[from..Math.Min(set.Length, from + 2000)];
                     await conn.ExecAsync(tx,
-                        $"update {Quote(kind.Table)} t set {Quote(c.Name)} = x.parent from unnest($2::uuid[], $3::uuid[]) as x(id, parent) where t.\"user_id\" = $1 and t.\"id\" = x.id " +
-                        $"and exists (select 1 from {Quote(c.Parent!)} p where p.\"user_id\" = $1 and p.\"id\" = x.parent)", ct, userId, part.Select(p => p.Id).ToArray(), part.Select(p => p.To).ToArray());
+                        $"update {Quote(kind.Table)} t set {Quote(group.Key)} = x.parent from unnest($2::uuid[], $3::uuid[]) as x(id, parent) where t.\"user_id\" = $1 and t.\"id\" = x.id " +
+                        $"and exists (select 1 from {Quote(parent)} p where p.\"user_id\" = $1 and p.\"id\" = x.parent)", ct, userId, part.Select(p => p.Id).ToArray(), part.Select(p => p.To).ToArray());
                 }
             }
         }

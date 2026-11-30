@@ -95,5 +95,25 @@ PY
 )
 check "the second export is the first (data, pictures, csv)" 1 "$same"
 
+echo "== a client that leaves in the middle of an export leaves nothing held (a real server, a slow reader)"
+psql -c "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+  select gen_random_uuid(), '$uid', '$a1', 'file:leave#' || g, 'booked', date '2020-01-01' + (g % 900), -1.5, 'EUR', 'Laden ' || g || ' Beispielstadt mit einem recht langen Namen', 'LADEN', 'Einkauf mit einem Zweck, der auch lang ist ' || g, now(), now() from generate_series(1, 80000) g"
+# the limit of three exports an hour is kept in memory: a restart of the app (sessions are in the database) starts the count again
+"${compose[@]}" restart app >/dev/null 2>&1
+for _ in $(seq 1 60); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev/null)" = ok ] && break; sleep 1; done
+confirm
+# the reader takes 20 KB a second and leaves after two seconds: the writer is blocked on a full pipe when the connection goes
+curl -s -o /dev/null --limit-rate 20k --max-time 2 -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export" || true
+code=0
+for _ in $(seq 1 30); do
+  confirm
+  code=$(export_to "$work/e3.zip")
+  [ "$code" = 200 ] && break
+  sleep 1
+done
+check "a second export is not told that one is running" 200 "$code"
+check "no snapshot is left open" 0 "$(psql -c "select count(*) from pg_stat_activity where state = 'idle in transaction' and query like 'set transaction read only%'")"
+check "the failed one is in the history with a code" 1 "$(psql -c "select count(*) from app_audit where user_id = '$uid' and action = 'export.failed' and detail ? 'code'")"
+
 echo "== done: $fails failure(s)"
 exit "$fails"

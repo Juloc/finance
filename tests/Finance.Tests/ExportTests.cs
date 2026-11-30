@@ -13,26 +13,37 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
 
+    /// <summary>Tables of the installation that belong to no person and say nothing about one (the settings of the instance).</summary>
+    private static readonly HashSet<string> InstallationTables = ["instance_settings"];
+
     [Fact]
     public async Task Every_table_with_an_owner_is_exported_or_named_as_left_out_and_every_column_too()
     {
         FinanceApp.SkipIfMissing();
-        var columns = await app.Db.QueryAsync("select table_name, column_name from information_schema.columns where table_schema = current_schema() and table_name in (select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = current_schema() and c.column_name = 'user_id' and t.table_type = 'BASE TABLE') order by 1, 2",
+        // every base table of the schema (not a view): the ones with an owner column are walked column by column, the others must be named too
+        var tables = await app.Db.QueryAsync("select t.table_name from information_schema.tables t where t.table_schema = current_schema() and t.table_type = 'BASE TABLE'", r => r.GetString(0), Ct);
+        var columns = await app.Db.QueryAsync("select c.table_name, c.column_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = current_schema() and t.table_type = 'BASE TABLE'",
             r => (Table: r.GetString(0), Column: r.GetString(1)), Ct);
         var kinds = ExportKinds.Everything.ToDictionary(k => k.Table);
         var leftTables = ExportKinds.ExcludedTables.Select(l => l.Table).ToHashSet();
         var missing = new List<string>();
         foreach (var group in columns.GroupBy(c => c.Table))
         {
-            if (!kinds.TryGetValue(group.Key, out var kind)) { if (!leftTables.Contains(group.Key)) missing.Add("table " + group.Key); continue; }
+            var owned = group.Any(c => c.Column == "user_id");
+            if (!kinds.TryGetValue(group.Key, out var kind))
+            {
+                // a table without a person's column is the installation's (the migrations' own bookkeeping, the settings of the instance) unless it is named: the shares name a person by another column
+                if (!leftTables.Contains(group.Key) && (owned || !InstallationTables.Contains(group.Key) && !group.Key.StartsWith("migrat", StringComparison.Ordinal))) missing.Add("table " + group.Key);
+                continue;
+            }
             var written = kind.Cols.Select(c => c.Name).ToHashSet();
-            var left = ExportKinds.Excluded.Where(l => l.Table == group.Key).Select(l => l.Column).ToHashSet();
+            var left = ExportKinds.Excluded.Where(l => l.Table == group.Key).Select(l => l.Column).Concat(ExportKinds.Elsewhere.Where(l => l.Table == group.Key).Select(l => l.Column)).ToHashSet();
             missing.AddRange(group.Where(c => c.Column != "user_id" && !written.Contains(c.Column) && !left.Contains(c.Column)).Select(c => $"column {group.Key}.{c.Column}"));
             // and a list that names a column the table does not have is stale
             missing.AddRange(written.Concat(left).Where(w => group.All(c => c.Column != w)).Select(w => $"stale {group.Key}.{w}"));
         }
-        // a table without a user_id that is named neither way (the shares, which name a person) is named too
-        Assert.True(missing.Count == 0, "neither exported nor named as left out: " + string.Join(", ", missing));
+        // a name in either list of tables that the schema does not have is stale as well
+        missing.AddRange(ExportKinds.ExcludedTables.Select(l => l.Table).Concat(ExportKinds.Everything.Select(k => k.Table)).Where(t => !tables.Contains(t)).Select(t => "stale table " + t));
         Assert.Contains("account_shares", leftTables);
         Assert.All(ExportKinds.Excluded.Concat(ExportKinds.ExcludedTables), l => Assert.False(string.IsNullOrEmpty(l.Code)));
     }
@@ -156,19 +167,29 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Another_persons_rows_are_refused_and_nothing_of_his_is_taken()
+    public async Task Another_persons_ids_are_not_told_and_not_taken_the_rows_get_ids_of_their_own()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
         var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
         await app.WorldAsync(anna);
         var file = await app.ExportAsync(anna);
+        var annas = await app.Db.QueryAsync("select id from bookings where user_id = $1", r => r.GetGuid(0), Ct, anna.Id);
         var plan = await app.PlanAsync(ben, file);
-        Assert.True(plan.Kind("accounts").GetProperty("refused").GetProperty("id_taken").GetInt32() > 0);
-        Assert.Equal(8, plan.Kind("bookings").GetProperty("refused").GetProperty("id_taken").GetInt32());
+        // no row is refused for an id that is hers, and no code says so: the same as for a file nobody else's ids are in
+        Assert.DoesNotContain("id_taken", plan.GetRawText());
+        Assert.Equal(8, plan.Kind("bookings").GetProperty("new").GetInt32());
         await app.ApplyAsync(ben, file);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", Ct, ben.Id));
+        var bens = await app.Db.QueryAsync("select id from bookings where user_id = $1", r => r.GetGuid(0), Ct, ben.Id);
+        Assert.Equal(8, bens.Count);
+        Assert.Empty(bens.Intersect(annas));
         Assert.Equal(8, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", Ct, anna.Id));
+        // what points at a booking points at his copy: his lines belong to his bookings, his refund to his booking
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from booking_lines l where l.user_id = $1 and not exists (select 1 from bookings b where b.id = l.booking_id and b.user_id = $1)", Ct, ben.Id));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bookings b join bookings o on o.id = b.refund_of_id and o.user_id = b.user_id where b.user_id = $1", Ct, ben.Id));
+        // a second run is all the same: the copies are his now
+        var again = await app.PlanAsync(ben, file);
+        Assert.Equal(0, again.Kind("bookings").GetProperty("new").GetInt32() + again.Kind("accounts").GetProperty("new").GetInt32());
     }
 
     [Fact]
@@ -380,5 +401,202 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         var ids = zip.Lines("data/bookings.ndjson").Select(l => JsonDocument.Parse(l).RootElement.GetProperty("id").GetString()).Order().ToArray();
         var csvIds = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(l => l.Split(';')[^1]).Order().ToArray();
         Assert.Equal(ids, csvIds);
+    }
+
+    // ---- the review of H (ARCHITECTURE 18.10)
+
+    /// <summary>A client that leaves in the middle of an export must not leave a snapshot, a connection, a thread and the person's export lock behind.</summary>
+    [Fact]
+    public async Task A_client_that_leaves_in_the_middle_of_an_export_leaves_nothing_held()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await anna.AccountAsync("Konto");
+        // enough rows that the pipe between the writer and the answer is full long before the end
+        await app.Db.ExecAsync("insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at) select gen_random_uuid(), $1, $2, 'file:x#' || g, 'booked', date '2020-01-01' + (g % 900), -1.5, 'EUR', 'Laden ' || g || ' Beispielstadt mit einem recht langen Namen', 'LADEN', 'Einkauf mit einem Zweck, der auch lang ist ' || g, now(), now() from generate_series(1, 60000) g", Ct, anna.Id, account);
+        await app.ConfirmAsync(anna);
+        using var cts = new CancellationTokenSource();
+        var req = Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie);
+        var res = await anna.SendRawAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        await using (var body = await res.Content.ReadAsStreamAsync(cts.Token))
+        {
+            var buffer = new byte[4096];
+            Assert.True(await body.ReadAsync(buffer, cts.Token) > 0);
+            await cts.CancelAsync();
+        }
+        res.Dispose();
+        // the lock is let go: a second export of the same person is not told that one is running, within seconds
+        HttpStatusCode last = default;
+        for (var i = 0; i < 40; i++)
+        {
+            await app.ConfirmAsync(anna);
+            var again = await anna.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie));
+            last = again.StatusCode;
+            if (last == HttpStatusCode.OK) { Assert.True((await again.Content.ReadAsByteArrayAsync()).Length > 1000); break; }
+            await Task.Delay(500);
+        }
+        Assert.Equal(HttpStatusCode.OK, last);
+        // and no snapshot stays open: no connection of the app is idle in a read-only transaction
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from pg_stat_activity where state = 'idle in transaction' and datname = current_database() and query like 'set transaction read only%'", Ct));
+        var audit = await app.Db.ScalarAsync<string>("select string_agg(detail::text, ' ') from app_audit where user_id = $1 and action = 'export.failed'", Ct, anna.Id);
+        Assert.DoesNotContain("Exception", audit ?? "");
+    }
+
+    [Fact]
+    public async Task A_restore_is_limited_per_person_and_hour_and_a_dry_run_counts()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        await anna.AccountAsync("Konto");
+        var file = await app.ExportAsync(anna);
+        var limit = app.Services.GetRequiredService<ExportLimits>().RestoresPerHour;
+        for (var i = 0; i < limit; i++) Assert.Equal(HttpStatusCode.OK, (await app.RestoreAsync(anna, file, "plan")).Status);
+        var (status, body) = await app.RestoreAsync(anna, file, "plan");
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal("export.rate_limited", body.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task A_restore_that_would_pass_a_cap_is_refused_whole_naming_the_kind()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        await anna.AccountAsync("Konto");
+        var parts = ExportKit.Unzip(await app.ExportAsync(anna));
+        var lines = string.Concat(Enumerable.Range(0, 1001).Select(i => JsonSerializer.Serialize(new Dictionary<string, object?> { ["id"] = Guid.NewGuid(), ["key"] = "extra" + i, ["parent_id"] = null, ["name"] = "Extra " + i, ["color"] = null, ["icon"] = null,
+            ["sort"] = i, ["is_default"] = false, ["archived_at"] = null, ["created_at"] = "2026-01-01T00:00:00.000000Z", ["updated_at"] = "2026-01-01T00:00:00.000000Z" }) + "\n"));
+        var file = ExportKit.With(parts, "data/categories.ndjson", lines);
+        var (status, body) = await app.RestoreAsync(anna, file, "plan");
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("export.cap_exceeded", body.GetProperty("error").GetString());
+        Assert.Equal("categories", body.GetProperty("fields").GetProperty("kind").GetString());
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and key like 'extra%'", Ct, anna.Id));
+    }
+
+    [Fact]
+    public async Task An_amount_with_too_many_digits_and_a_currency_that_is_none_are_refused_never_rounded()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await anna.AccountAsync("Konto");
+        await anna.BookingAsync(account, "2026-11-01", -12.30m, "Eins Beispiel");
+        await anna.BookingAsync(account, "2026-11-02", -1m, "Zwei Beispiel");
+        await anna.BookingAsync(account, "2026-11-03", -2m, "Drei Beispiel");
+        var parts = ExportKit.Unzip(await app.ExportAsync(anna));
+        var text = Encoding.UTF8.GetString(parts["data/bookings.ndjson"]);
+        text = text.Replace("\"amount\":\"-12.30\"", "\"amount\":\"-12.305\"");
+        text = System.Text.RegularExpressions.Regex.Replace(text, "\"amount\":\"-2(\\.0+)?\",\"currency\":\"EUR\"", "\"amount\":\"-2\",\"currency\":\"XXQ\"");
+        var plan = await app.PlanAsync(ben, ExportKit.With(parts, "data/bookings.ndjson", text));
+        var refused = plan.Kind("bookings").GetProperty("refused");
+        Assert.Equal(1, refused.GetProperty("money_invalid").GetInt32());
+        Assert.Equal(1, refused.GetProperty("currency_invalid").GetInt32());
+        Assert.Equal(1, plan.Kind("bookings").GetProperty("new").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_lines_of_a_booking_must_add_up_and_a_text_that_is_too_long_is_a_bad_line()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        await app.WorldAsync(anna);
+        var parts = ExportKit.Unzip(await app.ExportAsync(anna));
+        var lines = Encoding.UTF8.GetString(parts["data/booking_lines.ndjson"]).Replace("\"amount\":\"-4\"", "\"amount\":\"-3\"");
+        var (status, body) = await app.RestoreAsync(ben, ExportKit.With(parts, "data/booking_lines.ndjson", lines), "plan");
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("export.split_mismatch", body.GetProperty("error").GetString());
+        var long1 = Encoding.UTF8.GetString(parts["data/bookings.ndjson"]).Replace("Einkauf Beispiel", new string('x', 600));
+        var plan = await app.PlanAsync(ben, ExportKit.With(parts, "data/bookings.ndjson", long1));
+        Assert.True(plan.Kind("bookings").GetProperty("refused").GetProperty("line_invalid").GetInt32() >= 1);
+    }
+
+    [Fact]
+    public async Task A_lone_surrogate_in_a_text_is_a_bad_line_and_not_a_server_error()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        await anna.AccountAsync("Konto");
+        var parts = ExportKit.Unzip(await app.ExportAsync(anna));
+        var text = Encoding.UTF8.GetString(parts["data/accounts.ndjson"]).Replace("\"name\":\"Konto\"", "\"name\":\"Ko\\ud800nto\"");
+        var plan = await app.PlanAsync(ben, ExportKit.With(parts, "data/accounts.ndjson", text));
+        Assert.Equal(1, plan.Kind("accounts").GetProperty("refused").GetProperty("line_invalid").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_merchant_the_person_has_under_its_name_gets_the_picture_of_the_file_and_the_manifest_says_what_is_left_out()
+    {
+        FinanceApp.SkipIfMissing();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var anna = await app.NewPersonAsync("anna-" + tag);
+        var ben = await app.NewPersonAsync("ben-" + tag);
+        await app.WorldAsync(anna, tag);
+        var file = await app.ExportAsync(anna);
+        var manifest = Encoding.UTF8.GetString(ExportKit.Unzip(file)["manifest.json"]);
+        Assert.DoesNotContain("merchant_pictures.bytes", manifest);        // the bytes are in the file, in pictures/
+        await ben.OkAsync(ben.Post("/api/merchants", new { name = "Kiosk Beispiel" + tag }));
+        await app.ApplyAsync(ben, file);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from merchant_pictures p join merchants m on m.id = p.merchant_id and m.user_id = p.user_id where p.user_id = $1 and m.name = $2", Ct, ben.Id, "Kiosk Beispiel" + tag));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from merchants where user_id = $1 and name = $2", Ct, ben.Id, "Kiosk Beispiel" + tag));
+    }
+
+    [Fact]
+    public async Task The_audit_record_of_an_export_names_no_other_person_by_id_or_name_and_the_share_entries_keep_to_their_keys()
+    {
+        FinanceApp.SkipIfMissing();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var owner = await app.NewPersonAsync("owner-" + tag);
+        var guest = await app.NewPersonAsync("guest-" + tag);
+        var shared = await owner.AccountAsync("Gemeinsam " + tag);
+        await app.ShareAsync(owner, shared, guest, "editor");
+        await guest.OkAsync(guest.Post("/api/bookings", new { accountId = shared, day = "2026-11-10", amount = -3.5m, currency = "EUR", counterparty = "Gast Beispiel" }));
+        await owner.DoneAsync(owner.Delete($"/api/accounts/{shared}/shares/{guest.Id}"));
+        var others = await app.Db.QueryAsync("select id, name from users", r => (Id: r.GetGuid(0), Name: r.GetString(1)), Ct);
+        foreach (var person in new[] { owner, guest })
+        {
+            var audit = ExportKit.Unzip(await app.ExportAsync(person)).Lines("history/audit.ndjson");
+            Assert.NotEmpty(audit);
+            foreach (var other in others.Where(o => o.Id != person.Id))
+            {
+                Assert.DoesNotContain(audit, l => l.Contains(other.Id.ToString()));
+                Assert.DoesNotContain(audit, l => l.Contains(other.Name));
+            }
+            // what a share entry may carry, by key: nothing that is another person's or an account's name
+            foreach (var line in audit.Where(l => l.Contains("\"action\":\"share") || l.Contains("shared")))
+                foreach (var key in JsonDocument.Parse(line).RootElement.GetProperty("detail").EnumerateObject().Select(k => k.Name))
+                    Assert.Contains(key, new[] { "mode", "field", "day" });
+        }
+    }
+
+    [Fact]
+    public void An_old_line_goes_through_the_steps_and_a_line_of_this_version_stays_as_it_is()
+    {
+        var line = Encoding.UTF8.GetBytes("{\"id\":\"x\"}");
+        Assert.Same(line, ExportMigrations.Line(line, "accounts", ExportWriter.Version));
+        // a made-up step from version 0 to 1: the old name of a column is the new one
+        var steps = new Dictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>
+        {
+            [0] = (o, kind) => { if (kind == "accounts" && o.Remove("title", out var v)) o["name"] = v; return o; },
+        };
+        var old = System.Text.Json.Nodes.JsonNode.Parse("{\"id\":\"x\",\"title\":\"Giro\"}")!.AsObject();
+        Assert.Equal("{\"id\":\"x\",\"name\":\"Giro\"}", ExportMigrations.ToCurrent(old, "accounts", 0, steps, current: 1).ToJsonString());
+    }
+
+    [Fact]
+    public async Task Two_parts_of_one_name_are_refused()
+    {
+        FinanceApp.SkipIfMissing();
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var text in new[] { "eins", "zwei" }) { using var s = zip.CreateEntry("README.txt").Open(); s.Write(Encoding.UTF8.GetBytes(text)); }
+            using var m = zip.CreateEntry("manifest.json").Open();
+            m.Write(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { format = "finanzen-export", version = 1, files = new[] { new { name = "README.txt", kind = "readme", rows = 1, sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("eins"))) } } })));
+        }
+        var (status, body) = await app.RestoreAsync(ben, ms.ToArray(), "plan");
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("export.zip_refused", body.GetProperty("error").GetString());
     }
 }

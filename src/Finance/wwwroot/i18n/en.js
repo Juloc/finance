@@ -1501,4 +1501,12 @@ export default {
   'err.export.too_many_rows': 'The file has more rows than a restore takes.',
   'err.export.rate_limited': 'Too many exports. Try again later.',
   'err.export.digest_changed': 'The file or your data is no longer what the dry run saw. Here is the new one.',
+  'err.export.cap_exceeded': 'The restore would give you more than there may be of this. Nothing was written.',
+  'err.export.split_mismatch': 'The parts of a booking do not add up to its amount. Nothing was written.',
+  'export.reason.money_invalid': 'amount or currency not valid',
+  'export.reason.currency_invalid': 'currency unknown',
+  'export.not.person': 'Who booked on a shared account',
+  'export.not.person.why': 'That is about other people and does not stay in your file.',
+  'export.not.derived': 'Derived values',
+  'export.not.derived.why': 'Exchange rates and days that follow from other data are made again.',
 };

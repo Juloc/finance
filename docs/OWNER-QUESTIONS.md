@@ -263,3 +263,11 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Hidden hints | Not exported (a view setting) | he wants them in the file |
 | An IBAN rule | Comes back switched off with its last four characters as text, and the page links to the rules | he wants it refused instead |
 | The saved file | A `Blob` in the page, no streaming save helper yet | he exports more than a phone's browser holds |
+
+## Decided without the owner, to look at (2026-11-30, review of phase H)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| A file that would give a person more than a cap allows (500 rules, 1 000 categories ...) | Refused whole with the kind named, nothing written; the dry run shows it | he wants the rest restored and the excess cut |
+| A row whose id is another person's | It gets an id of its own here and is shown as new, never as refused: a refusal told whether an id existed elsewhere | he wants restores onto another person to refuse such rows |
+| How often a person may restore | 10 an hour, dry runs included; an export 3 | he restores more often |

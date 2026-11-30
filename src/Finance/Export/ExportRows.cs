@@ -81,22 +81,45 @@ public static class ExportRows
             var row = new string?[kind.Cols.Length];
             for (var i = 0; i < row.Length; i++)
             {
-                if (!doc.RootElement.TryGetProperty(kind.Cols[i].Name, out var e) || !Value(kind.Cols[i].Type, e, out row[i])) return null;
+                if (!doc.RootElement.TryGetProperty(kind.Cols[i].Name, out var e) || !Value(kind.Cols[i], e, out row[i])) return null;
             }
             return row;
         }
-        catch (JsonException) { return null; }
+        // an escape that is half of a surrogate pair parses, and throws when its text is read
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
     }
 
     /// <summary>An amount of the file or of the database as a number: the digits with a decimal point, never a culture's grouping (the money rules: <see cref="ImportNumber"/> is the one reader); null when it is none.</summary>
+    /// <summary>Text the database can hold as UTF-8: no lone surrogate (a half of a pair is no character, and the driver would refuse it halfway through a restore).</summary>
+    private static bool WellFormed(string s)
+    {
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) i++;
+            else if (char.IsSurrogate(s[i])) return false;
+        }
+        return true;
+    }
+
     internal static decimal? Number(string? text)
     {
         try { return ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal); }
         catch (FormatException) { return null; }
     }
 
-    private static bool Value(ColType type, JsonElement e, out string? text)
+    /// <summary>The longest text a column takes: what the stores take from a person (a counterparty 200, a purpose 500, a name 200, a key 200) and 2 000 for everything else.</summary>
+    internal static int MaxText(Col c) => c.Name switch
     {
+        "counterparty" => Bookings.BookingLimits.Counterparty,
+        "purpose" => Bookings.BookingLimits.Purpose,
+        "name" or "key" or "old_key" or "name_norm" or "spelling_norm" or "provider_key" or "pattern" or "institution" or "file_name" => 200,
+        "currency" or "price_currency" or "value_currency" or "cost_currency" or "iban_last4" => 3 + 1,
+        _ => 2000,
+    };
+
+    private static bool Value(Col col, JsonElement e, out string? text)
+    {
+        var type = col.Type;
         text = null;
         if (e.ValueKind == JsonValueKind.Null) return true;
         switch (type)
@@ -136,7 +159,7 @@ public static class ExportRows
                 return true;
             default:
                 // a NUL is not text to the database, and a line break in a value is only ever in a CSV's quotes, so a stray one is a damaged file
-                if (s.Contains('\0')) return false;
+                if (s.Contains('\0') || s.Length > MaxText(col) || !WellFormed(s)) return false;
                 text = s;
                 return true;
         }

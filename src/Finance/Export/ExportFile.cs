@@ -89,6 +89,8 @@ public sealed class ExportFile : IDisposable
             try
             {
                 var refused = Error.Invalid("export.zip_refused", "The file unpacks to more than an export may, or holds a part it should not.");
+                // two parts of one name would be read as one by a name and as two by a person: refused
+                if (zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count() != zip.Entries.Count) return refused;
                 long unpacked = 0;
                 foreach (var e in zip.Entries)
                 {
@@ -222,9 +224,18 @@ public static class ExportMigrations
     public static readonly IReadOnlyDictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>> Steps = new Dictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>();
 
     /// <summary>A line of a kind as the current version has it, brought up through every step from <paramref name="version"/>.</summary>
-    public static System.Text.Json.Nodes.JsonObject ToCurrent(System.Text.Json.Nodes.JsonObject line, string kind, int version)
+    public static System.Text.Json.Nodes.JsonObject ToCurrent(System.Text.Json.Nodes.JsonObject line, string kind, int version,
+        IReadOnlyDictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>? steps = null, int current = ExportWriter.Version)
     {
-        for (var v = version; v < ExportWriter.Version; v++) line = Steps[v](line, kind);
+        for (var v = version; v < current; v++) line = (steps ?? Steps)[v](line, kind);
         return line;
+    }
+
+    /// <summary>The bytes of a line of a file as the current version has them: the line itself when the file is of this version, else through the steps (the restore reads every line through here).</summary>
+    public static byte[] Line(byte[] line, string kind, int version)
+    {
+        if (version >= ExportWriter.Version) return line;
+        var node = System.Text.Json.Nodes.JsonNode.Parse(line) as System.Text.Json.Nodes.JsonObject;
+        return node is null ? line : System.Text.Encoding.UTF8.GetBytes(ToCurrent(node, kind, version).ToJsonString());
     }
 }

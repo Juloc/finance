@@ -9,7 +9,7 @@ import { moneyNode } from '/lib.js';
 
 const NO_DAY = '0001-01-01';
 const MAIN = ['accounts', 'bookings', 'categories', 'merchants', 'category_rules', 'contracts', 'budgets', 'loans', 'assets'];
-const NOT_EXPORTED = ['bank', 'secret', 'raw', 'iban_token', 'view_setting', 'shares', 'runs', 'account'];
+const NOT_EXPORTED = ['bank', 'secret', 'raw', 'iban_token', 'view_setting', 'shares', 'person', 'runs', 'account', 'derived'];
 
 /** A body that is not JSON (the file, or nothing): the same header and answer rules as api(). */
 async function post(url, body, type) {

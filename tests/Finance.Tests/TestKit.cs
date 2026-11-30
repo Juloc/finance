@@ -160,6 +160,9 @@ public sealed class Person(HttpClient http, Guid id, string cookie)
     /// <summary>A request as it is, with this person's cookie unless the request has one: for headers a test sets itself.</summary>
     public Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request) => http.SendAsync(request);
 
+    /// <summary>The same, with the answer handed over as soon as its headers are there and a token that ends the call (a client that leaves).</summary>
+    public Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, HttpCompletionOption option, CancellationToken ct) => http.SendAsync(request, option, ct);
+
     /// <summary>A plain GET as a browser sends it, with the cookie or without (the bank sends the browser back from another site, so none arrives).</summary>
     public Task<HttpResponseMessage> RawGetAsync(string url, bool withCookie) => http.SendAsync(Request(HttpMethod.Get, url, null, withCookie ? Cookie : null));
 

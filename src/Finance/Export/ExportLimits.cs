@@ -25,6 +25,13 @@ public sealed record ExportLimits
 
     public int MaxManifest { get; init; } = 1024 * 1024;
 
-    /// <summary>The most rows one restore takes, all kinds together.</summary>
-    public long MaxRows { get; init; } = 5_000_000;
+    /// <summary>The most rows one restore takes, all kinds together (a person of this app has about 100 000 bookings; the import's own limit per file is the same).</summary>
+    public long MaxRows { get; init; } = 500_000;
+
+    /// <summary>Restores per person and hour, the dry runs included: each one runs the whole restore.</summary>
+    public int RestoresPerHour { get; init; } = 10;
+
+    /// <summary>How long one restore, plan or apply, may run before it is cut and rolled back, and the longest one statement of it.</summary>
+    public TimeSpan MaxRestore { get; init; } = TimeSpan.FromMinutes(5);
+    public TimeSpan MaxStatement { get; init; } = TimeSpan.FromSeconds(60);
 }

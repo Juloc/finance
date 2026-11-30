@@ -1501,4 +1501,12 @@ export default {
   'err.export.too_many_rows': 'Die Datei hat mehr Zeilen, als eine Wiederherstellung aufnimmt.',
   'err.export.rate_limited': 'Zu viele Exporte. Versuche es später noch einmal.',
   'err.export.digest_changed': 'Die Datei oder deine Daten sind nicht mehr, was der Probelauf gesehen hat. Hier ist der neue.',
+  'err.export.cap_exceeded': 'Die Wiederherstellung würde dir mehr geben, als es davon geben darf. Nichts wurde geschrieben.',
+  'err.export.split_mismatch': 'Die Teile einer Buchung ergeben nicht ihren Betrag. Nichts wurde geschrieben.',
+  'export.reason.money_invalid': 'Betrag oder Währung ungültig',
+  'export.reason.currency_invalid': 'Währung unbekannt',
+  'export.not.person': 'Wer auf einem geteilten Konto gebucht hat',
+  'export.not.person.why': 'Das sind Angaben über andere Personen und bleiben nicht in deiner Datei.',
+  'export.not.derived': 'Abgeleitetes',
+  'export.not.derived.why': 'Wechselkurse und Tage, die sich aus anderem ergeben, werden neu gebildet.',
 };
