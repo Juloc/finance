@@ -22,7 +22,8 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
 {
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    public async Task<List<Hint>> AllAsync(Guid userId, CancellationToken ct)
+    /// <param name="forecast">The forecast of the next <see cref="HintRules.ForecastDays"/> days when the caller has it already (the start page does): it is then not made twice.</param>
+    public async Task<List<Hint>> AllAsync(Guid userId, CancellationToken ct, ForecastAnswer? forecast = null)
     {
         var today = Today;
         var hints = new List<Hint>();
@@ -30,7 +31,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         await BudgetsAsync(userId, hints, ct);
         await ContractsAsync(userId, today, hints, ct);
         await TransfersAsync(userId, hints, ct);
-        await ForecastAsync(userId, today, hints, ct);
+        await ForecastAsync(userId, today, hints, forecast, ct);
         await SpendingAsync(userId, today, hints, ct);
         await DataAsync(userId, today, hints, ct);
         var hidden = await store.HiddenAsync(userId, today, ct);
@@ -75,9 +76,9 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             hints.Add(new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "#/bookings/transfers"));
     }
 
-    private async Task ForecastAsync(Guid userId, DateOnly today, List<Hint> hints, CancellationToken ct)
+    private async Task ForecastAsync(Guid userId, DateOnly today, List<Hint> hints, ForecastAnswer? given, CancellationToken ct)
     {
-        var f = await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
+        var f = given ?? await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
         if (f.FirstNegative is { } n && f.Start.Count > 0)
             hints.Add(new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "#/forecast"));
     }

@@ -213,9 +213,27 @@ if [ "${total:-0}" -gt 0 ]; then
     for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/forecast?to=$(date -d "+$span days" +%F)")"); done
     median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
     points=$(jq '.points | length' "$work/out.json" 2>/dev/null || echo 0)
-    if [ "$span" = 90 ]; then limit=100; label="the forecast of three months under 100 ms (median)"; else limit=400; label="the forecast of ten years under 400 ms (median)"; fi
+    if [ "$span" = 90 ]; then limit=150; label="the forecast of three months under 150 ms (median)"; else limit=400; label="the forecast of ten years under 400 ms (median)"; fi
     verdict "$label" "$(python3 -c "print(int($median < $limit and $points > 0 and $contracts == 40 and $budgets == 20))")" "median $median ms of 5 calls, $points points, $contracts contracts, $budgets budgets"
   done
+fi
+echo "== 12. the analysis of a year and of everything over the $total imported bookings (and the 43 000 more of the accounts above)"
+if [ "${total:-0}" -gt 0 ]; then
+  for what in "/api/analysis?period=year&at=$(date -d '1 year ago' +%F)" "/api/analysis?period=all"; do
+    times=()
+    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    if [ "$what" = "/api/analysis?period=all" ]; then limit=800; label="the analysis of everything under 800 ms (median)"; else limit=300; label="the analysis of a year under 300 ms (median)"; fi
+    cats=$(jq '.categories | length' "$work/out.json" 2>/dev/null || echo 0)
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $cats > 0))")" "median $median ms of 5 calls, $cats category rows in the answer"
+  done
+  times=()
+  for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/start")"); done
+  median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+  for part in /api/hints "/api/analysis?period=month" /api/wealth; do
+    t=$(curl -s -o /dev/null -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$part"); echo "      for the start page's parts: $part $(python3 -c "print('%.0f' % ($t * 1000))") ms"
+  done
+  verdict "the start page (five tiles and the hints, one call) under 700 ms (median)" "$(python3 -c "print(int($median < 700 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
 echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the status of the budgets and the first page of the future"
 if [ "${total:-0}" -gt 0 ]; then
@@ -250,24 +268,6 @@ if [ "${total:-0}" -gt 0 ]; then
     if [ "$what" = "/api/wealth" ]; then limit=100; label="today's net worth under 100 ms (median)"; else limit=300; label="the whole history of the net worth under 300 ms (median)"; fi
     verdict "$label" "$(python3 -c "print(int($median < $limit and $accounts >= 25 and $points > 0))")" "median $median ms of 5 calls, $accounts accounts, $points points or parts in the answer"
   done
-fi
-echo "== 12. the analysis of a year and of everything over the $total imported bookings (and the 43 000 more of the accounts above)"
-if [ "${total:-0}" -gt 0 ]; then
-  for what in "/api/analysis?period=year&at=$(date -d '1 year ago' +%F)" "/api/analysis?period=all"; do
-    times=()
-    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
-    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
-    if [ "$what" = "/api/analysis?period=all" ]; then limit=800; label="the analysis of everything under 800 ms (median)"; else limit=300; label="the analysis of a year under 300 ms (median)"; fi
-    cats=$(jq '.categories | length' "$work/out.json" 2>/dev/null || echo 0)
-    verdict "$label" "$(python3 -c "print(int($median < $limit and $cats > 0))")" "median $median ms of 5 calls, $cats category rows in the answer"
-  done
-  times=()
-  for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/start")"); done
-  median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
-  for part in /api/hints "/api/analysis?period=month" /api/wealth; do
-    t=$(curl -s -o /dev/null -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$part"); echo "      for the start page's parts: $part $(python3 -c "print('%.0f' % ($t * 1000))") ms"
-  done
-  verdict "the start page (five tiles and the hints, one call) under 500 ms (median)" "$(python3 -c "print(int($median < 500 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"

@@ -30,8 +30,10 @@ public sealed class StartService(AccountStore accounts, WealthService wealth, Fo
     public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        var all = await hints.AllAsync(userId, ct);
-        if ((await accounts.AllAsync(userId, ct)).Count == 0) return new(false, new([], all.Count), null, null, null, [], []);
+        if ((await accounts.AllAsync(userId, ct)).Count == 0) return new(false, new([], (await hints.AllAsync(userId, ct)).Count), null, null, null, [], []);
+        // one forecast serves the hint (the next 90 days) and the tile (to the end of the month, which lies inside them)
+        var f = await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
+        var all = await hints.AllAsync(userId, ct, f);
 
         var now = await wealth.TodayAsync(userId, null, ct);
         WealthTile? wealthTile = null;
@@ -44,8 +46,7 @@ public sealed class StartService(AccountStore accounts, WealthService wealth, Fo
         }
 
         var monthEnd = new DateOnly(today.Year, today.Month, 1).AddMonths(1).AddDays(-1);
-        var f = await forecast.ForecastAsync(userId, new(monthEnd, null, null, null, "day", null), ct);
-        var available = f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.Count > 0 ? f.Points[^1].Plan : null, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
+        var available = f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.FirstOrDefault(p => p.Day == monthEnd)?.Plan, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
 
         var month = await analysis.MonthFiguresAsync(userId, ct);
         var monthTile = (month.Figures.Income.Amount != "0" || month.Figures.Spending.Amount != "0" || month.Previous is { } p && (p.Income.Amount != "0" || p.Spending.Amount != "0"))
