@@ -55,6 +55,13 @@ public sealed class ShareStore(NpgsqlDataSource db, AppAuditStore audit, ShareCo
             string accountName;
             await using (var own = conn.Cmd(tx, "select name from accounts where user_id = $1 and id = $2", owner, accountId))
                 if (await own.ExecuteScalarAsync(ct) is not string found) return Error.NotFound(); else accountName = found;
+            var now = time.GetUtcNow();
+            // an invitation that ran out is gone before anything is counted: it must not block a new one until the daily job comes
+            await ExpireAsync(conn, tx, now - life, owner, ct);
+            // both caps before the person is looked up, so the answer to a name never depends on a cap (the caps and the name are no oracle for each other)
+            if (await Count(conn, tx, "select count(*) from account_shares where account_id = $1", ct, accountId) >= maxPeople) return Error.Conflict("share.too_many", "The account is shared with as many people as it can be.");
+            if (await Count(conn, tx, "select count(*) from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.state = 'invited'", ct, owner) >= maxOpen)
+                return Error.Conflict("share.too_many_invites", "Too many invitations are open.");
             Guid person;
             string personName;
             await using (var find = conn.Cmd(tx, "select id, name from users where lower(name) = lower($1) and id <> $2 and state = 'active' and (totp_confirmed or hub_sub is not null)", name.Trim(), owner))
@@ -63,11 +70,7 @@ public sealed class ShareStore(NpgsqlDataSource db, AppAuditStore audit, ShareCo
                 if (!await r.ReadAsync(ct)) return PersonUnknown;
                 (person, personName) = (r.GetGuid(0), r.GetString(1));
             }
-            var now = time.GetUtcNow();
             if (await Exists(conn, tx, "select exists (select 1 from account_shares where account_id = $1 and person_id = $2)", ct, accountId, person)) return Error.Conflict("share.exists", "The account is shared with this person already.");
-            if (await Count(conn, tx, "select count(*) from account_shares where account_id = $1", ct, accountId) >= maxPeople) return Error.Conflict("share.too_many", "The account is shared with as many people as it can be.");
-            if (await Count(conn, tx, "select count(*) from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.state = 'invited' and s.invited_at > $2", ct, owner, now - life) >= maxOpen)
-                return Error.Conflict("share.too_many_invites", "Too many invitations are open.");
             await conn.ExecAsync(tx, "insert into account_shares (account_id, person_id, mode, state, invited_at) values ($1, $2, $3, 'invited', $4)", ct, accountId, person, mode, now);
             await audit.AddAsync(conn, tx, owner, "share.invited", accountId, Detail(("person", person.ToString()), ("mode", mode)), ct);
             return new ShareDto(accountId, accountName, person, personName, mode, "invited", now, null);
@@ -105,15 +108,18 @@ public sealed class ShareStore(NpgsqlDataSource db, AppAuditStore audit, ShareCo
         db.QueryAsync("select x.id, x.name, x.kind, u.name, x.access from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit 500",
             r => new ReceivedDto(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)), ct, me);
 
-    public async Task<Result> AcceptAsync(Guid me, Guid accountId, CancellationToken ct = default)
+    public static readonly Error Changed = Error.Conflict("share.changed", "The invitation was changed after you read it.");
+
+    /// <summary>The yes. <paramref name="mode"/> is the mode the person saw when they said it: an owner who changed it meanwhile makes it <c>share.changed</c>, and the page shows the new mode before anything is accepted.</summary>
+    public async Task<Result> AcceptAsync(Guid me, Guid accountId, string mode, CancellationToken ct = default)
     {
         var life = await config.InviteLifeAsync(ct);
         return await db.InTransactionAsync<Result>(async (conn, tx) =>
         {
             var now = time.GetUtcNow();
-            string mode;
-            await using (var update = conn.Cmd(tx, "update account_shares set state = 'active', accepted_at = $3 where account_id = $1 and person_id = $2 and state = 'invited' and invited_at > $4 returning mode", accountId, me, now, now - life))
-                if (await update.ExecuteScalarAsync(ct) is not string found) return Error.NotFound(); else mode = found;
+            await using (var find = conn.Cmd(tx, "select mode from account_shares where account_id = $1 and person_id = $2 and state = 'invited' and invited_at > $3 for update", accountId, me, now - life))
+                if (await find.ExecuteScalarAsync(ct) is not string current) return Error.NotFound(); else if (current != mode) return Changed;
+            await conn.ExecAsync(tx, "update account_shares set state = 'active', accepted_at = $3 where account_id = $1 and person_id = $2", ct, accountId, me, now);
             await BothAsync(conn, tx, "share.accepted", null, accountId, me, ("mode", mode), ct);
             return Result.Success;
         }, ct);
@@ -134,14 +140,17 @@ public sealed class ShareStore(NpgsqlDataSource db, AppAuditStore audit, ShareCo
     public async Task ExpireInvitesAsync(CancellationToken ct)
     {
         var cut = time.GetUtcNow() - await config.InviteLifeAsync(ct);
-        await db.InTransactionAsync(async (conn, tx) =>
-        {
-            var gone = new List<(Guid Account, Guid Owner, Guid Person)>();
-            await using (var cmd = conn.Cmd(tx, "with d as (delete from account_shares where state = 'invited' and invited_at <= $1 returning account_id, person_id) select d.account_id, a.user_id, d.person_id from d join accounts a on a.id = d.account_id", cut))
-            await using (var r = await cmd.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) gone.Add((r.GetGuid(0), r.GetGuid(1), r.GetGuid(2)));
-            foreach (var (account, owner, person) in gone) await audit.AddAsync(conn, tx, owner, "share.expired", account, Detail(("person", person.ToString())), ct);
-        }, ct);
+        await db.InTransactionAsync(async (conn, tx) => await ExpireAsync(conn, tx, cut, null, ct), ct);
+    }
+
+    /// <summary>Takes the invitations that ran out (of one owner, or of all) away, with <c>share.expired</c> in the owner's history and in the invited person's.</summary>
+    private async Task ExpireAsync(NpgsqlConnection conn, NpgsqlTransaction tx, DateTimeOffset cut, Guid? owner, CancellationToken ct)
+    {
+        var gone = new List<(Guid Account, Guid Owner, Guid Person)>();
+        await using (var cmd = conn.Cmd(tx, "with d as (delete from account_shares where state = 'invited' and invited_at <= $1 and account_id in (select id from accounts where $2::uuid is null or user_id = $2) returning account_id, person_id) select d.account_id, a.user_id, d.person_id from d join accounts a on a.id = d.account_id", cut, owner))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) gone.Add((r.GetGuid(0), r.GetGuid(1), r.GetGuid(2)));
+        foreach (var (account, who, person) in gone) await BothAsync(conn, tx, "share.expired", who, account, person, null, ct);
     }
 
     /// <summary>The audit rows of a change of a share: in the owner's history (<c>person</c> is the other one) and in the person's (<c>owner</c> is the other one).</summary>

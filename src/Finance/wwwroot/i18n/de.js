@@ -1316,6 +1316,7 @@ export default {
   'loan.chart': 'Restschuld nach Plan',
   'wealth.noBalance': 'Konto {name} hat keinen Saldo',
   'err.share.person_unknown': 'Diese Person kennt Finanzen nicht. Eine Person legt die Verwaltung der Anmeldung an.',
+  'err.share.changed': 'Die Einladung wurde inzwischen geändert. Lies die neuen Rechte und antworte noch einmal.',
   'err.share.exists': 'Das Konto ist mit dieser Person schon geteilt.',
   'err.share.too_many': 'Das Konto ist mit so vielen Personen geteilt, wie möglich ist.',
   'err.share.too_many_invites': 'Zu viele Einladungen sind offen.',

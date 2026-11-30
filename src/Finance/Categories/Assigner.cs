@@ -15,6 +15,14 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     public Categorizer Categorizer { get; } = categorizer;
     public MerchantIndex Merchants { get; } = merchants;
 
+    /// <summary>
+    /// Decides nothing: no merchant, no category, no transfer mark, no contract. A booking a guest made on a shared account is written with it (ARCHITECTURE 17.9): the owner's rules, merchants
+    /// and contracts must not answer a stranger's text, so nothing is assigned until the owner runs "Regeln anwenden" or links it by hand.
+    /// </summary>
+    public static AssignmentContext None { get; } = new(new Categorizer([], new Dictionary<string, Guid>()), MerchantIndex.Empty, new Dictionary<(Guid, string, bool), Guid?>(), ContractIndex.Empty) { _none = true };
+
+    private bool _none;
+
     /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
     /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
     public Guid? MatchContract(string counterparty, decimal amount, string currency, DateOnly? day, bool transfer) => transfer ? null : contracts.Match(counterparty, amount, currency, day);
@@ -24,6 +32,7 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
 
     public Assigned Assign(Guid accountId, Facts f)
     {
+        if (_none) return default;
         var merchant = Merchants.Find(f.CounterpartyNorm);
         var decision = Categorizer.Decide(f with { MerchantId = merchant });
         // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair

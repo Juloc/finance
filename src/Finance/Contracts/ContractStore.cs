@@ -422,7 +422,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
     private async Task DetectForAsync(Guid userId, DateOnly today, CancellationToken ct)
     {
         var contracts = await db.QueryAsync("select id from contracts where user_id = $1 and is_active", r => r.GetGuid(0), ct, userId);
-        var linked = (await db.QueryAsync("select contract_id, id, day, amount from bookings where user_id = $1 and contract_id is not null and status = 'booked' and not is_ignored and day >= $2",
+        var linked = (await db.QueryAsync("select contract_id, id, day, amount from bookings where user_id = $1 and contract_id is not null and made_by is null and status = 'booked' and not is_ignored and day >= $2",
             r => (Contract: r.GetGuid(0), Row: (r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3))), ct, userId, today.AddDays(-PriceChanges.LookbackDays))).ToLookup(r => r.Contract, r => r.Row);
         foreach (var id in contracts)
             await db.InTransactionAsync(async (conn, tx) =>

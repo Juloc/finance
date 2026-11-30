@@ -31,10 +31,11 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
 
     /// <summary>
     /// The body of <see cref="SetAsync"/> inside the caller's transaction: a person who may categorise on a shared account calls it with the owner's id and without <paramref name="learn"/> (a learned rule
-    /// is the owner's, ARCHITECTURE 17.2). <paramref name="expected"/> is the <c>updated_at</c> the person read; a booking changed meanwhile is <c>booking.changed</c>. The caller turns a foreign key violation (a category that is not the owner's) into "not found".
+    /// is the owner's, ARCHITECTURE 17.2). <paramref name="expected"/> is the <c>updated_at</c> the person read; a booking changed meanwhile is <c>booking.changed</c>. <paramref name="activeOnly"/> (a person who is not the owner) refuses an archived category as "not found", like one that is not there. The caller turns a foreign key violation (a category that is not the owner's) into "not found".
     /// </summary>
-    public async Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct)
+    public async Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false)
     {
+        if (activeOnly && categoryId is { } picked && !await CategoryStore.AllActiveAsync(conn, tx, userId, [picked], ct)) return Error.NotFound();
         Guid? merchant;
         string norm;
         decimal amount;

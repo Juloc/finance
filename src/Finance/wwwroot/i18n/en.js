@@ -1316,6 +1316,7 @@ export default {
   'loan.chart': 'Remaining debt along the plan',
   'wealth.noBalance': 'Account {name} has no balance',
   'err.share.person_unknown': 'This person is not known to Finanzen. A person is added in the sign-in administration.',
+  'err.share.changed': 'The invitation was changed meanwhile. Read the new rights and answer again.',
   'err.share.exists': 'The account is shared with this person already.',
   'err.share.too_many': 'The account is shared with as many people as it can be.',
   'err.share.too_many_invites': 'Too many invitations are open.',

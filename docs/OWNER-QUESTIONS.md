@@ -237,3 +237,12 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | A one-off payment in the past in the forecast | Refused (400); the dialog does not offer one | he wants to see what a past payment would have done |
 | PostgreSQL without JIT | `-c jit=off` in the compose file (DECISIONS) | he runs another database or finds a query that needs it |
 
+## Decided without the owner, to look at (2026-11-30, review of phase G)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| What a guest's booking gets from the owner's rules | Nothing: no merchant, category, transfer mark or contract link at its making. The owner sees it in the offers of transfers and "Regeln anwenden" and links a contract by hand (ARCHITECTURE 17.10) | he wants his guests' bookings sorted by his rules at once (that lets a guest probe his rules) |
+| A guest's row as a contract proposal | Not offered (it carries "not a payment of any contract"); the owner links it by hand | he wants such rows to count as evidence for a contract |
+| Does a guest's own history record what he changed on someone else's account | Yes: kind of change, account name and day, no amount or text (`shared.changed`) | he does not want the guest's history to name the account |
+| The yes to an invitation | Carries the mode the person saw; a changed mode is "Die Einladung wurde inzwischen geändert" and the card shows the new one | he wants the person to accept any mode |
+

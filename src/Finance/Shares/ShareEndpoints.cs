@@ -63,8 +63,14 @@ internal static class ShareEndpoints
             accountId is { } a && await shared.ModeOnAsync(ctx.Person().UserId, a, ctx.RequestAborted) is null
                 ? Error.NotFound().ToHttp() : Results.Ok(new { items = await shared.MerchantsAsync(ctx.Person().UserId, accountId, ctx.RequestAborted) }));
 
-        app.MapPost("/api/shares/{accountId:guid}/accept", async (Guid accountId, HttpContext ctx, ShareStore shares) =>
-            (await shares.AcceptAsync(ctx.Person().UserId, accountId, ctx.RequestAborted)).ToHttp());
+        // the yes carries the mode the person saw; one the owner changed meanwhile is 409 share.changed and the page reads the invitation again
+        app.MapPost("/api/shares/{accountId:guid}/accept", async (Guid accountId, ModeRequest body, HttpContext ctx, ShareStore shares) =>
+        {
+            var v = new Validator();
+            var mode = v.OneOf("mode", body.Mode, Narrowing.Modes);
+            if (v.Error is { } error) return error.ToHttp();
+            return (await shares.AcceptAsync(ctx.Person().UserId, accountId, mode, ctx.RequestAborted)).ToHttp();
+        });
 
         // no to an invitation, or leaving a share that was accepted
         app.MapDelete("/api/shares/{accountId:guid}/mine", async (Guid accountId, HttpContext ctx, ShareStore shares) =>

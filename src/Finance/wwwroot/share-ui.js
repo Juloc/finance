@@ -67,11 +67,16 @@ export async function shareDialog({ account, onDone }) {
 /** The open invitations as a card (Konten and Einstellungen): who invites, to which account, with what rights, and the two answers. */
 export function invitationsCard(invites, { onDone }) {
   if (!invites.length) return null;
-  const answer = (i, accept) => guard(async () => {
-    if (accept) await api('POST', `/api/shares/${i.accountId}/accept`); else await api('DELETE', `/api/shares/${i.accountId}/mine`);
-    toast(t(accept ? 'share.accepted' : 'share.declined'), { kind: 'ok' });
+  // the yes names the mode the card showed; one the owner changed meanwhile is refused, and the card is read again so the new mode is what the person answers
+  const answer = async (i, accept) => {
+    const done = await guard(async () => {
+      if (accept) await api('POST', `/api/shares/${i.accountId}/accept`, { mode: i.mode }); else await api('DELETE', `/api/shares/${i.accountId}/mine`);
+      toast(t(accept ? 'share.accepted' : 'share.declined'), { kind: 'ok' });
+      return true;
+    });
     onDone();
-  });
+    return done;
+  };
   return h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: t('share.invitations') }),
     h('ul', { class: 'list pad-x pad-b stack' }, invites.map((i) => h('li', { class: 'stack s' },
       h('div', { class: 'row' }, avatar({ name: i.owner }), h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('share.invitesYou', { owner: i.owner, account: i.account, mode: modeWords(i.mode) }) }))),

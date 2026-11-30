@@ -17,10 +17,19 @@ public sealed record Written<T>(Resolved Who, T Value);
 /// the owner leaves <c>booking.shared_changed</c> in the owner's history. Lock order: the share row, then what the store takes. The stores take the account lock and, where they take it, the owner's
 /// person lock; the guest's own person lock is never taken, because nothing of the guest's is written (decided in 17.9).
 /// </summary>
-public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, BookingStore bookings, SplitStore splits, BookingCategories categories, TransferService transfers)
+public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, BookingStore bookings, SplitStore splits, BookingCategories categories, TransferService transfers, TimeProvider time)
 {
-    private Task AuditAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid me, Resolved who, Guid subject, string field, CancellationToken ct) =>
-        who.IsOwner ? Task.CompletedTask : audit.AddAsync(conn, tx, who.OwnerId, "booking.shared_changed", subject, new Dictionary<string, string> { ["field"] = field, ["by"] = me.ToString() }, ct);
+    /// <summary>
+    /// What a change through a share leaves: in the owner's history <c>booking.shared_changed</c> (which booking, which field, by whom) and in the guest's own <c>shared.changed</c>
+    /// (the kind of change, the account's name and the day; no amount and no text, ARCHITECTURE 17.9), so each of them can see what was done on someone else's account.
+    /// </summary>
+    private async Task AuditAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid me, Resolved who, Guid subject, string field, CancellationToken ct)
+    {
+        if (who.IsOwner) return;
+        await audit.AddAsync(conn, tx, who.OwnerId, "booking.shared_changed", subject, new Dictionary<string, string> { ["field"] = field, ["by"] = me.ToString() }, ct);
+        var name = (string)(await conn.Cmd(tx, "select name from accounts where id = $1", who.AccountId).ExecuteScalarAsync(ct))!;
+        await audit.AddAsync(conn, tx, me, "shared.changed", who.AccountId, new Dictionary<string, string> { ["field"] = field, ["account"] = name, ["day"] = time.GetUtcNow().ToString("yyyy-MM-dd") }, ct);
+    }
 
     /// <summary>A person who is not the owner must say which version of the booking they read: without it a concurrent change could be overwritten unseen.</summary>
     private static Error? NeedsVersion(Resolved who, DateTimeOffset? expected) =>
@@ -37,7 +46,8 @@ public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, Booki
             await AuditAsync(conn, tx, me, who.Value, made.Value.Id, "created", ct);
             return new Written<Booking>(who.Value, made.Value);
         }, ct);
-        if (result.Ok) await transfers.DetectAfterAsync(result.Value.Who.OwnerId, [accountId]);
+        // a guest's row is looked at by nothing that links by itself: the owner sees a transfer with it as an offer
+        if (result is { Ok: true, Value.Who.IsOwner: true }) await transfers.DetectAfterAsync(me, [accountId]);
         return result;
     }
 
@@ -50,7 +60,7 @@ public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, Booki
                 var who = await Access.ForBookingAsync(conn, tx, me, bookingId, SharedAction.Split, ct);
                 if (!who.Ok) return who.Error!;
                 if (NeedsVersion(who.Value, expected) is { } needed) return needed;
-                var done = await splits.SetInAsync(conn, tx, who.Value.OwnerId, bookingId, lines, expected, ct);
+                var done = await splits.SetInAsync(conn, tx, who.Value.OwnerId, bookingId, lines, expected, ct, activeOnly: !who.Value.IsOwner);
                 if (!done.Ok) return done.Error!;
                 await AuditAsync(conn, tx, me, who.Value, bookingId, "lines", ct);
                 return who.Value;
@@ -69,7 +79,7 @@ public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, Booki
                 if (!who.Ok) return who.Error!;
                 if (learn && !who.Value.IsOwner) return Access.NotAllowed;                           // "Immer so zuordnen" makes a rule, and a rule is the owner's
                 if (NeedsVersion(who.Value, expected) is { } needed) return needed;
-                var done = await categories.SetInAsync(conn, tx, who.Value.OwnerId, bookingId, categoryId, learn, expected, ct);
+                var done = await categories.SetInAsync(conn, tx, who.Value.OwnerId, bookingId, categoryId, learn, expected, ct, activeOnly: !who.Value.IsOwner);
                 if (!done.Ok) return done.Error!;
                 await AuditAsync(conn, tx, me, who.Value, bookingId, "category", ct);
                 return new Written<SetOutcome>(who.Value, done.Value);

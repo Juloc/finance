@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Data;
 using Finance.Accounts;
+using Finance.Categories;
 using Npgsql;
 
 namespace Finance.Bookings;
@@ -31,9 +32,10 @@ public sealed class SplitStore(NpgsqlDataSource db, TimeProvider time)
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
-    /// <summary>The body of <see cref="SetAsync"/> inside the caller's transaction (a person who may split on a shared account calls it with the owner's id). <paramref name="expected"/>: the <c>updated_at</c> the person read, see <see cref="BookingStore.SetNoteInAsync"/>. The caller turns a foreign key violation (a category that is not the owner's) into "not found".</summary>
-    public async Task<Result> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct)
+    /// <summary>The body of <see cref="SetAsync"/> inside the caller's transaction (a person who may split on a shared account calls it with the owner's id). <paramref name="expected"/>: the <c>updated_at</c> the person read, see <see cref="BookingStore.SetNoteInAsync"/>. <paramref name="activeOnly"/> (a person who is not the owner) refuses an archived category as "not found". The caller turns a foreign key violation (a category that is not the owner's) into "not found".</summary>
+    public async Task<Result> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false)
     {
+        if (activeOnly && !await CategoryStore.AllActiveAsync(conn, tx, userId, [.. lines.Where(l => l.CategoryId is not null).Select(l => l.CategoryId!.Value)], ct)) return Error.NotFound();
         Guid account;
         await using (var owner = conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", userId, bookingId))
             if (await owner.ExecuteScalarAsync(ct) is not Guid a) return Error.NotFound(); else account = a;

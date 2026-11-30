@@ -58,14 +58,17 @@ public class ShareWriteTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task What_an_editor_makes_follows_the_owners_rules_and_a_category_he_sets_is_the_owners_manual_one_no_rule_changes()
+    public async Task What_an_editor_makes_is_assigned_nothing_until_the_owner_applies_her_rules_and_a_category_he_sets_is_the_owners_manual_one_no_rule_changes()
     {
         FinanceApp.SkipIfMissing();
         var w = await WorldAsync();
         var (ben, anna) = (w.Editor, w.Owner);
         await anna.OkAsync(anna.Post("/api/rules", new { matchField = "counterparty", pattern = "Tankstelle", categoryId = w.Housing }));
         var made = (await ben.OkAsync(ben.Post("/api/bookings", new { accountId = w.Shared, day = "2026-11-11", amount = -50m, currency = "EUR", counterparty = "Tankstelle Süd" })));
-        Assert.Equal(w.Housing, made.GetProperty("categoryId").GetGuid());                                                        // her rule decided, not his
+        Assert.False(made.TryGetProperty("categoryId", out var c) && c.ValueKind != JsonValueKind.Null);                                              // her rule does not answer his text (17.9) ...
+        var id0 = made.GetProperty("id").GetGuid();
+        await anna.OkAsync(anna.Post("/api/rules/reapply", new { dryRun = false }));                                              // ... until she runs it herself
+        Assert.Equal(w.Housing, (await anna.OkAsync(anna.Get($"/api/bookings/{id0}"))).GetProperty("booking").GetProperty("categoryId").GetGuid());
         var rules = (await anna.OkAsync(anna.Get("/api/rules"))).GetProperty("items").GetArrayLength();
         var id = made.GetProperty("id").GetGuid();
         // "immer so zuordnen" is a rule and so the owner's

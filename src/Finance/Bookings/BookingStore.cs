@@ -226,7 +226,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 
     /// <summary>
     /// The body of <see cref="AddManualAsync"/> inside the caller's transaction, for a person who may book on a shared account (ARCHITECTURE 17.2): <paramref name="userId"/> is the
-    /// owner, <paramref name="madeBy"/> the person who booked (null: the owner). The booking is the account's: its owner and its assignments are the owner's. The caller looks for transfers after the commit.
+    /// owner, <paramref name="madeBy"/> the person who booked (null: the owner). The booking is the account's: its owner is the owner's; a guest's booking is assigned nothing (<see cref="AssignmentContext.None"/>). The caller looks for transfers after the commit (not for a guest's).
     /// </summary>
     public async Task<Result<Booking>> AddManualInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
     {
@@ -238,9 +238,11 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                 case not "manual": return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
             }
         await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
-        var context = await assigner.LoadAsync(conn, tx, userId, ct);
+        var guest = madeBy is { } by && by != userId;
+        var context = guest ? AssignmentContext.None : await assigner.LoadAsync(conn, tx, userId, ct);
         await writer.InsertAsync(conn, tx, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
-        await conn.ExecAsync(tx, "update bookings set note = $3, made_by = $4 where user_id = $1 and id = $2", ct, userId, id, note, madeBy == userId ? null : madeBy);
+        // a guest's row is linked to no contract ('none', which the owner can still override by hand), so it is no evidence for the contract jobs either
+        await conn.ExecAsync(tx, "update bookings set note = $3, made_by = $4, contract_source = case when $4::uuid is null then contract_source else 'none' end where user_id = $1 and id = $2", ct, userId, id, note, guest ? madeBy : null);
         await using var read = conn.Cmd(tx, $"select {Columns} from bookings where user_id = $1 and id = $2", userId, id);
         await using var r = await read.ExecuteReaderAsync(ct);
         await r.ReadAsync(ct);

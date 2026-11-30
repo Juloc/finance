@@ -107,6 +107,73 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
+    /// <summary>Routes that answer 2xx to a body full of the owner's ids and change nothing of hers: the id is only counted (a bulk call tells how many of the ids were not his).</summary>
+    private static readonly string[] AnswersWithCounts = ["POST /api/bookings/bulk"];
+
+    [Fact]
+    public async Task The_owners_ids_in_every_id_field_of_a_body_are_refused_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_byte_for_byte()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var anna = w.Owner;
+        var ids = await ProbeIdsAsync(w);
+        var herIds = await IdsOfAsync(anna.Id);
+        var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
+        var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
+        var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
+        Assert.True(withBody.Length >= 30, "the second pass found a body with ids in only " + withBody.Length + " routes");
+        var before = await SnapshotAsync(anna.Id);
+        var bad = new List<string>();
+        var notFound = 0;
+        var other = new List<string>();
+        foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+        {
+            await app.ConfirmAsync(person);
+            foreach (var (r, body) in withBody)
+            {
+                var (url, _) = Url(r, ids);
+                var (status, answer) = await person.SendAsync(new HttpMethod(r.Method), url, body);
+                var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
+                if ((int)status >= 500) bad.Add($"{role} {r.Key} answered {(int)status}");
+                if (status == HttpStatusCode.NotFound) notFound++; else if (role == "stranger") other.Add($"{r.Key} {(int)status} {text}");
+                if ((int)status is >= 200 and < 400 && !AnswersWithCounts.Contains(r.Key)) bad.Add($"{role} {r.Key} answered {(int)status} to her ids in the body");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
+            }
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
+        Assert.True(notFound >= 4 * withBody.Length / 2, "only " + notFound + " of " + 4 * withBody.Length + " answers looked an id up (the others failed on something else first):\n" + string.Join("\n", other));
+        Assert.Equal(before, await SnapshotAsync(anna.Id));
+    }
+
+    /// <summary>The body of a route as an object with the owner's real ids in every property whose name ends in Id or Ids (the budget's Accounts too): the kind that the name says. Null for a route without such a body.</summary>
+    private static Dictionary<string, object?>? BodyWithHerIds(MethodInfo handler, Dictionary<string, Guid> ids)
+    {
+        var type = handler.GetParameters().Select(p => p.ParameterType).FirstOrDefault(t => t.Assembly == typeof(Program).Assembly && t.Name.EndsWith("Request"));
+        if (type is null) return null;
+        Guid Of(string name)
+        {
+            var n = name.ToLowerInvariant();
+            foreach (var (needle, kind) in new[] { ("categor", "categories"), ("merchant", "merchants"), ("collection", "collections"), ("contract", "contracts"), ("account", "accounts"), ("group", "groups"), ("rule", "rules"), ("budget", "budgets"), ("loan", "loans"), ("asset", "assets") })
+                if (n.Contains(needle)) return ids[kind];
+            return ids["bookings"];
+        }
+        // what a validator wants besides the ids, so the request gets as far as the lookup of the id
+        var plain = new Dictionary<string, object> { ["Name"] = "Probe", ["Kind"] = "current", ["Currency"] = "EUR", ["Amount"] = 1m, ["AnchorOn"] = "2026-11-01", ["AsOf"] = "2026-11-01", ["MatchField"] = "counterparty", ["Pattern"] = "Probe", ["Action"] = "ignore", ["Cycle"] = "monthly", ["Period"] = "monthly" };
+        var body = new Dictionary<string, object?>();
+        var any = false;
+        foreach (var p in type.GetProperties())
+        {
+            var key = char.ToLowerInvariant(p.Name[0]) + p.Name[1..];
+            if (p.Name.EndsWith("Id") || p.Name.EndsWith("Ids") || p.Name == "Accounts")
+            {
+                any = true;
+                body[key] = p.PropertyType == typeof(Guid[]) ? new[] { Of(p.Name) } : p.PropertyType == typeof(string) ? Of(p.Name).ToString() : p.Name == "Id" ? ids["rules"] : Of(p.Name);
+            }
+            else if (plain.TryGetValue(p.Name, out var value)) body[key] = value;
+        }
+        return any ? body : null;
+    }
+
     [Fact]
     public async Task The_routes_of_sharing_itself_in_four_roles_the_owner_does_it_the_guest_sees_his_own_side_and_nobody_else_finds_anything()
     {
@@ -145,14 +212,14 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         // an answer is the invited person's alone; leaving is the guest's alone
         foreach (var p in new[] { anna, ben, carla, dan })
         {
-            if (p != ben && p != carla) Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/shares/{w.Shared}/accept")).Status);
+            if (p != ben && p != carla) Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/shares/{w.Shared}/accept", new { mode = "editor" })).Status);
             if (p == anna || p == dan) Assert.Equal(HttpStatusCode.NotFound, (await p.Delete($"/api/shares/{w.Shared}/mine")).Status);
         }
-        Assert.Equal(HttpStatusCode.NotFound, (await ben.Post($"/api/shares/{w.Shared}/accept")).Status);              // already active
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Post($"/api/shares/{w.Shared}/accept", new { mode = "editor" })).Status);              // already active
         Assert.Equal(4, await app.Db.ScalarAsync<long>("select count(*) from account_shares where account_id = $1", None, w.Shared) + 1);
         // the invited person may say no; then there is nothing left to accept
         await invited.DoneAsync(invited.Delete($"/api/shares/{w.Shared}/mine"));
-        Assert.Equal(HttpStatusCode.NotFound, (await invited.Post($"/api/shares/{w.Shared}/accept")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await invited.Post($"/api/shares/{w.Shared}/accept", new { mode = "editor" })).Status);
         // the owner of another account cannot answer for this one
         Assert.Equal(HttpStatusCode.NotFound, (await dan.Get($"/api/shares/categories?accountId={w.Private}")).Status);
     }

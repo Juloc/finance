@@ -20,7 +20,7 @@ internal static class ShareKit
     {
         await app.ConfirmAsync(owner);
         await owner.OkAsync(owner.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(guest), mode }));
-        await guest.DoneAsync(guest.Post($"/api/shares/{account}/accept"));
+        await guest.DoneAsync(guest.Post($"/api/shares/{account}/accept", new { mode }));
     }
 
     public static async Task<(HttpStatusCode Status, string Code)> CodeAsync(this Task<(HttpStatusCode Status, JsonElement Body)> call)

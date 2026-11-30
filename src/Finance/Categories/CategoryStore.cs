@@ -98,6 +98,15 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         return result;
     }
 
+    /// <summary>Whether every one of the ids is a category of the person that is not archived (a person who writes to the owner's data may pick only those).</summary>
+    public static async Task<bool> AllActiveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] ids, CancellationToken ct)
+    {
+        var distinct = ids.Distinct().ToArray();
+        if (distinct.Length == 0) return true;
+        await using var cmd = conn.Cmd(tx, "select count(*) from categories where user_id = $1 and archived_at is null and id = any($2)", userId, distinct);
+        return (long)(await cmd.ExecuteScalarAsync(ct))! == distinct.Length;
+    }
+
     public async Task<Result<Category>> CreateAsync(Guid userId, CategoryFields f, CancellationToken ct = default)
     {
         await SeedAsync(userId, ct);

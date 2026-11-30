@@ -178,7 +178,10 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
             // the shares first, then the account: a person who may change the account holds his share row and then writes to the account, so taking them in this order cannot make two wait for each other
-            await conn.ExecAsync(tx, "select 1 from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.account_id = $2 for update of s", ct, userId, id);
+            var guests = new List<Guid>();
+            await using (var shares = conn.Cmd(tx, "select s.person_id from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.account_id = $2 order by s.person_id for update of s", userId, id))
+            await using (var r = await shares.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct)) guests.Add(r.GetGuid(0));
             // the lock first, the question about bookings after it: a booking added meanwhile is then seen, never deleted along with the account
             await using var find = conn.Cmd(tx, "select kind, source from accounts where user_id = $1 and id = $2 for update", userId, id);
             string kind, source;
@@ -192,6 +195,12 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
             if ((bool)(await bookings.ExecuteScalarAsync(ct))!) return Error.Conflict("account.has_bookings", "An account with bookings cannot be deleted.");
             if (await InBudgetScopeAsync(conn, tx, userId, id, ct)) return Error.Conflict("account.in_use", "The account is in the scope of a budget.");
             await conn.ExecAsync(tx, "delete from accounts where user_id = $1 and id = $2", ct, userId, id);
+            // the cascade took the shares with it: each one is taken back in both histories, like a revoke (ARCHITECTURE 17.10)
+            foreach (var guest in guests)
+            {
+                await audit.AddAsync(conn, tx, userId, "share.revoked", id, new Dictionary<string, string> { ["person"] = guest.ToString() }, ct);
+                await audit.AddAsync(conn, tx, guest, "share.revoked", id, new Dictionary<string, string> { ["owner"] = userId.ToString() }, ct);
+            }
             await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
             return Result.Success;
         }, ct);

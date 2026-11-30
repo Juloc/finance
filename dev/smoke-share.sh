@@ -53,7 +53,7 @@ round() { # the whole round, called twice
   check "an unknown name is not a person" share.person_unknown "$(api POST "/api/accounts/$shared/shares" '{"person": "nobody", "mode": "viewer"}' | jq -r .error)"
   check "the open invitation names the account" Gemeinsam "$(as ben GET /api/shares/incoming | jq -r '.items[0].account')"
   check "still nothing readable" 404 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar-ben" "$base/api/bookings?accountId=$shared")"
-  as ben POST "/api/shares/$shared/accept" >/dev/null; as carla POST "/api/shares/$shared/accept" >/dev/null
+  as ben POST "/api/shares/$shared/accept" '{"mode": "editor"}' >/dev/null; as carla POST "/api/shares/$shared/accept" '{"mode": "viewer"}' >/dev/null
   check "ben has the account" "Gemeinsam" "$(as ben GET /api/accounts | jq -r '.shared[0].name')"
   check "ben sees the booking" "$first" "$(as ben GET "/api/bookings?accountId=$shared&limit=200" | jq -r --arg id "$first" '.items[] | select(.id == $id) | .id')"
   check "ben does not see the private account" 404 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar-ben" "$base/api/bookings?accountId=$private")"
@@ -61,7 +61,9 @@ round() { # the whole round, called twice
   check "ben's own list has nothing of the owner" 0 "$(as ben GET /api/accounts | jq '.items | length')"
 
   echo "== round $1: what ben may do, and what he may not"
-  made=$(as ben POST /api/bookings "$(jq -n --arg a "$shared" '{accountId: $a, day: "2026-11-10", amount: -3.5, currency: "EUR", counterparty: "Baeckerei Beispiel"}')" | jq -r .id)
+  made_row=$(as ben POST /api/bookings "$(jq -n --arg a "$shared" '{accountId: $a, day: "2026-11-10", amount: -3.5, currency: "EUR", counterparty: "Baeckerei Beispiel"}')")
+  made=$(echo "$made_row" | jq -r .id)
+  check "the owner's rule does not answer ben's booking" none "$(echo "$made_row" | jq -r '.categoryId // "none"')"
   check "the owner sees what ben booked" "$made" "$(api GET "/api/bookings?accountId=$shared" | jq -r --arg id "$made" '.items[] | select(.id == $id) | .id')"
   v=$(as ben GET "/api/bookings/$made" | jq -r .booking.updatedAt)
   check "ben notes" "Broetchen" "$(as ben PUT "/api/bookings/$made/note" "$(jq -n --arg v "$v" '{note: "Broetchen", updatedAt: $v}')" | jq -r .note)"
@@ -85,6 +87,7 @@ round() { # the whole round, called twice
   check "what ben booked stays on the account" "$made" "$(api GET "/api/bookings?accountId=$shared" | jq -r --arg id "$made" '.items[] | select(.id == $id) | .id')"
   api DELETE "/api/accounts/$shared/shares/$(api GET "/api/accounts/$shared/shares" | jq -r '.items[] | select(.person == "carla") | .personId')" >/dev/null
 }
+api POST /api/rules "$(jq -n --arg c "$food" '{matchField: "counterparty", pattern: "Baeckerei", categoryId: $c}')" >/dev/null   # the owner's rule a guest's booking must not meet
 round 1
 round 2
 check "the owner's account has the two bookings of ben once each" 2 "$(api GET "/api/bookings?accountId=$shared" | jq '[.items[] | select(.counterparty == "Baeckerei Beispiel")] | length')"
@@ -92,7 +95,7 @@ check "the owner's account has the two bookings of ben once each" 2 "$(api GET "
 if [ -n "${SMOKE_HOLD:-}" ]; then   # for looking at the pages: shares are made again and the stack stays for this many seconds
   confirm_owner
   api POST "/api/accounts/$shared/shares" '{"person": "ben", "mode": "editor"}' >/dev/null; api POST "/api/accounts/$shared/shares" '{"person": "carla", "mode": "viewer"}' >/dev/null
-  as ben POST "/api/shares/$shared/accept" >/dev/null
+  as ben POST "/api/shares/$shared/accept" '{"mode": "editor"}' >/dev/null
   api POST /api/budgets "$(jq -n --arg a "$shared" '{name: "Haushalt", amount: 300, currency: "EUR", period: "monthly", accounts: [$a]}')" >/dev/null
   echo "HOLD $base owner=smoke ben carla; logins in $work (login, login-ben, login-carla); sleeping ${SMOKE_HOLD}s"
   sleep "$SMOKE_HOLD"

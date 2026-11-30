@@ -103,7 +103,7 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
     /// <summary>
     /// Links two bookings as the two legs of one transfer, under both accounts' locks taken in the order of their ids, after checking again inside that both are still
     /// unpaired. <paramref name="source"/> is <c>auto</c> (the app, not audited, <c>updated_at</c> untouched) or <c>manual</c> (the person: audited, remembered as rules, a
-    /// change of theirs). A booking a file already marked keeps that source.
+    /// change of theirs). A booking a file already marked keeps that source. A booking a guest made on a shared account is never linked by <c>auto</c> (it is offered, and the owner links it, ARCHITECTURE 17.9).
     /// </summary>
     public Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
@@ -118,7 +118,7 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
             var (a, b) = (legs[0], legs[1]);
             // read again inside the locks: nothing may have paired either leg since
             var (free, pending) = (0, false);
-            await using (var again = conn.Cmd(tx, "select status = 'pending' from bookings where user_id = $1 and id = any($2) and transfer_id is null for update", userId, new[] { firstId, secondId }))
+            await using (var again = conn.Cmd(tx, "select status = 'pending' from bookings where user_id = $1 and id = any($2) and transfer_id is null and (made_by is null or $3 <> 'auto') for update", userId, new[] { firstId, secondId }, source))
             await using (var r = await again.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) { free++; pending |= r.GetBoolean(0); }
             if (free != 2) return Error.Conflict("transfer.already_linked", "One of the bookings is part of a transfer already.");
