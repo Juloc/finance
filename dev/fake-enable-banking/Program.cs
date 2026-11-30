@@ -30,6 +30,18 @@ app.Use(async (ctx, next) =>
 app.MapPost("/fake/setup", (SetupRequest r) => bank.Setup(r));
 app.MapPost("/fake/scenario", (ScenarioRequest r) => bank.Scenario(r) ? Results.Ok(new { done = r.Name }) : Results.BadRequest(new { error = "unknown scenario or row" }));
 app.MapGet("/fake/log", () => Results.Json(bank.Log));
+// ---- the exchange-rate source of development (ARCHITECTURE 15.2): the shape of the ECB table, invented numbers, weekdays only; the app's rates.base_url names /fake/rates
+app.MapGet("/fake/rates/{range}", (string range) =>
+{
+    var parts = range.Split("..");
+    if (parts.Length != 2 || !DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", out var from) || !DateOnly.TryParseExact(parts[1], "yyyy-MM-dd", out var to) || to < from || to.DayNumber - from.DayNumber > 120)
+        return Results.BadRequest();
+    var rates = new JsonObject();
+    for (var d = from; d <= to; d = d.AddDays(1))
+        if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            rates[d.ToString("yyyy-MM-dd")] = new JsonObject { ["USD"] = 1.05m + d.DayNumber % 10 * 0.005m, ["GBP"] = 0.85m, ["JPY"] = 160m };
+    return Results.Json(new JsonObject { ["amount"] = 1.0, ["base"] = "EUR", ["rates"] = rates });
+});
 app.MapGet("/fake/authorize", (string state) => bank.Authorize(state) is { } to ? Results.Redirect(to) : Results.NotFound());
 
 // ---- the provider's API, as far as the app uses it

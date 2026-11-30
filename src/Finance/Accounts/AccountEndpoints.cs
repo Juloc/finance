@@ -58,6 +58,14 @@ internal static class AccountEndpoints
             return new Page<AccountDto>([.. page.Items.Select(a => ToDto(a, CurrentBalance.Choose(latest[a.Id], a.Currency)))], page.Next);
         });
 
+        // the sums of the groups in the report currency, with what they leave out (ARCHITECTURE 15.2); the per-currency figures of the accounts stay beside them
+        app.MapGet("/api/accounts/totals", async (string? currency, HttpContext ctx, AccountTotals totals) =>
+        {
+            var v = new Validator();
+            if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))) v.Fail("currency", Validator.NotValid);
+            return v.Error is { } error ? error.ToHttp() : Results.Ok(await totals.ForAsync(ctx.Person().UserId, currency, ctx.RequestAborted));
+        });
+
         app.MapPost("/api/accounts", async (AccountRequest body, HttpContext ctx, AccountStore accounts, AccountGroupStore groups) =>
         {
             var userId = ctx.Person().UserId;

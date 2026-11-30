@@ -22,6 +22,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 
 - **A test passed on the builder's machine and failed in CI** (2026-11-30). A test counted the import runs of two file names that another test of the same class also uploads; it only passed when it ran first, and CI ran the class in another order. *Prevents it:* a test that counts rows uses names of its own; the tests run in CI on every push (`test.yml`), so an order that hides a fault shows within minutes.
 
+- **A test run called the real rate provider** (E1, 2026-11-30). The fetcher bypassed the guarded handler "in development", and the test host runs as Development, so the first test fetched a year of real rates. Found because the stored rows were real and the fake saw no request. *Prevents it:* only plain `http` bypasses the handler, and the tests answer through the fake handler; a new outbound call is first run against a fake that counts requests.
+
 ## Review
 
 - **Own review finds what the builder cannot see** (phases A and B). Both independent reviews found real faults (bounded answers, read keys, the step-up for the bank key, the provider's address). *Prevents it:* an independent review at the end of every phase, its findings in a table in STATE.md, fixed before the push.

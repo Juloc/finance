@@ -23,7 +23,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     [
         "GET /api/groups?limit&cursor", "POST /api/groups", "PUT /api/groups/{id:guid}", "DELETE /api/groups/{id:guid}",
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
-        "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
+        "GET /api/accounts/totals?currency", "GET /api/rates/status", "GET /api/rates?on&currencies", "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
         "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",

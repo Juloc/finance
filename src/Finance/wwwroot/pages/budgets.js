@@ -25,6 +25,7 @@ function line(b) {
   const left = Number(b.left);
   const main = left >= 0 ? t('budget.left', { left: fmtMoney(b.left, b.currency), days: b.daysLeft }) : t('budget.over', { over: fmtMoney(Math.abs(left), b.currency) });
   return [main, Number(b.carriedIn) !== 0 ? t('budget.carryIn', { amount: fmtMoney(b.carriedIn, b.currency) }) : null,
+    b.state === 'unknown' ? t('budget.unknown') : null,
     ...b.otherCurrencies.map((o) => tp('budget.other', o.bookings, { currency: o.currency }))].filter(Boolean).join(' · ');
 }
 

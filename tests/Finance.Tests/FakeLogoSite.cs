@@ -12,13 +12,20 @@ public sealed class FakeLogoSite : HttpMessageHandler
     private readonly object _gate = new();
     private readonly Dictionary<string, Func<HttpRequestMessage, Task<HttpResponseMessage>>> _answers = new(StringComparer.Ordinal);
     private readonly List<string> _asked = [];
+    private readonly List<string> _seen = [];
+    private Func<HttpRequestMessage, Task<HttpResponseMessage>>? _everything;
 
     public IReadOnlyList<string> Asked { get { lock (_gate) return [.. _asked]; } }
+    /// <summary>Every request as the other side saw it: method, address, the names and values of the headers and whether a body came (a test of what leaves the machine).</summary>
+    public IReadOnlyList<string> Seen { get { lock (_gate) return [.. _seen]; } }
     public PublicHttp Http { get; }
 
     public FakeLogoSite() => Http = new Fake(this);
 
-    public void Reset() { lock (_gate) { _answers.Clear(); _asked.Clear(); } }
+    public void Reset() { lock (_gate) { _answers.Clear(); _asked.Clear(); _seen.Clear(); _everything = null; } }
+
+    /// <summary>What every address that has no answer of its own answers (a provider that serves a whole family of addresses).</summary>
+    public void AnswerAll(Func<HttpRequestMessage, Task<HttpResponseMessage>> reply) { lock (_gate) _everything = reply; }
 
     public void Answer(string url, Func<HttpRequestMessage, Task<HttpResponseMessage>> reply) { lock (_gate) _answers[url] = reply; }
 
@@ -40,7 +47,8 @@ public sealed class FakeLogoSite : HttpMessageHandler
         lock (_gate)
         {
             _asked.Add(request.RequestUri!.ToString());
-            _answers.TryGetValue(request.RequestUri.ToString(), out reply);
+            _seen.Add($"{request.Method} {request.RequestUri} | {string.Join("; ", request.Headers.Select(h => h.Key + "=" + string.Join(",", h.Value)))} | body={(request.Content is null ? "none" : "yes")}");
+            if (!_answers.TryGetValue(request.RequestUri.ToString(), out reply)) reply = _everything;
         }
         return reply is null ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)) : reply(request).WaitAsync(ct);
     }

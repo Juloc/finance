@@ -38,6 +38,20 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         return Page<Account>.From(rows, page.Limit, a => Cursor.Encode(a.Id));
     }
 
+    /// <summary>Every account of the person, page after page (a person has a short list; used by what adds them up).</summary>
+    public async Task<List<Account>> AllAsync(Guid userId, CancellationToken ct = default)
+    {
+        var all = new List<Account>();
+        string? cursor = null;
+        do
+        {
+            var page = await ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, cursor), ct);
+            all.AddRange(page.Items);
+            cursor = page.Next;
+        } while (cursor is not null);
+        return all;
+    }
+
     public Task<Account?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from accounts where user_id = $1 and id = $2", Read, ct, userId, id);
 

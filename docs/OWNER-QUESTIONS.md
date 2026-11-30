@@ -171,3 +171,11 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | The future in Buchungen | Above today, dashed and quiet, a year at a time up to ten years; hidden by "Zukunft ausblenden" and by filters a booking alone can answer | he wants it folded away |
 | "Voraussichtlich" balance | Today's booked day end plus the rows of the future, per day; no figure when the rows hold another currency | he wants a figure by rates later (milestone 5) |
 | Caps | 500 contracts, 200 budgets | anyone gets near it |
+
+## Decided without the owner, to look at (2026-11-30, built phase E)
+
+| What | Decision | Turn it if |
+|---|---|---|
+| Rates: the fill | 90 days a request, ten requests a tick, one second apart: 400 days arrive in the first tick, a long history (a booking from 2015) in a few ticks | he wants a faster first fill |
+| Rates: Konten's sums | A group's sum in the report currency is shown (marked "≈") only when the group holds more than one currency; the figures per currency are in its tip | he wants it always |
+| Budgets and rates | A booking of another currency counts at the rate of its own day in the budget's currency; without a rate it is named, and the budget is "unbekannt" (or "über" when the counted part is over) | he wants foreign bookings never counted |

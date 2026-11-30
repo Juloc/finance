@@ -107,6 +107,8 @@ public sealed class FinanceApp : IAsyncLifetime
                 services.AddSingleton(new Finance.Banks.EnableBanking.EbPace(TimeProvider.System, TimeSpan.Zero));
                 services.AddSingleton<Finance.Banks.FinTs.IFinTsTransport>(fints);
                 services.AddSingleton(logos.Http);
+                // the pause of a second between two requests of the rates job is its own test; here the job does not wait
+                services.AddSingleton(new Finance.Rates.RatePace(TimeSpan.Zero));
             });
         }
     }

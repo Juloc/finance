@@ -19,6 +19,7 @@ using Finance.Contracts;
 using Finance.Transfers;
 using Finance.Imports;
 using Finance.Merchants;
+using Finance.Rates;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -40,7 +41,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment())],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment())],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -75,6 +76,15 @@ builder.Services.AddSingleton<DryRunLists>();
 // the background runner and its jobs (ARCHITECTURE 6.3)
 builder.Services.AddSingleton<JobStateStore>();
 builder.Services.AddSingleton<RunnerWake>();
+// exchange rates (ARCHITECTURE 15.2): the table, the fetch through the same guarded handler as the logos, the job (first in the order: everything later converts), the report currency
+builder.Services.AddSingleton(sp => new RatesConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
+builder.Services.AddSingleton(new RatePace(TimeSpan.FromSeconds(1)));
+builder.Services.AddSingleton<RateStore>();
+builder.Services.AddSingleton<RateFetcher>();
+builder.Services.AddSingleton<RateService>();
+builder.Services.AddSingleton<ReportCurrency>();
+builder.Services.AddSingleton<AccountTotals>();
+builder.Services.AddSingleton(sp => RunnerJobs.Rates(sp.GetRequiredService<RateService>()));
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredService<BankService>()));
@@ -123,6 +133,7 @@ app.MapExpected();
 app.MapTransfers();
 app.MapImports();
 app.MapBank();
+app.MapRates();
 app.Run();
 return 0;
 

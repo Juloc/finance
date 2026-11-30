@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
+using Finance.Rates;
 using Npgsql;
 
 namespace Finance.Budgets;
@@ -54,7 +55,7 @@ public sealed record BudgetPlan(Guid Id, string Name, string Currency, decimal A
 /// scope; the spend of a period is <c>max(0, −Σ signed amounts)</c> of its outgoing and refund rows. Another currency is not counted and not guessed at 1:1: the
 /// budget says how many bookings it left out. Carry-over is a calculation over the spends of the earlier periods, never written down. Every statement names the owner (DATA-03).
 /// </summary>
-public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
+public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateStore rates, TimeProvider time)
 {
     public const int MaxBudgets = 200;
 
@@ -110,22 +111,37 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
     /// The counted rows of the person over a range, read <b>once</b> for every budget of a request (ARCHITECTURE 14.2): the scope of each budget is judged in memory, so twenty
     /// budgets over a hundred thousand bookings cost one scan, not twenty. <c>members</c> are the bookings of the collections some scope names.
     /// </summary>
-    private sealed class Ledger(Row[] rows, Dictionary<Guid, HashSet<Guid>> members)
+    private sealed class Ledger(Row[] rows, Dictionary<Guid, HashSet<Guid>> members, RateBook book)
     {
         public Row[] Rows => rows;
         public Dictionary<Guid, HashSet<Guid>> Members => members;
 
-        /// <summary>The rows in a scope: for every kind that has rows the row must match any of them. <paramref name="pending"/> says whether a pending row counts.</summary>
-        public IEnumerable<Row> Matching(ScopeSet s, string currency, DateOnly from, DateOnly to, bool pending, bool otherCurrencies = false) =>
-            rows.Where(r => r.Day >= from && r.Day <= to && (otherCurrencies ? r.Currency != currency && r.Status == "booked" : r.Currency == currency && (pending || r.Status == "booked"))
+        /// <summary>
+        /// What a row is in the budget's currency: its own amount, or the amount converted at <b>its own day's</b> rate (ARCHITECTURE 15.2: the past is never converted at today's rate); null when
+        /// the currency has no rate for that day. Derived, unrounded: only the sum of a period is rounded.
+        /// </summary>
+        private decimal? In(Row r, string currency) => r.Currency == currency ? r.Amount : book.Convert(r.Amount, r.Currency, currency, r.Day).Value?.Amount;
+
+        private IEnumerable<Row> InScope(ScopeSet s, DateOnly from, DateOnly to) =>
+            rows.Where(r => r.Day >= from && r.Day <= to
                 && (s.Categories.Length == 0 || (r.CategoryId is { } c && s.Categories.Contains(c))) && (s.Accounts.Length == 0 || s.Accounts.Contains(r.AccountId))
                 && (s.Merchants.Length == 0 || (r.MerchantId is { } m && s.Merchants.Contains(m))) && (s.Collections.Length == 0 || s.Collections.Any(c => members.TryGetValue(c, out var set) && set.Contains(r.BookingId))));
 
+        /// <summary>The rows in a scope that count in <paramref name="currency"/>: its own and those of another currency that have a rate. For every kind that has rows the row must match any of them. <paramref name="pending"/> says whether a pending row counts.</summary>
+        public IEnumerable<Row> Matching(ScopeSet s, string currency, DateOnly from, DateOnly to, bool pending) =>
+            InScope(s, from, to).Where(r => (pending || r.Status == "booked") && In(r, currency) is not null);
+
+        /// <summary>The booked rows of another currency that have no rate for their day: left out of the spend, and the budget says how many (never counted 1:1 and never as 0).</summary>
+        public IEnumerable<Row> Unconvertible(ScopeSet s, string currency, DateOnly from, DateOnly to) =>
+            InScope(s, from, to).Where(r => r.Status == "booked" && r.Currency != currency && In(r, currency) is null);
+
+        public Ledger Only(Guid bookingId) => new([.. rows.Where(r => r.BookingId == bookingId)], members, book);
+
         public Dictionary<DateOnly, decimal> DaySums(ScopeSet s, string currency, DateOnly from, DateOnly to, bool pending) =>
-            Matching(s, currency, from, to, pending).GroupBy(r => r.Day).ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+            Matching(s, currency, from, to, pending).GroupBy(r => r.Day).ToDictionary(g => g.Key, g => g.Sum(r => In(r, currency)!.Value));
     }
 
-    private async Task<Ledger> LedgerAsync(Guid userId, DateOnly from, DateOnly to, Guid[] collections, CancellationToken ct)
+    private async Task<Ledger> LedgerAsync(Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, CancellationToken ct)
     {
         var rows = await db.QueryAsync(
             """
@@ -134,14 +150,15 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
             """, r => new Row(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.IsDBNull(6) ? null : r.GetGuid(6), r.GetGuid(7)), ct, userId, from, to);
         var members = collections.Length == 0 ? [] : (await db.QueryAsync("select collection_id, booking_id from booking_collections where user_id = $1 and collection_id = any($2)", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, collections))
             .GroupBy(m => m.Item1).ToDictionary(g => g.Key, g => g.Select(m => m.Item2).ToHashSet());
-        return new([.. rows], members);
+        return new([.. rows], members, await rates.LoadAsync(rows.Select(r => r.Currency).Concat(targets), from, to, ct));
     }
 
     /// <summary>The spend of a period: <c>max(0, −Σ)</c> of the days inside it and inside the budget's own start and end.</summary>
-    private static decimal Spend(Dictionary<DateOnly, decimal> days, BudgetPeriod period, DateOnly? startsOn, DateOnly? endsOn)
+    private static decimal Spend(Dictionary<DateOnly, decimal> days, BudgetPeriod period, DateOnly? startsOn, DateOnly? endsOn, string currency)
     {
         var (from, to) = (startsOn is { } s && s > period.Start ? s : period.Start, endsOn is { } e && e < period.End ? e : period.End);
-        return Math.Max(0m, -days.Where(d => d.Key >= from && d.Key <= to).Sum(d => d.Value));
+        // rows of other currencies were converted unrounded: the sum of the period is rounded once, to the budget's own minor unit
+        return Math.Round(Math.Max(0m, -days.Where(d => d.Key >= from && d.Key <= to).Sum(d => d.Value)), Money.Digits(currency), MidpointRounding.AwayFromZero);
     }
 
     // ---- the status
@@ -173,8 +190,8 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
     {
         var f = raw.Fields;
         var days = ledger.DaySums(scope, f.Currency, frame.First, frame.Current.End, pending);
-        var carried = BudgetCarryOver.CarriedIn(f.Carry, f.Amount, [.. frame.Prior.Select(p => Spend(days, p, f.StartsOn, f.EndsOn))]);
-        return new(frame.Current, carried, f.Amount + carried, Spend(days, frame.Current, f.StartsOn, f.EndsOn), [.. frame.History.Append(frame.Current).Select(p => (p, Spend(days, p, f.StartsOn, f.EndsOn)))], scope);
+        var carried = BudgetCarryOver.CarriedIn(f.Carry, f.Amount, [.. frame.Prior.Select(p => Spend(days, p, f.StartsOn, f.EndsOn, f.Currency))]);
+        return new(frame.Current, carried, f.Amount + carried, Spend(days, frame.Current, f.StartsOn, f.EndsOn, f.Currency), [.. frame.History.Append(frame.Current).Select(p => (p, Spend(days, p, f.StartsOn, f.EndsOn, f.Currency)))], scope);
     }
 
     private static BudgetRow StatusOf(Raw raw, Frame frame, DateOnly at, bool withHistory, ScopeSet scope, Ledger ledger)
@@ -185,9 +202,9 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
         var left = effective - spent;
         var daysLeft = at > current.End ? 0 : current.End.DayNumber - (at < current.Start ? current.Start : at).DayNumber + 1;
         var (from, to) = (f.StartsOn is { } s && s > current.Start ? s : current.Start, f.EndsOn is { } e && e < current.End ? e : current.End);
-        var others = ledger.Matching(scope, f.Currency, from, to, false, otherCurrencies: true).GroupBy(r => r.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new OtherCurrency(g.Key, g.Select(r => r.BookingId).Distinct().Count())).ToList();
+        var others = ledger.Unconvertible(scope, f.Currency, from, to).GroupBy(r => r.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new OtherCurrency(g.Key, g.Select(r => r.BookingId).Distinct().Count())).ToList();
         return new(raw.Id, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, f.Scope,
-            current.Start, current.End, MoneyJson.Text(figures.Carried), MoneyJson.Text(effective), MoneyJson.Text(spent), MoneyJson.Text(left), percent, BudgetCarryOver.State(percent), daysLeft,
+            current.Start, current.End, MoneyJson.Text(figures.Carried), MoneyJson.Text(effective), MoneyJson.Text(spent), MoneyJson.Text(left), percent, others.Count == 0 ? BudgetCarryOver.State(percent) : percent >= 100m ? "over" : "unknown", daysLeft,
             left > 0 && daysLeft > 0 ? MoneyJson.Text(Math.Round(left / daysLeft, Money.Digits(f.Currency), MidpointRounding.AwayFromZero)) : null, others,
             withHistory ? [.. figures.History.Select(h => new PeriodSpend(h.Period.Start, h.Period.End, MoneyJson.Text(h.Spent)))] : null);
     }
@@ -198,8 +215,8 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
         var tree = await TreeAsync(userId, ct);
         var items = new List<(Raw, Frame, ScopeSet)>();
         foreach (var raw in raws) items.Add((raw, FrameOf(raw, at, withHistory), await ExpandAsync(userId, raw.Fields.Scope, ct, tree)));
-        if (items.Count == 0) return (items, new Ledger([], []));
-        return (items, await LedgerAsync(userId, items.Min(i => i.Item2.First), items.Max(i => i.Item2.Current.End), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], ct));
+        if (items.Count == 0) return (items, new Ledger([], [], RateBook.Empty));
+        return (items, await LedgerAsync(userId, items.Min(i => i.Item2.First), items.Max(i => i.Item2.Current.End), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
     }
 
     private async Task<List<Raw>> RawsAsync(Guid userId, string where, CancellationToken ct, params object?[] args)
@@ -238,7 +255,7 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
         var current = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays).Current(f.EndsOn is { } end && (at ?? Today) > end ? end : at ?? Today);
         var scope = await ExpandAsync(userId, f.Scope, ct);
         var (from, to) = (f.StartsOn is { } s && s > current.Start ? s : current.Start, f.EndsOn is { } e && e < current.End ? e : current.End);
-        return [.. (await LedgerAsync(userId, from, to, scope.Collections, ct)).Matching(scope, f.Currency, from, to, false).Select(r => r.BookingId).Distinct()];
+        return [.. (await LedgerAsync(userId, from, to, scope.Collections, [f.Currency], ct)).Matching(scope, f.Currency, from, to, false).Select(r => r.BookingId).Distinct()];
     }
 
     // ---- one budget
@@ -329,8 +346,8 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
         while (periods.Count < window && firstDay is { } first && cursor.Start >= first && periods.Count < 400) { periods.Insert(0, cursor); cursor = cycle.Previous(cursor.Start); }
         if (periods.Count == 0) return new(MoneyJson.Text(0m), MoneyJson.Text(0m), 0, 0, []);
         var set = await ExpandAsync(userId, scope, ct);
-        var days = (await LedgerAsync(userId, periods[0].Start, periods[^1].End, set.Collections, ct)).DaySums(set, currency, periods[0].Start, periods[^1].End, false);
-        var spends = periods.Select(p => Spend(days, p, null, null)).ToList();
+        var days = (await LedgerAsync(userId, periods[0].Start, periods[^1].End, set.Collections, [currency], ct)).DaySums(set, currency, periods[0].Start, periods[^1].End, false);
+        var spends = periods.Select(p => Spend(days, p, null, null, currency)).ToList();
         var proposal = BudgetSuggestion.Propose(spends, period);
         return new(MoneyJson.Text(proposal.Average), MoneyJson.Text(proposal.Suggested), proposal.PeriodsUsed, proposal.OutliersDamped, [.. periods.Select((p, i) => new PeriodSpend(p.Start, p.End, MoneyJson.Text(spends[i])))]);
     }
@@ -344,12 +361,13 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, TimePr
         if (booking.Day is not { } day || booking.Status != "booked") return [];
         var hits = new List<BudgetHit>();
         var scopes = await ScopesAsync(userId, null, ct);
-        var raws = await db.QueryAsync($"select {Columns} from budgets where user_id = $1 and is_active and currency = $2", r => ReadRaw(r, BudgetScope.Everything), ct, userId, booking.Currency);
+        // every active budget: a booking of another currency counts toward it when a rate for its day exists, as it does in the budget's spend (ARCHITECTURE 15.2)
+        var raws = await db.QueryAsync($"select {Columns} from budgets where user_id = $1 and is_active", r => ReadRaw(r, BudgetScope.Everything), ct, userId);
         var tree = await TreeAsync(userId, ct);
         var sets = new List<(Raw Raw, ScopeSet Set)>();
         foreach (var raw in raws) sets.Add((raw, await ExpandAsync(userId, scopes.GetValueOrDefault(raw.Id, BudgetScope.Everything), ct, tree)));
-        var ledger = await LedgerAsync(userId, day, day, [.. sets.SelectMany(x => x.Set.Collections).Distinct()], ct);
-        var mine = new Ledger([.. ledger.Rows.Where(r => r.BookingId == bookingId)], ledger.Members);
+        var ledger = await LedgerAsync(userId, day, day, [.. sets.SelectMany(x => x.Set.Collections).Distinct()], sets.Select(x => x.Raw.Fields.Currency), ct);
+        var mine = ledger.Only(bookingId);
         foreach (var (raw, set) in sets)
         {
             var f = raw.Fields;

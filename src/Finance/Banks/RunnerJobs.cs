@@ -1,12 +1,19 @@
 using Base.Web;
 using Finance.Contracts;
 using Finance.Imports;
+using Finance.Rates;
 
 namespace Finance.Banks;
 
 /// <summary>The jobs of the runner (ARCHITECTURE 6.3), in the order a tick runs them.</summary>
 public static class RunnerJobs
 {
+    /// <summary>
+    /// First in the order (ARCHITECTURE 15.6): the ECB table. Due at every tick, because the service itself says when it has nothing to do (the table reaches back far enough and is
+    /// not older than 12 hours), so a fill of many years goes on tick by tick. No person's id is anywhere in it.
+    /// </summary>
+    public static RunnerJob Rates(RateService rates) => new("rates", TimeSpan.Zero, rates.RunAsync);
+
     /// <summary>
     /// Clears the dry-run plans older than 24 hours, for every person who has one. The plans hold whole files; they are kept only as long as a dry run
     /// needs them. The store method is the one every plan and apply already calls for its person, so a plan can never be applied after it expired

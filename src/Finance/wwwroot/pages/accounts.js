@@ -3,10 +3,11 @@ import { t, tp } from '/base/i18n.js';
 import { h, icon, api, busy, openMenu, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
 import { foldCard } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, bankNote, refreshNow } from '/bank/state.js';
-import { fmtMoney, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll } from '/lib.js';
+import { fmtMoney, totalNote, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll } from '/lib.js';
 
 export async function accountsPage(app) {
-  const [groups, accounts, connections] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections()]);
+  const [groups, accounts, connections, totals] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections(), api('GET', '/api/accounts/totals')]);
+  const totalOf = new Map(totals.groups.map((g) => [g.groupId, g.total]));
   const banks = bankOfAccounts(connections);
   const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh), rowRefresh: true };
   const fallback = groups.find((g) => g.isDefault) || groups[0];
@@ -41,10 +42,13 @@ export async function accountsPage(app) {
   };
 
   const groupCard = (id, title, list, { menu } = {}) => {
-    const total = id === 'hidden' ? '' : sums(list);
+    // more than one currency in a group: the sum in the report currency (at today's rates) with the words for what it leaves out; the figures per currency stay in the tip
+    const own = id === 'hidden' ? '' : sums(list);
+    const converted = id !== 'hidden' && own.includes(' · ') ? totalOf.get(id === fallback.id ? null : id) || totalOf.get(id) : null;
+    const total = converted ? '≈ ' + fmtMoney(converted.amount, converted.currency) : own;
     const card = foldCard({
-      title, sub: tp('accounts.count', list.length),
-      actions: [total ? h('b', { class: 'group-sum', text: total }) : null,
+      title, sub: [tp('accounts.count', list.length), totalNote(converted)].filter(Boolean).join(' · '),
+      actions: [total ? h('b', { class: 'group-sum', title: own, text: total }) : null,
         menu ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.groupMore', { name: title }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, menu) }, icon('more')) : null].filter(Boolean),
       body: h('ul', { class: 'list lines' }, list.map(row)),
       open: !folded.has(id),

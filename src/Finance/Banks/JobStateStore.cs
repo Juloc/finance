@@ -32,4 +32,7 @@ public sealed class JobStateStore(NpgsqlDataSource db)
     }
 
     public async Task<bool> AnyFailingAsync(CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from job_state where failures > 0)", ct);
+
+    /// <summary>Whether the job's last run failed (and it has not succeeded since): what a page may say about a job, never a text.</summary>
+    public async Task<bool> IsFailingAsync(string job, CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from job_state where job = $1 and failures > 0)", ct, job);
 }

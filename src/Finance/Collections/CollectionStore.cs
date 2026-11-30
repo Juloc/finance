@@ -3,15 +3,19 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Bookings;
 using Finance.Categories;
+using Finance.Rates;
 using Npgsql;
 
 namespace Finance.Collections;
 
-/// <summary>What a collection's bookings add up to in one currency: the outgoing and the incoming apart, each booking once. No sum across currencies before the rates of milestone 5.</summary>
+/// <summary>What a collection's bookings add up to in one currency: the outgoing and the incoming apart, each booking once.</summary>
 public sealed record CollectionSum(string Currency, string Out, string In, long Bookings);
 
+/// <summary>The same in the report currency (ARCHITECTURE 15.2): every booking converted at its own day's rate, the outgoing and the incoming apart; a booking without a rate is left out and named by the total.</summary>
+public sealed record CollectionConverted(TotalDto Out, TotalDto In);
+
 public sealed record CollectionRow(
-    Guid Id, string Name, string Note, int? Color, string? Icon, DateOnly? StartsOn, DateOnly? EndsOn, string Status, long Bookings, long Pending, IReadOnlyList<CollectionSum> Sums);
+    Guid Id, string Name, string Note, int? Color, string? Icon, DateOnly? StartsOn, DateOnly? EndsOn, string Status, long Bookings, long Pending, IReadOnlyList<CollectionSum> Sums, CollectionConverted? Converted = null);
 
 public sealed record CollectionFields(string Name, string Note, int? Color, string? Icon, DateOnly? StartsOn, DateOnly? EndsOn, string Status);
 
@@ -21,7 +25,7 @@ public sealed record CollectionFields(string Name, string Note, int? Color, stri
 /// status are hints for the page, never a rule for what belongs. The sums read <c>counted_rows</c> (booked rows, never ignored, never a transfer) and leave out
 /// pending rows, which are only counted. Every statement names the owner (DATA-03).
 /// </summary>
-public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
+public sealed class CollectionStore(NpgsqlDataSource db, RateStore rates, ReportCurrency report, TimeProvider time)
 {
     public const int MaxMembers = 500, MaxCollections = 500;
     public static readonly string[] States = ["active", "completed", "archived"];
@@ -34,15 +38,16 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
         from collections c where c.user_id = $1
         """;
 
-    private static CollectionRow Read(NpgsqlDataReader r, IReadOnlyList<CollectionSum> sums) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.TextOrNull(4),
-        r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateOnly>(6), r.GetString(7), r.GetInt64(8), r.GetInt64(9), sums);
+    private static CollectionRow Read(NpgsqlDataReader r, IReadOnlyList<CollectionSum> sums, CollectionConverted? converted) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.TextOrNull(4),
+        r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateOnly>(6), r.GetString(7), r.GetInt64(8), r.GetInt64(9), sums, converted);
 
     /// <summary>All collections of the person, active first, newest first inside a state (a short list the page keeps whole, so it is not paged), each with its sums per currency.</summary>
     public async Task<List<CollectionRow>> ListAsync(Guid userId, CancellationToken ct = default)
     {
         var sums = await SumsAsync(userId, null, ct);
+        var converted = await ConvertedAsync(userId, null, ct);
         return await db.QueryAsync(Rows + " order by case c.status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(c.starts_on, c.created_at::date) desc, c.id",
-            r => Read(r, sums.GetValueOrDefault(r.GetGuid(0)) ?? []), ct, userId);
+            r => Read(r, sums.GetValueOrDefault(r.GetGuid(0)) ?? [], converted.GetValueOrDefault(r.GetGuid(0))), ct, userId);
     }
 
     public async Task<bool> ExistsAsync(Guid userId, Guid id, CancellationToken ct = default) =>
@@ -51,7 +56,8 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
     public async Task<CollectionRow?> GetAsync(Guid userId, Guid id, CancellationToken ct = default)
     {
         var sums = await SumsAsync(userId, id, ct);
-        return await db.FirstAsync(Rows + " and c.id = $2", r => Read(r, sums.GetValueOrDefault(id) ?? []), ct, userId, id);
+        var converted = await ConvertedAsync(userId, id, ct);
+        return await db.FirstAsync(Rows + " and c.id = $2", r => Read(r, sums.GetValueOrDefault(id) ?? [], converted.GetValueOrDefault(id)), ct, userId, id);
     }
 
     private async Task<Dictionary<Guid, IReadOnlyList<CollectionSum>>> SumsAsync(Guid userId, Guid? only, CancellationToken ct)
@@ -66,6 +72,30 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
             group by collection_id, currency order by collection_id, currency
             """, r => (Collection: r.GetGuid(0), Sum: new CollectionSum(r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3)), r.GetInt64(4))), ct, userId, only);
         return rows.GroupBy(r => r.Collection).ToDictionary(g => g.Key, g => (IReadOnlyList<CollectionSum>)[.. g.Select(r => r.Sum)]);
+    }
+
+    /// <summary>
+    /// The outgoing and the incoming of each collection in the report currency, every booking converted at <b>its own day's</b> rate (a booking is one amount in one currency; a split booking counts whole,
+    /// like the sums above). A booking of a currency with no rate that day is left out and the total says so: it is never counted 1:1 and never as 0.
+    /// </summary>
+    private async Task<Dictionary<Guid, CollectionConverted>> ConvertedAsync(Guid userId, Guid? only, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(
+            """
+            select m.collection_id, cr.day, cr.currency, sum(cr.amount)
+            from booking_collections m join counted_rows cr on cr.user_id = m.user_id and cr.booking_id = m.booking_id
+            where m.user_id = $1 and ($2::uuid is null or m.collection_id = $2) and cr.status = 'booked'
+            group by m.collection_id, cr.booking_id, cr.day, cr.currency
+            """, r => (Collection: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Currency: r.GetString(2), Total: r.GetDecimal(3)), ct, userId, only);
+        if (rows.Count == 0) return [];
+        var currency = await report.ResolveAsync(userId, null, ct);
+        var book = await rates.LoadAsync(rows.Select(r => r.Currency).Append(currency), rows.Min(r => r.Day), rows.Max(r => r.Day), ct);
+        return rows.GroupBy(r => r.Collection).ToDictionary(g => g.Key, g =>
+        {
+            Sum outgoing = new(currency), incoming = new(currency);
+            foreach (var row in g) (row.Total < 0 ? outgoing : incoming).Add(book.Convert(row.Total, row.Currency, currency, row.Day));
+            return new CollectionConverted(TotalDto.From(outgoing.Total()), TotalDto.From(incoming.Total()));
+        });
     }
 
     public async Task<Result<CollectionRow>> CreateAsync(Guid userId, CollectionFields f, CancellationToken ct = default)

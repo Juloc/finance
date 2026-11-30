@@ -3,7 +3,7 @@
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, formValues, emptyState, toast, errorText, ApiError } from '/base/base.js';
 import { toolbar, chips, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
-import { fmtMoney, moneyNode, loadAll, send } from '/lib.js';
+import { fmtMoney, totalNote, moneyNode, loadAll, send } from '/lib.js';
 import { colorChoice, symbolChoice } from '/assign.js';
 import { bookingUi, loadAssignData } from '/booking-ui.js';
 import { loadConnections, bankOfAccounts } from '/bank/state.js';
@@ -81,6 +81,10 @@ export async function collectionPage(app, { id }) {
     numberBox({ icon: 'coins', value: fmtMoney(s.in, s.currency), label: t('collection.in') + (collection.sums.length > 1 ? ' · ' + s.currency : '') }),
     numberBox({ icon: 'chart', value: fmtMoney(Number(s.out) + Number(s.in), s.currency), label: t('collection.net') + (collection.sums.length > 1 ? ' · ' + s.currency : '') }),
   ]);
+  // the same in the report currency, every booking at its own day's rate, with the words for what it leaves out
+  const cv = collection.converted;
+  const convertedLine = cv && collection.sums.length > 1
+    ? h('p', { class: 'muted', text: [t('collection.inReport', { out: fmtMoney(cv.out.amount, cv.out.currency), in: fmtMoney(cv.in.amount, cv.in.currency, { sign: true }) }), totalNote(cv.out) || totalNote(cv.in)].filter(Boolean).join(' · ') }) : null;
   const list = dayList({
     label: collection.name, limit: 50,
     load: async ({ dir, cursor, limit }) => {
@@ -123,7 +127,7 @@ export async function collectionPage(app, { id }) {
 
   return {
     title: collection.name, back: '#/collections', sub: [dates(collection), collection.status !== 'active' ? t('collection.state.' + collection.status) : null, collection.note].filter(Boolean).join(' · ') || undefined,
-    body: h('div', { class: 'page narrow stack' }, boxes.length ? numberStrip(boxes, t('collection.numbers')) : null,
+    body: h('div', { class: 'page narrow stack' }, boxes.length ? numberStrip(boxes, t('collection.numbers')) : null, convertedLine,
       collection.pending ? h('p', { class: 'muted', text: tp('collection.pending', collection.pending) }) : null, list.el, h('p', { class: 'muted foot-note', text: t('collections.overlap') })),
   };
 }
