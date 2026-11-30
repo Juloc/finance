@@ -285,6 +285,9 @@ confirm() { # the answer of the step-up is looked at: a refusal is printed with 
     -d "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" "$base/api/auth/step-up")
   case "$code" in 2*) ;; *) echo "      the step-up answered $code: $(cut -c1-300 "$work/confirm.out")";; esac
 }
+# the import above left the heap as large as it grew (the runtime gives it back only when the app has been quiet for a while): the app restarts first, so that the peak is the export's and the restore's own
+"${compose[@]}" restart app >/dev/null 2>&1
+for _ in $(seq 1 60); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev/null)" = ok ] && break; sleep 1; done
 rm -f "$work/peak13"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak13" 2>/dev/null &
 sampler=$!
 # the data of target 13 must not depend on the import above: when it left fewer than ROWS bookings, an account is made and filled up to ROWS by SQL (invented texts, a key of its own)
@@ -302,21 +305,34 @@ code1=$(curl -s -o "$work/export1.zip" -w '%{http_code}' -b "$work/jar" -c "$wor
 e1=$(now_ms)
 bookings1=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sum(1 for _ in z.open('data/bookings.ndjson')))" "$work/export1.zip" 2>/dev/null || echo 0)
 verdict "export of all data under 30 s" "$(python3 -c "print(int('$code1' == '200' and $e1 - $e0 < 30000 and $bookings1 >= $ROWS))")" "$((e1 - e0)) ms, HTTP $code1, $(du -h "$work/export1.zip" | cut -f1), $bookings1 bookings"
-# the person's rows are erased, as the base's deletion of the data of one person would do (the pointers that restrict go first)
-for t in budgets accounts securities contracts loans assets category_rules categories merchants collections account_groups category_seeds transfer_rules net_worth_parts import_runs contract_dismissals user_settings app_audit; do
-  "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "delete from $t where user_id = '$uid'" >/dev/null
-done
+# the person's rows are erased, as the base's deletion of the data of one person would do (the pointers that restrict go first; the effects of the import before all, since their pointer to a booking has no index and the cascade of 140 000 bookings would take minutes)
+# one session with the pointers' triggers off (a superuser may): the cascade of 140 000 bookings by the pointers that have no index (a refund's original, a pending row's successor, an import's effects) is
+# quadratic and takes many minutes; what is measured here is the restore, not the erasing
+# every table that holds the person's rows, but not the sign-in (sessions, recovery codes, invitations) or the person
+"${compose[@]}" exec -T db psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 <<SQL
+set session_replication_role = replica;
+do \$\$ declare r record; begin
+  for r in select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where table_schema = 'public' and column_name = 'user_id' and t.table_type = 'BASE TABLE'
+           and c.table_name not in ('sessions', 'recovery_codes', 'invites', 'hub_flows', 'hub_logout_tokens', 'account_audit') loop
+    execute format('delete from %I where user_id = %L', r.table_name, '$uid');
+  end loop;
+end \$\$;
+SQL
+left=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select count(*) from bookings where user_id = '$uid'" | tr -d '\r')
+[ "$left" = 0 ] || echo "      the erase left $left bookings of $uid"
 confirm
 r0=$(now_ms)
 plan=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/plan")
 r1=$(now_ms)
 digest=$(jq -r '.digest // empty' <<<"$plan"); planned=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$plan")
+[ -n "$digest" ] || echo "      the dry run answered: $(cut -c1-400 <<<"$plan")"
 verdict "dry run of the restore under 60 s, writes nothing" "$(python3 -c "print(int('$digest' != '' and $r1 - $r0 < 60000 and $planned >= $ROWS))")" "$((r1 - r0)) ms, $planned bookings new"
 confirm
 a0=$(now_ms)
 done13=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/apply?digest=$digest")
 a1=$(now_ms)
 restored=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$done13")
+[ "$restored" -ge "$ROWS" ] 2>/dev/null || echo "      the restore answered: $(cut -c1-400 <<<"$done13")"
 verdict "restore of all data under 60 s" "$(python3 -c "print(int($a1 - $a0 < 60000 and $restored >= $ROWS))")" "$((a1 - a0)) ms, $restored bookings restored"
 confirm
 curl -s -o "$work/export2.zip" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export" >/dev/null

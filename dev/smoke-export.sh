@@ -53,7 +53,7 @@ check "every hash in the manifest is true" 0 "$bad"
 check "no secret in any part" 0 "$(for n in $(unzip -Z1 "$work/e1.zip"); do unzip -p "$work/e1.zip" "$n"; done | grep -c 'CANARY-SMOKE' || true)"
 
 echo "== erase the person's rows, then the dry run and the restore"
-for t in budgets accounts securities contracts loans assets category_rules categories merchants collections account_groups category_seeds transfer_rules net_worth_parts import_runs contract_dismissals user_settings app_audit; do
+for t in import_effects budgets accounts securities contracts loans assets category_rules categories merchants collections account_groups category_seeds transfer_rules net_worth_parts import_runs contract_dismissals user_settings app_audit; do
   psql -c "delete from $t where user_id = '$uid'"
 done
 check "nothing is left" 0 "$(psql -c "select count(*) from bookings where user_id = '$uid'")"
