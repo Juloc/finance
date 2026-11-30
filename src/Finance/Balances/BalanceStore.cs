@@ -43,6 +43,9 @@ public sealed class BalanceStore(NpgsqlDataSource db, TimeProvider time)
     public async Task<List<(Guid AccountId, DateOnly AsOf, decimal Amount)>> MeasuredAsync(Guid userId, Guid[] accountIds, string currency, CancellationToken ct = default)
     {
         var all = await db.QueryAsync($"select {Columns} from balances where user_id = $1 and account_id = any($2) and currency = $3", Read, ct, userId, accountIds, currency);
+        // an available figure (ITAV) already holds the pending rows, which the walk adds again: an account that has booked figures is walked from those alone (ARCHITECTURE 16.3, the correction to 14.4)
+        var withBooked = all.Where(b => BookedTypes.Contains(b.Type)).Select(b => b.AccountId).ToHashSet();
+        all = [.. all.Where(b => !withBooked.Contains(b.AccountId) || BookedTypes.Contains(b.Type))];
         return [.. all.GroupBy(b => (b.AccountId, b.AsOf)).Select(g => (g.Key.AccountId, g.Key.AsOf, CurrentBalance.Choose(g, currency).Headline!.Amount))];
     }
 

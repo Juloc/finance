@@ -3,8 +3,8 @@ using Finance.Contracts;
 
 namespace Finance.Expected;
 
-/// <summary>One row of the expected future that is not a booking: computed, never stored (ARCHITECTURE 14.4). The amount is signed.</summary>
-public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decimal Amount, string Currency, Guid? AccountId, Guid? CategoryId, string Label, bool Late);
+/// <summary>One row of the expected future that is not a booking: computed, never stored (ARCHITECTURE 14.4). The amount is signed. <see cref="PeriodStart"/> is the first day of the period a budget's row closes: the forecast spreads the row over its days (16.3), the list ignores it.</summary>
+public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decimal Amount, string Currency, Guid? AccountId, Guid? CategoryId, string Label, bool Late, DateOnly? PeriodStart = null);
 
 /// <summary>An active contract that counts as a fixed cost, as the generator needs it; <see cref="Payments"/> are the bookings linked to it in the last weeks and in the future.</summary>
 public sealed record ExpectedContract(Guid Id, string Name, string Direction, decimal Amount, string Currency, string Cycle, int Interval, DateOnly Anchor, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
@@ -61,7 +61,7 @@ public static class ExpectedGenerator
                 var covered = 0m;
                 for (var i = first; i < claimed.Count && claimed[i].Day <= period.End; i++) covered -= claimed[i].Amount;
                 var left = (period.Start == current.Start ? effective - spent : plan.Amount - spentIn(period)) - covered;
-                if (left > 0 && day <= to) rows.Add(new ExpectedItem(BudgetSource, plan.Id, day, -left, plan.Currency, plan.SingleAccount, plan.SingleCategory, plan.Name, false));
+                if (left > 0 && day <= to) rows.Add(new ExpectedItem(BudgetSource, plan.Id, day, -left, plan.Currency, plan.SingleAccount, plan.SingleCategory, plan.Name, false, period.Start));
             }
         }
         return rows;

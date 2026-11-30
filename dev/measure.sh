@@ -205,6 +205,17 @@ if [ "${total:-0}" -gt 0 ]; then
     verdict "$label" "$(python3 -c "print(int($median < $limit and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
   done
 fi
+echo "== 7b. the forecast over the 40 contracts and 20 budgets: three months and ten years"
+if [ "${total:-0}" -gt 0 ]; then
+  for span in 90 3650; do
+    times=()
+    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/forecast?to=$(date -d "+$span days" +%F)")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    points=$(jq '.points | length' "$work/out.json" 2>/dev/null || echo 0)
+    if [ "$span" = 90 ]; then limit=100; label="the forecast of three months under 100 ms (median)"; else limit=400; label="the forecast of ten years under 400 ms (median)"; fi
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $points > 0 and $contracts == 40 and $budgets == 20))")" "median $median ms of 5 calls, $points points, $contracts contracts, $budgets budgets"
+  done
+fi
 echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the status of the budgets and the first page of the future"
 if [ "${total:-0}" -gt 0 ]; then
   cat1=$(api GET /api/categories | jq -r '[.items[] | select(.parent_id == null or .parentId == null)] | .[0].id')

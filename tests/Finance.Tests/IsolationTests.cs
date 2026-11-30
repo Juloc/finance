@@ -54,6 +54,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/budgets?at", "GET /api/budgets/{id:guid}?at", "POST /api/budgets", "PUT /api/budgets/{id:guid}", "DELETE /api/budgets/{id:guid}", "POST /api/budgets/suggest",
         "GET /api/budgets/{id:guid}/bookings?at&limit&cursor",
         "GET /api/analysis?period&at&from&to&accounts&collection&compare&currency",
+        "GET /api/forecast?to&accounts&skip&extra&step&currency", "GET /api/forecast/day?day&to&accounts&skip&extra&currency",
         "GET /api/bookings/ahead?from&accountId&q&direction&categoryIds&contractId&limit&cursor",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",

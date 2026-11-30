@@ -25,6 +25,9 @@ public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, st
 /// every budget, ascending by day, then by source (pending, contract, budget), then by id. The first answer looks a year ahead from today (or from <c>from</c>); the
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
 /// </summary>
+/// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
+public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
+
 public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, BudgetStore budgets, TimeProvider time)
 {
     public const int Years = 10;
@@ -42,6 +45,19 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
                 r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), DateOnly.FromDateTime(r.Time(11).UtcDateTime), [.. payments[r.GetGuid(0)]]), ct, userId, today.AddDays(-7));
     }
 
+    /// <summary>
+    /// What the generator gives from the first late day to <paramref name="to"/>, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
+    /// before the budgets are worked out, as if they did not exist (a scenario of the forecast).
+    /// </summary>
+    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default)
+    {
+        var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, to);
+        if (skip is { Count: > 0 }) contractRows = [.. contractRows.Where(r => !skip.Contains(r.RefId))];
+        // a budget needs the contract rows of its whole current period, which may begin before today
+        var plans = await budgets.PlansAsync(userId, today, to, ct);
+        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, to), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
+    }
+
     public async Task<AheadPage> AheadAsync(Guid userId, DateOnly? from, AheadFilter filter, PageRequest page, CancellationToken ct = default)
     {
         var today = Today;
@@ -51,11 +67,7 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
         var to = start.AddDays(364) < capDay ? start.AddDays(364) : capDay;
 
         var categories = filter.CategoryIds is { } ids ? (await budgets.ExpandAsync(userId, new BudgetScope([.. ids.Select(i => new ScopeCategory(i, true))], [], [], []), ct)).Categories : null;
-        var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, to);
-        // a budget needs the contract rows of its whole current period, which may begin before today
-        var plans = await budgets.PlansAsync(userId, today, to, ct);
-        var budgetRows = ExpectedGenerator.Budgets(plans, contractRows, today, to);
-        var scopes = plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope);
+        var (contractRows, budgetRows, scopes) = await RowsAsync(userId, today, to, null, ct);
 
         bool Keeps(ExpectedItem r)
         {

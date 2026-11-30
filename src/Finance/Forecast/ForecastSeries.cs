@@ -1,0 +1,80 @@
+using Finance.Rates;
+
+namespace Finance.Forecast;
+
+/// <summary>
+/// One move of money the forecast adds up (ARCHITECTURE 16.3), in its own currency and signed. <see cref="InPlan"/> and <see cref="InFixed"/> say which line it belongs to: the plan (the lower edge: contracts,
+/// income, pending rows and budgets used up) and the fixed line (the upper edge: only what is fixed, no budget spending). A budget row is <see cref="SpreadFrom"/> its first day to <see cref="Day"/> an even share a day.
+/// </summary>
+public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label, decimal Amount, string Currency, bool Late, bool InPlan, bool InFixed, DateOnly? SpreadFrom = null, Guid? AccountId = null);
+
+/// <summary>The balance an account starts from: its booked one, or an available one (<see cref="Available"/>) when the bank gives no other, in the account's own currency.</summary>
+public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available);
+
+public sealed record SeriesPoint(DateOnly Day, decimal Plan, decimal Fixed);
+public sealed record SeriesResult(IReadOnlyList<SeriesPoint> Points, SeriesPoint Lowest, SeriesPoint? FirstNegative, IReadOnlyCollection<string> Missing);
+
+/// <summary>
+/// The forecast as a day series (ARCHITECTURE 16.3), pure: the starting balances, the moves and the rates come in. Every figure converts at <b>today's</b> rate and a currency with no rate leaves its moves out and is named
+/// (never 1:1, never 0), so the result is then a lower bound that says so. Several currencies are added only after conversion. <b>A late row counts on today</b>: a late expense in both lines, a late income in the fixed line only,
+/// so a salary that did not arrive widens the band instead of being trusted.
+/// </summary>
+public static class ForecastSeries
+{
+    public const int SolidDays = 90, MaxYears = 10;
+
+    /// <summary>The days of the answer: every day up to a year, then the last day of each week, or of each month when asked for (the series itself is always daily).</summary>
+    public static string StepFor(DateOnly from, DateOnly to, string? requested)
+    {
+        var finest = to.DayNumber - from.DayNumber <= 366 ? "day" : "week";
+        return requested is "month" || requested is "week" && finest == "day" ? requested : finest;
+    }
+
+    public static SeriesResult Run(DateOnly today, DateOnly to, IReadOnlyList<StartFigure> starts, IReadOnlyList<Move> moves, RateBook book, string currency, string step)
+    {
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        var count = to.DayNumber - today.DayNumber + 1;
+        decimal start = 0;
+        foreach (var s in starts)
+        {
+            var c = book.Convert(s.Amount, s.Currency, currency, today);
+            if (c.Value is { } v) start += v.Amount; else missing.Add(c.MissingCurrency!);
+        }
+        var (plan, fixedLine) = (new decimal[count], new decimal[count]);
+        void Add(int index, decimal amount, Move m) { if (m.InPlan) plan[index] += amount; if (m.InFixed) fixedLine[index] += amount; }
+        foreach (var m in moves)
+        {
+            if (m.Day < today) continue;
+            var c = book.Convert(m.Amount, m.Currency, currency, today);
+            if (c.Value is not { } converted) { missing.Add(c.MissingCurrency!); continue; }
+            if (m.SpreadFrom is { } from)
+            {
+                var first = from < today ? today : from;
+                var days = m.Day.DayNumber - first.DayNumber + 1;
+                for (var d = first; d <= m.Day && d <= to; d = d.AddDays(1)) Add(d.DayNumber - today.DayNumber, converted.Amount / days, m);
+            }
+            else if (m.Day <= to) Add(m.Day.DayNumber - today.DayNumber, converted.Amount, m);
+        }
+        var series = new List<SeriesPoint>(count);
+        var (running, upper) = (start, start);
+        for (var i = 0; i < count; i++) { running += plan[i]; upper += fixedLine[i]; series.Add(new(today.AddDays(i), running, upper)); }
+        var lowest = series.MinBy(p => p.Plan)!;
+        return new([.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
+    }
+
+    /// <summary>What happens on one day, each move with the amount it has that day (a budget's even share): every move names where it comes from (16.3).</summary>
+    public static List<(Move Move, decimal Amount)> MovesOn(DateOnly day, DateOnly today, IReadOnlyList<Move> moves)
+    {
+        var result = new List<(Move, decimal)>();
+        foreach (var m in moves)
+        {
+            if (m.SpreadFrom is { } from)
+            {
+                var first = from < today ? today : from;
+                if (day >= first && day <= m.Day) result.Add((m, m.Amount / (m.Day.DayNumber - first.DayNumber + 1)));
+            }
+            else if (m.Day == day) result.Add((m, m.Amount));
+        }
+        return result;
+    }
+}
