@@ -131,7 +131,7 @@ public class RateJobTests(FinanceApp app) : IClassFixture<FinanceApp>
         clock.Advance(TimeSpan.FromHours(13));                                       // due again after twelve hours
         await service.RunAsync(None);
         // a day later the need moved by a day too, so a backfill window may come first; the daily part is the last request
-        Assert.Contains($"{last.AddDays(-14):yyyy-MM-dd}..2026-12-01", app.Logos.Asked[^1]);
+        Assert.Contains($"{last.AddDays(-14):yyyy-MM-dd}..{DateOnly.FromDateTime(clock.GetLocalNow().DateTime):yyyy-MM-dd}", app.Logos.Asked[^1]);
         Assert.Equal(1.25m, await app.Db.ScalarAsync<decimal>("select rate from fx_rates where day = $1 and currency = 'USD'", None, last));   // on conflict: replaced
         Assert.Equal(1.1m, await app.Db.ScalarAsync<decimal>("select rate from fx_rates where currency = 'USD' and day <= $1 order by day desc limit 1", None, last.AddDays(-30)));   // older than the overlap: untouched
     }
