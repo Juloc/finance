@@ -19,6 +19,7 @@ import { budgetsPage } from '/pages/budgets.js';
 import { wealthPage } from '/pages/wealth.js';
 import { analysisPage } from '/pages/analysis.js';
 import { forecastPage } from '/pages/forecast.js';
+import { sharingPage } from '/share-ui.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -86,6 +87,7 @@ function run(me) {
     '/budgets': () => budgetsPage(app),
     '/budgets/:id': (p) => budgetsPage(app, p),
     '/settings': () => settingsPage(app, me),
+    '/settings/sharing': () => sharingPage(app),
     '/settings/banks': () => banksPage(app),
     '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),
     '/settings/import': () => importPage(app, {}),

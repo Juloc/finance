@@ -214,3 +214,13 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | The months of Auswertung | Rows with two meters each, until the base has a bar chart | he wants to wait for the chart |
 | The stopgap chart | `wealth-chart.js` now draws the forecast too (band, dashed stretch, a chosen day); it goes when the base's chart has the same | |
 
+## Decided without the owner, to look at (2026-11-30, phase G built)
+
+| What | Decision | Turn it if |
+|---|---|---|
+| The names of the two rights | **Nur lesen** (`viewer`) and **Mitbearbeiten** (`editor`) | he wants other words |
+| What an editor sees of the owner's categories | **The whole tree** (without archived ones), so he can choose one; a reader sees only the categories the shared bookings use and their parents | he does not want the whole tree of categories shown to an editor |
+| A guest's change must name the version he read | Yes: 400 without it, 409 with the current row when somebody changed the booking meanwhile; the owner is not asked | he wants last-write-wins for the guest |
+| What a guest sees of the owner's other rows | Nothing of the account's links: no contract, no collections, no rules, no transfer partner; a merchant by its name and picture only | he wants the contract of a booking shown |
+| What the owner's own rows say about sharing | Nothing yet (no "geteilt mit 2" on his Konten row); the dialog under ⋯ shows it | he wants a mark on the row |
+

@@ -52,6 +52,14 @@ export async function loadAll(url) {
   return items;
 }
 
+/** The accounts of the person and, beside them, those other people shared with them: the first page carries both, the rest of the own ones follows (the lists are short, LIST-01). */
+export async function loadAccounts() {
+  const first = await api('GET', '/api/accounts');
+  const items = [...first.items];
+  for (let cursor = first.next; cursor;) { const page = await api('GET', `/api/accounts?cursor=${encodeURIComponent(cursor)}`); items.push(...page.items); cursor = page.next || null; }
+  return { items, shared: first.shared || [] };
+}
+
 /** The second line of an account: bank, kind, and what its balance is with the day it is true for. */
 export function accountLine(a) {
   const meaning = a.balance ? t('balance.' + a.balance.meaning, { day: fmtDay(a.balance.asOf) }) : null;
@@ -155,6 +163,7 @@ export function accountMenu(a, ctx) {
     ...(a.source === 'manual' ? [{ label: t('menu.booking'), icon: 'plus', run: () => manualBookingDialog({ account: a, accounts: ctx.accounts, onDone: ctx.refresh }) }] : []),
     { label: t('menu.import'), icon: 'download', run: () => ctx.openImport(a.id) },
     { label: t('menu.bookings'), icon: 'list', href: '#/bookings/' + a.id },
+    ...(ctx.share ? [{ label: t('menu.share'), icon: 'user', run: () => ctx.share(a) }] : []),
     '-',
     { label: t('menu.edit'), icon: 'sliders', run: () => accountDialog({ account: a, groups: ctx.groups, onDone: ctx.refresh }) },
   ];

@@ -7,6 +7,7 @@ import { toolbar, meter, spark, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, readAmount, loadAll, send } from '/lib.js';
 import { pickCategory, loadCategories, loadMerchants, categoryMark } from '/assign.js';
 import { planCapsule } from '/plan.js';
+import { sharedPlanCard } from '/share-ui.js';
 
 const PERIODS = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly', 'pay_cycle', 'custom'];
 const CARRY = ['off', 'positive', 'full'], STARTS = ['first', 'this_period', 'from_date'];
@@ -150,5 +151,10 @@ export async function budgetsPage(app, { id } = {}) {
   app.bar([{ label: t('budget.newShort'), icon: 'plus', kind: 'primary', run: () => { budgetDialog({ data, accounts, collections, onDone: app.refresh }); return false; } }]);
   const wanted = id ? budgets.items.find((b) => b.id === id) : null;
   if (wanted) setTimeout(() => open(wanted), 0);
-  return { title: '', body: h('div', { class: 'page narrow stack l' }, planCapsule('budgets'), bar.el, list) };
+  // other people's budgets that count only accounts shared with the person: full with the owner's figures, or "Teilzugriff" without any; read-only (ARCHITECTURE 17.4)
+  const sharedTile = (b) => h('div', { class: 'row budget-tile' }, avatar({ name: b.name, icon: 'piggy', cat: 4 }),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: b.name }), h('span', { class: 'row-sub', text: [t('share.sharedBy', { owner: b.owner }), b.visibility === 'full' ? periodWords(b) : t('budget.group.' + b.period)].join(' · ') }),
+      b.visibility === 'full' ? [meterOf(b).el, h('span', { class: 'row-sub', text: Number(b.left) >= 0 ? t('budget.left', { left: fmtMoney(b.left, b.currency), days: b.daysLeft }) : t('budget.over', { over: fmtMoney(Math.abs(Number(b.left)), b.currency) }) })]
+        : h('span', { class: 'row-sub', text: t('share.partial') })));
+  return { title: '', body: h('div', { class: 'page narrow stack l' }, planCapsule('budgets'), bar.el, list, sharedPlanCard(budgets.shared || [], sharedTile)) };
 }

@@ -3,13 +3,14 @@ import { t, tp } from '/base/i18n.js';
 import { h, icon, api, busy, openMenu, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
 import { foldCard } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, bankNote, refreshNow } from '/bank/state.js';
-import { fmtMoney, totalNote, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll } from '/lib.js';
+import { fmtMoney, totalNote, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll, loadAccounts } from '/lib.js';
+import { shareDialog, invitationsCard, receivedCard } from '/share-ui.js';
 
 export async function accountsPage(app) {
-  const [groups, accounts, connections, totals] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections(), api('GET', '/api/accounts/totals')]);
+  const [groups, { items: accounts, shared }, connections, totals, invites] = await Promise.all([loadAll('/api/groups'), loadAccounts(), loadConnections(), api('GET', '/api/accounts/totals'), api('GET', '/api/shares/incoming')]);
   const totalOf = new Map(totals.groups.map((g) => [g.groupId, g.total]));
   const banks = bankOfAccounts(connections);
-  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh), rowRefresh: true };
+  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh), rowRefresh: true, share: (a) => shareDialog({ account: a, onDone: app.refresh }) };
   const fallback = groups.find((g) => g.isDefault) || groups[0];
   // an account whose group is gone is in the default group (the server clears the group of an account when its group is deleted)
   const groupOf = (a) => (groups.some((g) => g.id === a.groupId) ? a.groupId : fallback.id);
@@ -80,15 +81,21 @@ export async function accountsPage(app) {
 
   const visible = accounts.filter((a) => a.isActive);
   const hidden = accounts.filter((a) => !a.isActive);
-  if (!accounts.length) {
+  // what other people shared with the person stands apart from their own accounts and is counted in none of their figures (ARCHITECTURE 17.2)
+  const invitations = invitationsCard(invites.items, { onDone: app.refresh });
+  const received = receivedCard(shared, { accountMark, accountLine, moneyNode });
+  const sharing = [invitations, received].filter(Boolean);
+  if (!accounts.length && !sharing.length) {
     return { title: '', body: h('div', { class: 'page narrow' }, emptyState({ icon: 'wallet', title: t('accounts.empty.title'), text: t('accounts.empty.text') })) };
   }
   return {
     title: '',
     body: h('div', { class: 'page narrow stack l' },
+      invitations,
       groups.map((g) => ({ g, list: visible.filter((a) => groupOf(a) === g.id) })).filter(({ g, list }) => list.length || !g.isDefault)
         .map(({ g, list }) => groupCard(g.id, groupName(g), list, { menu: groupMenu(g) })),
       hidden.length ? groupCard('hidden', t('accounts.hidden'), hidden) : null,
+      received,
       h('div', null, h('button', { class: 'btn ghost', type: 'button', onclick: () => groupDialog(null) }, icon('plus'), t('group.new')))),
   };
 }

@@ -7,6 +7,7 @@ import { toolbar, chips, numberBox, numberStrip, foldCard, avatar, spark } from 
 import { fmtMoney, moneyNode, readAmount, today, loadAll, send } from '/lib.js';
 import { pickCategory, loadCategories, categoryChip, loadMerchants } from '/assign.js';
 import { planCapsule, contractMark, cycleText, CYCLES } from '/plan.js';
+import { sharedPlanCard } from '/share-ui.js';
 
 const UNITS = ['days', 'weeks', 'months'];
 const daysUntil = (day) => Math.round((new Date(day + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
@@ -167,5 +168,10 @@ export async function contractsPage(app, { id } = {}) {
   ]);
   const wanted = id ? contracts.items.find((c) => c.id === id) : null;
   if (wanted) setTimeout(() => open(wanted), 0);
-  return { title: '', body: h('div', { class: 'page narrow stack l' }, planCapsule('contracts'), boxes.length ? numberStrip(boxes, t('contract.numbers')) : null, proposalCard, changeCard, bar.el, filter, list) };
+  // contracts of other people paid from accounts shared with the person: full with amount and dates, or "Teilzugriff" with the name and the cycle only; read-only (ARCHITECTURE 17.4)
+  const sharedTile = (c) => h('div', { class: 'row' }, avatar({ name: c.name }),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.name }),
+      h('span', { class: 'row-sub', text: [t('share.sharedBy', { owner: c.owner }), cycleText(c.cycle, c.interval), c.visibility === 'full' && c.nextDay ? t('contract.next', { day: fmtDay(c.nextDay) }) : null, c.visibility === 'partial' ? t('share.partial') : null].filter(Boolean).join(' · ') })),
+    c.visibility === 'full' ? h('span', { class: 'row-end' }, moneyNode(c.direction === 'income' ? c.amount : -c.amount, c.currency)) : null);
+  return { title: '', body: h('div', { class: 'page narrow stack l' }, planCapsule('contracts'), boxes.length ? numberStrip(boxes, t('contract.numbers')) : null, proposalCard, changeCard, bar.el, filter, list, sharedPlanCard(contracts.shared || [], sharedTile)) };
 }

@@ -139,7 +139,8 @@ const remember = (id) => { try { localStorage.setItem(RECENT, JSON.stringify([id
  * is "Keine Kategorie" when `allowNone`. Several (`multiple`): every row has a round tick, a root's tick ticks its subtree, "Fertig" ends. "Neue Kategorie …" makes one
  * with the typed text as its name and returns it as the choice. Resolves to the id (null: none), an array of ids, or undefined when it was closed.
  */
-export function pickCategory({ cats, value = null, selected = [], multiple = false, allowNone = true, title, reload }) {
+/** `allowNew: false` (a tree of somebody else, which a guest only chooses from) leaves out "Neue Kategorie". */
+export function pickCategory({ cats, value = null, selected = [], multiple = false, allowNone = true, allowNew = true, title, reload }) {
   return new Promise((resolve) => {
     let answer, done = false;
     const picked = new Set(selected);
@@ -183,7 +184,7 @@ export function pickCategory({ cats, value = null, selected = [], multiple = fal
           if (open.has(r.id)) for (const k of cats.children(r.id)) if (!k.archivedAt) rows.push(row(k, 1));
         }
       }
-      rows.push(h('button', { class: 'picker-row picker-new', type: 'button', onclick: () => {
+      if (allowNew) rows.push(h('button', { class: 'picker-row picker-new', type: 'button', onclick: () => {
         categoryDialog({ cats, name: search.value.trim(), onDone: async (made) => { if (reload) cats = await reload(); if (multiple) { picked.add(made.id); paint(); } else { remember(made.id); finish(made.id); } } });
       } }, icon('plus'), h('span', { text: t('picker.new') })));
       list.replaceChildren(...rows);

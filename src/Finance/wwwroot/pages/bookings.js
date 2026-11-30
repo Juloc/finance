@@ -6,7 +6,8 @@ import { t, tp, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, field, switchField, formValues, toast, errorText, badge, ApiError } from '/base/base.js';
 import { dayList, dayLabelOf, toolbar, avatar } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, refreshNow } from '/bank/state.js';
-import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll, today } from '/lib.js';
+import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll, loadAccounts, today } from '/lib.js';
+import { shareDialog, loadSharedAssignData, modeWords } from '/share-ui.js';
 import { pickCategory, loadCategories } from '/assign.js';
 import { bookingUi, loadAssignData } from '/booking-ui.js';
 
@@ -16,7 +17,7 @@ const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collecti
 
 /** `review` opens with "Kategorie prüfen" on; `offers` opens the review of the transfers that are offered (both come from the start page). */
 export async function bookingsPage(app, { accountId, review, offers, filter }) {
-  const [groups, accounts, connections, data, pairs] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections(), loadAssignData(), api('GET', '/api/transfers/candidates')]);
+  const [groups, { items: accounts, shared: sharedAccounts }, connections, ownData, pairs] = await Promise.all([loadAll('/api/groups'), loadAccounts(), loadConnections(), loadAssignData(), api('GET', '/api/transfers/candidates')]);
   if (review) kept.unconfirmed = true;
   // a figure of Auswertung opens the list that makes it (ARCHITECTURE 16.1): the filter is in the address, and goes again when the person leaves it
   if (filter) {
@@ -25,12 +26,17 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
       contractId: '', unconfirmed: false, transfers: false, noFuture: true, counted: true, uncategorised: q.get('uncategorised') === '1', accountIds: (q.get('accountIds') || '').split(',').filter(Boolean), drill: true });
   } else if (kept.drill) Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false });
   const banks = bankOfAccounts(connections);   // accounts a bank fills, by the account's id
-  const account = accountId ? accounts.find((a) => a.id === accountId) : null;
+  // an account somebody shared with the person is read through the shared parts of the server: the owner's categories, the merchants of its bookings, and none of the person's own filters
+  const own = accountId ? accounts.find((a) => a.id === accountId) : null;
+  const sharedAccount = accountId && !own ? sharedAccounts.find((a) => a.id === accountId) : null;
+  const account = own || sharedAccount;
   if (accountId && !account) throw new ApiError(404, { error: 'not_found' });
-  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh) };
-  const names = new Map(accounts.map((a) => [a.id, a.name]));
-  const manual = accounts.filter((a) => a.source === 'manual' && a.isActive);
-  const ui = bookingUi({ data, names, banks, accounts, showAccount: !account, changed: (b) => list.update(b.day && b.day >= today() && (b.status === 'pending' || b.day > today()) ? { ...b, ahead: true, key: b.id } : b), reload: () => list.reload() });
+  const shared = sharedAccount ? { mode: sharedAccount.mode, owner: sharedAccount.owner } : null;
+  const data = shared ? await loadSharedAssignData(accountId) : ownData;
+  const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh), share: (a) => shareDialog({ account: a, onDone: app.refresh }) };
+  const names = new Map([...accounts, ...(sharedAccount ? [sharedAccount] : [])].map((a) => [a.id, a.name]));
+  const manual = shared ? (shared.mode === 'editor' && sharedAccount.source === 'manual' && sharedAccount.isActive ? [sharedAccount] : []) : accounts.filter((a) => a.source === 'manual' && a.isActive);
+  const ui = bookingUi({ data, names, banks, accounts, shared, showAccount: !account, changed: (b) => list.update(b.day && b.day >= today() && (b.status === 'pending' || b.day > today()) ? { ...b, ahead: true, key: b.id } : b), reload: () => list.reload() });
 
   // without an account the balance is the sum of the accounts in the currency most accounts are in (no rates before milestone 5)
   const counts = new Map();
@@ -41,7 +47,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
   const ends = new Map();
   async function fetchEnds(items) {
     const days = [...new Set(items.map((b) => b.day).filter((d) => d && !ends.has(d)))];
-    if (!days.length || !(account || currency)) return;
+    if (shared || !days.length || !(account || currency)) return;
     const q = new URLSearchParams({ days: days.join(',') });
     if (account) q.set('accountId', account.id); else q.set('currency', currency);
     const res = await api('GET', '/api/balances/day-ends?' + q);
@@ -115,8 +121,8 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
   const bar = toolbar({
     label: t('bookings.label'),
     search: { label: t('common.search'), placeholder: t('bookings.search'), value: kept.q, onInput: (v) => { kept.q = v.trim(); list.reload(); } },
-    filters: [{ label: t('filter.title'), icon: 'filter', run: filterDialog }],
-    menu: () => (account ? accountMenu(account, ctx)
+    filters: shared ? [] : [{ label: t('filter.title'), icon: 'filter', run: filterDialog }],
+    menu: shared ? undefined : () => (account ? accountMenu(account, ctx)
       : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/accounts' }]),
     menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
   });
@@ -126,7 +132,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
   /* ---------- the list ---------- */
   // the future is part of the list (PAGES.md): pending bookings, the expected payments of contracts and the rest of budgets, from today on. A filter that only bookings can answer
   // (a merchant, a collection, the review of categories, transfers) leaves it out, and so does "Zukunft ausblenden"; then the past list is every booking again
-  const withFuture = !kept.noFuture && !kept.merchantId && !kept.collectionId && !kept.unconfirmed && !kept.transfers;
+  const withFuture = !shared && !kept.noFuture && !kept.merchantId && !kept.collectionId && !kept.unconfirmed && !kept.transfers;
   const filterParams = () => {
     const q = new URLSearchParams();
     if (account) q.set('accountId', account.id);
@@ -165,6 +171,13 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
       const next = page.next || (page.more ? 'year:' + new Date(new Date(page.horizonEnd + 'T00:00:00').getTime() + 86400000).toISOString().slice(0, 10) : null);
       // the oldest first, as the list asks for the newer direction
       return { items, next };
+    }
+    if (shared) {
+      // the server answers a shared account for words, a direction and a period of days; a filter that names the owner's own rows is not offered (ARCHITECTURE 17.6)
+      const q = new URLSearchParams({ accountId: account.id, limit });
+      for (const key of ['q', 'direction', 'from', 'to']) if (kept[key]) q.set(key, kept[key]);
+      if (cursor) q.set('cursor', cursor);
+      return api('GET', '/api/bookings?' + q);
     }
     const q = filterParams();
     q.set('limit', limit);
@@ -226,7 +239,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     row: (b) => (b.expected ? expectedRow(b) : { ...ui.row(b), quiet: b.ahead || b.isIgnored }),
     rowKey: (b) => b.key || b.id,
     onRowClick: (b) => (b.expected ? (location.hash = (b.source === 'contract' ? '#/contracts/' : '#/budgets/') + b.refId) : ui.open(b)),
-    selection: { button: false, actions: [
+    selection: shared ? undefined : { button: false, actions: [
       { label: t('bulk.category'), icon: 'tag', run: async (picked, l) => { const id = await pickCategory({ cats: data.cats, title: t('bulk.category'), reload: async () => (data.cats = await loadCategories()) }); if (id !== undefined) await bulk(picked, l, { action: 'category', categoryId: id }); } },
       { label: t('bulk.toCollection'), icon: 'folder', run: async (picked, l) => { const id = await chooseCollection(); if (id) await bulk(picked, l, { action: 'collection_add', collectionId: id }); } },
       { label: t('bulk.confirm'), icon: 'check-circle', run: (picked, l) => bulk(picked, l, { action: 'confirm_category' }, (r) => tp('bulk.confirmed', r.changed)) },
@@ -236,7 +249,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     // a day's band sticks right under the bar: where the bar itself sticks (under the shell's head on a phone, a little off the window's edge on a wide screen) plus its height
     top: () => (parseFloat(getComputedStyle(bar.el).top) || 0) + bar.height(),
     onTopDay: (day) => { const first = list.el.querySelector('.day'); showToday(day ? !!first && first.dataset.day !== day : scrollY > 200); },
-    empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
+    empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: shared ? undefined : { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
   });
 
   /* ---------- the transfers that are offered ---------- */
@@ -249,16 +262,17 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     paint(pairs.items);
     openDialog({ title: t('offers.title'), body, size: 'm', actions: [{ label: t('common.close'), kind: 'ghost' }] });
   }
-  const reviewCard = pairs.items.length ? h('button', { class: 'panel pad bk-review', type: 'button', onclick: offersDialog }, icon('arrows'), h('span', { text: tp('offers.card', pairs.items.length) }), icon('right')) : null;
-  if (offers && pairs.items.length) setTimeout(offersDialog, 0);
+  const reviewCard = !shared && pairs.items.length ? h('button', { class: 'panel pad bk-review', type: 'button', onclick: offersDialog }, icon('arrows'), h('span', { text: tp('offers.card', pairs.items.length) }), icon('right')) : null;
+  if (offers && pairs.items.length && !shared) setTimeout(offersDialog, 0);
 
   // the button reads "Auswählen" until choosing starts and "Fertig" while it runs (dayList's onChoose)
   function paintBar(choosing) {
     app.bar([
-      { label: t(choosing ? 'table.selectDone' : 'bookings.choose'), icon: 'check-circle', kind: 'ghost', run: () => { list.choose(!list.choosing()); return false; } },
-      ...(manual.length ? [{ label: t('bookings.new'), icon: 'plus', kind: 'primary', run: () => { manualBookingDialog({ account, accounts, onDone: app.refresh }); return false; } }] : []),
+      ...(shared ? [] : [{ label: t(choosing ? 'table.selectDone' : 'bookings.choose'), icon: 'check-circle', kind: 'ghost', run: () => { list.choose(!list.choosing()); return false; } }]),
+      ...(manual.length ? [{ label: t('bookings.new'), icon: 'plus', kind: 'primary', run: () => { manualBookingDialog({ account, accounts: manual, onDone: app.refresh }); return false; } }] : []),
     ]);
   }
   paintBar(false);
-  return { title: '', body: h('div', { class: 'page bk-page' }, bar.el, reviewCard, list.el) };
+  const sharedLine = shared ? h('p', { class: 'muted foot-note' }, t('share.byOwner', { owner: shared.owner, mode: modeWords(shared.mode) }) + ' · ' + t('share.notCounted')) : null;
+  return { title: '', body: h('div', { class: 'page bk-page' }, sharedLine, bar.el, reviewCard, list.el) };
 }

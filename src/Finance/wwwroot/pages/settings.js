@@ -1,13 +1,11 @@
 /* Einstellungen: the cards of Finanzen (Import aus Datei; what comes in later milestones is named, not faked), then the base's own settings. */
 import { t } from '/base/i18n.js';
-import { h, icon, badge } from '/base/base.js';
+import { h, icon } from '/base/base.js';
 import { appearanceCard, securityCard, devicesCard, historyCard, installationCard, aboutCard } from '/base/account.js';
 import { peopleCard } from '/base/people.js';
 import { hubCard } from '/base/hub.js';
 
 export function settingsPage(app, me) {
-  const later = (symbol, title, sub) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-lead' }, icon(symbol)),
-    h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: title }), h('span', { class: 'row-sub', text: sub })), badge(t('settings.later'))));
   const admin = me.roles.includes('admin');
   return {
     title: t('settings.title'),
@@ -25,7 +23,9 @@ export function settingsPage(app, me) {
           h('li', null, h('a', { class: 'row link', href: '#/settings/banks' }, h('span', { class: 'row-lead' }, icon('bank')),
             h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('settings.banks') }), h('span', { class: 'row-sub', text: t('settings.banksSub') })),
             h('span', { class: 'row-end' }, icon('right')))),
-          later('user', t('settings.sharing'), t('settings.sharingSub'))))),
+          h('li', null, h('a', { class: 'row link', href: '#/settings/sharing' }, h('span', { class: 'row-lead' }, icon('user')),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('settings.sharing') }), h('span', { class: 'row-sub', text: t('settings.sharingSub') })),
+            h('span', { class: 'row-end' }, icon('right'))))))),
       h('section', { class: 'stack' }, h('h2', { class: 'section-title', text: t('settings.general') }),
         appearanceCard(), securityCard(me), devicesCard(), historyCard(),
         admin ? peopleCard(me) : null, admin ? hubCard(me) : null, admin ? installationCard() : null, aboutCard(me))),

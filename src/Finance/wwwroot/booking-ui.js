@@ -15,14 +15,16 @@ export async function loadAssignData() {
 
 /**
  * `data` is what loadAssignData gave; `names` maps account ids to names; `banks` says which accounts a bank fills; `accounts` are all accounts; `changed(booking)`
- * is called with a booking that changed (the list draws it again) and `reload()` when the whole list has to be read again.
+ * is called with a booking that changed (the list draws it again) and `reload()` when the whole list has to be read again. `shared` ({ mode }) is a booking of an account somebody
+ * shared with the person: its dialog shows only what the share allows (category from the owner's tree, split, note; never merchants, collections, contracts, transfers, ignoring, deleting).
  */
-export function bookingUi({ data, names, banks, accounts, changed, reload, showAccount }) {
+export function bookingUi({ data, names, banks, accounts, changed, reload, showAccount, shared = null }) {
   const { collections } = data;
   const marks = (b) => [
     b.status === 'pending' ? (b.endedAt ? badge(t('booking.gone'), 'warn') : badge(t('booking.pending'))) : null,
     b.isIgnored ? badge(t('booking.ignored')) : null,
     b.isManual ? badge(t('booking.byHand')) : null,
+    b.madeByMe ? badge(t('share.byYou')) : null,
     b.isTransfer ? badge(t('booking.transfer')) : null,
     b.hasLines ? badge(t('booking.split')) : null,
     b.refundOfId ? badge(t('booking.refund')) : null,
@@ -49,15 +51,18 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
   async function open(b0) {
     const detail = await api('GET', '/api/bookings/' + b0.id);
     const b = detail.booking;
+    const canChange = !shared || shared.mode === 'editor';
+    // a person who is not the owner says which version he read: somebody who changed the booking meanwhile is not overwritten (ARCHITECTURE 17.2)
+    const ver = () => (shared ? { updatedAt: b.updatedAt } : {});
     const state = { categoryId: b.categoryId || null, categoryChanged: false, learn: false, collectionIds: new Set(b.collectionIds || []) };
     const root = h('form', { class: 'form' });
     root.addEventListener('submit', (e) => e.preventDefault());
     const again = async () => { dialog.close(); const fresh = await api('GET', '/api/bookings/' + b.id); changed(fresh.booking); await open(fresh.booking); };
-    const act = async (fn, text) => { try { await fn(); if (text) toast(text, { kind: 'ok' }); await again(); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); } };
+    const act = async (fn, text) => { try { await fn(); if (text) toast(text, { kind: 'ok' }); await again(); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); if (e.code === 'booking.changed') await again(); } };
 
     /* ---- Empfänger ---- */
     const merchant = b.merchantId ? data.merchants.get(b.merchantId) : null;
-    const merchantRow = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
+    const merchantRow = shared ? null : h('button', { class: 'btn ghost', type: 'button', onclick: () => {
       merchantDialog({ cats: data.cats, merchantId: merchant ? merchant.id : null, spelling: b.counterparty, categoryId: state.categoryId, onDone: async () => { data.merchants = await loadMerchants(); await again(); } });
     } }, icon('edit'), t(merchant ? 'merchant.editRecipient' : 'merchant.makeRecipient'));
 
@@ -76,14 +81,14 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
     const paintCategory = () => {
       fill(categoryRow, h('span', { class: 'label', text: t('booking.category') }),
         h('div', { class: 'bk-field-body' },
-          categoryChip(data.cats, state.categoryId, { confirmed: !state.categoryChanged && confirmed(b), onClick: async () => {
-            const chosen = await pickCategory({ cats: data.cats, value: state.categoryId, reload: async () => (data.cats = await loadCategories()) });
+          categoryChip(data.cats, state.categoryId, { confirmed: !state.categoryChanged && confirmed(b), onClick: !canChange ? undefined : async () => {
+            const chosen = await pickCategory({ cats: data.cats, value: state.categoryId, allowNew: !shared, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) });
             if (chosen === undefined) return;
             state.categoryId = chosen; state.categoryChanged = chosen !== (b.categoryId || null); state.learn = false;
             paintCategory(); learnFor();
           } }),
-          !state.categoryChanged && b.categoryId && !confirmed(b) ? h('button', { class: 'btn mini', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/category`, { categoryId: b.categoryId }), t('booking.confirmed')) }, t('booking.confirmCategory')) : null),
-        !state.categoryChanged && b.categoryId && !confirmed(b) ? h('p', { class: 'field-hint', text: t('booking.guessHint') }) : null);
+          !shared && !state.categoryChanged && b.categoryId && !confirmed(b) ? h('button', { class: 'btn mini', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/category`, { categoryId: b.categoryId }), t('booking.confirmed')) }, t('booking.confirmCategory')) : null),
+        !shared && !state.categoryChanged && b.categoryId && !confirmed(b) ? h('p', { class: 'field-hint', text: t('booking.guessHint') }) : null);
     };
     paintCategory();
 
@@ -158,7 +163,7 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
 
     /* ---- Aufteilen ---- */
     const splitSection = () => {
-      if (b.refundOfId) return null;
+      if (b.refundOfId || (shared && !canChange && !detail.lines.length)) return null;
       const box = h('div', { class: 'bk-field' }, h('span', { class: 'label', text: t('booking.splitLabel') }));
       const body = h('div', { class: 'bk-field-body stack s' });
       let lines = detail.lines.map((l) => ({ amount: l.amount, categoryId: l.categoryId || null, note: l.note || '' }));
@@ -167,19 +172,19 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
       const rest = () => Math.round((total - lines.reduce((s, l) => s + (readAmount(l.amount) || 0), 0)) * 100) / 100;
       const paint = () => {
         body.replaceChildren();
-        if (!editing && !lines.length) { body.append(h('div', null, h('button', { class: 'btn mini', type: 'button', onclick: () => { lines = [{ amount: '', categoryId: state.categoryId, note: '' }, { amount: '', categoryId: null, note: '' }]; editing = true; paint(); } }, icon('plus'), t('booking.splitStart')))); return; }
+        if (!editing && !lines.length) { if (canChange) body.append(h('div', null, h('button', { class: 'btn mini', type: 'button', onclick: () => { lines = [{ amount: '', categoryId: state.categoryId, note: '' }, { amount: '', categoryId: null, note: '' }]; editing = true; paint(); } }, icon('plus'), t('booking.splitStart')))); return; }
         if (!editing) {
           body.append(...lines.map((l) => h('div', { class: 'row bk-leg' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: l.categoryId ? data.cats.path(l.categoryId) : t('category.none') }), l.note ? h('span', { class: 'row-sub', text: l.note }) : null), h('span', { class: 'row-end' }, moneyNode(l.amount, b.currency)))),
-            h('div', { class: 'bk-actions' }, h('button', { class: 'btn mini', type: 'button', onclick: () => { editing = true; paint(); } }, t('booking.splitEdit')),
-              h('button', { class: 'btn mini', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/lines`, { lines: [] }), t('booking.splitRemoved')) }, t('booking.splitRemove'))));
+            canChange ? h('div', { class: 'bk-actions' }, h('button', { class: 'btn mini', type: 'button', onclick: () => { editing = true; paint(); } }, t('booking.splitEdit')),
+              h('button', { class: 'btn mini', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/lines`, { lines: [], ...ver() }), t('booking.splitRemoved')) }, t('booking.splitRemove'))) : null);
           return;
         }
         const left = h('span', { class: 'bk-rest' });
-        const save = h('button', { class: 'btn mini primary', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/lines`, { lines: lines.map((l) => ({ amount: readAmount(l.amount), categoryId: l.categoryId, note: l.note })) }), t('booking.splitSaved')) }, t('booking.splitSave'));
+        const save = h('button', { class: 'btn mini primary', type: 'button', onclick: () => act(() => api('PUT', `/api/bookings/${b.id}/lines`, { lines: lines.map((l) => ({ amount: readAmount(l.amount), categoryId: l.categoryId, note: l.note })), ...ver() }), t('booking.splitSaved')) }, t('booking.splitSave'));
         const refreshRest = () => { const r = rest(); left.textContent = t('booking.splitRest', { amount: fmtMoney(r, b.currency) }); save.disabled = r !== 0 || lines.length < 2 || lines.some((l) => !readAmount(l.amount)); };
         body.append(...lines.map((l, i) => h('div', { class: 'bk-line' },
           h('input', { class: 'input', inputmode: 'decimal', value: l.amount, placeholder: t('booking.splitAmount'), 'aria-label': t('booking.splitAmount'), oninput: (e) => { l.amount = e.target.value; refreshRest(); } }),
-          categoryChip(data.cats, l.categoryId, { onClick: async (e) => { const chosen = await pickCategory({ cats: data.cats, value: l.categoryId, reload: async () => (data.cats = await loadCategories()) }); if (chosen === undefined) return; l.categoryId = chosen; paint(); } }),
+          categoryChip(data.cats, l.categoryId, { onClick: async (e) => { const chosen = await pickCategory({ cats: data.cats, value: l.categoryId, allowNew: !shared, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) }); if (chosen === undefined) return; l.categoryId = chosen; paint(); } }),
           h('input', { class: 'input', value: l.note, maxlength: 200, placeholder: t('booking.splitNote'), 'aria-label': t('booking.splitNote'), oninput: (e) => { l.note = e.target.value; } }),
           lines.length > 2 ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: () => { lines.splice(i, 1); paint(); } }, icon('x')) : null)),
           h('div', { class: 'bk-actions' }, left, h('button', { class: 'btn mini', type: 'button', onclick: () => { const r = rest(); lines.push({ amount: r !== 0 ? String(r) : '', categoryId: null, note: '' }); paint(); } }, icon('plus'), t('booking.splitAdd')), save));
@@ -192,23 +197,41 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
 
     root.append(...[
       gone(b) ? notice(t('booking.goneHint'), 'warn') : null,
-      h('div', null, merchantRow),
+      shared && !canChange ? notice(t('share.readOnlyNote')) : null,
+      merchantRow ? h('div', null, merchantRow) : null,
       h('dl', { class: 'facts' }, ...[
         [t('booking.amount'), moneyNode(b.amount, b.currency)],
         [t('booking.account'), names.get(b.accountId)],
         [t('booking.day'), b.day ? fmtDay(b.day) : t('bookings.noDay')],
         b.valueDay ? [t('booking.valueDay'), fmtDay(b.valueDay)] : null,
         b.counterparty ? [t('booking.counterparty'), b.counterparty] : null,
+        shared && merchant ? [t('booking.merchant'), merchant.name] : null,
         b.purpose ? [t('booking.purpose'), h('span', { class: 'pre', text: b.purpose })] : null,
-        [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? 'booking.byHand' : banks.has(b.accountId) ? 'booking.fromBank' : 'booking.fromFile')],
+        [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? (b.madeByMe ? 'share.byYou' : 'booking.byHand') : banks.has(b.accountId) ? 'booking.fromBank' : 'booking.fromFile')],
       ].filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', null, v)])),
-      categoryRow, learnRow, collRow, contractSection(), budgetLine,
-      await transferSection(), await refundSection(), splitSection(),
-      field({ label: t('booking.note'), name: 'note', type: 'textarea', value: b.note, rows: 3, maxlength: 2000 }),
-      switchField({ label: t('booking.ignore'), hint: t('booking.ignoreHint'), name: 'isIgnored', checked: b.isIgnored })].filter(Boolean));
+      categoryRow, learnRow, shared ? null : collRow, shared ? null : contractSection(), shared ? null : budgetLine,
+      shared ? null : await transferSection(), shared ? null : await refundSection(), splitSection(),
+      field({ label: t('booking.note'), name: 'note', type: 'textarea', value: b.note, rows: 3, maxlength: 2000, disabled: !canChange }),
+      shared ? null : switchField({ label: t('booking.ignore'), hint: t('booking.ignoreHint'), name: 'isIgnored', checked: b.isIgnored })].filter(Boolean));
 
     const save = async () => {
       const v = formValues(root);
+      if (shared) {
+        // a version after each step: what the first write answered is what the second has to have read
+        let version = b.updatedAt;
+        try {
+          if (state.categoryChanged) version = (await api('PUT', `/api/bookings/${b.id}/category`, { categoryId: state.categoryId, updatedAt: version })).booking.updatedAt;
+          if (v.note !== b.note) await api('PUT', `/api/bookings/${b.id}/note`, { note: v.note, updatedAt: version });
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          toast(errorText(e), { kind: 'danger' });
+          if (e.code === 'booking.changed') { changed(e.body && e.body.booking ? e.body.booking : (await api('GET', '/api/bookings/' + b.id)).booking); }
+          return false;
+        }
+        changed((await api('GET', '/api/bookings/' + b.id)).booking);
+        toast(t('booking.updated'), { kind: 'ok' });
+        return;
+      }
       if (state.categoryChanged) await api('PUT', `/api/bookings/${b.id}/category`, { categoryId: state.categoryId, learn: state.learn });
       const ids = [...state.collectionIds];
       if (ids.length !== (b.collectionIds || []).length || ids.some((x) => !(b.collectionIds || []).includes(x))) await api('PUT', `/api/bookings/${b.id}/collections`, { ids });
@@ -225,8 +248,8 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
     };
     const dialog = openDialog({
       title: b.counterparty || b.purpose || t('booking.noName'), body: root,
-      actions: [...(b.isManual || gone(b) ? [{ label: t('common.delete'), icon: 'trash', kind: 'ghost', side: 'start', run: remove }] : []),
-        { label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }],
+      actions: [...(!shared && (b.isManual || gone(b)) ? [{ label: t('common.delete'), icon: 'trash', kind: 'ghost', side: 'start', run: remove }] : []),
+        { label: t(canChange ? 'common.cancel' : 'common.close'), kind: 'ghost' }, ...(canChange ? [{ label: t('common.save'), kind: 'primary', run: save }] : [])],
     });
     return dialog;
   }
