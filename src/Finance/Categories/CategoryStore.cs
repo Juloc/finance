@@ -21,7 +21,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public const int MaxDepth = 4, MaxCategories = 1000;
 
     /// <summary>The columns that point at a category, which <see cref="MergeAsync"/> moves; a test asks the database and fails when another one exists.</summary>
-    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "budget_categories.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id"];
+    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "budget_categories.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id", "tax_mappings.category_id"];
 
     /// <summary>
     /// Makes the person's default set, once: the marker goes in first (<c>on conflict do nothing</c>) and only the caller whose marker it was inserts the
@@ -276,6 +276,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
             await conn.ExecAsync(tx,
                 "update import_effects set before = jsonb_set(before, '{category_id}', to_jsonb($3::text)) where user_id = $1 and before ->> 'category_id' = $2::text", ct, userId, source, target);
             await conn.ExecAsync(tx, "delete from budget_categories where user_id = $1 and category_id = $2", ct, userId, source);
+            // what the tax sorter learned about the source's category goes to the target; where the target has its own, that stays (ARCHITECTURE 20.2)
+            await conn.ExecAsync(tx, "delete from tax_mappings where user_id = $1 and category_id = $2 and exists (select 1 from tax_mappings t where t.user_id = $1 and t.category_id = $3)", ct, userId, source, target);
+            await conn.ExecAsync(tx, "update tax_mappings set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target);
             if (archive) await conn.ExecAsync(tx, "update categories set archived_at = $3, updated_at = $3 where user_id = $1 and id = $2", ct, userId, source, time.GetUtcNow());
             else await conn.ExecAsync(tx, "delete from categories where user_id = $1 and id = $2", ct, userId, source);
             counts["key"] = from.Key;

@@ -29,6 +29,7 @@ using Finance.Rates;
 using Finance.Wealth;
 using Finance.Shares;
 using Finance.Export;
+using Finance.Tax;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -125,6 +126,10 @@ builder.Services.AddSingleton<ExportLimits>();
 builder.Services.AddSingleton<ExportLimiter>();
 builder.Services.AddSingleton<ExportWriter>();
 builder.Services.AddSingleton<ExportRestore>();
+// taxes (ARCHITECTURE 20): what a person decided, the rules, the exports; Belege's receipts are not asked yet (a stopgap until the capabilities of phase I)
+builder.Services.AddSingleton<TaxStore>();
+builder.Services.AddSingleton<IReceiptLookup, NoReceipts>();
+builder.Services.AddSingleton<TaxService>();
 builder.Services.AddSingleton<HintStore>();
 builder.Services.AddSingleton<HintService>();
 builder.Services.AddSingleton<StartService>();
@@ -139,6 +144,7 @@ builder.Services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredServ
 builder.Services.AddSingleton(sp => RunnerJobs.Prices(sp.GetRequiredService<PriceService>()));
 // last in the order: it measures after everything of the same tick (ARCHITECTURE 15.6)
 builder.Services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
+builder.Services.AddSingleton(sp => RunnerJobs.TaxCandidates(sp.GetRequiredService<TaxService>()));
 builder.Services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.ShareInvites(sp.GetRequiredService<ShareStore>()));
 builder.Services.AddHostedService<BankRunner>();
@@ -194,6 +200,7 @@ app.MapWealth();
 app.MapDepots();
 app.MapShares();
 app.MapExport();
+app.MapTax();
 app.Run();
 return 0;
 

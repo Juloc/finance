@@ -108,7 +108,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     /// <summary>Routes that answer 2xx to a body full of the owner's ids and change nothing of hers: the id is only counted (a bulk call tells how many of the ids were not his).</summary>
-    private static readonly string[] AnswersWithCounts = ["POST /api/bookings/bulk"];
+    private static readonly string[] AnswersWithCounts = ["POST /api/bookings/bulk", "POST /api/tax/candidates/bulk"];
 
     [Fact]
     public async Task The_owners_ids_in_every_id_field_of_a_body_are_refused_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_byte_for_byte()
@@ -280,7 +280,8 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         };
     }
 
-    private static bool HasId(RouteEndpoint e) => e.RoutePattern.Parameters.Count > 0;
+    /// <summary>Whether the route names a row by its id (a year of the tax sorter names none: it answers a person's own rows for it, whoever asks).</summary>
+    private static bool HasId(RouteEndpoint e) => e.RoutePattern.Parameters.Any(p => p.ParameterPolicies.Any(policy => policy.Content == "guid"));
 
     /// <summary>The address of a route with the owner's ids of the right kind in its path and its query. <c>Real</c> says whether every id is the owner's own (a kind without a fixture here gets an id nobody has).</summary>
     private static (string Url, bool Real) Url((RouteEndpoint Endpoint, string Method, string Key, MethodInfo Handler) r, Dictionary<string, Guid> ids)
@@ -298,7 +299,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             return Guid.NewGuid();
         }
         var path = r.Endpoint.RoutePattern.RawText!;
-        var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{(\w+):guid\}", m => Pick(path, m.Groups[1].Value).ToString());
+        var url = System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(path, @"\{(\w+):guid\}", m => Pick(path, m.Groups[1].Value).ToString()), @"\{year:int\}", "2026");
         var query = r.Handler.GetParameters()
             .Where(p => r.Endpoint.RoutePattern.GetParameter(p.Name!) is null && (p.ParameterType == typeof(Guid?) || p.ParameterType == typeof(Guid)) && p.Name!.EndsWith("Id"))
             .Select(p => p.Name + "=" + Pick(path, p.Name!).ToString());

@@ -33,7 +33,7 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     /// does not share). A test asks the database which columns point at the table and fails for one that is missing here, so a new table cannot be forgotten by a merge: a budget's
     /// scope that did not follow a merge would count something else than the person meant.
     /// </summary>
-    public static readonly string[] MovedColumns = ["bookings.merchant_id", "budget_merchants.merchant_id", "category_rules.merchant_id", "merchant_dismissals.merchant_id", "merchant_pictures.merchant_id", "merchant_spellings.merchant_id"];
+    public static readonly string[] MovedColumns = ["bookings.merchant_id", "budget_merchants.merchant_id", "category_rules.merchant_id", "merchant_dismissals.merchant_id", "merchant_pictures.merchant_id", "merchant_spellings.merchant_id", "tax_mappings.merchant_id"];
 
     private const string Rows =
         """
@@ -283,6 +283,9 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             // a budget that counted the source counts the target now (a budget that names both keeps the one row)
             counts["budgets"] = (await conn.ExecAsync(tx, "insert into budget_merchants (user_id, budget_id, merchant_id) select user_id, budget_id, $3 from budget_merchants where user_id = $1 and merchant_id = $2 on conflict do nothing", ct, userId, source, target)).ToString();
             await conn.ExecAsync(tx, "delete from budget_merchants where user_id = $1 and merchant_id = $2", ct, userId, source);
+            // what the tax sorter learned about the source goes to the target; where the target has learned something of its own, that stays (ARCHITECTURE 20.2)
+            await conn.ExecAsync(tx, "delete from tax_mappings where user_id = $1 and merchant_id = $2 and exists (select 1 from tax_mappings t where t.user_id = $1 and t.merchant_id = $3)", ct, userId, source, target);
+            await conn.ExecAsync(tx, "update tax_mappings set merchant_id = $3 where user_id = $1 and merchant_id = $2", ct, userId, source, target);
             await conn.ExecAsync(tx, "update merchant_pictures set merchant_id = $3 where user_id = $1 and merchant_id = $2 and not exists (select 1 from merchant_pictures where user_id = $1 and merchant_id = $3)", ct, userId, source, target);
             var context = await assigner.LoadAsync(conn, tx, userId, ct);
             await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(MerchantId: source), false, 0, ct);

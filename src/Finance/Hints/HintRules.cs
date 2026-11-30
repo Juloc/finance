@@ -36,6 +36,9 @@ public static class HintRules
     /// <summary>A deadline within <see cref="DeadlineDays"/> days that has not passed.</summary>
     public static bool DeadlineSoon(DateOnly deadline, DateOnly today) => deadline >= today && deadline.DayNumber - today.DayNumber <= DeadlineDays;
 
+    /// <summary>The tax year a hint asks to look at (ARCHITECTURE 20.6): in December the year that is ending, in January the year that has just ended; null in the other months.</summary>
+    public static int? TaxYearToReview(DateOnly today) => today.Month == 12 ? today.Year : today.Month == 1 ? today.Year - 1 : null;
+
     /// <summary>A valuation older than <see cref="ValuationMonths"/> months.</summary>
     public static bool ValuationOld(DateOnly valuedOn, DateOnly today) => valuedOn < today.AddMonths(-ValuationMonths);
 }

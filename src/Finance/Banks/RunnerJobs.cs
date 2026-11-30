@@ -5,6 +5,7 @@ using Finance.Imports;
 using Finance.Depot;
 using Finance.Rates;
 using Finance.Shares;
+using Finance.Tax;
 using Finance.Wealth;
 
 namespace Finance.Banks;
@@ -84,6 +85,9 @@ public static class RunnerJobs
     });
 
     public const string FailingSignal = "bank.failing";
+
+    /// <summary>Daily, after the bookings and the contracts of the same tick (ARCHITECTURE 20.3): the tax suggestions of the current and the previous year, for each person who left them on. A failure in it stops no other job, and no booking waits for it.</summary>
+    public static RunnerJob TaxCandidates(TaxService tax) => new("tax_candidates", TimeSpan.FromDays(1), tax.RunAsync);
 
     /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>
     public static RunnerJob Hints(HintStore hints) => new("hints", TimeSpan.FromDays(1), async ct => await hints.PurgeAsync(ct));

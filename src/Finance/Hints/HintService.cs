@@ -7,6 +7,7 @@ using Finance.Categories;
 using Finance.Contracts;
 using Finance.Forecast;
 using Finance.Rates;
+using Finance.Tax;
 using Finance.Transfers;
 using Finance.Wealth;
 
@@ -23,7 +24,7 @@ public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<Bu
 /// person hid is left out until the day of its dismissal has passed; the key names the specific thing, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
 /// </summary>
 public sealed class HintService(BankStore banks, BudgetStore budgets, ContractStore contracts, TransferService transfers, ForecastService forecast, AnalysisStore analysis, CategoryStore categories,
-    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TimeProvider time, ILogger<HintService> log)
+    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, TimeProvider time, ILogger<HintService> log)
 {
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
@@ -43,9 +44,17 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         }
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, ct)),
             Family("transfers", () => TransfersAsync(userId, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
-            Family("data", () => DataAsync(userId, today, shared, ct)));
+            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, ct)));
         var hidden = await store.HiddenAsync(userId, today, ct);
         return new([.. families.SelectMany(f => f ?? []).Where(h => !hidden.Contains(h.Key)).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
+    }
+
+    /// <summary>"Steuerjahr prüfen" in December and January, while the assistant is on and suggestions of that year are open; the key names the year, so the next year's is a new hint (ARCHITECTURE 20.6).</summary>
+    private async Task<List<Hint>> TaxAsync(Guid userId, DateOnly today, CancellationToken ct)
+    {
+        if (HintRules.TaxYearToReview(today) is not { } year || !GermanyTax.Supports(year) || !(await tax.SettingsAsync(userId, ct)).Enabled) return [];
+        var open = await tax.OpenSuggestionsAsync(userId, year, ct);
+        return open == 0 ? [] : [new($"tax:{year}", HintRules.Deadline, "hint.tax.year", HintRules.Args(("year", year.ToString()), ("n", open.ToString())), $"#/tax/{year}")];
     }
 
     private async Task<List<Hint>> BanksAsync(Guid userId, CancellationToken ct)

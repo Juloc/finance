@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Secrets;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Finance.Imports;
@@ -43,7 +43,7 @@ public sealed record ColumnsDto(
 /// The imports of the person: the upload that makes a dry run from a file, a new mapping of its accounts, its rows page by page, the list, apply and
 /// rollback. Same pattern as the other endpoints: the person from the session, an id of somebody else is "not found".
 /// </summary>
-internal static partial class ImportEndpoints
+internal static class ImportEndpoints
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     private const int MaxFile = 20 * 1024 * 1024;
@@ -191,14 +191,6 @@ internal static partial class ImportEndpoints
         else if (roles.Where(r => r is not (CsvReader.Purpose or CsvReader.Ignore)).GroupBy(r => r).Any(g => g.Count() > 1)) v.Fail("roles", "import.roles_twice");
     }
 
-    /// <summary>An IBAN, with or without its groups of four.</summary>
-    [GeneratedRegex(@"[A-Za-z]{2}\d{2}(?:[ _-]?[A-Za-z0-9]{4}){2,7}(?:[ _-]?[A-Za-z0-9]{1,3})?", RegexOptions.CultureInvariant, 100)]
-    private static partial Regex IbanShaped();
-
-    /// <summary>Ten digits or more in a row (an account number, a card number), also with the spaces or dashes a name puts between them.</summary>
-    [GeneratedRegex(@"\d(?:[ _-]?\d){9,}", RegexOptions.CultureInvariant, 100)]
-    private static partial Regex LongNumber();
-
     /// <summary>
     /// The name of the file as the list of runs shows it, which is kept in the clear: without a directory (either kind of separator), without control
     /// characters, and without anything that looks like an IBAN or an account number, which becomes "…" (banks name their exports after the account,
@@ -207,7 +199,7 @@ internal static partial class ImportEndpoints
     private static string FileName(string name)
     {
         var plain = string.Concat(name[(name.LastIndexOfAny(['/', '\\']) + 1)..].Where(c => !char.IsControl(c))).Trim();
-        plain = LongNumber().Replace(IbanShaped().Replace(plain, "…"), "…");
+        plain = IbanMask.Mask(plain);
         return plain.Length == 0 ? "import" : plain.Length > MaxFileName ? plain[..MaxFileName] : plain;
     }
 
