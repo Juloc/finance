@@ -7,6 +7,7 @@ using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
 using Finance.Merchants;
+using Finance.Shares;
 using Finance.Transfers;
 
 namespace Finance.Bookings;
@@ -17,10 +18,11 @@ public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored);
 public sealed record BookingDto(
     Guid Id, Guid AccountId, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, string Amount, string Currency,
     string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt,
-    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource);
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource, DateTimeOffset? UpdatedAt = null, bool MadeByMe = false);
 
 public sealed record LineRequest(decimal? Amount, Guid? CategoryId, string? Note);
-public sealed record LinesRequest(LineRequest[]? Lines);
+public sealed record LinesRequest(LineRequest[]? Lines, DateTimeOffset? UpdatedAt = null);
+public sealed record NoteRequest(string? Note, DateTimeOffset? UpdatedAt = null);
 public sealed record CollectionsRequest(Guid[]? Ids);
 public sealed record TransferMarkRequest(bool? Mark, Guid? TargetAccountId);
 public sealed record RefundOfRequest(Guid? Id);
@@ -33,7 +35,7 @@ internal static class BookingEndpoints
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
         app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past, string? counted, string? uncategorised, string? accountIds,
-            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts, TimeProvider time) =>
+            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts, SharedReadStore shared, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
@@ -42,7 +44,14 @@ internal static class BookingEndpoints
             if (counted is not (null or "0" or "1" or "true" or "false")) v.Fail("counted", Validator.NotValid);
             if (uncategorised is not (null or "0" or "1" or "true" or "false")) v.Fail("uncategorised", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
-            if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
+            if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null)
+            {
+                // an account somebody shared with the person: its own rows through the shared view, and none of the filters that name the person's own rows (ARCHITECTURE 17.6)
+                if (await shared.ModeOnAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
+                if (categoryIds is not null || merchantId is not null || collectionId is not null || contractId is not null || accountIds is not null || unconfirmed == true || transfers == true || past == true || Truthy(counted) || Truthy(uncategorised))
+                    return Error.NotFound().ToHttp();
+                return Results.Ok(await shared.BookingsAsync(userId, account, text.Length == 0 ? null : text, direction, from, to, PageRequest.From(limit, cursor), ctx.RequestAborted));
+            }
             // the categories (several, comma-separated, with their subcategories) and the merchant are the person's own or "not found", like the account
             Guid[]? categoryIdList = null;
             if (!string.IsNullOrEmpty(categoryIds))
@@ -67,9 +76,10 @@ internal static class BookingEndpoints
             var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null, counted is "1" or "true", uncategorised is "1" or "true", accountIdList);
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
-        });
+        }).SharedAction(SharedAction.Read);
 
-        app.MapPost("/api/bookings", async (BookingRequest body, HttpContext ctx, BookingStore bookings, TimeProvider time) =>
+        // a booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2)
+        app.MapPost("/api/bookings", async (BookingRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers, TimeProvider time) =>
         {
             var v = new Validator();
             if (body.AccountId is null) v.Fail("accountId", Validator.Required);
@@ -82,9 +92,10 @@ internal static class BookingEndpoints
             var purpose = v.OptionalText("purpose", body.Purpose, BookingLimits.Purpose, multiline: true);
             var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
             if (v.Error is { } error) return error.ToHttp();
-            return (await bookings.AddManualAsync(ctx.Person().UserId, body.AccountId!.Value, body.Day!.Value, money!, counterparty, purpose, note, ctx.RequestAborted))
-                .ToHttp(b => Results.Ok(ToDto(b)));
-        });
+            var me = ctx.Person().UserId;
+            var made = await writes.BookAsync(me, body.AccountId!.Value, body.Day!.Value, money!, counterparty, purpose, note, ctx.RequestAborted);
+            return made.Ok ? Results.Ok(await answers.BookingAsync(me, made.Value.Value.Id, ctx.RequestAborted)) : made.Error!.ToHttp();
+        }).SharedAction(SharedAction.Book);
 
         app.MapPut("/api/bookings/{id:guid}", async (Guid id, BookingUpdateRequest body, HttpContext ctx, BookingStore bookings) =>
         {
@@ -98,10 +109,15 @@ internal static class BookingEndpoints
             (await bookings.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
 
         // what the booking's dialog needs beyond the list: split lines, the other leg of its transfer, the booking it refunds, the refunds of it
-        app.MapGet("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings, SplitStore splits, ContractStore contracts, BudgetStore budgets) =>
+        app.MapGet("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings, SplitStore splits, ContractStore contracts, BudgetStore budgets, SharedReadStore shared) =>
         {
             var userId = ctx.Person().UserId;
-            if (await bookings.FindAsync(userId, id, ctx.RequestAborted) is not { } booking) return Error.NotFound().ToHttp();
+            if (await bookings.FindAsync(userId, id, ctx.RequestAborted) is not { } booking)
+            {
+                // a booking of a shared account: the row and its lines as the shared views carry them, and nothing that points into the owner's other rows
+                if (await shared.BookingAsync(userId, id, ctx.RequestAborted) is not { } seen) return Error.NotFound().ToHttp();
+                return Results.Ok(new { booking = seen.Booking, lines = seen.Lines, transferPartner = (object?)null, refundOf = (object?)null, refunds = Array.Empty<object>(), contract = (object?)null, budgets = Array.Empty<object>(), shared = seen.Mode });
+            }
             var (partner, refundOf, refunds) = await bookings.RelatedAsync(userId, booking, ctx.RequestAborted);
             // the contract it pays and the budgets it counts toward (ARCHITECTURE 14.7): both are answers of the moment, nothing is stored for the page
             var contract = await contracts.LinkOfAsync(userId, booking.ContractId, ctx.RequestAborted);
@@ -110,9 +126,9 @@ internal static class BookingEndpoints
                 booking = ToDto(booking), lines = await splits.LinesAsync(userId, id, ctx.RequestAborted), transferPartner = partner, refundOf, refunds,
                 contract = contract is { } c ? new { id = c.Contract, name = c.Name } : null, budgets = await budgets.CountsTowardAsync(userId, id, ctx.RequestAborted),
             });
-        });
+        }).SharedAction(SharedAction.Read);
 
-        app.MapPut("/api/bookings/{id:guid}/lines", async (Guid id, LinesRequest body, HttpContext ctx, SplitStore splits) =>
+        app.MapPut("/api/bookings/{id:guid}/lines", async (Guid id, LinesRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers) =>
         {
             var v = new Validator();
             var lines = (body.Lines ?? []).Select((l, i) =>
@@ -122,8 +138,20 @@ internal static class BookingEndpoints
             }).ToArray();
             if (lines.Length > SplitStore.MaxLines) v.Fail("lines", Validator.OutOfRange);
             if (v.Error is { } error) return error.ToHttp();
-            return (await splits.SetAsync(ctx.Person().UserId, id, lines, ctx.RequestAborted)).ToHttp();
-        });
+            var done = await writes.SplitAsync(ctx.Person().UserId, id, lines, body.UpdatedAt, ctx.RequestAborted);
+            return done.Ok ? Results.NoContent() : await answers.ErrorAsync(ctx.Person().UserId, id, done.Error!, ctx.RequestAborted);
+        }).SharedAction(SharedAction.Split);
+
+        // the note alone: the one thing of PUT /api/bookings/{id} that a person who may change a shared account may set
+        app.MapPut("/api/bookings/{id:guid}/note", async (Guid id, NoteRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers) =>
+        {
+            var v = new Validator();
+            var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
+            if (v.Error is { } error) return error.ToHttp();
+            var me = ctx.Person().UserId;
+            var done = await writes.NoteAsync(me, id, note, body.UpdatedAt, ctx.RequestAborted);
+            return done.Ok ? Results.Ok(await answers.BookingAsync(me, id, ctx.RequestAborted)) : await answers.ErrorAsync(me, id, done.Error!, ctx.RequestAborted);
+        }).SharedAction(SharedAction.Note);
 
         app.MapPut("/api/bookings/{id:guid}/collections", async (Guid id, CollectionsRequest body, HttpContext ctx, CollectionStore collections) =>
         {
@@ -149,8 +177,10 @@ internal static class BookingEndpoints
         });
     }
 
+    private static bool Truthy(string? flag) => flag is "1" or "true";
+
     public static BookingDto ToDto(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
         b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,
-        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource);
+        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource, b.UpdatedAt);
 }

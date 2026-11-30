@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Bookings;
+using Finance.Shares;
 
 namespace Finance.Categories;
 
@@ -12,7 +13,7 @@ public sealed record RuleRequest(
     bool? IsEnabled, string? MatchField, string? MatchMode, string? Pattern, Guid? MerchantId, string? Iban, string? Direction, decimal? MinAmount, decimal? MaxAmount, string? Mcc,
     Guid? CategoryId, bool? MarkTransfer, bool? Stop);
 public sealed record ReapplyRequest(bool? DryRun);
-public sealed record SetCategoryRequest(Guid? CategoryId, bool? Learn);
+public sealed record SetCategoryRequest(Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt = null);
 public sealed record BulkRequest(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
 
 /// <summary>The categories, the rules and a person's own act on a booking's category (ARCHITECTURE 13.5). Every handler takes the person from the session and checks its input with a <see cref="Validator"/>.</summary>
@@ -89,13 +90,14 @@ internal static class CategoryEndpoints
         app.MapPost("/api/rules/reapply", async (ReapplyRequest body, HttpContext ctx, RuleStore rules) =>
             (await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted)).ToHttp(v => Results.Ok(v)));
 
-        app.MapPut("/api/bookings/{id:guid}/category", async (Guid id, SetCategoryRequest body, HttpContext ctx, BookingCategories assign, BookingStore bookings) =>
+        // the person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule)
+        app.MapPut("/api/bookings/{id:guid}/category", async (Guid id, SetCategoryRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers) =>
         {
-            var userId = ctx.Person().UserId;
-            var set = await assign.SetAsync(userId, id, body.CategoryId, body.Learn ?? false, ctx.RequestAborted);
-            if (!set.Ok) return set.Error!.ToHttp();
-            return await bookings.FindAsync(userId, id, ctx.RequestAborted) is { } booking ? Results.Ok(new { booking = BookingEndpoints.ToDto(booking), learned = set.Value.Learned, changed = set.Value.Changed }) : Error.NotFound().ToHttp();
-        });
+            var me = ctx.Person().UserId;
+            var set = await writes.CategoriseAsync(me, id, body.CategoryId, body.Learn ?? false, body.UpdatedAt, ctx.RequestAborted);
+            if (!set.Ok) return await answers.ErrorAsync(me, id, set.Error!, ctx.RequestAborted);
+            return await answers.BookingAsync(me, id, ctx.RequestAborted) is { } booking ? Results.Ok(new { booking, learned = set.Value.Value.Learned, changed = set.Value.Value.Changed }) : Error.NotFound().ToHttp();
+        }).SharedAction(SharedAction.Categorise);
 
         app.MapGet("/api/bookings/{id:guid}/learn-preview", async (Guid id, Guid? categoryId, HttpContext ctx, BookingCategories assign) =>
         {

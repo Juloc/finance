@@ -57,6 +57,10 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/forecast?to&accounts&skip&extra&step&currency", "GET /api/forecast/day?day&to&accounts&skip&extra&currency",
         "GET /api/hints?limit&cursor", "POST /api/hints/dismiss", "GET /api/start",
         "GET /api/bookings/ahead?from&accountId&q&direction&categoryIds&contractId&limit&cursor",
+        // sharing (ARCHITECTURE 17): the routes that manage it and the ones a guest may use are held in four roles by ShareIsolationTests, the other routes by its probe of all of them
+        "GET /api/accounts/{id:guid}/shares", "POST /api/accounts/{id:guid}/shares", "PUT /api/accounts/{id:guid}/shares/{personId:guid}", "DELETE /api/accounts/{id:guid}/shares/{personId:guid}",
+        "GET /api/shares", "GET /api/shares/incoming", "GET /api/shares/categories?accountId", "GET /api/shares/merchants?accountId", "POST /api/shares/{accountId:guid}/accept", "DELETE /api/shares/{accountId:guid}/mine",
+        "PUT /api/bookings/{id:guid}/note",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];

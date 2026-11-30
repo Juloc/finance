@@ -13,7 +13,7 @@ namespace Finance.Bookings;
 public sealed record Booking(
     Guid Id, Guid AccountId, string Key, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, decimal Amount, string Currency,
     string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, DateTimeOffset? EndedAt,
-    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid[] CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource)
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid[] CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource, DateTimeOffset UpdatedAt)
 {
     /// <summary>A booking made by hand has the key <c>manual:&lt;id&gt;</c> (ARCHITECTURE 3.2).</summary>
     public bool IsManual => Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal);
@@ -52,7 +52,6 @@ public sealed record BookingFilter(string? Text = null, string? Direction = null
 public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
 {
     public const string ManualPrefix = "manual:";
-    private const string DayFormat = "yyyy-MM-dd";
 
     private const string Columns =
         """
@@ -60,7 +59,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
         category_id, category_source, merchant_id, is_transfer, transfer_source,
         array(select m.collection_id from booking_collections m where m.user_id = bookings.user_id and m.booking_id = bookings.id order by m.collection_id),
         exists (select 1 from booking_lines l where l.user_id = bookings.user_id and l.booking_id = bookings.id),
-        contract_id, contract_source
+        contract_id, contract_source, updated_at
         """;
 
     /// <summary>
@@ -87,7 +86,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     private static Booking Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),
         r.GetString(9), r.GetString(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetGuid(14),
-        r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22), r.IsDBNull(23) ? null : r.GetGuid(23), r.TextOrNull(24));
+        r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22), r.IsDBNull(23) ? null : r.GetGuid(23), r.TextOrNull(24), r.Time(25));
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
@@ -145,13 +144,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     /// </summary>
     public async Task<Page<Booking>> ListAsync(Guid userId, Guid? accountId, BookingFilter filter, PageRequest page, CancellationToken ct = default)
     {
-        Guid? afterId = null;
-        DateOnly? afterDay = null;
-        if (Cursor.TryDecode(page.Cursor, 2, out var parts) && Guid.TryParseExact(parts[1], "N", out var id))
-        {
-            if (parts[0] == "") afterId = id;
-            else if (DateOnly.TryParseExact(parts[0], DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) (afterDay, afterId) = (day, id);
-        }
+        var (afterDay, afterId) = BookingCursor.Parse(page.Cursor);
         var rows = await db.QueryAsync(
             $"""
              {With} select {Columns} from bookings
@@ -161,7 +154,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
              """, Read, ct, Arguments(userId, accountId, afterId, afterDay, page.Limit + 1, filter));
-        return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
+        return Page<Booking>.From(rows, page.Limit, b => BookingCursor.Of(b.Day, b.Id));
     }
 
     /// <summary>One row that has not moved the booked balance yet: a pending one (whatever its day) or a booked one dated after <c>today</c>.</summary>
@@ -217,27 +210,46 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     /// </summary>
     public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct = default)
     {
-        var id = Ids.New();
-        var result = await db.InTransactionAsync<Result<Booking>>(async (conn, tx) =>
-        {
-            await using (var find = conn.Cmd(tx, "select source from accounts where user_id = $1 and id = $2", userId, accountId))
-                switch (await find.ExecuteScalarAsync(ct))
-                {
-                    case null: return Error.NotFound();
-                    case not "manual": return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
-                }
-            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
-            var context = await assigner.LoadAsync(conn, tx, userId, ct);
-            await writer.InsertAsync(conn, tx, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
-            await conn.ExecAsync(tx, "update bookings set note = $3 where user_id = $1 and id = $2", ct, userId, id, note);
-            await using var read = conn.Cmd(tx, $"select {Columns} from bookings where user_id = $1 and id = $2", userId, id);
-            await using var r = await read.ExecuteReaderAsync(ct);
-            await r.ReadAsync(ct);
-            return Read(r);
-        }, ct);
+        var result = await db.InTransactionAsync(async (conn, tx) => await AddManualInAsync(conn, tx, userId, accountId, day, money, counterparty, purpose, note, null, ct), ct);
         if (result.Ok) await transfers.DetectAfterAsync(userId, [accountId]);
         return result;
     }
+
+    /// <summary>
+    /// The body of <see cref="AddManualAsync"/> inside the caller's transaction, for a person who may book on a shared account (ARCHITECTURE 17.2): <paramref name="userId"/> is the
+    /// owner, <paramref name="madeBy"/> the person who booked (null: the owner). The booking is the account's: its owner and its assignments are the owner's. The caller looks for transfers after the commit.
+    /// </summary>
+    public async Task<Result<Booking>> AddManualInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
+    {
+        var id = Ids.New();
+        await using (var find = conn.Cmd(tx, "select source from accounts where user_id = $1 and id = $2", userId, accountId))
+            switch (await find.ExecuteScalarAsync(ct))
+            {
+                case null: return Error.NotFound();
+                case not "manual": return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
+            }
+        await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+        var context = await assigner.LoadAsync(conn, tx, userId, ct);
+        await writer.InsertAsync(conn, tx, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
+        await conn.ExecAsync(tx, "update bookings set note = $3, made_by = $4 where user_id = $1 and id = $2", ct, userId, id, note, madeBy == userId ? null : madeBy);
+        await using var read = conn.Cmd(tx, $"select {Columns} from bookings where user_id = $1 and id = $2", userId, id);
+        await using var r = await read.ExecuteReaderAsync(ct);
+        await r.ReadAsync(ct);
+        return Read(r);
+    }
+
+    /// <summary>
+    /// Sets the note of a booking inside the caller's transaction. <paramref name="expected"/> is the <c>updated_at</c> the person read: a booking that changed meanwhile is
+    /// <c>booking.changed</c>, so two people editing one booking never overwrite each other silently (ARCHITECTURE 17.2). Null checks nothing (the owner's own page).
+    /// </summary>
+    public async Task<Result> SetNoteInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct)
+    {
+        var changed = await conn.ExecAsync(tx, "update bookings set note = $3, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)", ct, userId, id, note, time.GetUtcNow(), expected);
+        if (changed > 0) return Result.Success;
+        return await conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and id = $2)", userId, id).ExecuteScalarAsync(ct) is true ? Changed : Error.NotFound();
+    }
+
+    public static readonly Error Changed = Error.Conflict("booking.changed", "The booking was changed by somebody else meanwhile.");
 
     public Task<Booking?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id);

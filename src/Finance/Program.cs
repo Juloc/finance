@@ -27,6 +27,7 @@ using Finance.Merchants;
 using Finance.Loans;
 using Finance.Rates;
 using Finance.Wealth;
+using Finance.Shares;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -48,7 +49,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment()), .. PriceSettings.Rules(builder.Environment.IsDevelopment())],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment()), .. PriceSettings.Rules(builder.Environment.IsDevelopment()), .. ShareSettings.Rules],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -110,6 +111,14 @@ builder.Services.AddSingleton<AccountTotals>();
 builder.Services.AddSingleton<AnalysisStore>();
 builder.Services.AddSingleton<AnalysisService>();
 builder.Services.AddSingleton<ForecastService>();
+// sharing a single account with another person (ARCHITECTURE 17): the shares, their limits, the reading through the shared views
+builder.Services.AddSingleton<ShareConfig>();
+builder.Services.AddSingleton<InviteLimiter>();
+builder.Services.AddSingleton<ShareStore>();
+builder.Services.AddSingleton<SharedReadStore>();
+builder.Services.AddSingleton<SharedWrites>();
+builder.Services.AddSingleton<SharedPlanning>();
+builder.Services.AddSingleton<SharedAnswers>();
 builder.Services.AddSingleton<HintStore>();
 builder.Services.AddSingleton<HintService>();
 builder.Services.AddSingleton<StartService>();
@@ -125,6 +134,7 @@ builder.Services.AddSingleton(sp => RunnerJobs.Prices(sp.GetRequiredService<Pric
 // last in the order: it measures after everything of the same tick (ARCHITECTURE 15.6)
 builder.Services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
 builder.Services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
+builder.Services.AddSingleton(sp => RunnerJobs.ShareInvites(sp.GetRequiredService<ShareStore>()));
 builder.Services.AddHostedService<BankRunner>();
 // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
 builder.Services.AddSingleton(sp => new BankConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
@@ -176,6 +186,7 @@ app.MapLoans();
 app.MapAssets();
 app.MapWealth();
 app.MapDepots();
+app.MapShares();
 app.Run();
 return 0;
 

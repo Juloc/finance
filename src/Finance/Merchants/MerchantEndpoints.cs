@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Base.Web.Settings;
+using Finance.Shares;
 using Microsoft.Net.Http.Headers;
 
 namespace Finance.Merchants;
@@ -78,9 +79,13 @@ internal static class MerchantEndpoints
         });
 
         // the picture is served by the app itself, with the exact type, nosniff and a policy that lets nothing run (ARCHITECTURE 13.7); `v` is the version in the page's address
-        app.MapGet("/api/merchants/{id:guid}/picture", async (Guid id, string? v, HttpContext ctx, PictureStore pictures) =>
+        app.MapGet("/api/merchants/{id:guid}/picture", async (Guid id, string? v, HttpContext ctx, PictureStore pictures, SharedReadStore shared) =>
         {
-            if (await pictures.GetAsync(ctx.Person().UserId, id, ctx.RequestAborted) is not { } picture) return Error.NotFound().ToHttp();
+            var userId = ctx.Person().UserId;
+            // the picture of a merchant a shared booking names is served to the person it is shared with, from the owner's slot (ARCHITECTURE 17.1); nothing else of that merchant is
+            var picture = await pictures.GetAsync(userId, id, ctx.RequestAborted);
+            if (picture is null && await shared.MerchantOwnerAsync(userId, id, ctx.RequestAborted) is { } owner) picture = await pictures.GetAsync(owner, id, ctx.RequestAborted);
+            if (picture is null) return Error.NotFound().ToHttp();
             var etag = $"\"{Convert.ToHexStringLower(picture.Sha256)}\"";
             var headers = ctx.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
@@ -89,7 +94,7 @@ internal static class MerchantEndpoints
             headers.CacheControl = v == picture.Version ? "private, max-age=31536000, immutable" : "private, max-age=0, must-revalidate";
             if (ctx.Request.Headers.IfNoneMatch == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.File(picture.Bytes, picture.ContentType);
-        });
+        }).SharedAction(SharedAction.Read);
 
         app.MapPut("/api/merchants/{id:guid}/picture", async (Guid id, HttpContext ctx, MerchantStore merchants, PictureStore pictures) =>
         {

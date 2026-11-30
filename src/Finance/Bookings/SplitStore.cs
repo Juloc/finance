@@ -27,38 +27,39 @@ public sealed class SplitStore(NpgsqlDataSource db, TimeProvider time)
 
     public async Task<Result> SetAsync(Guid userId, Guid bookingId, IReadOnlyList<SplitLine> lines, CancellationToken ct = default)
     {
-        try
-        {
-            return await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                Guid account;
-                await using (var owner = conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", userId, bookingId))
-                    if (await owner.ExecuteScalarAsync(ct) is not Guid a) return Error.NotFound(); else account = a;
-                await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-                decimal amount;
-                string currency;
-                bool refund;
-                await using (var find = conn.Cmd(tx, "select amount, currency, refund_of_id is not null from bookings where user_id = $1 and id = $2 for update", userId, bookingId))
-                await using (var r = await find.ExecuteReaderAsync(ct))
-                {
-                    if (!await r.ReadAsync(ct)) return Error.NotFound();
-                    (amount, currency, refund) = (r.GetDecimal(0), r.GetString(1), r.GetBoolean(2));
-                }
-                if (lines.Count > 0)
-                {
-                    if (refund) return Error.Conflict("split.refund", "A booking with split lines cannot be a refund.");
-                    if (lines.Count < 2) return Error.Conflict("split.too_few", "A split has at least two lines.");
-                    if (lines.Any(l => !Money.Of(l.Amount, currency).Ok)) return Error.Invalid("split.amount_invalid", "A line is not an amount in the currency of the booking.");
-                    if (lines.Any(l => l.Amount == 0)) return Error.Invalid("split.zero", "A line of nothing is not a line.");
-                    if (lines.Sum(l => l.Amount) != amount) return Error.Conflict("split.sum_mismatch", "The lines do not add up to the amount of the booking.");
-                }
-                await conn.ExecAsync(tx, "delete from booking_lines where user_id = $1 and booking_id = $2", ct, userId, bookingId);
-                foreach (var (line, sort) in lines.Select((l, i) => (l, i)))
-                    await conn.ExecAsync(tx, "insert into booking_lines (id, user_id, booking_id, amount, note, sort, category_id) values ($1, $2, $3, $4, $5, $6, $7)", ct, Ids.New(), userId, bookingId, line.Amount, line.Note, sort, line.CategoryId);
-                await conn.ExecAsync(tx, "update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, time.GetUtcNow());
-                return Result.Success;
-            }, ct);
-        }
+        try { return await db.InTransactionAsync(async (conn, tx) => await SetInAsync(conn, tx, userId, bookingId, lines, null, ct), ct); }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>The body of <see cref="SetAsync"/> inside the caller's transaction (a person who may split on a shared account calls it with the owner's id). <paramref name="expected"/>: the <c>updated_at</c> the person read, see <see cref="BookingStore.SetNoteInAsync"/>. The caller turns a foreign key violation (a category that is not the owner's) into "not found".</summary>
+    public async Task<Result> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct)
+    {
+        Guid account;
+        await using (var owner = conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", userId, bookingId))
+            if (await owner.ExecuteScalarAsync(ct) is not Guid a) return Error.NotFound(); else account = a;
+        await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
+        decimal amount;
+        string currency;
+        bool refund;
+        await using (var find = conn.Cmd(tx, "select amount, currency, refund_of_id is not null, updated_at from bookings where user_id = $1 and id = $2 for update", userId, bookingId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return Error.NotFound();
+            if (expected is { } read && r.Time(3) != read) return BookingStore.Changed;
+            (amount, currency, refund) = (r.GetDecimal(0), r.GetString(1), r.GetBoolean(2));
+        }
+        if (lines.Count > 0)
+        {
+            if (refund) return Error.Conflict("split.refund", "A booking with split lines cannot be a refund.");
+            if (lines.Count < 2) return Error.Conflict("split.too_few", "A split has at least two lines.");
+            if (lines.Any(l => !Money.Of(l.Amount, currency).Ok)) return Error.Invalid("split.amount_invalid", "A line is not an amount in the currency of the booking.");
+            if (lines.Any(l => l.Amount == 0)) return Error.Invalid("split.zero", "A line of nothing is not a line.");
+            if (lines.Sum(l => l.Amount) != amount) return Error.Conflict("split.sum_mismatch", "The lines do not add up to the amount of the booking.");
+        }
+        await conn.ExecAsync(tx, "delete from booking_lines where user_id = $1 and booking_id = $2", ct, userId, bookingId);
+        foreach (var (line, sort) in lines.Select((l, i) => (l, i)))
+            await conn.ExecAsync(tx, "insert into booking_lines (id, user_id, booking_id, amount, note, sort, category_id) values ($1, $2, $3, $4, $5, $6, $7)", ct, Ids.New(), userId, bookingId, line.Amount, line.Note, sort, line.CategoryId);
+        await conn.ExecAsync(tx, "update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, time.GetUtcNow());
+        return Result.Success;
     }
 }

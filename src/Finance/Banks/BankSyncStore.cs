@@ -42,7 +42,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// <summary>Every column of <c>bookings</c> a statement of this store writes, and those that never change; with <see cref="BookingStore.OwnerColumns"/> they are all of them.</summary>
     public static readonly string[] WrittenColumns =
         ["key", "status", "booking_day", "value_day", "amount", "currency", "counterparty", "counterparty_norm", "counter_iban_token", "counter_iban_last4", "purpose", "mcc", "raw", "updated_at", "ended_at", "ended_by_id"];
-    public static readonly string[] FixedColumns = ["id", "user_id", "account_id", "first_seen_at", "day"];
+    public static readonly string[] FixedColumns = ["id", "user_id", "account_id", "first_seen_at", "day", "made_by"];
 
     /// <summary>The bank's fields of a booking it already knows; <c>$14</c> is its key (the new one, for a row that is re-keyed in place). Nothing of the person's is in it: what a person owns, and what the app assigns (category, merchant, transfer mark), is written by <see cref="BookingWriter"/> and <see cref="Assigner"/>.</summary>
     public const string UpdateSql =

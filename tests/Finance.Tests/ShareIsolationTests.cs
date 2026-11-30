@@ -1,0 +1,261 @@
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using Base.Data;
+using Finance.Shares;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// DATA-03 in both directions for sharing (ARCHITECTURE 17.8), on every route of the app, for four people: the owner, a person who may change a shared account, one who may only read it, a stranger (and a
+/// fifth who is only invited). A route is one of three kinds and the kind is data: <b>shared</b> (marked <c>.SharedAction()</c>, the only ones that work for a guest, held to an exact list below and to
+/// a handler that goes through the shared stores), <b>sharing itself</b> (marked <c>SharingRoute</c>, each with its own test) or <b>own</b> (all the others: the person's own rows only). A new route is own
+/// until it is marked; an own route is probed here with the ids of the owner and has to refuse every one of them, so a new route without the four cases cannot be added unnoticed.
+/// </summary>
+public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    /// <summary>The routes that also work on a shared account, and what each needs. Nothing else may be marked.</summary>
+    private static readonly Dictionary<string, SharedAction> SharedRoutesOfTheApp = new()
+    {
+        ["GET /api/accounts"] = SharedAction.Read, ["GET /api/bookings"] = SharedAction.Read, ["GET /api/bookings/{id:guid}"] = SharedAction.Read, ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read,
+        ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read,
+        ["POST /api/bookings"] = SharedAction.Book, ["PUT /api/bookings/{id:guid}/lines"] = SharedAction.Split, ["PUT /api/bookings/{id:guid}/category"] = SharedAction.Categorise, ["PUT /api/bookings/{id:guid}/note"] = SharedAction.Note,
+    };
+
+    private IEnumerable<(RouteEndpoint Endpoint, string Method, string Key, MethodInfo Handler)> Routes() =>
+        app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<MethodInfo>()?.DeclaringType?.Assembly == typeof(Program).Assembly && e.RoutePattern.RawText!.StartsWith("/api/"))
+            .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m => (e, m, m + " " + e.RoutePattern.RawText, e.Metadata.GetMetadata<MethodInfo>()!)));
+
+    [Fact]
+    public void The_routes_that_work_on_a_shared_account_are_exactly_the_marked_ones_each_with_a_handler_that_goes_through_the_shared_stores()
+    {
+        FinanceApp.SkipIfMissing();
+        var marked = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is not null).ToDictionary(r => r.Key, r => r.Endpoint.Metadata.GetMetadata<SharedRoute>()!.Action);
+        Assert.Equal(SharedRoutesOfTheApp.OrderBy(x => x.Key), marked.OrderBy(x => x.Key));
+        foreach (var (_, _, key, handler) in Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is not null))
+        {
+            var services = handler.GetParameters().Select(p => p.ParameterType).ToArray();
+            var action = marked[key];
+            // the writes resolve their owner with Access inside SharedWrites; the reads go through the shared views
+            if (Narrowing.Writes.Contains(action)) Assert.Contains(typeof(SharedWrites), services);
+            else Assert.Contains(services, t => t == typeof(SharedReadStore) || t == typeof(SharedPlanning));
+        }
+        // no write is marked that the narrowing does not know, and nothing marked is one of the owner's acts
+        Assert.All(marked.Values, a => Assert.True(a == SharedAction.Read || Narrowing.Writes.Contains(a)));
+        // the sharing routes are the ones of ShareEndpoints, and they are all in the list of IsolationTests, too
+        var sharing = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharingRoute>() is not null).Select(r => r.Key).Order().ToArray();
+        Assert.Equal(11 - 1, sharing.Length);
+        Assert.All(sharing, k => Assert.Matches(@"/api/(shares|accounts/\{id:guid\}/shares)", k));
+    }
+
+    [Fact]
+    public void The_narrowing_table_is_the_scopes_four_and_nothing_else()
+    {
+        Assert.Equal([SharedAction.Book, SharedAction.Split, SharedAction.Categorise, SharedAction.Note], Narrowing.Writes);
+        foreach (var action in Enum.GetValues<SharedAction>())
+        {
+            Assert.True(Narrowing.Allows(Narrowing.Owner, action));
+            Assert.Equal(action == SharedAction.Read, Narrowing.Allows(Narrowing.Viewer, action));
+            Assert.True(Narrowing.Allows(Narrowing.Editor, action));
+            Assert.False(Narrowing.Allows("nobody", action));
+        }
+    }
+
+    [Fact]
+    public async Task Every_own_route_refuses_the_owners_ids_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_leaves_her_rows_as_they_were()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var anna = w.Owner;
+        var ids = await ProbeIdsAsync(w);
+        var herIds = await IdsOfAsync(anna.Id);
+        var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
+        // the owner's side first: a GET route with a real id of the right kind answers (so the probe is not a probe of an id that exists nowhere), and then her rows are measured
+        var own = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
+        var missing = new List<string>();
+        foreach (var r in own.Where(r => r.Method == "GET" && HasId(r.Endpoint) && r.Key != "GET /api/bank/connections/{id:guid}/challenge"))
+        {
+            var (url, real) = Url(r, ids);
+            if (!real) continue;
+            var (status, _) = await anna.Get(url);
+            if (status != HttpStatusCode.OK) missing.Add($"{r.Key} -> {(int)status}");
+        }
+        Assert.True(missing.Count == 0, "the probe's ids of the owner are not the right kind for: " + string.Join("; ", missing));
+        var before = await SnapshotAsync(anna.Id);
+
+        var bad = new List<string>();
+        var probed = 0;
+        foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+            foreach (var r in own)
+            {
+                var (url, _) = Url(r, ids);
+                var (status, body) = await Send(person, r.Method, url);
+                probed++;
+                var text = body.ValueKind == JsonValueKind.Undefined ? "" : body.GetRawText();
+                if (HasId(r.Endpoint) && (int)status is >= 200 and < 400) bad.Add($"{role} {r.Key} answered {(int)status} for her id");
+                if ((int)status >= 500) bad.Add($"{role} {r.Key} answered {(int)status}");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
+            }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
+        Assert.True(own.Length >= 130, "the probe covered only " + own.Length + " routes");
+        Assert.Equal(before, await SnapshotAsync(anna.Id));
+    }
+
+    [Fact]
+    public async Task The_routes_of_sharing_itself_in_four_roles_the_owner_does_it_the_guest_sees_his_own_side_and_nobody_else_finds_anything()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var (anna, ben, carla, invited, dan) = (w.Owner, w.Editor, w.Viewer, w.Invited, w.Stranger);
+        // who has the account: the owner sees all three, nobody else sees anything
+        Assert.Equal(3, (await anna.OkAsync(anna.Get($"/api/accounts/{w.Shared}/shares"))).GetProperty("items").GetArrayLength());
+        foreach (var p in new[] { ben, carla, invited, dan }) Assert.Equal(HttpStatusCode.NotFound, (await p.Get($"/api/accounts/{w.Shared}/shares")).Status);
+        // changing, taking back and inviting: the owner's alone (the step-up is fresh for the ones who ask)
+        foreach (var p in new[] { ben, carla, invited, dan })
+        {
+            await app.ConfirmAsync(p);
+            Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/accounts/{w.Shared}/shares", new { person = await app.NameOfAsync(dan), mode = "viewer" })).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await p.Put($"/api/accounts/{w.Shared}/shares/{carla.Id}", new { mode = "editor" })).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await p.Delete($"/api/accounts/{w.Shared}/shares/{carla.Id}")).Status);
+        }
+        // the lists are each person's own side: the owner has given three away, a guest has one received, nobody sees another's
+        var given = (await anna.OkAsync(anna.Get("/api/shares"))).GetProperty("given").GetArrayLength();
+        Assert.Equal(3, given);
+        foreach (var p in new[] { ben, carla })
+        {
+            var mine = await p.OkAsync(p.Get("/api/shares"));
+            Assert.Empty(mine.GetProperty("given").EnumerateArray());
+            Assert.Single(mine.GetProperty("received").EnumerateArray());
+            Assert.DoesNotContain(w.Private.ToString(), mine.GetRawText());
+            Assert.DoesNotContain(await app.NameOfAsync(p == ben ? carla : ben), mine.GetRawText());          // a guest does not learn who else has the account
+        }
+        foreach (var p in new[] { dan, anna })
+        {
+            var mine = await p.OkAsync(p.Get("/api/shares"));
+            Assert.Empty(mine.GetProperty("received").EnumerateArray());
+        }
+        Assert.Single((await invited.OkAsync(invited.Get("/api/shares/incoming"))).GetProperty("items").EnumerateArray());
+        foreach (var p in new[] { anna, ben, carla, dan }) Assert.Empty((await p.OkAsync(p.Get("/api/shares/incoming"))).GetProperty("items").EnumerateArray());
+        // an answer is the invited person's alone; leaving is the guest's alone
+        foreach (var p in new[] { anna, ben, carla, dan })
+        {
+            if (p != ben && p != carla) Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/shares/{w.Shared}/accept")).Status);
+            if (p == anna || p == dan) Assert.Equal(HttpStatusCode.NotFound, (await p.Delete($"/api/shares/{w.Shared}/mine")).Status);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Post($"/api/shares/{w.Shared}/accept")).Status);              // already active
+        Assert.Equal(4, await app.Db.ScalarAsync<long>("select count(*) from account_shares where account_id = $1", None, w.Shared) + 1);
+        // the invited person may say no; then there is nothing left to accept
+        await invited.DoneAsync(invited.Delete($"/api/shares/{w.Shared}/mine"));
+        Assert.Equal(HttpStatusCode.NotFound, (await invited.Post($"/api/shares/{w.Shared}/accept")).Status);
+        // the owner of another account cannot answer for this one
+        Assert.Equal(HttpStatusCode.NotFound, (await dan.Get($"/api/shares/categories?accountId={w.Private}")).Status);
+    }
+
+    [Fact]
+    public async Task The_owner_does_not_see_what_a_guest_owns_and_a_guest_sees_no_other_guest()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var (anna, ben, carla) = (w.Owner, w.Editor, w.Viewer);
+        var benAccount = await ben.AccountAsync("Bens eigenes " + w.CanaryAccount);
+        var benBooking = await ben.BookingAsync(benAccount, "2026-11-05", -1.11m, "Bens Laden " + w.CanaryAccount);
+        var carlaBooking = await carla.BookingAsync(await carla.AccountAsync("Carlas"), "2026-11-05", -2.22m, "Carlas Laden");
+        // nothing of his is in her lists, sums or her view of the shared account; nothing of hers or the other guest's in his
+        foreach (var url in new[] { "/api/accounts", "/api/bookings", "/api/analysis?period=month", "/api/start", "/api/wealth", $"/api/bookings?accountId={w.Shared}" })
+        {
+            var text = (await anna.OkAsync(anna.Get(url))).GetRawText();
+            Assert.DoesNotContain(benAccount.ToString(), text);
+            Assert.DoesNotContain(benBooking.ToString(), text);
+            Assert.DoesNotContain(carlaBooking.ToString(), text);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await anna.Get($"/api/bookings/{benBooking}")).Status);
+        Assert.DoesNotContain(carlaBooking.ToString(), (await ben.OkAsync(ben.Get($"/api/bookings?accountId={w.Shared}"))).GetRawText());
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Get($"/api/bookings/{carlaBooking}")).Status);
+        // two people can both categorise their own: a transfer across persons is never made, by hand or by detection
+        var out1 = await anna.BookingAsync(w.Private, "2026-11-06", -55m, "Umbuchung nach Ben");
+        var in1 = await ben.BookingAsync(benAccount, "2026-11-06", 55m, "Umbuchung von Anna");
+        Assert.Equal(HttpStatusCode.NotFound, (await anna.Post("/api/transfers/link", new { firstId = out1, secondId = in1 })).Status);
+        await anna.OkAsync(anna.Post("/api/transfers/detect", new { }));
+        await ben.OkAsync(ben.Post("/api/transfers/detect", new { }));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where id in ($1, $2) and transfer_id is not null", None, out1, in1));
+    }
+
+    // ---- the probe's own helpers
+
+    private async Task<Dictionary<string, Guid>> ProbeIdsAsync(ShareWorld w)
+    {
+        var anna = w.Owner;
+        var group = (await anna.OkAsync(anna.Get("/api/groups"))).GetProperty("items")[0].GetProperty("id").GetGuid();
+        var rule = (await anna.OkAsync(anna.Post("/api/rules", new { matchField = "counterparty", pattern = "Kiosk", categoryId = w.Leisure }))).GetProperty("id").GetGuid();
+        var collection = (await anna.OkAsync(anna.Post("/api/collections", new { name = "Reise " + w.CanaryAccount }))).GetProperty("id").GetGuid();
+        var budget = (await anna.OkAsync(anna.Post("/api/budgets", new { name = "Budget " + w.CanaryAccount, amount = 50m, currency = "EUR", period = "monthly", accounts = new[] { w.Shared } }))).GetProperty("id").GetGuid();
+        var loan = (await anna.OkAsync(anna.Post("/api/loans", new { name = "Kredit " + w.CanaryAccount, kind = "installment", currency = "EUR", amount = 1000m, asOf = "2026-01-15", interestRate = 12m, payment = 100m, cycle = "monthly", firstPaymentOn = "2026-02-01" }))).GetProperty("id").GetGuid();
+        var asset = (await anna.OkAsync(anna.Post("/api/assets", new { name = "Wohnung " + w.CanaryAccount, kind = "real_estate", currency = "EUR", sharePercent = 50m, facts = new { areaM2 = 92.5m, builtYear = 1998, usage = "own" } }))).GetProperty("id").GetGuid();
+        var run = (await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(anna.Id, new Finance.Imports.ImportUpload(Guid.CreateVersion7(), "csv", "konto.csv", new byte[32], null), Rows.Source(Rows.Row("2026-10-21", -8m)), w.Shared)).Value.Id;
+        var change = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values ($1, $2, $3, 9.99, 12, 20.12, current_date, now())", None, change, anna.Id, w.Contract);
+        return new()
+        {
+            ["groups"] = group, ["accounts"] = w.Shared, ["bookings"] = w.Booking, ["merchants"] = w.Merchant, ["categories"] = w.Food, ["rules"] = rule, ["collections"] = collection, ["contracts"] = w.Contract, ["budgets"] = budget,
+            ["loans"] = loan, ["assets"] = asset, ["imports"] = run, ["price-changes"] = change, ["depots"] = (await anna.OkAsync(anna.Post("/api/accounts", new { name = "Depot " + w.CanaryAccount, kind = "depot", currency = "EUR" }))).GetProperty("id").GetGuid(),
+        };
+    }
+
+    private static bool HasId(RouteEndpoint e) => e.RoutePattern.Parameters.Count > 0;
+
+    /// <summary>The address of a route with the owner's ids of the right kind in its path and its query. <c>Real</c> says whether every id is the owner's own (a kind without a fixture here gets an id nobody has).</summary>
+    private static (string Url, bool Real) Url((RouteEndpoint Endpoint, string Method, string Key, MethodInfo Handler) r, Dictionary<string, Guid> ids)
+    {
+        var real = true;
+        Guid Pick(string path, string name)
+        {
+            var kind = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault() ?? "";
+            if (path.Contains("/price-changes/")) kind = "price-changes";
+            else if (path.StartsWith("/api/depots/") && name == "accountId") kind = "depots";
+            else if (name is "valuationId" || path.EndsWith("/rows") || path.Contains("/transfers/rules/") || path.StartsWith("/api/bank/") || kind is "securities" or "trades") { real = false; return Guid.NewGuid(); }
+            else if (kind == "accounts" && path.Contains("/shares")) kind = "accounts";
+            if (ids.TryGetValue(kind, out var id)) return id;
+            real = false;
+            return Guid.NewGuid();
+        }
+        var path = r.Endpoint.RoutePattern.RawText!;
+        var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{(\w+):guid\}", m => Pick(path, m.Groups[1].Value).ToString());
+        var query = r.Handler.GetParameters()
+            .Where(p => r.Endpoint.RoutePattern.GetParameter(p.Name!) is null && (p.ParameterType == typeof(Guid?) || p.ParameterType == typeof(Guid)) && p.Name!.EndsWith("Id"))
+            .Select(p => p.Name + "=" + Pick(path, p.Name!).ToString());
+        var qs = string.Join("&", query);
+        return (qs.Length == 0 ? url : url + "?" + qs, real);
+    }
+
+    private static Task<(HttpStatusCode Status, JsonElement Body)> Send(Person p, string method, string url) =>
+        method == "GET" ? p.Get(url) : p.SendAsync(new HttpMethod(method), url, method == "DELETE" ? null : new { });
+
+    /// <summary>Every id of every row the person owns, in every table that has an owner.</summary>
+    private async Task<List<Guid>> IdsOfAsync(Guid owner)
+    {
+        var all = new List<Guid>();
+        foreach (var table in await OwnedTablesAsync())
+            if (await app.Db.ScalarAsync<bool>("select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = $1 and column_name = 'id' and data_type = 'uuid')", None, table))
+                all.AddRange(await app.Db.QueryAsync($"select id from {table} where user_id = $1", r => r.GetGuid(0), None, owner));
+        return all;
+    }
+
+    private Task<List<string>> OwnedTablesAsync() => app.Db.QueryAsync(
+        "select c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name where c.table_schema = current_schema() and c.column_name = 'user_id' and t.table_type = 'BASE TABLE' and c.table_name not in ('sessions') order by 1",
+        r => r.GetString(0), None);
+
+    /// <summary>A fingerprint of everything one person owns: per table the count and a hash of every row.</summary>
+    private async Task<string> SnapshotAsync(Guid owner)
+    {
+        var parts = new List<string>();
+        foreach (var table in await OwnedTablesAsync())
+            parts.Add(table + " " + await app.Db.ScalarAsync<string>($"select count(*) || ' ' || coalesce(md5(string_agg(x::text, ',' order by x::text)), '') from {table} x where user_id = $1", None, owner));
+        return string.Join("\n", parts);
+    }
+}

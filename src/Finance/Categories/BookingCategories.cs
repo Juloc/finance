@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Data;
 using Finance.Accounts;
+using Finance.Bookings;
 using Npgsql;
 
 namespace Finance.Categories;
@@ -24,29 +25,33 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
     /// <summary>Sets the category of one booking as the person's (null: no category). With <paramref name="learn"/> it also teaches a rule and applies it to the bookings that are not protected.</summary>
     public async Task<Result<SetOutcome>> SetAsync(Guid userId, Guid bookingId, Guid? categoryId, bool learn, CancellationToken ct = default)
     {
-        try
-        {
-            return await db.InTransactionAsync<Result<SetOutcome>>(async (conn, tx) =>
-            {
-                Guid? merchant;
-                string norm;
-                decimal amount;
-                await using (var find = conn.Cmd(tx, "select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2", userId, bookingId))
-                await using (var r = await find.ExecuteReaderAsync(ct))
-                {
-                    if (!await r.ReadAsync(ct)) return Error.NotFound();
-                    (merchant, norm, amount) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetDecimal(2));
-                }
-                if (learn) await AccountLock.TakeAllAsync(conn, tx, userId, ct); else await LockAccountsAsync(conn, tx, userId, [bookingId], ct);
-                await conn.ExecAsync(tx, "update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = $2",
-                    ct, userId, bookingId, categoryId, time.GetUtcNow());
-                if (!learn || categoryId is not { } category || await rules.LearnAsync(conn, tx, userId, merchant, norm, amount, category, ct) is null) return new SetOutcome(false, 0);
-                var context = await assigner.LoadAsync(conn, tx, userId, ct);
-                var scope = merchant is { } m ? new AssignScope(MerchantId: m, Income: amount > 0) : new AssignScope(CounterpartyNorm: norm, Income: amount > 0);
-                return new SetOutcome(true, (await assigner.ReassignAsync(conn, tx, userId, context, scope, false, 0, ct)).Changes);
-            }, ct);
-        }
+        try { return await db.InTransactionAsync(async (conn, tx) => await SetInAsync(conn, tx, userId, bookingId, categoryId, learn, null, ct), ct); }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>
+    /// The body of <see cref="SetAsync"/> inside the caller's transaction: a person who may categorise on a shared account calls it with the owner's id and without <paramref name="learn"/> (a learned rule
+    /// is the owner's, ARCHITECTURE 17.2). <paramref name="expected"/> is the <c>updated_at</c> the person read; a booking changed meanwhile is <c>booking.changed</c>. The caller turns a foreign key violation (a category that is not the owner's) into "not found".
+    /// </summary>
+    public async Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct)
+    {
+        Guid? merchant;
+        string norm;
+        decimal amount;
+        await using (var find = conn.Cmd(tx, "select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2", userId, bookingId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return Error.NotFound();
+            (merchant, norm, amount) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetDecimal(2));
+        }
+        if (learn) await AccountLock.TakeAllAsync(conn, tx, userId, ct); else await LockAccountsAsync(conn, tx, userId, [bookingId], ct);
+        var written = await conn.ExecAsync(tx, "update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)",
+            ct, userId, bookingId, categoryId, time.GetUtcNow(), expected);
+        if (written == 0) return BookingStore.Changed;
+        if (!learn || categoryId is not { } category || await rules.LearnAsync(conn, tx, userId, merchant, norm, amount, category, ct) is null) return new SetOutcome(false, 0);
+        var context = await assigner.LoadAsync(conn, tx, userId, ct);
+        var scope = merchant is { } m ? new AssignScope(MerchantId: m, Income: amount > 0) : new AssignScope(CounterpartyNorm: norm, Income: amount > 0);
+        return new SetOutcome(true, (await assigner.ReassignAsync(conn, tx, userId, context, scope, false, 0, ct)).Changes);
     }
 
     /// <summary>How many other bookings "Immer so zuordnen" would give this category: those that are not protected and have the same merchant (else counterparty) and direction.</summary>

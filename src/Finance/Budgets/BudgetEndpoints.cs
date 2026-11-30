@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Bookings;
+using Finance.Shares;
 
 namespace Finance.Budgets;
 
@@ -18,8 +19,10 @@ internal static class BudgetEndpoints
     public static void MapBudgets(this IEndpointRouteBuilder app)
     {
         // a person's budgets are a short list (at most 200) the page keeps whole, so it is not paged
-        app.MapGet("/api/budgets", async (DateOnly? at, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
-            At(at, time) is { } bad ? bad.ToHttp() : Results.Ok(new { items = await budgets.ListAsync(ctx.Person().UserId, at, ctx.RequestAborted) }));
+        // and, beside them, "geteilt mit mir": the budgets of other people that count only accounts shared with the person (ARCHITECTURE 17.4); never part of the person's own figures
+        app.MapGet("/api/budgets", async (DateOnly? at, HttpContext ctx, BudgetStore budgets, SharedPlanning shared, TimeProvider time) =>
+            At(at, time) is { } bad ? bad.ToHttp() : Results.Ok(new { items = await budgets.ListAsync(ctx.Person().UserId, at, ctx.RequestAborted), shared = await shared.BudgetsAsync(ctx.Person().UserId, at, ctx.RequestAborted) }))
+            .SharedAction(SharedAction.Read);
 
         app.MapGet("/api/budgets/{id:guid}", async (Guid id, DateOnly? at, HttpContext ctx, BudgetStore budgets, TimeProvider time) =>
             At(at, time) is { } bad ? bad.ToHttp() : await budgets.GetAsync(ctx.Person().UserId, id, at, ctx.RequestAborted) is { } b ? Results.Ok(b) : Error.NotFound().ToHttp());

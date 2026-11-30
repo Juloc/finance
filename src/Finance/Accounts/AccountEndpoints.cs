@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Balances;
+using Finance.Shares;
 using Finance.Transfers;
 
 namespace Finance.Accounts;
@@ -50,13 +51,16 @@ internal static class AccountEndpoints
         app.MapDelete("/api/groups/{id:guid}", async (Guid id, HttpContext ctx, AccountGroupStore groups) =>
             (await groups.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
 
-        app.MapGet("/api/accounts", async (int? limit, string? cursor, HttpContext ctx, AccountStore accounts, BalanceStore balances) =>
+        // the person's own accounts, page by page; the first page also carries "geteilt mit mir": accounts of other people that were shared and accepted, which are listed apart and
+        // never added to anything of the person's own (ARCHITECTURE 17.2)
+        app.MapGet("/api/accounts", async (int? limit, string? cursor, HttpContext ctx, AccountStore accounts, BalanceStore balances, SharedReadStore shared) =>
         {
             var userId = ctx.Person().UserId;
             var page = await accounts.ListAsync(userId, PageRequest.From(limit ?? PageRequest.MaxLimit, cursor), ctx.RequestAborted);
             var latest = (await balances.LatestDayAsync(userId, [.. page.Items.Select(a => a.Id)], ctx.RequestAborted)).ToLookup(b => b.AccountId);
-            return new Page<AccountDto>([.. page.Items.Select(a => ToDto(a, CurrentBalance.Choose(latest[a.Id], a.Currency)))], page.Next);
-        });
+            var items = page.Items.Select(a => ToDto(a, CurrentBalance.Choose(latest[a.Id], a.Currency))).ToList();
+            return Results.Ok(new { items, next = page.Next, shared = cursor is null ? await shared.AccountsAsync(userId, ctx.RequestAborted) : new List<SharedAccountDto>() });
+        }).SharedAction(SharedAction.Read);
 
         // the sums of the groups in the report currency, with what they leave out (ARCHITECTURE 15.2); the per-currency figures of the accounts stay beside them
         app.MapGet("/api/accounts/totals", async (string? currency, HttpContext ctx, AccountTotals totals) =>

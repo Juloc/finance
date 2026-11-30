@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
+using Finance.Shares;
 
 namespace Finance.Contracts;
 
@@ -20,12 +21,13 @@ internal static class ContractEndpoints
     public static void MapContracts(this IEndpointRouteBuilder app)
     {
         // a person's contracts are a short list (at most 500) the page keeps whole, so it is not paged
-        app.MapGet("/api/contracts", async (string? state, HttpContext ctx, ContractStore contracts) =>
+        app.MapGet("/api/contracts", async (string? state, HttpContext ctx, ContractStore contracts, SharedPlanning shared) =>
         {
             var v = new Validator();
             if (state is not null) v.OneOf("state", state, ContractStore.States);
-            return v.Error is { } error ? error.ToHttp() : Results.Ok(new { items = await contracts.ListAsync(ctx.Person().UserId, state, ctx.RequestAborted) });
-        });
+            // beside the person's own: the contracts of other people paid from accounts shared with them, full or partial (ARCHITECTURE 17.4)
+            return v.Error is { } error ? error.ToHttp() : Results.Ok(new { items = await contracts.ListAsync(ctx.Person().UserId, state, ctx.RequestAborted), shared = await shared.ContractsAsync(ctx.Person().UserId, ctx.RequestAborted) });
+        }).SharedAction(SharedAction.Read);
 
         app.MapGet("/api/contracts/summary", async (HttpContext ctx, ContractStore contracts) => Results.Ok(new { items = await contracts.SummaryAsync(ctx.Person().UserId, ctx.RequestAborted) }));
 
