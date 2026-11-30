@@ -322,10 +322,8 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_redirect_is_not_followed_by_the_client_the_app_registers()
     {
         FinanceApp.SkipIfMissing();
-        using var listener = new HttpListener();
-        var port = new Random().Next(20000, 40000);
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        var (listener, port) = FreePort.Listen();
+        using var owned = listener;
         var hits = 0;
         _ = Task.Run(async () =>
         {
