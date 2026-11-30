@@ -140,8 +140,18 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
 
         public Ledger Only(Guid bookingId) => new([.. rows.Where(r => r.BookingId == bookingId)], members, book);
 
-        public DayTotals DaySums(ScopeSet s, string currency, DateOnly from, DateOnly to, bool pending) =>
-            new(Matching(s, currency, from, to, pending).GroupBy(r => r.Day).ToDictionary(g => g.Key, g => g.Sum(r => In(r, currency)!.Value)));
+        private readonly Dictionary<string, DayTotals> sums = [];
+
+        /// <summary>
+        /// The sums per day of a scope: budgets that name the same scope, currency and range (a person's many alike) share one scan of the rows, so two hundred budgets over a hundred
+        /// thousand rows are as many scans as there are different scopes.
+        /// </summary>
+        public DayTotals DaySums(ScopeSet s, string currency, DateOnly from, DateOnly to, bool pending)
+        {
+            var key = string.Join('|', currency, from.DayNumber, to.DayNumber, pending, string.Join(',', s.Categories.Order()), string.Join(',', s.Accounts.Order()), string.Join(',', s.Merchants.Order()), string.Join(',', s.Collections.Order()));
+            if (sums.TryGetValue(key, out var known)) return known;
+            return sums[key] = new(Matching(s, currency, from, to, pending).Select(r => (r.Day, Amount: In(r, currency)!.Value)).GroupBy(r => r.Day).ToDictionary(g => g.Key, g => g.Sum(r => r.Amount)));
+        }
     }
 
     private async Task<Ledger> LedgerAsync(Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, CancellationToken ct)
