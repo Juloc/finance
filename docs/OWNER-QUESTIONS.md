@@ -8,6 +8,7 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 ## Answered (2026-11-30, in chat)
 
+- **Where Finanzen's work goes (agent rules 1.2, C-04):** every phase is pushed to `dev`, with a dev pre-release (`v0.1.0-dev.N`) after each finished and reviewed phase; `main` gets the first real release only after phase K, with the owner's yes in this chat. This replaces "commit to main" of the mandate.
 - **Capabilities between family apps (I):** yes, the owner's rule. The admin binds two apps once; a pair key then opens the data of all people of both apps, with no yes per person. **What makes it safe, in the owner's words: every person automatically sees their own linked data and no other.** So the protection is the consumer's: a consumer asks with `person=<hub sub>` of the signed-in person and shows a row only when its `person` is that person; a row with another person or none is dropped. Finanzen as provider marks every row with its `person`, never answers a share's data, and keeps the narrow field lists of ARCHITECTURE 19.2; Finanzen as consumer (Belege, Gehalt) filters as above, with a test that person B never sees a row of A even when the provider sends it.
 
 ## Answered (2026-11-28, by form; to be moved into ARCHITECTURE 6 and the phases' designs)

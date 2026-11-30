@@ -33,6 +33,8 @@ The owner: "continue the whole finance plan, every feature, commit to main in fe
 - **Every phase ends pushed:** after the project chat's review and the independent review, with its findings fixed. Workflows and actions may be changed.
 - **Missing parts of the look** are still asked for at the base. Until the base has them, Finanzen uses a marked stopgap and replaces it when the part arrives.
 
+**Branch (the owner, 2026-11-30, C-04):** all work goes to `dev`; after each finished and reviewed phase a dev pre-release `v0.1.0-dev.N`; `main` only with the first release after phase K and the owner's yes in this chat.
+
 ## Order from 2026-11-30
 
 | Phase | What |
