@@ -57,6 +57,7 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
     public static readonly string[] Paths =
         ["/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/android-chrome-512x512.png", "/android-chrome-192x192.png", "/favicon-196x196.png", "/favicon.png"];
     public const int MaxRedirects = 3, PerMinute = 10, AtOnce = 2;
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan PerRequest = TimeSpan.FromSeconds(8), Overall = TimeSpan.FromSeconds(20);
     private static readonly string[] BadSuffixes = [".local", ".internal", ".localhost", ".test", ".invalid", ".lan"];
     public static readonly string[] Codes =
@@ -64,6 +65,7 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
 
     private readonly SemaphoreSlim _gate = new(AtOnce, AtOnce);
     private readonly Dictionary<Guid, Queue<DateTimeOffset>> _recent = [];
+    private readonly HashSet<Guid> _running = [];
 
     /// <summary>The host of what a person typed, or null: cut to the host, lower case, punycode, with a dot, valid labels, no port, no user information, no IP address, no <c>localhost</c> and no private suffix.</summary>
     public static string? Host(string? typed)
@@ -93,7 +95,13 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
     {
         if (Host(typed) is not { } host) return Error.Invalid("picture.domain_invalid", "That is not a website address.");
         if (!Allow(userId)) return Error.TooMany(60);
-        if (!await _gate.WaitAsync(0, CancellationToken.None)) return Error.TooMany(10);
+        // fair: one person holds at most one of the slots, so a person with many requests cannot keep every other person out
+        lock (_running) if (!_running.Add(userId)) return Error.TooMany(10);
+        if (!await _gate.WaitAsync(0, CancellationToken.None))
+        {
+            lock (_running) _running.Remove(userId);
+            return Error.TooMany(10);
+        }
         try
         {
             using var overall = new CancellationTokenSource(Overall, time);
@@ -113,7 +121,11 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
             var code = best ?? (unreachable == Paths.Length || overall.IsCancellationRequested ? "picture.unreachable" : "picture.not_found");
             return Error.Invalid(code, "No usable picture was found there.");
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+            lock (_running) _running.Remove(userId);
+        }
     }
 
     /// <summary>At most <see cref="PerMinute"/> fetches a minute for a person, counted in memory like the connect.</summary>
@@ -122,8 +134,10 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
         lock (_recent)
         {
             var now = time.GetUtcNow();
+            // a person who has not fetched for a minute leaves no entry behind
+            foreach (var idle in _recent.Where(e => e.Value.Count == 0 || now - e.Value.Peek() >= Window && now - e.Value.Last() >= Window).Select(e => e.Key).ToList()) _recent.Remove(idle);
             if (!_recent.TryGetValue(userId, out var q)) _recent[userId] = q = new();
-            while (q.Count > 0 && now - q.Peek() >= TimeSpan.FromMinutes(1)) q.Dequeue();
+            while (q.Count > 0 && now - q.Peek() >= Window) q.Dequeue();
             if (q.Count >= PerMinute) return false;
             q.Enqueue(now);
             return true;

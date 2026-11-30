@@ -5,7 +5,7 @@ namespace Finance.Merchants;
 
 /// <summary>
 /// Which addresses the app may connect to when a person asks it to fetch a logo (ARCHITECTURE 13.7, DECISIONS "Merchant logos"): public ones only.
-/// An IPv4-mapped or IPv4-compatible IPv6 address is judged by the IPv4 inside it, so <c>::ffff:127.0.0.1</c> is as refused as <c>127.0.0.1</c>.
+/// An IPv4-mapped or IPv4-compatible IPv6 address is judged by the IPv4 inside it, so <c>::ffff:127.0.0.1</c> is as refused as <c>127.0.0.1</c>. The same holds for a NAT64 address (<c>64:ff9b::7f00:1</c>).
 /// </summary>
 public static class PublicAddress
 {
@@ -17,6 +17,12 @@ public static class PublicAddress
             var b = address.GetAddressBytes();
             // IPv4-compatible (::a.b.c.d, deprecated): the first twelve bytes are zero; "::" and "::1" are caught below
             if (b.Take(12).All(x => x == 0) && b[12..].Any(x => x != 0) && !(b[12..14].All(x => x == 0) && b[14] == 0 && b[15] == 1)) return Is(new IPAddress(b[12..]));
+            // NAT64: 64:ff9b::/96 (RFC 6052) carries an IPv4 address in its last 32 bits and is judged by it; 64:ff9b:1::/48 (RFC 8215, local use) is refused outright
+            if (b[..4].SequenceEqual<byte>([0x00, 0x64, 0xFF, 0x9B]))
+            {
+                if (b[4..12].All(x => x == 0)) return Is(new IPAddress(b[12..]));
+                if (b[4] == 0x00 && b[5] == 0x01) return false;
+            }
             if (address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.IPv6Loopback)) return false;
             if ((b[0] & 0xFE) == 0xFC) return false;                              // fc00::/7 unique local
             if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return false;              // fe80::/10 link-local

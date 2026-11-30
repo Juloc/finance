@@ -15,8 +15,9 @@ public class PictureTests
     // ---- which addresses are public
 
     [Theory]
+    // public means public: documentation ranges are refused by design, so the true cases are well-known public resolvers, never a site's address (SEC-06, DECISIONS)
     [InlineData("8.8.8.8", true)]
-    [InlineData("93.184.215.14", true)]
+    [InlineData("1.1.1.1", true)]
     [InlineData("2606:4700:4700::1111", true)]
     [InlineData("127.0.0.1", false)]
     [InlineData("127.255.255.254", false)]
@@ -52,6 +53,12 @@ public class PictureTests
     [InlineData("::ffff:8.8.8.8", true)]
     [InlineData("::10.0.0.5", false)]                         // IPv4-compatible
     [InlineData("::8.8.8.8", true)]
+    [InlineData("64:ff9b::808:808", true)]                    // NAT64 is judged by the IPv4 inside (8.8.8.8) ...
+    [InlineData("64:ff9b::7f00:1", false)]                    // ... 127.0.0.1
+    [InlineData("64:ff9b::a00:5", false)]                     // ... 10.0.0.5
+    [InlineData("64:ff9b::a9fe:a9fe", false)]                 // ... the metadata address
+    [InlineData("64:ff9b:1::808:808", false)]                 // the local-use NAT64 prefix is refused outright
+    [InlineData("64:ff9b:1:ffff::1", false)]
     public void Only_a_public_address_is_one_the_app_connects_to(string address, bool isPublic) =>
         Assert.Equal(isPublic, PublicAddress.Is(IPAddress.Parse(address)));
 
@@ -337,6 +344,29 @@ public class PictureTests
         Assert.Equal(Base.Core.ErrorKind.TooMany, eleventh.Error!.Kind);
         Assert.Equal("picture.not_found", other.Error!.Code);
         Assert.Equal("picture.not_found", later.Error!.Code);
+    }
+
+    [Fact]
+    public async Task A_person_holds_at_most_one_of_the_slots_so_the_others_still_get_one()
+    {
+        var site = new FakeLogoSite();
+        var release = new TaskCompletionSource();
+        site.Answer("https://markt.example/apple-touch-icon.png", async _ => { await release.Task; return new HttpResponseMessage(HttpStatusCode.NotFound); });
+        var fetcher = Fetcher(site);
+        var (greedy, other) = (Guid.NewGuid(), Guid.NewGuid());
+
+        var first = fetcher.FetchAsync(greedy, "markt.example", CancellationToken.None);
+        while (site.Asked.Count == 0) await Task.Delay(5);
+        var second = await fetcher.FetchAsync(greedy, "markt.example", CancellationToken.None);
+        var third = fetcher.FetchAsync(other, "markt.example", CancellationToken.None);          // a second slot is free for someone else
+        while (site.Asked.Count < 2) await Task.Delay(5);
+        release.SetResult();
+
+        Assert.Equal(Base.Core.ErrorKind.TooMany, second.Error!.Kind);
+        Assert.Equal("picture.not_found", (await first).Error!.Code);
+        Assert.Equal("picture.not_found", (await third).Error!.Code);
+        // the slot is free again once the fetch ended
+        Assert.Equal("picture.not_found", (await fetcher.FetchAsync(greedy, "markt.example", CancellationToken.None)).Error!.Code);
     }
 
     [Fact]
