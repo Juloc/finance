@@ -144,7 +144,7 @@ function depotBody(d, app, cardOf) {
     const proposalCard = proposals.items.length ? foldCard({ title: t('depot.proposals'), sub: tp('depot.proposalCount', proposals.items.length), body: () => proposalList(d, proposals.items, app) }).el : null;
     const tradeRows = trades.items.map((x) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: `${t('trade.type.' + x.type)}${x.securityId && byId.get(x.securityId) ? ' · ' + byId.get(x.securityId).name : ''}` }),
       h('span', { class: 'row-sub', text: [fmtDay(x.day), x.quantity ? t('depot.pieces', { n: x.quantity }) : null, x.price ? t('depot.at', { price: fmtMoney(x.price, x.currency) }) : null, x.source === 'booking' ? t('depot.fromBooking') : null].filter(Boolean).join(' · ') })),
-      h('span', { class: 'row-end' }, x.amount ? h('span', { class: 'money', text: fmtMoney(x.amount, x.currency) }) : null,
+      h('span', { class: 'row-end' }, x.amount || (x.price && x.quantity) ? h('span', { class: 'money', text: fmtMoney(x.amount || Math.round(Number(x.price) * Number(x.quantity) * 100) / 100, x.currency) }) : null,
         h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('wealth.more'), onclick: (e) => openMenu(e.currentTarget, [
           { label: t('common.edit'), icon: 'edit', run: () => tradeDialog({ depot: d, trade: x, securities, onDone: app.refresh }) },
           { label: t('common.delete'), icon: 'trash', run: async () => { if (!await confirmDialog({ title: t('trade.deleteTitle'), text: t('trade.deleteText'), confirmLabel: t('common.delete'), danger: true })) return; try { await api('DELETE', `/api/depots/${d.accountId}/trades/${x.id}`); app.refresh(); } catch (err) { toast(errorText(err), { kind: 'danger' }); } } },
@@ -158,11 +158,11 @@ function depotBody(d, app, cardOf) {
 
 function proposalList(d, items, app) {
   const act = async (fn, done) => { try { await fn(); toast(done, { kind: 'ok' }); app.refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } };
-  const tile = (p) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: p.securityName }),
+  const tile = (p) => h('li', null, h('div', { class: 'row proposal-row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: p.securityName }),
     h('span', { class: 'row-sub', text: [fmtDay(p.day), fmtMoney(p.gross, p.currency), p.quantity ? t('depot.pieces', { n: p.quantity }) : t('depot.quantityNeeded')].join(' · ') }), h('span', { class: 'row-sub', text: p.text })),
     h('span', { class: 'row-end' },
       h('button', { class: 'btn mini', type: 'button', onclick: () => (p.quantity ? act(() => api('POST', `/api/depots/${d.accountId}/proposals/accept`, { items: [{ bookingId: p.bookingId }] }), t('depot.accepted'))
-        : tradeDialog({ depot: d, securities: d.securities || [], preset: { type: 'buy', day: p.day, amount: p.gross }, onDone: app.refresh })) }, t('depot.accept')),
+        : tradeDialog({ depot: d, securities: d.securities || [], preset: { type: 'buy', day: p.day, amount: p.gross, security: (d.securities || []).find((x) => x.id === p.securityId) }, onDone: app.refresh })) }, t('depot.accept')),
       h('button', { class: 'btn ghost mini', type: 'button', onclick: () => act(() => api('POST', `/api/depots/${d.accountId}/proposals/dismiss`, { bookingIds: [p.bookingId] }), t('depot.dismissed')) }, t('depot.dismiss')))));
   const confident = items.filter((p) => p.confident);
   return h('div', { class: 'stack s pad-x pad-b' }, h('ul', { class: 'list' }, items.map(tile)),
@@ -191,7 +191,10 @@ function loanBody(l, accounts, app) {
     schedule.append(foldCard({ title: t('loan.schedule'), body: () => {
       const inner = h('div', { class: 'stack s pad-x pad-b' }, h('p', { class: 'wealth-sub', text: t('common.loading') }));
       api('GET', `/api/loans/${l.id}/schedule`).then((s) => {
-        inner.replaceChildren(h('ul', { class: 'list' }, s.years.map((y) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: String(y.year) }),
+        // the remaining debt along the plan (PAGES.md "Kredite"), the interest and principal of each year under it
+        const chart = lineChart({ label: t('loan.chart'), height: 150 });
+        chart.update(s.rows.map((r) => ({ day: r.day, total: r.remaining, measured: true })), [], l.currency);
+        inner.replaceChildren(h('b', { text: t('loan.chart') }), chart.el, h('ul', { class: 'list' }, s.years.map((y) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: String(y.year) }),
           h('span', { class: 'row-sub', text: t('loan.yearLine', { interest: fmtMoney(y.interest, l.currency), principal: fmtMoney(y.principal, l.currency) }) })))))));
       }).catch((e) => inner.replaceChildren(h('p', { class: 'wealth-sub', text: errorText(e) })));
       return inner;
