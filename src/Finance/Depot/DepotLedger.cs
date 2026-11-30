@@ -1,0 +1,131 @@
+namespace Finance.Depot;
+
+/// <summary>A position on one day: the quantity (null: unknown, the walk went below zero), the part of it the ledger does not explain and whether the ledger explains more than the bank ever showed.</summary>
+public sealed record PositionAt(decimal? Quantity, decimal Unexplained, bool Overexplained);
+
+/// <summary>
+/// A position is a pure function of two kinds of knowledge (ARCHITECTURE 15.4): <b>trades are what the person says happened, snapshots are what the bank says is held</b>. With snapshots the quantity of a day
+/// is taken from the nearest snapshot on or after it, minus the trades after the day up to it (a buy subtracts going back, a sell adds, a split divides), or from the newest snapshot before it plus the
+/// trades since; the bank's figure is the truth of today and the ledger explains the way there. Without a snapshot (a depot kept by hand) it is the replay of the ledger from zero. A day is the end of that
+/// day: the trades of a snapshot's day are in the snapshot. A walk that goes below zero makes the quantity unknown, never a negative one.
+/// </summary>
+public static class DepotPositions
+{
+    private static IEnumerable<Trade> Events(IEnumerable<Trade> trades, Guid security) =>
+        trades.Where(t => t.SecurityId == security && TradeTypes.MovesQuantity(t.Type) && t.Quantity is not null).OrderBy(t => t.Day).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id);
+
+    private static decimal Apply(decimal q, Trade t) => t.Type switch
+    {
+        "buy" or "transfer_in" => q + t.Quantity!.Value,
+        "sell" or "transfer_out" => q - t.Quantity!.Value,
+        "split" => q * t.Quantity!.Value,
+        _ => q,
+    };
+
+    private static decimal Undo(decimal q, Trade t) => t.Type switch
+    {
+        "buy" or "transfer_in" => q - t.Quantity!.Value,
+        "sell" or "transfer_out" => q + t.Quantity!.Value,
+        "split" => q / t.Quantity!.Value,
+        _ => q,
+    };
+
+    private static decimal? Replay(IEnumerable<Trade> events, DateOnly upTo)
+    {
+        decimal q = 0;
+        foreach (var e in events.Where(e => e.Day <= upTo))
+        {
+            q = Apply(q, e);
+            if (q < 0) return null;
+        }
+        return q;
+    }
+
+    public static decimal? QuantityAt(Guid security, DateOnly day, IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots)
+    {
+        var events = Events(trades, security).ToList();
+        if (snapshots.Count == 0) return Replay(events, day);
+        decimal Held(Snapshot s) => s.Positions.FirstOrDefault(p => p.SecurityId == security)?.Quantity ?? 0m;
+        var next = snapshots.Where(s => s.AsOf >= day).MinBy(s => s.AsOf);
+        decimal q;
+        if (next is not null)
+        {
+            q = Held(next);
+            foreach (var e in events.Where(e => e.Day > day && e.Day <= next.AsOf).AsEnumerable().Reverse()) q = Undo(q, e);
+        }
+        else
+        {
+            var previous = snapshots.MaxBy(s => s.AsOf)!;
+            q = Held(previous);
+            foreach (var e in events.Where(e => e.Day > previous.AsOf && e.Day <= day)) q = Apply(q, e);
+        }
+        return q < 0 ? null : q;
+    }
+
+    public static PositionAt At(Guid security, DateOnly day, IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots)
+    {
+        var quantity = QuantityAt(security, day, trades, snapshots);
+        if (snapshots.Count == 0) return new(quantity, 0m, false);
+        // what the ledger does not explain: the bank's figure on its first day against the replay of the ledger up to it
+        var first = snapshots.MinBy(s => s.AsOf)!;
+        var held = first.Positions.FirstOrDefault(p => p.SecurityId == security)?.Quantity ?? 0m;
+        var replayed = Replay(Events(trades, security), first.AsOf);
+        if (replayed is null) return new(quantity, 0m, true);
+        var gap = held - replayed.Value;
+        return new(quantity, Math.Max(0m, gap), gap < 0m);
+    }
+
+    /// <summary>The securities the person has any quantity event for or the bank reported.</summary>
+    public static IEnumerable<Guid> Securities(IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots) =>
+        trades.Where(t => t.SecurityId is not null && TradeTypes.MovesQuantity(t.Type)).Select(t => t.SecurityId!.Value).Concat(snapshots.SelectMany(s => s.Positions.Select(p => p.SecurityId))).Distinct();
+}
+
+/// <summary>
+/// The ledger's one rule (ARCHITECTURE 15.4): no trade may take a position below zero on any day. It replaces FullWorth's database trigger. With a bank's snapshot the check is the same walk as the position,
+/// so a sale of a part the ledger never explained is allowed as far as the bank showed it.
+/// </summary>
+public static class DepotLedger
+{
+    /// <summary>The first security and day on which the position of the ledger would be below zero, or null.</summary>
+    public static (Guid Security, DateOnly Day)? Oversell(IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots)
+    {
+        foreach (var security in trades.Where(t => t.SecurityId is not null && TradeTypes.MovesQuantity(t.Type)).Select(t => t.SecurityId!.Value).Distinct())
+        {
+            var days = trades.Where(t => t.SecurityId == security).Select(t => t.Day).Concat(snapshots.Select(s => s.AsOf)).Distinct().Order();
+            foreach (var day in days)
+                if (DepotPositions.QuantityAt(security, day, trades, snapshots) is null) return (security, day);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The moving average cost per piece of a position on a day (buys with their fees; a sale takes out at the average; a split changes the pieces and not the cost), <b>null (unknown, never 0 and never the
+    /// price)</b> as soon as a buy without a price or value is in the position, and again 0 pieces start afresh.
+    /// </summary>
+    public static decimal? AverageCost(Guid security, DateOnly day, IReadOnlyList<Trade> trades)
+    {
+        decimal quantity = 0, cost = 0;
+        var unknown = false;
+        foreach (var t in trades.Where(t => t.SecurityId == security && TradeTypes.MovesQuantity(t.Type) && t.Day <= day && t.Quantity is not null).OrderBy(t => t.Day).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id))
+        {
+            var q = t.Quantity!.Value;
+            switch (t.Type)
+            {
+                case "buy" or "transfer_in":
+                    var paid = t.Type == "buy" ? t.Amount ?? (t.Price is { } p ? p * q : null) : t.CostPrice is { } c ? c * q : null;
+                    if (paid is null) unknown = true; else cost += paid.Value + (t.Type == "buy" ? t.Fees : 0m);
+                    quantity += q;
+                    break;
+                case "sell" or "transfer_out":
+                    if (quantity > 0) cost -= cost / quantity * Math.Min(q, quantity);
+                    quantity = Math.Max(0m, quantity - q);
+                    break;
+                case "split":
+                    quantity *= q;
+                    break;
+            }
+            if (quantity == 0) (cost, unknown) = (0m, false);
+        }
+        return unknown || quantity <= 0 ? null : cost / quantity;
+    }
+}

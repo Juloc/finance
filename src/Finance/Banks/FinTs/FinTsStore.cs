@@ -112,4 +112,22 @@ public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, ContentMac ma
                   and id not in (select id from bank_raw_reports where user_id = $1 and account_id = $2 order by captured_at desc, id desc limit $3)
                 """, ct, userId, accountId, KeptReports);
         }, ct);
+
+    /// <summary>A depot report the depot module has not read yet: whose it is, which depot account, when it was captured, and the report itself (opened).</summary>
+    public sealed record UnreadReport(Guid UserId, Guid Id, Guid AccountId, DateTimeOffset CapturedAt, string? Body);
+
+    /// <summary>
+    /// The oldest reports nobody has read yet, over all people (ARCHITECTURE 15.4: the depot module reads through this store and the bank module never knows the depot). A report that does not open (the key
+    /// changed) comes with no body and is marked read by the caller like any other, so it does not fail at every tick.
+    /// </summary>
+    public async Task<List<UnreadReport>> NextUnreadReportsAsync(int limit, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync("select user_id, id, account_id, captured_at, body from bank_raw_reports where read_at is null order by captured_at, id limit $1",
+            r => (UserId: r.GetGuid(0), Id: r.GetGuid(1), AccountId: r.GetGuid(2), At: r.Time(3), Body: r.GetFieldValue<byte[]>(4)), ct, limit);
+        return [.. rows.Select(r => new UnreadReport(r.UserId, r.Id, r.AccountId, r.At, box.Open("bank_raw_reports", "body", r.Id, r.Body)))];
+    }
+
+    /// <summary>The depot job has made its snapshot from the report; the report itself stays for the last-10 rule. Inside the transaction of the snapshot.</summary>
+    public static Task MarkReadAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid reportId, DateTimeOffset at, CancellationToken ct) =>
+        conn.ExecAsync(tx, "update bank_raw_reports set read_at = $3 where user_id = $1 and id = $2", ct, userId, reportId, at);
 }

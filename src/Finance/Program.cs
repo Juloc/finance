@@ -16,6 +16,7 @@ using Finance.Budgets;
 using Finance.Collections;
 using Finance.Expected;
 using Finance.Contracts;
+using Finance.Depot;
 using Finance.Transfers;
 using Finance.Imports;
 using Finance.Merchants;
@@ -43,7 +44,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment())],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment()), .. PriceSettings.Rules(builder.Environment.IsDevelopment())],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -89,6 +90,14 @@ builder.Services.AddSingleton<LoanStore>();
 builder.Services.AddSingleton<LoanService>();
 builder.Services.AddSingleton<AssetStore>();
 builder.Services.AddSingleton<AssetService>();
+// the depot (ARCHITECTURE 15.4): securities and prices, the ledger, the snapshots from the bank's reports, the free price source (same guarded handler as the logos and the rates)
+builder.Services.AddSingleton(sp => new PriceConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
+builder.Services.AddSingleton(new PricePace(TimeSpan.FromSeconds(1)));
+builder.Services.AddSingleton<SecurityStore>();
+builder.Services.AddSingleton<DepotStore>();
+builder.Services.AddSingleton<DepotService>();
+builder.Services.AddSingleton<PriceFeed>();
+builder.Services.AddSingleton<PriceService>();
 builder.Services.AddSingleton<WealthSources>();
 builder.Services.AddSingleton<WealthStore>();
 builder.Services.AddSingleton<WealthService>();
@@ -100,6 +109,8 @@ builder.Services.AddSingleton(sp => RunnerJobs.BankRemovals(sp.GetRequiredServic
 builder.Services.AddSingleton(sp => RunnerJobs.BankSync(sp.GetRequiredService<BankSyncService>(), sp.GetRequiredService<BankSyncStore>(), sp.GetRequiredService<BankConfig>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<BankSyncService>>()));
 builder.Services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
+builder.Services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredService<DepotService>()));
+builder.Services.AddSingleton(sp => RunnerJobs.Prices(sp.GetRequiredService<PriceService>()));
 // last in the order: it measures after everything of the same tick (ARCHITECTURE 15.6)
 builder.Services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
 builder.Services.AddHostedService<BankRunner>();
@@ -148,6 +159,7 @@ app.MapRates();
 app.MapLoans();
 app.MapAssets();
 app.MapWealth();
+app.MapDepots();
 app.Run();
 return 0;
 

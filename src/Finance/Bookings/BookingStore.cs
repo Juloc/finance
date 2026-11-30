@@ -158,6 +158,19 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
             where user_id = $1 and account_id = any($2) and currency = $3 and status = 'booked' and day is not null group by account_id, day
             """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), ct, userId, accountIds, currency);
 
+    /// <summary>
+    /// The debits that could be the purchase of a security: booked, not ignored, not a transfer, with an ISIN-like or WKN-like text (the depot's matcher decides whether it is one). The counterparty and the purpose
+    /// are the text. At most 3 000, newest first; what the depot has already made a trade of or dismissed is left out by the caller.
+    /// </summary>
+    public Task<List<(Guid Id, DateOnly Day, decimal Amount, string Currency, string Text)>> SecurityCandidatesAsync(Guid userId, CancellationToken ct = default) =>
+        db.QueryAsync(
+            """
+            select id, day, amount, currency, counterparty || ' ' || purpose from bookings
+            where user_id = $1 and status = 'booked' and amount < 0 and not is_ignored and not is_transfer and day is not null
+              and (purpose ~* '(wkn|[a-z]{2}[a-z0-9]{9}[0-9]|\?[0-9][0-9])' or counterparty ~* '[a-z]{2}[a-z0-9]{9}[0-9]')
+            order by day desc, id desc limit 3000
+            """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), ct, userId);
+
     /// <summary>The same for every currency at once: the booked rows of each account, currency and day (the walk of a net-worth history).</summary>
     public Task<List<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)>> DailySumsAllAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default) =>
         db.QueryAsync(

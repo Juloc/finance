@@ -1,6 +1,7 @@
 using Base.Web;
 using Finance.Contracts;
 using Finance.Imports;
+using Finance.Depot;
 using Finance.Rates;
 using Finance.Wealth;
 
@@ -58,6 +59,12 @@ public static class RunnerJobs
 
     /// <summary>Daily, after <c>bank_sync</c> (ARCHITECTURE 14.5): the price changes of the contracts, which need the history and no click. The expected future, the budgets and the proposals are computed when asked.</summary>
     public static RunnerJob Contracts(ContractStore contracts) => new("contracts", TimeSpan.FromDays(1), contracts.DetectPriceChangesAsync);
+
+    /// <summary>At every tick, after <c>bank_sync</c> (ARCHITECTURE 15.6): the unread depot reports, oldest first, at most 20, into snapshots. Cheap when nothing is unread.</summary>
+    public static RunnerJob DepotSnapshots(DepotService depot) => new("depot_snapshots", TimeSpan.Zero, depot.ReadReportsAsync);
+
+    /// <summary>Every 12 hours, after the snapshots: the prices of the open positions from the free source, at most 50 securities a tick.</summary>
+    public static RunnerJob Prices(PriceService prices) => new("prices", TimeSpan.FromHours(12), prices.RunAsync);
 
     /// <summary>
     /// Every 6 hours, last in the order (ARCHITECTURE 15.6): today's net-worth parts of every person who has a source, after the balances, positions, prices and rates of the same tick. A person is one transaction

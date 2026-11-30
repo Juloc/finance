@@ -2,6 +2,7 @@ using Base.Core;
 using Finance.Accounts;
 using Finance.Balances;
 using Finance.Bookings;
+using Finance.Depot;
 using Finance.Loans;
 using Finance.Rates;
 
@@ -19,7 +20,7 @@ public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<S
 /// joined per source, not per day, so a late import fills the past and no measurement is ever overwritten by an estimate. Every day converts at <b>its own</b> day's rate; a day with a missing rate or an
 /// unvalued part is a gap. The last point is today's figure itself (the headline is the last point, always).
 /// </summary>
-public sealed class WealthService(WealthSources sources, WealthStore store, AccountStore accounts, BalanceStore balances, BookingStore bookings, AssetStore assets, LoanStore loans, RateStore rates, ReportCurrency report, TimeProvider time)
+public sealed class WealthService(WealthSources sources, WealthStore store, AccountStore accounts, BalanceStore balances, BookingStore bookings, AssetStore assets, LoanStore loans, DepotService depots, RateStore rates, ReportCurrency report, TimeProvider time)
 {
     public const int DefaultMonths = 12, MaxPoints = 400;
     public static readonly string[] Steps = ["day", "week", "month"];
@@ -54,7 +55,14 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         return requested is not null && Array.IndexOf(Steps, requested) > Array.IndexOf(Steps, finest) ? requested : finest;
     }
 
-    private sealed record Series(SourceValue Source, Func<DateOnly, decimal?> BackCast, DateOnly? First);
+    /// <summary>What a source was worth on a day by the back-cast: an amount, nothing (it did not exist yet), or a part that could not be valued (named).</summary>
+    private readonly record struct Cast(decimal? Amount, string? Unvalued = null)
+    {
+        public static Cast None => default;
+        public static implicit operator Cast(decimal? amount) => new(amount);
+    }
+
+    private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First);
 
     public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct)
     {
@@ -78,16 +86,21 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
             var all = new Sum(currency);
             var parts = withParts ? NetWorth.Groups.ToDictionary(g => g, _ => new Sum(currency)) : null;
             var (included, allMeasured) = (0, true);
-            IEnumerable<(SourceValue Source, decimal? Amount, bool Measured)> values = day == end && end == today
-                ? live.Select(s => (s, s.Amount, true))
-                : series.Select(s => measured[(day, s.Source.Kind, s.Source.Key.Id, s.Source.Currency)].FirstOrDefault() is { } m ? (s.Source, m.Amount, true) : (s.Source, s.BackCast(day), false))
-                    .Where(v => v.Item2 is not null || measured[(day, v.Item1.Kind, v.Item1.Key.Id, v.Item1.Currency)].Any());
-            foreach (var (source, amount, isMeasured) in values)
+            IEnumerable<(SourceValue Source, decimal? Amount, string? Unvalued, bool Measured, bool Present)> values = day == end && end == today
+                ? live.Select(s => (s, s.Amount, s.Unvalued, true, true))
+                : series.Select(s =>
+                {
+                    if (measured[(day, s.Source.Kind, s.Source.Key.Id, s.Source.Currency)].FirstOrDefault() is { } m) return (s.Source, m.Amount, (string?)null, true, true);
+                    var c = s.BackCast(day);
+                    return (s.Source, c.Amount, c.Unvalued, false, c.Amount is not null || c.Unvalued is not null);
+                });
+            foreach (var (source, amount, unvalued, isMeasured, present) in values)
             {
+                if (!present) continue;
                 included++;
                 allMeasured &= isMeasured;
                 foreach (var sum in parts is null ? [all] : new[] { all, parts[source.Group] })
-                    if (amount is { } a) sum.Add(book.Convert(a, source.Currency, currency, day)); else sum.Leave(source.Unvalued ?? source.Currency);
+                    if (amount is { } a) sum.Add(book.Convert(a, source.Currency, currency, day)); else sum.Leave(unvalued ?? source.Unvalued ?? source.Currency);
             }
             if (included == 0) continue;
             if (all.Point() is not { } point)
@@ -114,15 +127,31 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var ids = counted.Select(a => a.Id).ToArray();
         var anchors = (await balances.BookedAnchorsAsync(userId, ids, ct)).ToLookup(b => (b.AccountId, b.Currency));
         var sums = (await bookings.DailySumsAllAsync(userId, ids, ct)).ToLookup(s => (s.AccountId, s.Currency));
+        var valuers = await depots.ValuersAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct);
         foreach (var a in counted)
         {
+            if (valuers.TryGetValue(a.Id, out var valuer))
+            {
+                // a depot with positions: the positions of the day times the prices of the day, one series for each currency the prices are in; what could not be priced is named
+                foreach (var c in valuer.Currencies)
+                {
+                    var currencyOfSeries = c;
+                    result.Add(new(new("depot", "depots", a.Id, null, null, a.Name, c, null), d =>
+                    {
+                        var (values, unpriced) = valuer.At(d);
+                        if (currencyOfSeries == valuer.AccountCurrency && unpriced.Count > 0) return new Cast(null, unpriced[0]);
+                        return values.TryGetValue(currencyOfSeries, out var v) ? v : Cast.None;
+                    }, valuer.FirstDay));
+                }
+                continue;
+            }
             var currencies = anchors.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency).Concat(sums.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency)).Distinct().Order(StringComparer.Ordinal);
             foreach (var currency in currencies)
             {
                 var walk = new BalanceWalk(anchors[(a.Id, currency)].Select(b => (b.AsOf, b.Amount)), sums[(a.Id, currency)].Select(s => (s.Day, s.Sum)));
                 var loan = a.Kind == "loan";
                 result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, a.Name, currency, null),
-                    d => walk.At(d) is { } v ? (loan ? -Math.Abs(v) : v) : null, walk.FirstDay));
+                    d => walk.At(d) is { } v ? (loan ? -Math.Abs(v) : v) : Cast.None, walk.FirstDay));
             }
         }
         foreach (var a in await assets.ListAsync(userId, ct))
@@ -130,7 +159,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
             if (!a.Fields.InNetWorth || a.Valuations.Count == 0) continue;
             var ordered = a.Valuations.OrderBy(v => v.ValuedOn).ThenBy(v => v.RecordedAt).ToArray();
             result.Add(new(new("asset", "assets", null, a.Id, null, a.Fields.Name, a.Fields.Currency, null),
-                d => ordered.LastOrDefault(v => v.ValuedOn <= d) is { } v ? v.Amount * a.Fields.SharePercent / 100m : null, ordered[0].ValuedOn));
+                d => ordered.LastOrDefault(v => v.ValuedOn <= d) is { } v ? v.Amount * a.Fields.SharePercent / 100m : Cast.None, ordered[0].ValuedOn));
         }
         var raws = (await loans.RawsAsync(userId, ct)).Where(r => r.Fields.InNetWorth && r.Fields.IsActive && r.Fields.AccountId is null).ToList();
         var figures = (await loans.FiguresAsync(userId, [.. raws.Select(r => r.Id)], ct)).ToLookup(f => f.LoanId, f => f.Figure);
@@ -138,7 +167,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         {
             if (!figures[raw.Id].Any()) continue;
             var timeline = new LoanTimeline(figures[raw.Id], raw.Plan, Money.Digits(raw.Fields.Currency));
-            result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null), d => timeline.At(d) is { } at ? -at.Amount : null, figures[raw.Id].Min(f => f.AsOf)));
+            result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null), d => timeline.At(d) is { } at ? -at.Amount : Cast.None, figures[raw.Id].Min(f => f.AsOf)));
         }
         return result;
     }
