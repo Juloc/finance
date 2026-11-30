@@ -742,4 +742,6 @@ export default {
   'err.contract.merge_mismatch': 'Verträge in einer anderen Währung oder Richtung lassen sich nicht zusammenführen.',
   'err.contract.mismatch': 'Eine Zahlung in anderer Währung oder Richtung gehört nicht zu diesem Vertrag.',
   'err.contract.amount': 'Der Betrag muss größer als 0 sein.',
+  'err.budget.too_many': 'Es gibt zu viele Budgets.',
+  'err.budget.dates': 'Das Ende liegt vor dem Beginn.',
 };

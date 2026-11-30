@@ -37,9 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract.</summary>
+/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -119,11 +119,12 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                and (not $13 or is_transfer)
                and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
                and ($15::uuid is null or contract_id = $15)
+               and ($16::uuid[] is null or id = any($16))
                and ($3::uuid is null
                     or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
-             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId, filter.ContractId);
+             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId, filter.ContractId, filter.Ids);
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
 

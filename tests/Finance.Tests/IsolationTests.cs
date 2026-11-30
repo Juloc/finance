@@ -45,6 +45,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/contracts?state", "GET /api/contracts/summary", "GET /api/contracts/{id:guid}", "POST /api/contracts", "PUT /api/contracts/{id:guid}", "DELETE /api/contracts/{id:guid}",
         "GET /api/contracts/proposals", "POST /api/contracts/proposals/accept", "POST /api/contracts/proposals/dismiss", "POST /api/contracts/merge",
         "GET /api/contracts/price-changes", "POST /api/contracts/price-changes/{id:guid}/confirm", "POST /api/contracts/price-changes/{id:guid}/ignore", "PUT /api/bookings/{id:guid}/contract",
+        "GET /api/budgets?at", "GET /api/budgets/{id:guid}?at", "POST /api/budgets", "PUT /api/budgets/{id:guid}", "DELETE /api/budgets/{id:guid}", "POST /api/budgets/suggest",
+        "GET /api/budgets/{id:guid}/bookings?at&limit&cursor",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];
@@ -619,6 +621,49 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(before.Item1, await ContractSnapshotAsync(anna.Id));
         Assert.NotEqual(before.Item2, await ContractSnapshotAsync(ben.Id));              // only his own dismissal was written
         _ = annaOther;
+    }
+
+    /// <summary>The budgets from Ben's side (ARCHITECTURE 14.6): Anna's budget, its counted bookings and its scope are not his, and a scope that names her rows is refused from his own budget and his own suggestion.</summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_budgets_and_cannot_name_her_rows_in_a_scope()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaAccount = await anna.AccountAsync("Annas Budgetkonto");
+        var annaTree = (await anna.OkAsync(anna.Get("/api/categories"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("key").GetString()!, c => c.GetProperty("id").GetGuid());
+        var annaCollection = (await anna.OkAsync(anna.Post("/api/collections", new { name = "Annas Sammlung " + Guid.NewGuid().ToString("N")[..6] }))).GetProperty("id").GetGuid();
+        var annaBudget = (await anna.OkAsync(anna.Post("/api/budgets", new { name = "Annas Essen", amount = 100m, currency = "EUR", period = "monthly", categories = new[] { new { id = annaTree["food"], includeChildren = true } } }))).GetProperty("id").GetGuid();
+        var benAccount = await ben.AccountAsync("Bens Budgetkonto");
+        var benBudget = (await ben.OkAsync(ben.Post("/api/budgets", new { name = "Bens Alles", amount = 50m, currency = "EUR", period = "monthly" }))).GetProperty("id").GetGuid();
+        var before = await BudgetSnapshotAsync(anna.Id);
+
+        Assert.Equal([benBudget], (await ben.OkAsync(ben.Get("/api/budgets"))).GetProperty("items").EnumerateArray().Select(b => b.GetProperty("id").GetGuid()));
+        await NotFound(ben.Get($"/api/budgets/{annaBudget}"));
+        await NotFound(ben.Get($"/api/budgets/{annaBudget}?at=2026-11-15"));
+        await NotFound(ben.Get($"/api/budgets/{annaBudget}/bookings"));
+        await NotFound(ben.Put($"/api/budgets/{annaBudget}", new { name = "taken", amount = 1m, currency = "EUR", period = "monthly" }));
+        await NotFound(ben.Delete($"/api/budgets/{annaBudget}"));
+        // her rows named from his own budget, and from the suggestion
+        var make = (string key, object value) => new Dictionary<string, object> { ["name"] = "x", ["amount"] = 1m, ["currency"] = "EUR", ["period"] = "monthly", [key] = value };
+        await NotFound(ben.Post("/api/budgets", make("categories", new[] { new { id = annaTree["food"], includeChildren = true } })));
+        await NotFound(ben.Post("/api/budgets", make("accounts", new[] { annaAccount })));
+        await NotFound(ben.Post("/api/budgets", make("merchants", new[] { Guid.NewGuid() })));
+        await NotFound(ben.Post("/api/budgets", make("collections", new[] { annaCollection })));
+        await NotFound(ben.Put($"/api/budgets/{benBudget}", make("accounts", new[] { annaAccount })));
+        await NotFound(ben.Post("/api/budgets/suggest", new { currency = "EUR", period = "monthly", accounts = new[] { annaAccount } }));
+        await NotFound(ben.Post("/api/budgets/suggest", new { currency = "EUR", period = "monthly", categories = new[] { new { id = annaTree["food"], includeChildren = true } } }));
+        _ = benAccount;
+
+        Assert.Equal(before, await BudgetSnapshotAsync(anna.Id));
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from budgets where user_id = $1", CancellationToken.None, ben.Id));
+    }
+
+    private async Task<string> BudgetSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "budgets", "budget_categories", "budget_accounts", "budget_merchants", "budget_collections" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
     }
 
     private async Task<string> ContractSnapshotAsync(Guid userId)

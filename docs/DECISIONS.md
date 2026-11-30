@@ -55,3 +55,7 @@ At most 500 own rules (a merchant's category rule counts), 1 000 categories, 20 
 ## One scan per person, with an explicit statement timeout
 
 The in-request scans of the rules page (preview, recategorising) run one at a time per person and each statement under `set local statement_timeout = '30s'`, not under the driver's default, so the limit is the database's and stays when the driver's changes.
+
+## Caps on contracts and budgets
+
+A person has at most 500 contracts and 200 budgets (`contract.too_many`, `budget.too_many`), counted under the person's lock like the other caps; a contract write that judges bookings' links again also takes the locks of all their accounts, in the order of their ids, after the person's.

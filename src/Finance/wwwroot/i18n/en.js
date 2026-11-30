@@ -742,4 +742,6 @@ export default {
   'err.contract.merge_mismatch': 'Contracts in another currency or direction cannot be merged.',
   'err.contract.mismatch': 'A payment in another currency or direction does not belong to this contract.',
   'err.contract.amount': 'The amount must be greater than 0.',
+  'err.budget.too_many': 'There are too many budgets.',
+  'err.budget.dates': 'The end is before the beginning.',
 };

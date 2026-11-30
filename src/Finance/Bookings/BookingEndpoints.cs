@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Budgets;
 using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
@@ -86,12 +87,18 @@ internal static class BookingEndpoints
             (await bookings.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
 
         // what the booking's dialog needs beyond the list: split lines, the other leg of its transfer, the booking it refunds, the refunds of it
-        app.MapGet("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings, SplitStore splits) =>
+        app.MapGet("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings, SplitStore splits, ContractStore contracts, BudgetStore budgets) =>
         {
             var userId = ctx.Person().UserId;
             if (await bookings.FindAsync(userId, id, ctx.RequestAborted) is not { } booking) return Error.NotFound().ToHttp();
             var (partner, refundOf, refunds) = await bookings.RelatedAsync(userId, booking, ctx.RequestAborted);
-            return Results.Ok(new { booking = ToDto(booking), lines = await splits.LinesAsync(userId, id, ctx.RequestAborted), transferPartner = partner, refundOf, refunds });
+            // the contract it pays and the budgets it counts toward (ARCHITECTURE 14.7): both are answers of the moment, nothing is stored for the page
+            var contract = await contracts.LinkOfAsync(userId, booking.ContractId, ctx.RequestAborted);
+            return Results.Ok(new
+            {
+                booking = ToDto(booking), lines = await splits.LinesAsync(userId, id, ctx.RequestAborted), transferPartner = partner, refundOf, refunds,
+                contract = contract is { } c ? new { id = c.Contract, name = c.Name } : null, budgets = await budgets.CountsTowardAsync(userId, id, ctx.RequestAborted),
+            });
         });
 
         app.MapPut("/api/bookings/{id:guid}/lines", async (Guid id, LinesRequest body, HttpContext ctx, SplitStore splits) =>

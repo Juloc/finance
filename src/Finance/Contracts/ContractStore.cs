@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
 using Npgsql;
@@ -115,6 +116,17 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
 
     // ---- one contract
 
+    /// <summary>
+    /// What changes the links of bookings across accounts (a contract made, changed, deleted or merged, a price confirmed) takes the person's lock first (the cap is counted
+    /// under it) and then the locks of all their accounts in the order of their ids (ARCHITECTURE 3.1, 13.11), like every writer: a sync or an import of an account never
+    /// writes its bookings while a link is judged again.
+    /// </summary>
+    private static async Task LockAllAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(conn, tx, userId, ct);
+        await AccountLock.TakeAllAsync(conn, tx, userId, ct);
+    }
+
     private const string Insert =
         """
         insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, is_active, counts_as_fixed_cost, auto_detected,
@@ -135,6 +147,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
         {
             var made = await db.InTransactionAsync<Result>(async (conn, tx) =>
             {
+                await LockAllAsync(conn, tx, userId, ct);
                 if (await conn.Cmd(tx, "select count(*) from contracts where user_id = $1", userId).ExecuteScalarAsync(ct) is long n && n >= MaxContracts)
                     return Error.Conflict("contract.too_many", "There are too many contracts.");
                 await conn.ExecAsync(tx, Insert, ct, Arguments(id, userId, f, time.GetUtcNow()));
@@ -153,6 +166,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
         {
             var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
             {
+                await LockAllAsync(conn, tx, userId, ct);
                 var changed = await conn.ExecAsync(tx,
                     """
                     update contracts set direction = $3, name = $4, provider_key = $5, amount = $6, currency = $7, cycle = $8, interval = $9, anchor_on = $10, ends_on = $11, account_id = $12, category_id = $13,
@@ -175,6 +189,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
+            await LockAllAsync(conn, tx, userId, ct);
             await conn.ExecAsync(tx, "update bookings set contract_id = null, contract_source = null where user_id = $1 and contract_id = $2", ct, userId, id);
             if (await conn.ExecAsync(tx, "delete from contracts where user_id = $1 and id = $2", ct, userId, id) == 0) return false;
             await audit.AddAsync(conn, tx, userId, "contract.deleted", id, null, ct);
@@ -244,6 +259,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public Task<Result> SetBookingContractAsync(Guid userId, Guid bookingId, Guid? contractId, bool none, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
+            await AccountLock.TakeForBookingsAsync(conn, tx, userId, [bookingId], ct);
             decimal amount; string currency, counterparty; DateOnly? day; bool transfer;
             await using (var find = conn.Cmd(tx, "select amount, currency, counterparty, day, is_transfer from bookings where user_id = $1 and id = $2 for update", userId, bookingId))
             await using (var r = await find.ExecuteReaderAsync(ct))
@@ -313,6 +329,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public Task<Result<MergePreview>> MergeAsync(Guid userId, Guid survivorId, Guid[] absorbedIds, bool preview, CancellationToken ct = default) =>
         db.InTransactionAsync<Result<MergePreview>>(async (conn, tx) =>
         {
+            if (!preview) await LockAllAsync(conn, tx, userId, ct);
             var ids = absorbedIds.Distinct().Where(i => i != survivorId).ToArray();
             if (ids.Length == 0) return Error.Invalid("contract.merge_self", "Choose at least one other contract.");
             var found = new List<(Guid Id, string Name, string Currency, string Direction, long Bookings)>();
@@ -346,6 +363,7 @@ public sealed class ContractStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public Task<Result> ResolvePriceChangeAsync(Guid userId, Guid id, bool confirm, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
+            await LockAllAsync(conn, tx, userId, ct);
             Guid contract; decimal amount;
             await using (var find = conn.Cmd(tx, "select contract_id, new_amount from contract_price_changes where user_id = $1 and id = $2 and status = 'pending' for update", userId, id))
             await using (var r = await find.ExecuteReaderAsync(ct))

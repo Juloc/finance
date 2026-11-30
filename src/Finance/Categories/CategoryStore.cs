@@ -21,7 +21,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
     public const int MaxDepth = 4, MaxCategories = 1000;
 
     /// <summary>The columns that point at a category, which <see cref="MergeAsync"/> moves; a test asks the database and fails when another one exists.</summary>
-    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id"];
+    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "budget_categories.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id"];
 
     /// <summary>
     /// Makes the person's default set, once: the marker goes in first (<c>on conflict do nothing</c>) and only the caller whose marker it was inserts the
@@ -212,9 +212,10 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         {
             if (await FindInAsync(conn, tx, userId, id, ct) is not { } c) return Error.NotFound();
             var children = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from categories where user_id = $1 and parent_id = $2", userId, id).ExecuteScalarAsync(ct));
-            if (c.Bookings + c.Rules + children > 0)
+            var budgets = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from budget_categories where user_id = $1 and category_id = $2", userId, id).ExecuteScalarAsync(ct));
+            if (c.Bookings + c.Rules + children + budgets > 0)
                 return new Error(ErrorKind.Conflict, "category.in_use", "The category is in use.", new Dictionary<string, string>
-                    { ["bookings"] = c.Bookings.ToString(), ["rules"] = c.Rules.ToString(), ["children"] = children.ToString() });
+                    { ["bookings"] = c.Bookings.ToString(), ["rules"] = c.Rules.ToString(), ["children"] = children.ToString(), ["budgets"] = budgets.ToString() });
             try { await conn.ExecAsync(tx, "delete from categories where user_id = $1 and id = $2", ct, userId, id); }
             catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("category.in_use", "The category is in use."); }
             await audit.AddAsync(conn, tx, userId, "category.deleted", id, new Dictionary<string, string> { ["key"] = c.Key }, ct);
@@ -251,11 +252,13 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
                 ["lines"] = (await conn.ExecAsync(tx, "update booking_lines set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
                 ["rules"] = (await conn.ExecAsync(tx, "update category_rules set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
                 ["children"] = (await conn.ExecAsync(tx, "update categories set parent_id = $3 where user_id = $1 and parent_id = $2", ct, userId, source, target)).ToString(),
+                ["budgets"] = (await conn.ExecAsync(tx, "insert into budget_categories (user_id, budget_id, category_id, include_children) select user_id, budget_id, $3, include_children from budget_categories where user_id = $1 and category_id = $2 on conflict (budget_id, category_id) do update set include_children = budget_categories.include_children or excluded.include_children", ct, userId, source, target)).ToString(),
                 ["contracts"] = (await conn.ExecAsync(tx, "update contracts set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
             };
             // what an import run recorded as a booking's category before it enriched it follows, so a rollback puts back the category the person still has
             await conn.ExecAsync(tx,
                 "update import_effects set before = jsonb_set(before, '{category_id}', to_jsonb($3::text)) where user_id = $1 and before ->> 'category_id' = $2::text", ct, userId, source, target);
+            await conn.ExecAsync(tx, "delete from budget_categories where user_id = $1 and category_id = $2", ct, userId, source);
             if (archive) await conn.ExecAsync(tx, "update categories set archived_at = $3, updated_at = $3 where user_id = $1 and id = $2", ct, userId, source, time.GetUtcNow());
             else await conn.ExecAsync(tx, "delete from categories where user_id = $1 and id = $2", ct, userId, source);
             counts["key"] = from.Key;
