@@ -11,10 +11,17 @@ export const planCapsule = (current) => capsule({ label: t('plan.title'), items:
   { label: t('plan.forecast'), href: '#/forecast', current: current === 'forecast' },
 ] });
 
-/** The head of the pages of Analyse (PAGES.md): Auswertung and Sammlungen. */
+/**
+ * Whether the tax assistant is on and the years it has rules for (GET /api/tax/settings, read when the app starts and after the switch is changed). STOPGAP (PAGES.md "What these pages need from the base"): until the base's capsule()
+ * can hide an entry by itself, Analyse's capsule is built with or without "Steuern" from here.
+ */
+export const taxState = { enabled: false, years: [] };
+
+/** The head of the pages of Analyse (PAGES.md): Auswertung, Sammlungen and, while the assistant is on, Steuern. */
 export const analysisCapsule = (current) => capsule({ label: t('analysis.title'), items: [
   { label: t('analysis.tab'), href: '#/analysis', current: current === 'analysis' },
   { label: t('collections.title'), href: '#/collections', current: current === 'collections' },
+  ...(taxState.enabled ? [{ label: t('tax.title'), href: '#/tax', current: current === 'tax' }] : []),
 ] });
 
 export const CYCLES = ['weekly', 'monthly', 'quarterly', 'yearly'];

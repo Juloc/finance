@@ -21,6 +21,9 @@ import { analysisPage } from '/pages/analysis.js';
 import { forecastPage } from '/pages/forecast.js';
 import { sharingPage } from '/share-ui.js';
 import { dataPage } from '/pages/data.js';
+import { taxPage, taxPrintPage } from '/pages/tax.js';
+import { taxSettingsPage } from '/pages/taxsettings.js';
+import { taxState } from '/plan.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -28,7 +31,9 @@ pwa();                                  // installable: the service worker, the 
 
 start({ icon: 'wallet', onSignedIn: run });
 
-function run(me) {
+async function run(me) {
+  // the tax assistant's switch decides whether Analyse has a third place (a failure is the same as off: the rest of the app does not wait for it)
+  Object.assign(taxState, await api('GET', '/api/tax/settings').catch(() => ({ enabled: false, years: [] })));
   const frame = shell({
     app: { name: me.app.name, icon: 'wallet' },
     nav: [
@@ -51,7 +56,7 @@ function run(me) {
   frame.show = (view, path) => {
     showInShell(view, path);
     // the pages of Planung are one place whose address is the first of them
-    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') || path === '/forecast' || path.startsWith('/forecast/') ? '#/contracts' : null;
+    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') || path === '/forecast' || path.startsWith('/forecast/') ? '#/contracts' : path === '/tax' || path.startsWith('/tax/') ? '#/analysis' : null;
     if (place) for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === place) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   };
 
@@ -83,6 +88,9 @@ function run(me) {
     '/wealth': () => wealthPage(app),
     '/forecast': () => forecastPage(app, {}),
     '/forecast/:q': (p) => forecastPage(app, p),
+    '/tax': () => taxPage(app, {}),
+    '/tax/:year': (p) => taxPage(app, p),
+    '/tax/:year/print': (p) => taxPrintPage(app, p),
     '/analysis': () => analysisPage(app, {}),
     '/analysis/:q': (p) => analysisPage(app, p),
     '/budgets': () => budgetsPage(app),
@@ -92,6 +100,7 @@ function run(me) {
     '/settings/banks': () => banksPage(app),
     '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),
     '/settings/data': () => dataPage(app),
+    '/settings/tax': () => taxSettingsPage(app),
     '/settings/import': () => importPage(app, {}),
     '/settings/import/:accountId': (p) => importPage(app, p),
   }, frame);
