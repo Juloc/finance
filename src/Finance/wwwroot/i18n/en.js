@@ -1310,4 +1310,5 @@ export default {
   'hint.balance': '{name} has no balance.',
   'hint.valuation': 'The value of {name} is older than 12 months.',
   'loan.chart': 'Remaining debt along the plan',
+  'wealth.noBalance': 'Account {name} has no balance',
 };

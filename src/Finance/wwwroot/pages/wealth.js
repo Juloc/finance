@@ -47,7 +47,9 @@ export async function wealthPage(app) {
       const diff = Number(last.total) - Number(first.total);
       change.replaceChildren(icon(diff >= 0 ? 'up' : 'down'), t('wealth.change', { amount: fmtMoney(Math.abs(diff), currency), range: t('wealth.range.' + range) }));
     } else change.replaceChildren();
-    gap.textContent = history.gaps.days ? tp('wealth.gaps', history.gaps.days, { what: missingWords(history.gaps.missing) }) : '';
+    // what is left out of every day: days without a rate or a price, and accounts that have booked rows but no balance figure to walk from
+    gap.textContent = [history.gaps.days ? tp('wealth.gaps', history.gaps.days, { what: missingWords(history.gaps.missing) }) : null,
+      ...(history.gaps.noBalance || []).map((name) => t('wealth.noBalance', { name }))].filter(Boolean).join(' · ');
   };
   const gap = h('p', { class: 'wealth-sub' });
   const note = totalNote(wealth.total);

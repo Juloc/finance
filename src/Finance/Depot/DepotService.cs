@@ -59,7 +59,9 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                         var mine = new SnapPosition(security.Value.Id, h.Quantity, price, priceCurrency, h.PriceDate ?? asOf, h.MarketValue, h.MarketValueCurrency, h.CostPrice, h.CostCurrency);
                         positions[mine.SecurityId] = positions.TryGetValue(mine.SecurityId, out var again) ? mine with { Quantity = again.Quantity + mine.Quantity, MarketValue = null, CostPrice = null } : mine;
                     }
-                    if (positions.Count == 0)
+                    // a statement that says itself that the depot holds nothing is an empty depot: its empty snapshot is written (the value is 0, and complete). Any other report that gave no holding stays missing
+                    var holdsNothing = report.Body is not null && Mt535Parser.StatesNoHoldings(report.Body);
+                    if (positions.Count == 0 && !holdsNothing)
                     {
                         await FinTsStore.MarkReadAsync(conn, tx, report.UserId, report.Id, time.GetUtcNow(), report.Body is null ? "unreadable" : "empty", ct);
                         return;

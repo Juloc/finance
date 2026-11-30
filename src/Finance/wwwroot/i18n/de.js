@@ -1310,4 +1310,5 @@ export default {
   'hint.balance': '{name} hat keinen Stand.',
   'hint.valuation': 'Der Wert von {name} ist älter als 12 Monate.',
   'loan.chart': 'Restschuld nach Plan',
+  'wealth.noBalance': 'Konto {name} hat keinen Saldo',
 };

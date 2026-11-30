@@ -77,6 +77,14 @@ public static class Mt535Parser
     /// <summary>Jede Ziffer wird '#', jeder Buchstabe 'x' oder 'X', jeder Zeilenumbruch '·'. Der Aufbau bleibt, der Inhalt geht.</summary>
     private static string Masked(string text) =>
         text.Length == 0 ? "-" : string.Concat(text.Select(c => char.IsDigit(c) ? '#' : char.IsUpper(c) ? 'X' : char.IsLetter(c) ? 'x' : c == '\n' ? '·' : c));
+    private static readonly Regex NoHoldingsFlag = new(@"^:17B::ACTI//N\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
+
+    /// <summary>
+    /// Wahr, wenn die Aufstellung selbst sagt, dass das Depot nichts haelt (<c>:17B::ACTI//N</c>, das Kennzeichen "Bestaende vorhanden: nein"). Das ist ein leeres Depot, kein unlesbarer Bericht.
+    /// Fehlt das Kennzeichen oder steht <c>Y</c> da, ohne dass ein Bestand zu lesen ist, bleibt der Bericht, was er war: ein Bericht, aus dem nichts wurde.
+    /// </summary>
+    public static bool StatesNoHoldings(string statement) => NoHoldingsFlag.IsMatch(statement) && !Blocks(statement).Any();
+
     /// <summary>Die Bestaende der Aufstellung, in der Reihenfolge, in der sie dastehen.</summary>
     public static IReadOnlyList<FinTsHolding> Parse(string statement) =>
         Blocks(statement).Select(Build).OfType<FinTsHolding>().ToArray();

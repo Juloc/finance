@@ -225,6 +225,37 @@ public class ReviewE5Tests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("100", by[Ago(2)]);
     }
 
+    [Fact]
+    public async Task A_report_that_says_the_depot_holds_nothing_is_an_empty_depot_and_one_that_says_yes_without_a_holding_stays_missing()
+    {
+        FinanceApp.SkipIfMissing();
+        await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
+        var day = DateOnly.FromDateTime(DateTime.Now);
+        string Flagged(string flag) => string.Join("\r\n", [":16R:GENL", ":28E:1/ONLY", $":98A::STAT//{day:yyyyMMdd}", $":17B::ACTI//{flag}", ":16S:GENL"]);
+        Assert.True(Mt535Parser.StatesNoHoldings(Flagged("N")));
+        Assert.False(Mt535Parser.StatesNoHoldings(Flagged("Y")));
+        Assert.False(Mt535Parser.StatesNoHoldings(Statement(day)));
+        Assert.False(Mt535Parser.StatesNoHoldings(Statement(day, Holding(Bond, "EINS", ":93B::AGGR//UNIT/1,")) + "\r\n:17B::ACTI//N"));      // a holding beside the flag: the holding wins
+
+        var empty = await PersonAsync();
+        var emptyDepot = await DepotAsync(empty);
+        await StoreReportAsync(empty, emptyDepot, Flagged("N"));
+        await ReadAsync();
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from depot_snapshots where user_id = $1", None, empty.Id));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from depot_snapshot_positions where user_id = $1", None, empty.Id));
+        Assert.Null(await app.Db.ScalarAsync<string>("select read_problem from bank_raw_reports where user_id = $1", None, empty.Id));
+        var total = (await empty.OkAsync(empty.Get("/api/wealth?currency=EUR"))).GetProperty("total");
+        Assert.True(total.GetProperty("complete").GetBoolean());                                                  // an empty depot is worth 0 and nothing is missing
+
+        var claims = await PersonAsync();
+        var claimsDepot = await DepotAsync(claims);
+        await StoreReportAsync(claims, claimsDepot, Flagged("Y"));                                                // it says it holds something, and nothing can be read
+        await ReadAsync();
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from depot_snapshots where user_id = $1", None, claims.Id));
+        Assert.Equal("empty", await app.Db.ScalarAsync<string>("select read_problem from bank_raw_reports where user_id = $1", None, claims.Id));
+        Assert.Equal(["report:Depot Beispiel"], (await claims.OkAsync(claims.Get("/api/wealth?currency=EUR"))).GetProperty("total").GetProperty("missing").EnumerateObject().Select(m => m.Name));
+    }
+
     // ---- 3: a report that gave nothing
 
     [Fact]
