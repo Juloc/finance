@@ -166,7 +166,6 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | A deadline that has passed | For a contract that renews itself the page shows the next deadline that is still ahead; without renewal the one deadline stays as it is | he wants the missed one named |
 | "Zahlung fehlt" | An occurrence past its window (2, 3 or 7 days) with no linked booking, not before the day the contract was made or its anchor, up to 120 days back | he wants other windows |
 | Budgets: spending | Outgoing bookings and refunds only; an incoming booking that is no refund never reduces a budget | he wants income to count |
-| Budgets: a deleted account | Takes its row out of the scope; the budget then counts every account | he wants a budget with a missing account to say so or to stop |
 | The expected remainder of a budget | One row on the last day of each period (a late one is dated its own day); a contract inside its scope is never counted twice | he wants a daily share |
 | The future in Buchungen | Above today, dashed and quiet, a year at a time up to ten years; hidden by "Zukunft ausblenden" and by filters a booking alone can answer | he wants it folded away |
 | "Voraussichtlich" balance | Today's booked day end plus the rows of the future, per day; no figure when the rows hold another currency | he wants a figure by rates later (milestone 5) |
@@ -179,3 +178,13 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Rates: the fill | 90 days a request, ten requests a tick, one second apart: 400 days arrive in the first tick, a long history (a booking from 2015) in a few ticks | he wants a faster first fill |
 | Rates: Konten's sums | A group's sum in the report currency is shown (marked "≈") only when the group holds more than one currency; the figures per currency are in its tip | he wants it always |
 | Budgets and rates | A booking of another currency counts at the rate of its own day in the budget's currency; without a rate it is named, and the budget is "unbekannt" (or "über" when the counted part is over) | he wants foreign bookings never counted |
+
+## Decided without the owner, to look at (2026-11-30, review of phase D)
+
+| What | Decision | Turn it if |
+|---|---|---|
+| Budgets: a deleted account (decided, changed after review) | The first build let a deleted account leave a budget's scope, so the budget then counted every account. The review's reason: that widened a scope silently. Now an account, a merchant or a collection in any budget's scope cannot be deleted (`*.in_use`), a merchant merge moves the scope, and an import rollback keeps an empty account a budget names | he would rather the budget lost the account and said so |
+| The text a contract is found by | A field of its own, "Text im Kontoauszug", set from the proposal or the first name; renaming never relinks | he wants it to follow the name as before |
+| Dates of contracts and budgets | From 2000-01-01 to ten years ahead; outside, a clear refusal | he has a contract older than 2000 or a plan further ahead |
+| A confirmed cancellation | Needs the last payment day | he wants a confirmed cancellation without a day |
+| A day with more than 2 000 real rows of the future | The answer ends before that day and says so; the page asks on | he wants a higher limit |
