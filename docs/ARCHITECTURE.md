@@ -785,24 +785,22 @@ then `#n` for identical rows, counted as in 6.5.2. Differences from FullWorth's 
 
 **The steps** (BUILD-PLAN, recut in B0): B1 runner, `job_state`, settings rules, health, the expiry job; B2 profile, client, connect and the choice, the callback page; B3 the fake and its smoke for connecting; B4 the sync, ingest, pending, successors, balances, consent end and renewal; B5 FinTS; B6 the review.
 
-## 7. Sharing (milestone 8; the rules change in the base first)
+## 7. Sharing (milestone 8; the rules changed in the base first)
 
-The owner decided: single accounts, one person, read-only or editable (#232). FullWorth has three layers (owner and viewer per account, grants, templates); Finanzen will have one. Sharing conflicts with two MUST rules of the base:
+The owner decided: single accounts, one person, read-only or editable (#232). FullWorth has three layers (owner and viewer per account, grants, templates); Finanzen has one. Sharing conflicts with two MUST rules of the base:
 - **DATA-03:** a row of a person is read and changed only together with its owner; every statement names the `user_id` of the signed-in person.
 - **SEC-03:** no rights per object.
 
-**No exception is made in this app.** The base changed DATA-03 and SEC-03 for this (agreed with the base's chief chat on 2026-11-27, released with base 0.4.1 once the owner agrees):
+**No exception is made in this app.** The base changed DATA-03 and SEC-03 for this (agreed with the base's chief chat on 2026-11-27, released with base 0.4.1):
 - Another person reaches a row only through an explicit share that names the row or its list, the person and what they may do (read, or read and change, **which an app may narrow**). Deleting and sharing stay with the owner. Each app tests both directions.
 - A row one person makes on another person's row belongs to its maker, **unless the app's rules make it part of the shared row.** In Finanzen they do: a booking, a split or a note made by a person with change rights on a shared account belongs to the account, and both see it.
 
-The share code and its isolation test stay here; they move to the base once a second app (wishlist) shares the same way (CODE-07). Milestone 1 holds nothing of sharing: no table, no view.
-
-To be decided with that rule change, and written here before milestone 8:
-- **What a person with change rights may do** (Finanzen narrows DATA-03's "read and change"): book, split, categorise and note. **Not:** import files, roll back an import, connect or remove a bank, delete the account or share it.
-- **What a viewer sees:** bookings with their categories and notes, but never `raw`, the connection or its secrets (proposal).
-- **What is shared besides the account:** SCOPE names budgets and contracts. They are shared with their account when every booking they count lies in shared accounts. Otherwise they show *partial access* (inv. data 2.11).
-- **No copied owner:** the share table has no `owner_id` of its own. It refers to `(account_id, user_id)` of the account, so it cannot drift.
-- **Capabilities** (SEC-07, a key per app pair): a call reads the data of the person the key was given by, and only that.
+The share code and its isolation test stay here; they move to the base once a second app (wishlist) shares the same way (CODE-07). Milestone 1 holds nothing of sharing: no table, no view. **The design is section 17** (written in G0): the table without a copied owner, the views, the narrowing, partial access, the invitation, the tests. The decisions this section held are carried there:
+- **What a person with change rights may do:** book, split, categorise and note; **not** import, roll back, connect or remove a bank, delete the account or share it (17.2).
+- **What a viewer sees:** bookings with their categories and notes, never `raw`, the connection or its secrets (17.1).
+- **Budgets and contracts** are shared when every booking they count lies in shared accounts, otherwise *partial access* (17.4).
+- **No copied owner:** the share table refers to `(account_id, person_id)`, so it cannot drift (17.1).
+- **Capabilities** (SEC-07, a key per app pair): a call reads the data of the person it is made for, only that, never a share (19.2).
 
 ## 8. Audit
 
@@ -859,11 +857,11 @@ Milestone 1 is the money core, manual accounts, one ingest path, and the files F
 
 ## 11. The export (milestone 10)
 
-After the switch it is the only way out, so it is designed now:
+After the switch it is the only way out, so it is designed now; **the full design is section 18** (written in H0). In short:
 - **One file** with everything a person owns: accounts, balances, bookings with lines, categories, rules, collections, contracts, budgets, assets, trades, loans, imports, and their audit entries. It is JSON in a ZIP, with a version.
 - **Never a secret:** no `raw`, no bank connection, no key, no PIN, no IBAN token. Connections have to be made again after a re-import.
 - **The file can be read in again** through the same ingest path, as a dry run first. The keys make a second import change nothing.
-- **Writing it needs the second factor again**, is audited, and is offered for download once.
+- **Writing it needs the second factor again**, is audited, and is offered for download once (nothing is kept: the answer *is* the file).
 
 ## 12. What is taken from FullWorth, and what is left
 
@@ -875,7 +873,8 @@ After the switch it is the only way out, so it is designed now:
 | 2 | `PendingSupersession`, FinTS, the Enable Banking client's behaviour |
 | 3 | `TransactionRuleEngine`, the Germany catalogue, `TransferDetection` and `TransferRules`, `RefundCandidateScoring` (section 13.8) |
 | 4 | `ContractCycle` and the contract detection, price changes, `BudgetCycleCalculator`, `BudgetCarryOverCalculator`, `BudgetAmountSuggestion` (section 14.8) |
-| 5 | `AmortizationCalculator`, `InvestmentPerformanceMath` |
+| 5 | `FxSnapshot` and the rate fetch's rules, `AmortizationCalculator`, `InvestmentPerformanceMath`, `SecuritiesBookingMatcher`, the Yahoo preset's two addresses (section 15.8) |
+| 6 | the spend and income rules, the pay-cycle period, the computed insight families (section 16.7) |
 | later | the statement-PDF readers |
 
 **Left behind:**
@@ -1417,7 +1416,7 @@ Nothing is stored for the future: expected payments are computed when read (14.4
 - **Budgets:** a budget with an expected remainder produces **one row per period, on the period's last day**: `−max(0, effective − spent − expected contract rows of the period inside its scope)`, in the budget's currency. The current period uses its real figures (pending rows count as spent here, since they are on the list on their own days); a later period uses the budget's `amount` alone (what will be carried in is not known yet) and the contract rows inside its scope. So a budget and the contracts it covers are **never counted twice**, and a row shrinks with every booking and disappears when the budget is used up. A contract row counts against a budget when its category (with children) and its account match the scope's categories and accounts; a scope with merchants or collections never claims a contract row (a contract has neither). A budget with several accounts in its scope is shown without an account.
 - **Replacement is the rule, not an action:** a booking that arrives (pending or booked) is linked or counted, so the row that stood for it is not generated any more. There is nothing to clean up.
 - **Horizon:** the first request asks for the next 365 days; **later requests continue after the cursor, one year further each time, up to 10 years** (the cap guards the generator). Pages are 100 rows, ascending by day then source then id (LIST-01, a cursor of the last row's place). Generation is lazy: one generator per contract and per budget, merged by day, so a page costs the rows of the page.
-- **The balance at the end of a future day** (PAGES) is the account's current balance (4) plus the sum of every row of the future up to that day, **per account and currency**: the answer carries the sums per day, account and currency of its rows, and the page adds them to the balances it has. With several currencies and no rates it shows none rather than a sum across them. "voraussichtlich" stands beside it.
+- **The balance at the end of a future day** (PAGES) is the account's **booked** balance (the anchor of 15.3, not the preferred one: an available balance already holds the pending rows, which are added again here; corrected in F0) plus the sum of every row of the future up to that day, **per account and currency**: the answer carries the sums per day, account and currency of its rows, and the page adds them to the balances it has. With several currencies and no rates it shows none rather than a sum across them. "voraussichtlich" stands beside it.
 - **Filters:** an account filter keeps the rows of that account, and the rows of budgets whose scope holds it or no account at all; a category filter keeps the rows of its category (a budget row has none unless its scope is one category).
 
 ### 14.5 The background runner
@@ -1484,6 +1483,1240 @@ Each has an isolation test. A budget or a contract naming another person's accou
 | D3 | `Expected` and `GET /bookings/ahead`; the marks and the future in the timeline | a booking replaces its row in a test; `dev/smoke-plan.sh` (a fixture, a detected contract accepted, a budget, `ahead` before and after the booking arrives, everything twice) is green |
 | D3p | The pages of 14.7 and PAGES.md: Verträge, Budgets, the future in Buchungen | looked at at 375 px and wide, light and dark |
 | D4 | Independent review of D (the composite keys of all new tables, the generator's cap, the isolation of `ahead`, the merge) and fixes | findings worked off, a table in STATE.md |
+
+## 15. Milestone 5: rates, net worth, depot, loans
+
+Designed in E0 (2026-11-30, under the owner's mandate) from FullWorth #205, #204 and #201 (questions only; each is answered here, and the answers that are a matter of taste or money stand in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"), inventory data 1.6, 2.1, 2.8 to 2.10 and 3.2, the owner's answer on depot prices (2026-11-28: a free source like FullWorth's Yahoo preset, found by the ISIN, values computed here), finance-2025's `FINANCIAL_DATA_CONSISTENCY.md` and FullWorth's code at 0.90.0 (`Fx`, `Portfolio`, `Loans`, `Reconciliation`). The scripts are `020_rates.sql`, `021_loans.sql`, `022_wealth.sql`, `023_depot.sql`. Code lives in `src/Finance/Rates/`, `Loans/`, `Wealth/` and `Depot/`. It builds on sections 1.2 (the FinTS reports B5 stored), 2 (`Fx` and `Sum`, named there), 4 (the current balance), 6.3 (the runner) and 13 (`counted_rows` is not used here: net worth reads balances, not bookings' categories).
+
+**The principle of finance-2025's document, kept in one sentence:** a derived value is never allowed to go stale next to its source. FullWorth answered it with a pipeline that refreshed materialised snapshots after every write; Finanzen answers it by **storing no derived value at all except a measurement**: a position, a debt, a net worth of a past day and a converted amount are all computed when asked (section 0), and the one table that keeps something (`net_worth_parts`, 15.3) keeps what was *measured on its own day*, which cannot go stale because it is a fact about the past. There is no consistency pipeline to port and no "rebuild all history" job.
+
+### 15.1 The data in plain SQL
+
+Every table follows the ownership pattern of section 1, except `fx_rates` (public reference data, like `job_state` it holds nothing of a person and nothing that says which currency a person holds).
+
+```sql
+-- 020_rates.sql
+create table fx_rates (          -- no user_id: the ECB's reference rates, the same for everyone
+  day date not null,
+  currency char(3) not null check (currency ~ '^[A-Z]{3}$' and currency <> 'EUR'),   -- EUR is never stored: its rate is 1
+  rate numeric not null check (rate > 0),      -- the value of 1 EUR in this currency on that day (the ECB's own form)
+  fetched_at timestamptz not null,
+  primary key (day, currency)
+);
+
+-- 021_loans.sql
+create table loans (             -- a debt with an optional repayment plan: one concept (FullWorth had "loans" and "liabilities")
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  name text not null, kind text not null check (kind in ('installment','mortgage','private','other')),
+  currency currency_code,
+  account_id uuid,               -- the loan account kept here (kind 'loan') whose balance IS the debt; then no entered figure is needed (15.5)
+  contract_id uuid,              -- the contract that expects the payments (14): the future reads the payments from there, never from the loan
+  in_net_worth boolean not null default true,
+  interest_rate numeric check (interest_rate between 0 and 100),   -- nominal, percent a year
+  payment numeric check (payment > 0), cycle text check (cycle in ('weekly','monthly','quarterly','yearly')), interval int not null default 1 check (interval between 1 and 52),
+  first_payment_on date,         -- the plan: rate, payment, cycle and this day, all four or none; the days are this day + n cycles (ContractCycle.Occurrence, no drift)
+  ends_on date,                  -- what the lender says; information, the plan computes its own end
+  fees numeric not null default 0 check (fees >= 0),
+  is_active boolean not null default true,
+  note text not null default '' check (length(note) <= 2000),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  check ((interest_rate is null) = (payment is null) and (payment is null) = (cycle is null) and (cycle is null) = (first_payment_on is null)),
+  unique (id, user_id),
+  foreign key (account_id, user_id)  references accounts (id, user_id)  on delete set null (account_id),
+  foreign key (contract_id, user_id) references contracts (id, user_id) on delete set null (contract_id)
+);
+create unique index loans_one_per_account on loans (account_id) where account_id is not null;
+create table loan_balances (     -- the remaining debt as stated: a measurement, append-only like balances; the plan rolls forward from the newest
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  loan_id uuid not null, as_of date not null, amount numeric not null check (amount >= 0),
+  note text not null default '', captured_at timestamptz not null,
+  unique (loan_id, as_of),       -- a second figure for the same day replaces the first
+  foreign key (loan_id, user_id) references loans (id, user_id) on delete cascade
+);
+
+-- 022_wealth.sql
+create table assets (            -- what is owned and is not an account: real estate, a car, metal, a collection, a claim, a stake, a pension claim
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  kind text not null check (kind in ('real_estate','vehicle','precious_metal','collectible','receivable','business_interest','insurance_pension','other')),
+  name text not null, currency currency_code not null,    -- fixed once a value exists: a valuation can never relabel (P2 "asset valuation")
+  share_percent numeric not null default 100 check (share_percent > 0 and share_percent <= 100),   -- shared ownership: the value counts by this share
+  in_net_worth boolean not null default true,
+  acquired_on date, purchase_price numeric check (purchase_price >= 0),
+  facts jsonb not null default '{}',      -- what only this kind has (area, year built, usage; weight; plate): a fixed list of keys per kind, checked by AssetFacts
+  note text not null default '' check (length(note) <= 2000),
+  created_at timestamptz not null, updated_at timestamptz not null,
+  unique (id, user_id)
+);
+create table asset_valuations (  -- history; the currency is the asset's, so a valuation cannot carry another one
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  asset_id uuid not null, amount numeric not null check (amount >= 0),
+  valued_on date not null,       -- the day the value is true for, typed by the person (the form proposes today and says so); never filled in silently
+  recorded_at timestamptz not null,      -- when Finanzen learned it: a second fact, never mixed with the first
+  method text not null check (method in ('manual','purchase_price','estimate','appraisal')),
+  note text not null default '' check (length(note) <= 500),
+  foreign key (asset_id, user_id) references assets (id, user_id) on delete cascade
+);
+create index asset_valuations_idx on asset_valuations (asset_id, valued_on desc, recorded_at desc);
+create table asset_debts (       -- "this loan is the mortgage of that flat": equity is shown, nothing is counted twice (15.3)
+  user_id uuid not null references users (id) on delete cascade, asset_id uuid not null, loan_id uuid not null,
+  allocation_percent numeric not null default 100 check (allocation_percent > 0 and allocation_percent <= 100),
+  relation text not null default 'mortgage' check (relation in ('mortgage','secured','other')),
+  primary key (asset_id, loan_id),
+  foreign key (asset_id, user_id) references assets (id, user_id) on delete cascade,
+  foreign key (loan_id, user_id)  references loans (id, user_id)  on delete cascade
+);
+create table net_worth_parts (   -- what the runner MEASURED on its own day, per source: the only derived thing kept (15.3)
+  user_id uuid not null references users (id) on delete cascade,
+  day date not null, kind text not null check (kind in ('account','depot','asset','loan')),
+  account_id uuid, asset_id uuid, loan_id uuid,           -- exactly the one that fits the kind (a depot is an account)
+  currency currency_code not null,
+  amount numeric,                -- in the ORIGINAL currency, signed as it counts (a debt is negative); null: the source could not be valued that day (a price was missing)
+  captured_at timestamptz not null,
+  check (num_nonnulls(account_id, asset_id, loan_id) = 1 and (kind in ('account','depot')) = (account_id is not null)
+         and (kind = 'asset') = (asset_id is not null) and (kind = 'loan') = (loan_id is not null)),
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade,
+  foreign key (asset_id, user_id)   references assets (id, user_id)   on delete cascade,
+  foreign key (loan_id, user_id)    references loans (id, user_id)    on delete cascade
+);
+create unique index net_worth_parts_one on net_worth_parts (user_id, day, kind, coalesce(account_id, asset_id, loan_id), currency);
+
+-- 023_depot.sql
+create table securities (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  isin text check (isin ~ '^[A-Z]{2}[A-Z0-9]{9}[0-9]$'), wkn text check (wkn ~ '^[A-Z0-9]{6}$'),
+  name text not null,
+  price_symbol text check (length(price_symbol) <= 24),    -- what the price source calls it, found by the ISIN once (15.4); the person may correct it
+  symbol_checked_on date, price_error text,               -- ours: 'prices.not_found', 'prices.unreachable', ...; null when the last try went well
+  created_at timestamptz not null,
+  check (isin is not null or wkn is not null),            -- a holding without ISIN is allowed (P1-8), one without any identifier is not
+  unique (id, user_id)
+);
+create unique index securities_isin on securities (user_id, isin) where isin is not null;
+create unique index securities_wkn on securities (user_id, wkn) where isin is null and wkn is not null;
+create table security_prices (   -- per person on purpose: a shared cache of ISINs would say that somebody holds them
+  user_id uuid not null references users (id) on delete cascade,
+  security_id uuid not null, day date not null,
+  source text not null check (source in ('market','bank','manual')),
+  price numeric not null check (price > 0), currency currency_code not null,    -- the quote currency, in major units (15.4: GBp is divided by 100)
+  primary key (security_id, day, source),
+  foreign key (security_id, user_id) references securities (id, user_id) on delete cascade
+);
+create table depot_trades (      -- THE LEDGER. A position is the replay of it, never stored (1.1)
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null, security_id uuid,             -- null for a deposit, a withdrawal or an account-wide fee
+  type text not null check (type in ('buy','sell','dividend','interest','fee','tax','deposit','withdrawal','transfer_in','transfer_out','split')),
+  day date not null,
+  quantity numeric check (quantity > 0),                  -- pieces; for 'split' the factor (2 = two for one)
+  price numeric check (price > 0), amount numeric check (amount >= 0),     -- unsigned: the direction is in the type; amount is the gross value of the trade
+  fees numeric not null default 0 check (fees >= 0), taxes numeric not null default 0 check (taxes >= 0),
+  currency currency_code not null,
+  cost_price numeric check (cost_price > 0),              -- the bank's or the person's price paid per piece; null = unknown, never 0, never the price
+  source text not null check (source in ('manual','booking','file')),
+  booking_id uuid,               -- the booking of the account that paid for it (type 'buy' from a proposal); one trade per booking
+  note text not null default '' check (length(note) <= 500),
+  created_at timestamptz not null,
+  check ((type in ('buy','sell','transfer_in','transfer_out','dividend','split')) = (security_id is not null)),
+  check (type not in ('buy','sell','transfer_in','transfer_out','split') or quantity is not null),
+  unique (id, user_id),
+  foreign key (account_id, user_id)  references accounts (id, user_id)  on delete cascade,
+  foreign key (security_id, user_id) references securities (id, user_id) on delete restrict,
+  foreign key (booking_id, user_id)  references bookings (id, user_id)  on delete set null (booking_id)
+);
+create unique index depot_trades_booking on depot_trades (booking_id) where booking_id is not null;
+create index depot_trades_idx on depot_trades (account_id, security_id, day);
+create table depot_snapshots (   -- what the BANK said the depot held on a day (MT535): a measurement, like a balance; the ledger is the person's story
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  account_id uuid not null, as_of date not null, report_id uuid unique, captured_at timestamptz not null,
+  unique (account_id, as_of), unique (id, user_id),      -- a later report of the same day replaces that day's positions
+  foreign key (account_id, user_id) references accounts (id, user_id) on delete cascade,
+  foreign key (report_id) references bank_raw_reports (id) on delete set null
+);
+create table depot_snapshot_positions (
+  snapshot_id uuid not null, user_id uuid not null references users (id) on delete cascade, security_id uuid not null,
+  quantity numeric not null check (quantity > 0),
+  price numeric, price_currency currency_code, price_day date,       -- the bank's price, as it sent it
+  market_value numeric, value_currency currency_code,
+  cost_price numeric, cost_currency currency_code,                   -- per piece (FinTsHolding.CostPrice)
+  primary key (snapshot_id, security_id),
+  foreign key (snapshot_id, user_id) references depot_snapshots (id, user_id) on delete cascade,
+  foreign key (security_id, user_id) references securities (id, user_id) on delete restrict
+);
+create table depot_booking_dismissals (   -- "this booking was not a purchase of a security"
+  user_id uuid not null references users (id) on delete cascade, booking_id uuid not null, at timestamptz not null,
+  primary key (user_id, booking_id),
+  foreign key (booking_id, user_id) references bookings (id, user_id) on delete cascade
+);
+alter table bank_raw_reports add column read_at timestamptz;      -- the depot job has made its snapshot from it (15.4); the report stays for the last-10 rule of 6.9
+```
+
+Four things to know about the scripts. **`fx_rates` has no owner**, and the ECB's table is the same for everyone; nothing in it says what a person holds, because the fetch asks for every currency and not for the ones a person has (15.2). **`net_worth_parts` is written only for today** (15.3). **`depot_trades.security_id` is `on delete restrict`**: a security that a trade or a snapshot names cannot be deleted from under it; the page deletes a security only when nothing names it (`DepotStore.DeleteSecurityAsync`). **A depot's accounts' `kind` is `depot`** (1.1); a depot has no balance of its own from the bank (6.9), so its value comes from its positions, and an entered balance is only the fallback of 15.3.
+
+### 15.2 Rates and conversion
+
+**The source.** The ECB's daily reference rates through Frankfurter (FullWorth's source, inv. data 2.1): no key, history by day, about 30 currencies, EUR as the base. The address is the instance setting `rates.base_url` (default `https://api.frankfurter.dev/v1` [unconfirmed: FullWorth used `api.frankfurter.app`, and the range answer's shape and its weekly thinning of long ranges are read from FullWorth's parser, not from the provider's current documentation: E1 checks both against the live service once and writes the result down]); a self-hoster can point it at his own mirror. `rates.enabled` (instance, `Bool`, default `true`) switches the fetch off: every conversion then says *missing* and every total *incomplete*, and nothing is ever assumed (P2 "rate provenance").
+
+**What leaves the server, and the rules it leaves by.** The same rules as the logo fetch (13.7), written once as a shared handler, `Net/PublicHttp` (extracted from `PictureFetcher` in E1, the moment a second caller needs it; a source test forbids `new HttpClient` and `new SocketsHttpHandler` anywhere else, so no outbound call can skip a rule):
+- **Only the date range and `base=EUR`.** No `symbols` parameter: the answer holds every currency, so **the fetch does not tell the provider which currencies a person holds** (nor that there is a person). The request has no cookie, no credentials and a fixed `User-Agent` of the app's name.
+- **https and port 443 only; the host is the setting's host, fixed; public addresses only, checked where the connection is made** (`PublicAddress.Is`, `ConnectCallback`); **no redirect at all** (a provider that redirects is wrong, and the job fails with `rates.unreachable` instead of following it).
+- **Small and quick:** 15 s per request; the body is read through `BoundedBody` up to 2 MB; **a window of at most 90 days per request** (it also keeps the answer a daily table where the provider thins long ranges [unconfirmed]); at most 10 requests per tick, one second apart.
+- **What is kept of an answer:** only rows with a three-letter upper-case currency that is not EUR and a rate above 0; everything else is counted and dropped. No body, address or exception text is logged or audited, only counts.
+
+**The job `rates`** (a row of 6.3's table, first in the order; no person's id anywhere in it):
+- **Due** every 12 hours, and **at every tick while the table does not reach back far enough**.
+- **How far back:** `need_from = min(today − 400 days, the earliest booked day or balance day of any person)`, never before 1999-01-04, the first ECB fixing. This is FullWorth's rule (`FxRateBackfill.ResolveFrom`, 400 days and the earliest booking) with its reason: the history converts every day with that day's rate, so a foreign amount without a rate makes that day *unknown* and the curve has a hole.
+- **The table stays contiguous**, which is what makes "covered" a question with one answer: the job asks for the window that **ends at the earliest stored day** (the first fill: at today), so the table can never have a hole in the middle, stores the window in one transaction, and stops when `min(day) <= need_from + 7` (the slack for a window that starts on a weekend; without it the earliest stored day is always a little later than asked and every tick would ask again, FullWorth's measured lesson). A failed window changes nothing, and the next tick asks for the same one. At most 10 windows a tick, so 27 years take three ticks.
+- **The daily part:** from the newest stored day minus 14 days to today (FullWorth re-checked 60; a revised ECB fixing is rare and 14 days covers a provider that was down, and a window of 14 days is one small request), `on conflict (day, currency) do update`.
+- **Failure:** `rates.unreachable` (transport, status other than 200, redirect) or `rates.unreadable` (the body); back-off of the runner (6.3); `runner.job_failed` while it lasts. An installation without internet runs on, and every foreign amount is *missing*.
+
+**`RateBook` and `Fx.Convert`** (pure; ported from `FxSnapshot` with its tests, with the changes named):
+- `RateBook.Load(from, to, currencies)` reads the needed rates once (one query: the days of the window minus 14 for the lookback) so a total of 50 000 rows never costs a query per row. FullWorth's `FxAccumulator` is replaced by `Sum`.
+- `Fixing(currency, day)`: the newest stored day at or before `day`, **at most 14 days back** (a weekend and a holiday have no fixing); none: missing. **EUR needs none and reports none** (inv. data 2.1: no invented provenance).
+- `Convert(Money m, string target, DateOnly day)` answers **`Converted(amount, currency, fixing?)` or `Missing(currency)`**; nothing else, never a number for a missing rate, never 1:1, never 0 (P0-2's twin, P1-12). **The same currency is `Converted` with no fixing** (nothing was converted). A cross rate (neither side EUR) is `amount / rate(from) × rate(target)` with **two fixings, and the older day is the one reported**: a total is only as current as its stalest input. A fixing is **stale** when its day is more than **4 days** before the day asked (a label, not a refusal: FullWorth's reasoning, `StaleAfterDays`).
+- **A converted amount is not `Money`.** `Money` refuses more digits than the currency has (2); a converted figure has many and is *derived*, so it is a `Derived(decimal, currency)` that is never stored, never offered as an input to an import, and **rounded once, at the display**, to the target's minor unit with `MidpointRounding.AwayFromZero`. A sum of derived parts is added unrounded and rounded once (a test: three parts that each round up do not add a cent that the whole does not have).
+- **Which day's rate:** a booking, a balance's measured day and a measured net-worth day convert **at their own day** (the money rule: the past is not recomputed with today's rate); a figure that is a *stock today* (the current balance, today's positions) at today's day; **the future (the forecast, 16.3) at today's rate**, labelled as an estimate, because no rate for tomorrow exists.
+
+**`Sum`** (pure, new): `Sum.Add(Converted | Missing)` builds `Total(amount, currency, complete, missing: {currency → how many parts}, oldestFixing, stale)`.
+- **`amount` is the sum of what could be converted, and `complete` says whether that is everything.** A page may show it only with the words ("ohne 2 Beträge in USD: Kurs fehlt"); this is P2 "a subtotal that omits unconvertible money is marked".
+- **An incomplete total is never the input of a derived number.** A change against last month, a percentage, a savings rate and a budget's "ok" are computed only from complete totals and are *unknown* otherwise (`Total.Exact`: the amount when complete, else null). Silence about missing money is the defect; a lower bound that says what it is, is not.
+- **A series is stricter:** `Sum.Series` makes one point per day, and **a day with any unconvertible or unvalued part is `null`, a gap, never a smaller total** (P1-9, P1-12). The chart draws a gap as a gap.
+- **Provenance:** a total carries the fixings it used (currency, rate, fixing day, stale) so "Kurse" can show them: "1 USD = 0,9091 € (EZB, 2. März)", a rate printed with four significant digits (P2).
+
+**Where it is wired in E1** (the places earlier milestones left open, each with a test): Konten's group sums (13's "no sum across currencies before rates exist" becomes a sum in the report currency with the incomplete note, beside the per-currency figures, which stay); a collection's sums (13: "ohne Buchungen in USD: Kurs fehlt" becomes a conversion at each booking's day); a budget's other currencies (14.2: converted at the booking's day into the budget's currency, `otherCurrencies` kept only for the missing ones; **a budget whose spend is incomplete is `over` if the lower bound is over, and `unknown`, never `ok`, otherwise**, since a lower bound that already exceeds the amount is still exceeded, and one that does not proves nothing).
+
+**The report currency.** The person setting `report.currency` (`Text 3`, `^[A-Z]{3}$`): the currency every total is shown in. **Empty means derived, not hard-coded** (P1-10): the declared currency that most of the person's accounts have, a tie going to the one with the larger holding, and EUR only for a person with no account at all. An explicit currency in a request wins. The ECB list is the limit: a report currency the table has no rates for converts nothing and shows everything missing (the settings dialog offers only the table's currencies and EUR).
+
+**Endpoints:** `GET /api/rates/status` (the newest and the oldest stored day, the last fetch's result, whether the fetch is on, what is missing for the person's currencies: the one answer for "why is it incomplete"), `GET /api/rates?on=<day>&currencies=USD,GBP` (the fixings the app would use, with their days; for the provenance dialog). No route writes a rate.
+
+### 15.3 Net worth, today and as a history
+
+**The definition** (inv. data 2.10, P0-3: one implementation for the headline, the page, the start page's tile and the sparkline; `NetWorth.Today` is the only function that adds, and `NetWorthSingleWriterGuard` of FullWorth becomes a source test: nothing outside `Wealth/` adds a balance to a balance). In the report currency, at today's rates, it is the sum of five kinds of **source**, each of which counts only when the person has not turned it off:
+
+| Source | What counts | Left out |
+|---|---|---|
+| **Accounts** (not `depot`, not `loan`) | the current balance per (account, currency) (4), each in its own currency (P0-2) | `in_net_worth = false`, `is_active = false`, and an account whose `counts_as_id` is set (it is the same money as another, which counts: P1-14) |
+| **Loan accounts** (`kind = loan`) | the balance as **a debt: `−|balance|`**; the bank's sign for a loan account is not trusted | the same exclusions |
+| **Depots** (`kind = depot`) | the value of its positions (15.4), in the currencies the prices are in; **if the depot has no position at all** (a depot kept by hand with only an entered figure), its entered balance, flagged "von Hand". **Never both** (P1-7: an entered balance beside a valued portfolio would count the money twice, and the page says "Wert aus Positionen") | an unpriced position: the part is **incomplete**, naming it |
+| **Assets** | the newest valuation (`valued_on` then `recorded_at`) **times the share**, in the asset's currency | `in_net_worth = false`; an asset with no valuation yet (it asks for one) |
+| **Debts** (loans not linked to an account) | the debt of 15.5, as a negative | `in_net_worth = false`, `is_active = false` |
+
+**Nothing is counted twice, by construction** (#204 question 2, #201 question 5): a loan linked to a loan account *is that account* (the loan adds only its plan); a mortgage linked to a flat through `asset_debts` is **counted as a debt once**, and the link only produces the flat's **equity** for display (`value × share − Σ allocation% × debt`, never a second subtraction); a loan's payments are bookings (and a contract), which are cash flows and never a net-worth source; a depot's cash is its own account.
+
+**Today** (`GET /api/wealth`): `{currency, total: Total, parts: [{kind, amount (converted), complete, missing[], count}], holdings: [{currency, amount}], fixings: [...]}`. Every part is a `Total` of 15.2, so the headline says "ohne …" the moment one rate or price is missing; `holdings` is the same money in its **original currencies**, which the page always can show (the converted number is a derived value, the holdings are the facts). **Negative balances count** and the composition says so ("Schulden" is a line, not a hidden subtraction; P3 "negative balances").
+
+**The history: a measurement kept, the rest computed.**
+
+- **`net_worth_parts` holds what was measured on its own day.** The runner job `net_worth` (every 6 hours, in the order of 15.6, after the balances, prices and rates of the same tick) writes **today's** parts: one row per source and currency, the amount in the original currency, exactly what `NetWorth.Today` summed, `null` where a source could not be valued. **Only today's day is ever written** (`WealthStore.WriteTodayAsync` takes no day; a source test forbids another `insert` or `update` of the table), so **every row is observed by construction**: FullWorth's "was it measured on its own day" predicate and its day of slack (`IsObservedSnapshot` against `WasMeasuredOnItsOwnDay`, the P2 "history rewriting" defect) has no counterpart. Today's rows are replaced by each capture; the last capture of a day is the day's measurement, and a past day is never touched again. **Nothing converted is stored** (the money rules): the conversion happens at the day's own rate when the series is built.
+- **Everything else is computed by a back-cast** (`BalanceWalk`, pure) **per source**, for the days a source has no measurement:
+  - **Accounts: the anchors are the account's measured booked balances** (`balances` rows of the booked family `CLBD`, `ITBD`, `OPBD`, `PRCD`, `entered`, and the file's anchors; **never** `ITAV`, `CLAV`, `XPCD`: pending money would shift every past day by the pending amount, P2 "pending offset"). An account whose only balances are of the other kind uses the preferred one, as 4 says. For a day `D` the balance at its end is taken from **the nearest anchor on or after `D`**, minus the booked bookings (**all of them: an ignored booking and a transfer moved real money**) in the same currency on the days after `D` up to the anchor's day; with no anchor after `D`, the newest one before it, flat (the same figure as the headline: the headline is the last point, always). **A measured balance of a past day is kept and the walk re-anchors on it** (4, P2 "history rewriting"). Only bookings in the anchor's own currency move it (subtracting a EUR booking from a USD balance is arithmetic across units, P0-2).
+  - **The first day of an account** is its first booked booking day or its first anchor, whichever is earlier: **before it the account contributes nothing and is not counted as missing**, so a chart over years jumps when an account whose history starts late joins in. **The jump is named, not hidden:** `starts: [{day, kind, id}]` is in the answer and the page marks each ("Konto X ab 12. Sept.; davor nicht bekannt"). The alternative (starting the chart where every account has history) would throw away years of a person's real figures because of one new account.
+  - **Depots:** the position at `D` (15.4) times the price at `D`, in the price's currency; before the depot's first snapshot or trade it contributes nothing and appears in `starts`.
+  - **Assets:** the valuation with the latest `valued_on` at or before `D` (a step), none before the first: **no value is copied into the past** (FullWorth's rule: "dates before the first recorded snapshot stay zero instead of copying today's value"), and an asset before its first valuation is simply not there, not incomplete. Growth rates (FullWorth's `AnnualGrowthRate`) are left behind (15.8).
+  - **Debts:** the loan's debt at `D` (15.5), none before its first entry.
+- **A measured day and the back-cast are joined per source, not per day:** for a day with measured parts, **each source takes its measured value; a source the measurement did not know** (an account imported with years of history after the day was measured, an asset added later with valuations dated earlier) **takes the back-cast**. So a late import fills the past instead of leaving a dent, and no measurement is ever overwritten by an estimate. The sources are filtered by their **current** `in_net_worth` and `counts_as_id` (a person who says "this does not count" means for all days), and a deleted source's parts are gone with it (the composite keys cascade).
+- **The series** (`GET /api/wealth/history?from&to&step=day|week|month&currency`): one `Total` per day, converted **at that day's rate** and made with `Sum.Series`, so **a day with a missing rate or an unvalued part is `null`**. The answer is `{currency, points: [{day, total, measured}], starts, gaps: {days, missing: [...]}}`; `measured` says whether every source of that day was a measurement (the page can draw an estimate quieter) and `gaps` says why there are holes ("14 Tage ohne Kurs für USD"). The default window is 12 months, the page's chips go to all of it; **a request for years is thinned to one point per week or month by the server** (the last day of each), so a chart never gets 3 650 points. A component series (`parts=1`: accounts, depot, assets, debts per point) feeds a stacked view later; it is the same computation.
+- **Cost, measured by `dev/measure.sh`:** 25 accounts and 5 years of bookings, the whole history under 300 ms (one query for the anchors, one for the daily sums grouped by account, currency and day, one for the rates, then the walk in memory). A miss moves the daily sums into a materialised table that only the booking writer refreshes, which is a change of this paragraph and not of the rules.
+- **No second history, no projection.** FullWorth had two wealth histories (`api/wealth/history` and `api/net-worth/history`, inv. pages 2.10) and a dashed projection with growth, inflation and savings assumptions (`wealth.projection`); there is one history here, and the future of money is the forecast page (16.3), which is the only place a dashed line lives. #223 asks for the same.
+
+**Worked examples for the tests** (invented): an account's end-of-day balances with the anchor `CLBD 1 000,00` on day 3 and the booked rows `−50,00` on day 3, `+200,00` on day 2 and `−30,00` on day 1 are `1 000,00`, `1 050,00` and `850,00` on days 3, 2, 1, and nothing before day 1; with an additional measured `1 100,00` on day 2, days 2 and 1 become `1 100,00` and `900,00` and day 3 stays `1 000,00` (the walk re-anchored; the 50,00 the booking does not explain is visible, not smoothed). Rates: USD `1,0800` and GBP `0,8400` on Friday 2026-02-27, USD `1,1000` and GBP `0,8500` on Monday 2026-03-02. 110 USD on Saturday 2026-02-28 are `101,8518…` EUR with the fixing of the 27th (not stale: one day); 110 USD to GBP on 2026-03-02 are exactly `85,00`; 110 USD to GBP on Saturday 2026-03-07 uses the fixing of the 2nd (stale: 5 days) and a cross of USD of the 2nd with GBP of the 2nd; a USD amount on 2026-04-01 with no fixing within 14 days is `Missing(USD)`.
+
+### 15.4 Assets and the depot
+
+**Manual assets** (inv. data 1.6, as FullWorth had them, with what it bolted on left out):
+- **The eight kinds** and the valuation history with its method and **two dates** (`valued_on`: the day the value is true; `recorded_at`: when Finanzen learned it). **A valuation may never relabel a currency** (there is none on a valuation: the asset's own is fixed once a value exists) and **may never stamp today as a valued date the person did not state** (the form proposes today as the field's value and the person confirms it; the API requires the day). **A valuation older than the current one is accepted as history** (it fills the past), and the current one is always the newest `valued_on`; FullWorth refused an older stated date than the current (P2 "asset valuation"), and here it is allowed because it changes nothing about the current value, which is the stricter reading of the same defect.
+- **Real estate** is an asset of kind `real_estate`: `facts` holds the area, the year built and the usage (own, let); a mortgage is a loan linked through `asset_debts` (15.3), and the page shows the **equity** and the share. **Shared ownership** (`share_percent`) is #204 question 4: the value counts by the share, and the mortgage by its allocation. Test values are invented (92.5 m², built 1998, bought 2022-05 for 200 000 are FullWorth's owner's real ones, OWNER-QUESTIONS R3).
+- **Left behind from FullWorth's real-estate stack** (it was 25 tables bolted on by DOM injection, inv. pages 2.11): units and leases, rental cashflows linked to bookings, improvements and their cashflows, energy certificates and their expiry push, documents, housing-cost entries, the external valuation estimate, the asset-to-contract link, receivable payments linked to bookings. A real-estate manager is a product of its own and nothing in the net worth needs it; they go to IDEAS.md with the list, and the owner can ask for any. **Kept:** what a net worth needs, plus a stale-valuation hint (older than 12 months, 16.4).
+- **Vehicles, metals, collectibles, receivables, stakes, pension claims:** a value, a share, a few labelled facts (`facts`: a fixed list of keys per kind in `AssetFacts`, text, a number or a day each, at most 2 KB). No metal price is fetched: a value is typed.
+
+**The depot as a ledger with snapshots of the bank.** FullWorth stored the bank's holdings as trades (`fints_snapshot`, one `security_transfer_in` per security, rewritten on every sync) and then needed `SnapshotRestRule` to stop a bought piece being counted twice, applied in two places that had to agree. Finanzen keeps the two stories apart and joins them in one pure function, because they are two kinds of knowledge: **trades are what the person says happened, snapshots are what the bank says is held**, exactly as bookings and balances are in 4.
+
+- **Securities** are the person's (`securities`), identified by ISIN, else WKN only. The job below makes one for every holding of a report; the person makes one for a trade by hand (by ISIN, which the form checks by its shape and check digit, `Isin.IsValid`).
+- **`depot_snapshots`** are made by the runner job **`depot_snapshots`** (every tick, cheap when nothing is unread) from the reports B5 stored: `FinTsStore.NextUnreadReportsAsync(limit 20)` (the depot module reads through Banks' store and Banks never knows the depot: a direction `ModuleBoundaryTests` holds), `Mt535Parser` as it exists, the position's date is the report's capture day, **oldest report first**, then `read_at` is set. A report that cannot be parsed is `partial` with a code and set `read_at` anyway (it would fail every tick otherwise), and the raw report stays for the last-10 rule. Per holding: the security by ISIN (WKN when there is none; a holding with neither is counted and the run is `partial`, never dropped silently), the position's quantity, **the bank's price as a `bank` price row** (`source = 'bank'`, its price day), the bank's market value, the cost price **per piece** (`null` when the bank gives none). **A holding whose price is missing but whose market value is given gets the price market value ÷ quantity** (inv. data 2.9, P1-8). A report of the same day replaces that day's positions.
+- **A position is a pure function** (`DepotPositions.At(account, security, day)`), the walk of 15.3 over the same two kinds of fact:
+  - **with snapshots:** the quantity on a day is taken from the nearest snapshot on or after it, minus the trades after the day up to it (buys subtract going back, sells add), or from the newest snapshot before it plus the trades since; a split multiplies; **so the bank's figure is always the truth of today and the ledger explains the way there.**
+  - **without a snapshot** (a depot kept by hand): the replay of the ledger from zero.
+  - **The part of a holding the ledger does not explain** is `snapshot quantity − ledger quantity` on the day of the first snapshot: it is shown on the depot page as **"Bestand ohne Kaufbeleg: 12 Stück"** with "Kaufdatum und Preis eintragen" (which adds the trade that explains it). It is **not** stored and it never needs doing: the value is right without it. **A walk that goes negative on any day** (more sold than the bank ever showed) makes that security's quantity `unknown` for those days and the page says "Käufe und Verkäufe passen nicht zum Bestand der Bank" (the ledger over-explains, which FullWorth reported as `Overexplained` and never swallowed). **`DepotLedger.Replay` refuses a trade after which a position would be below zero on any day** (`depot.oversell`, 409; it replaces FullWorth's database trigger `TR_InvestmentTrades_ValidateLedger`, under the account lock of 3.3).
+  - **The average cost** is the moving average over the buys, fees included, `null` (unknown, **never 0 and never the price**, inv. data 2.9) as soon as a buy without a price is in the position, and the bank's `cost_price` is used when there is a snapshot and the ledger cannot say. A gain is shown only where a cost is known.
+- **Securities matched from the giro bookings** (`SecuritiesBookingMatcher`, ported with its tests): MT535 gives only today's holdings, so a purchase is reconstructed from the booking that paid for it. A booking of any account that is not ignored and not a transfer, and has an ISIN (shape and check digit; a `?NN` field break inside it is joined first) or `WKN: xxxxxx` in its purpose, is a **proposal**: the gross value is the booking's amount, the quantity is the gross over the security's price on that day (`null` when there is no price: the proposal is then valid and needs the quantity typed), and **a security's proposals are `confident` together when their sum is within 1 %** (`ConfidenceTolerance`) of the holding's. **Proposals are computed on request, never stored; nothing happens by itself:** `POST /api/depots/{accountId}/proposals/accept` makes the trades (`source = booking`, `booking_id`, one per booking), "Kein Wertpapierkauf" writes `depot_booking_dismissals`. (FullWorth applied the confident ones by itself; the position here is right without them, so there is no step that must be done, and what changes the cost basis is the person's yes.) Only buys are recognised, as in FullWorth, and a sale it cannot see is the over-explained case above.
+- **Dividends, interest, fees, taxes and deposits** are typed trades; no reader turns a booking into a dividend (an idea). **Broker CSV and PDF imports** (FullWorth's `InvestmentImport*`, `BrokerPdf*`) are left behind (the statement-PDF readers are on the list of section 12); the ledger takes manual entries and the matcher.
+
+**Prices: a free source, by ISIN only** (the owner's decision of 2026-11-28; the fetch follows 15.2's rules and 13.7's):
+- **The source** is FullWorth's Yahoo preset, verified there on 2026-09-17: `v1/finance/search?q=<ISIN>` gives the symbol, `v8/finance/chart/<symbol>?period1&period2&interval=1d` gives timestamps, the adjusted close and the currency. **The instance setting `depot.price_source`** (`Choice`: `yahoo`, `none`; default `yahoo` because the owner asked for it) and **the person's `depot.prices`** (`Bool`, default `true`, like `bank.auto_sync`) switch it off; with neither on, prices come from the bank's report and from the person ("Kurs eintragen", `source = manual`). The unofficial endpoint can change or refuse (it says "for private use"): that is a failure code and the positions stay priced with the newest price there is, never a guess. **Not verified by the build: the live endpoint's current behaviour and its answer to a server that is not a browser; the owner tries it once and STATE.md says so.**
+- **Only what the source needs goes out:** the ISIN (to find the symbol, once per security; the symbol is then kept in `securities.price_symbol` and the person may correct it, because a search can pick another listing of the same fund), then the symbol and two timestamps. **Never a quantity, a value, an account, a name, the person's id or any other holding in the same request.** A test records every request of a whole fetch (address, headers, body) and fails on anything but the ISIN, the symbol and the two numbers. **Values are computed here.**
+- **Rules of the fetch:** the host list is fixed in code (`query1.finance.yahoo.com`, and the setting only chooses between the source and none: no free address); everything of 15.2 (`Net/PublicHttp`, https 443, public addresses at the connect, no redirect, 15 s, a bounded body: 1 MB); at most 1 request a second, at most 50 securities a tick; a security is fetched only **while a position is open** (quantity above zero today, or a trade in the last 30 days), from the first day it was held (at most 400 days on the first fetch), later from its newest stored day minus 5 days. Failures are codes with texts (`prices.not_found`: the search found no symbol; `prices.unreachable`; `prices.unreadable`; `prices.currency_unknown`) kept on the security (`price_error`), shown on the depot page next to the holding, **never an exception text**. Logs and audit hold counts only (the ISIN names what a person owns: it is not logged either).
+- **The quote currency in major units:** a price in `GBp` (pence) is divided by 100 and stored as `GBP`, `ZAc` the same; any other currency string that is not an upper-case ISO code is refused (`prices.currency_unknown`). A listing in another currency than the fund's is fine: the value is converted with 15.2.
+- **Which price counts for a day** (`PriceBook.At(security, day)`): the newest `price` row at or before the day **within 10 days**, **a later day beating an earlier one and, on the same day, `manual` beating `bank` beating `market`**; older than 10 days or none is **unpriced** (the position's value is unknown, the net worth is incomplete and names the security, 15.2). A price more than 5 days old is **stale** and the page says so. A price is never carried forward silently across a long gap. Today's valuation uses today's day.
+- **The job `prices`** is due every 12 hours (after `bank_sync` and `depot_snapshots`, 15.6) and for a person's action ("Kurse aktualisieren", at most 6 a minute and person, at most 2 at a time for the instance, `409 prices.running` while one runs). It writes `market` rows only.
+
+**Performance** (`InvestmentPerformanceMath`, ported with its tests): **TWR** chains sub-periods broken at every external flow (`null` when a sub-period has no positive capital), **MWR** is `Xirr` over dated flows by a grid and bisection and **is `null` when it has more than one root** (it prefers "nicht verfügbar" to a misleading number). The inputs are built by `DepotPerformance.Build`:
+- **The portfolio is the securities** of one depot, of every depot, or of one security (cash is not part of it). **External flows** are buys (value plus fees, entering) and sells (value minus fees and taxes, leaving) and transfers at that day's price; **a dividend is a return, not a flow**, and is added to the end value of its sub-period (TWR) and is a positive dated flow (MWR). A holding the ledger does not explain **enters as an inflow on the day of the first snapshot at that day's price**, and the performance of the time before it is not computed (the window starts there).
+- **Windows:** 1 month, 3 months, year to date, 1 year, since the start. **A figure is `null` with a reason (`performance.incomplete`) when a position is unpriced on a boundary day or the walk is inconsistent**, never a percentage from half the data (P1-8).
+- FullWorth's benchmark series and watchlists are left behind (15.8).
+
+### 15.5 Loans and the repayment plan
+
+- **One concept.** `loans`: Ratenkredit (`installment`), Hypothek (`mortgage`), Privatdarlehen (`private`) and `other` (a leasing contract is a contract (14), not a debt: it has no asset against it). **An overdraft is not a loan**: it is the negative balance of an account (#201 question 1). FullWorth's second concept, `Liability` (a manual debt with a rate and a payment), is the same thing without a plan, and is a loan here.
+- **What a person types, and what follows from bookings** (#201 question 2). At the start: name, kind, currency, **the remaining debt on a day** (becomes the first `loan_balances` row, in the same transaction: **a loan always has a figure**, a test), optionally the plan (rate, payment, cycle and interval, the first payment day, fees, the lender's end), the link to a loan account, and the contract. The payments come from the contract (14) and the bookings it links; **a loan does not read bookings by itself**, so a loan has no hidden step. "Vertrag aus der Rate anlegen" makes the contract from the plan (provider asked, amount, cycle, anchor) when there is none.
+- **The debt on a day** (`LoanBalance.At(loan, entries, day)`, pure): **a linked loan account's balance counts, as `−|balance|`, and the plan is only shown**; otherwise **the newest entered figure on or before the day, rolled forward by the plan** to that day (`AmortizationCalculator` from that figure: the payments dated after the figure's day, interest on the balance, `Round(…, 2, AwayFromZero)` at each step, the last payment `balance + interest`), and without a plan the entered figure as it stands. A day before the first figure has no debt (not zero, not counted, as an asset before its first value). **The plan is a model and a figure is a measurement:** entering a new remaining debt (after a special repayment, a rate change, a fee) re-bases the schedule, and that is the whole answer to Sondertilgung, variable rates and fees (#201 question 3): they are not modelled, they are measured, and the page says "laut Plan" or "eingetragen am 3. Nov.". The effective annual rate is left behind (it needs the lender's fee structure).
+- **The schedule** (`GET /api/loans/{id}/schedule`): the periods (number, date, payment, interest, principal, remaining), the payoff day and the total interest, **from the newest figure**. Ported unchanged except two points: **the dates are `first_payment_on + n cycles` by `ContractCycle.Occurrence`, not stepped from the previous date** (`AddMonths` from the 31st drifts, the one change of 14.2, with a test of the 31 January), and the cycle vocabulary is the contracts' (weekly, monthly, quarterly, yearly with an interval; FullWorth's biweekly is weekly with interval 2). A payment that does not cover one period's interest is a refused plan (`loan.payment_too_low`), a schedule of more than 10 000 periods is `loan.schedule_too_long`, both as validation errors, not exceptions.
+- **What it shows** (page): the remaining debt and where it comes from, the next payment (from the contract), the rate, the payoff day, the interest still to pay, a chart of the remaining debt and the schedule by year.
+- **Left behind:** FullWorth's `write-down` and payments store (a loan's payments as rows of their own: the bookings are the payments), the loan's category link (the contract has the category), loan push notices (milestone 7 over the contract's), the second persistence of loans in the Wealth overview. **The interest part of a payment is still spending in the analysis** only if the payment is a normal booking; a payment to a loan account kept here is a transfer and counts as none. Splitting a payment into interest and principal by the plan (booking lines, 13) is an idea.
+
+### 15.6 The background runner
+
+Four jobs join the table of 6.3, in this order within the tick: **`rates`** first (nothing else needs it to start, and every later job converts), then the existing `bank_sync` and `contracts`, then **`depot_snapshots`** (reads what `bank_sync` stored), **`prices`**, and last **`net_worth`** (it measures after the balances, positions, prices and rates of the same tick). Each runs in its own `try` and under the back-off of 6.3; a failure sets `runner.job_failed` like any other.
+
+| Job | Due | What |
+|---|---|---|
+| `rates` | every 12 h, at every tick while the table does not reach back (15.2) | the windows of the ECB table; no person |
+| `depot_snapshots` | every tick | reports without `read_at`, oldest first, at most 20, into snapshots (15.4) |
+| `prices` | every 12 h | the open positions' securities, by the person's `depot.prices` and the instance's source, at most 50 a tick |
+| `net_worth` | every 6 h | today's parts for every person with a counted source (15.3); a person is one transaction |
+
+The jobs read the person's data one person at a time as that person (every statement names `user_id`); `rates` is the only one that works on a table without an owner, and it reads nothing of a person but the earliest day (`Rates.NeedFromAsync`, one aggregate over all persons, which is why it is a method of its own).
+
+### 15.7 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`. Lists in pages (LIST-01); the small ones that are always read whole (securities of a depot, a loan's figures) say so.
+
+| Route | What |
+|---|---|
+| `GET /rates/status`, `GET /rates?on=&currencies=` | 15.2 |
+| `GET /wealth?currency=`, `GET /wealth/history?from=&to=&step=&currency=&parts=` | 15.3 |
+| `GET/POST /assets`, `GET/PUT/DELETE /assets/{id}`, `POST /assets/{id}/valuations`, `DELETE /assets/{id}/valuations/{vid}`, `PUT /assets/{id}/debts` | an asset with its newest value, its share and its equity; a valuation names its day; the currency cannot change once a value exists (`asset.currency_fixed`); the debts replace the asset's links |
+| `GET/POST /loans`, `GET/PUT/DELETE /loans/{id}`, `POST /loans/{id}/balances`, `GET /loans/{id}/schedule`, `POST /loans/{id}/contract` | 15.5 |
+| `GET /depots`, `GET /depots/{accountId}?on=` | the depots with their value (a `Total`), and one depot: positions at a day with quantity, price (day, source, stale), value, cost and gain where known, the part without a purchase, and the securities' price errors |
+| `GET/POST /depots/{accountId}/trades`, `PUT/DELETE …/trades/{id}` | the ledger in pages; `409 depot.oversell` |
+| `GET /depots/{accountId}/proposals`, `POST …/proposals/accept {bookingIds}`, `POST …/proposals/dismiss {bookingIds}` | 15.4 |
+| `GET /depots/{accountId}/performance?from=&to=&securityId=` | TWR and MWR, or `null` with a reason |
+| `GET /securities`, `PUT /securities/{id}` (name, `priceSymbol`), `DELETE /securities/{id}`, `POST /securities/{id}/prices {day, price}`, `POST /depots/prices/refresh` | `409 security.in_use` while a trade or a snapshot names it |
+| `GET /accounts` (exists) | gains the account's value in the report currency as a `Total`, for the group sums of Konten (15.2) |
+
+**Also in this milestone.** *Audit* (section 8; subject and counts, never an amount): `asset.deleted`, `loan.deleted`, `depot.trade_deleted` (a bulk of them counts), `depot.proposals_accepted` (count), `depot.prices_refreshed` (count), `security.deleted`. *Erasure*: all of it hangs on `users` (AUTH-12) and the prices go with their securities. *Export* (11) gets assets with their valuations and debts, loans with their figures, securities, trades and the manual prices; **not** the snapshots (the bank's word, re-readable), the market prices (public, refetchable) or `net_worth_parts` (the measured past, which a re-import cannot make again and which is therefore written: it is the one derived thing the export must carry, as a table of its own in the file). *Sharing* (7): assets, loans, depots' ledgers and the net worth belong to the person, not to an account; a person who sees one shared account sees its balance and bookings and none of this. The family (milestone 8): `ContractStore.MonthlyFixedCosts` (14.2) is still the only number a capability hands out, and a loan's payment is inside it through its contract.
+
+### 15.8 What is taken from FullWorth, and what is left in milestone 5
+
+| Taken, with its tests | From |
+|---|---|
+| `FxSnapshot` (the lookback, the stale label, the cross rate with the older fixing, the rate's provenance), `FxRateProvider.Parse`, `FxRateBackfill.ResolveFrom` | `Fx/`, `FxRateTests` |
+| `AmortizationCalculator` (rounding, the last payment, the checks, the cap), with the occurrence dates changed | `Loans/Amortization/` |
+| `InvestmentPerformanceMath` (TWR, `Xirr` and its ambiguity rule) | `Portfolio/Investments/`, its tests |
+| `SecuritiesBookingMatcher` (the ISIN and WKN readers, the `?NN` rejoin, the confidence) | `Reconciliation/`, its tests |
+| `MarketDataPresets.Yahoo` (the two addresses and the paths), the response reading | `Portfolio/Investments/MarketDataPresets.cs`, `ConfigurableSecurityMarketDataProvider.cs`, `JsonPath` read only as far as these two answers need |
+| The asset kinds, the valuation's two dates and its rules, the debt links with their allocation | `Portfolio/Assets/` (what 15.4 says) |
+
+| Left behind | Why |
+|---|---|
+| The consistency pipeline (`FinancialDataConsistency`), `RebuildAllHistory`, the snapshot worker that rewrote history | nothing derived is stored; only today is measured (15.3) |
+| The second net-worth history and the legacy `Assets`/`Liabilities` columns of the snapshot | one history, per source |
+| `SnapshotRestRule` and the FinTS positions as `security_transfer_in` trades | snapshots are their own kind of fact (15.4) |
+| `DismissedSecuritiesBookings` as a gate that auto-applies | proposals are only applied by the person |
+| The wealth projection (growth, inflation, savings), the asset `AnnualGrowthRate`, the wealth preview basis | the forecast page (16.3) is the one future |
+| The emergency fund preference | an idea |
+| Benchmarks, watchlists, the broker CSV and PDF imports and their OCR | not needed for the net worth or the position; ideas and the statement readers of section 12 |
+| Real estate's units, leases, rentals, improvements, energy certificates, documents, housing costs, the external estimate | 15.4; IDEAS.md |
+| `Liability` as a second concept, the loan write-down and payments tables | 15.5 |
+| The wealth export and backup dialogs | section 11 is the one export |
+| The depot UI on two pages (Accounts and Net worth) | the depot is on Vermögen; a depot account on Konten opens it |
+
+### 15.9 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9. **The money rules each get one by name**, with the worked examples of 15.3: a missing rate is never 1:1 and never 0; a converted amount is never stored and the original is never overwritten; the past converts at its own day; a cross rate reports the older fixing; a day that cannot be converted is a gap and never a smaller total; an incomplete total never feeds a change or a percentage; the same figure is shown by the headline, the page, the start tile and the sparkline (one function). Pure, without a database: `RateBook` and `Convert` (each lookback edge: 14 and 15 days, stale at 4 and 5), `Sum` and its series, the window planner of the job (the contiguity, the slack, the 1999 floor), `BalanceWalk` (the anchors above and below, the booked family only, an ignored booking moving the balance, a foreign-currency booking not moving it, the first day), the join of measurements and back-cast per source, `AssetFacts`, `LoanBalance.At`, `AmortizationCalculator` (the ported cases and the 31 January), `DepotPositions` (snapshots, the ledger alone, a split, the unexplained part, the negative walk), `DepotLedger.Replay` (the oversell), the average cost with an unknown buy, `PriceBook` (the order of sources, the lookback, stale), the quote-currency reader (`GBp`), `InvestmentPerformanceMath` (the ported ones) and `DepotPerformance.Build`, `SecuritiesBookingMatcher`, `Isin.IsValid`. Against PostgreSQL: the job `rates` with a handler fake (a first fill in several windows, a failed window changing nothing, the daily part, `on conflict`, a redirect ending the attempt, a body over 2 MB, a window answered weekly), no request of any job holding anything but its allowed parts (the price fake records them all and the test fails on a quantity, a value or a name), `net_worth_parts` written only for today (the source test and a store test that a past day survives a capture), a late import filling the past per source, a measured day not overwritten, an excluded source leaving every day, the composite keys of every new table (an asset valuation, a trade, a debt link and a part naming another person's row), a loan with its first figure in one transaction, the isolation of every route, the report currency derived, `Untouched`-style guard for `accounts.in_net_worth` (the sync never writes it), the snapshot job from a stored report of the fake FinTS bank (and a report with a holding without ISIN), `depot.oversell` under two threads at once, the proposals (accept, dismiss, one trade per booking). **The measure** gets: the whole history of 25 accounts and 5 years under 300 ms; today's net worth under 100 ms; the first fill of 27 years of rates in three ticks against the fake.
+
+**The steps** (BUILD-PLAN E1 to E4, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| E1 | `020`; `Net/PublicHttp` extracted from the logo fetch; the rates job with its fake; `RateBook`, `Convert`, `Sum`, the report currency; the wiring in Konten's group sums, collections and budgets; `GET /rates*` | the money-rule tests above pass; the logo fetch's tests still pass on the shared handler; a budget with a foreign booking converts at the booking's day |
+| E2 | `021`, `022`; loans with their figures (the plan comes in E4), assets with valuations and debts; `NetWorth.Today`, the back-cast, `net_worth_parts` and the job; `GET /wealth`, `/wealth/history` | the worked examples pass; a late import fills the past; the history over 25 accounts is under 300 ms |
+| E3 | `023`; securities, the ledger, the snapshot job, the positions, the proposals, the prices with `depot.price_source`, the performance; the depot's part in the net worth | the fake-FinTS report makes a snapshot and a priced position; no request leaves with more than the ISIN or the symbol; `dev/smoke-wealth.sh` (a fixture, a foreign account, an asset, a loan, a depot trade, the net worth today and its history, everything twice) is green |
+| E4 | the plan: `AmortizationCalculator`, `LoanBalance.At`, the schedule, "Vertrag aus der Rate" | the ported calculator tests and the 31 January pass; a loan's debt rolls from its newest figure |
+| E2p, E3p, E4p | the pages of 15.3 to 15.5 and PAGES.md: Vermögen (the headline, the history, the composition, Sachwerte), the depot, the loans | looked at at 375 px and wide, light and dark |
+| E5 | Independent review of E (the outbound rules and the request recorder, the composite keys of every new table, `net_worth_parts` written only for today, the money rules' tests, the isolation of every route) and fixes | findings worked off, a table in STATE.md |
+
+**Not built by the build, and said in STATE.md:** the live ECB source (E1 tries Frankfurter's current address once against a fake of the answer's shape and once, by hand, against the real one), the live price source, and a real FinTS depot report; the owner tries them once.
+
+## 16. Milestone 6: analysis, forecast, start page
+
+Designed in F0 (2026-11-30, under the owner's mandate) from FullWorth #209 and #223 (#209 is questions only; #223 has seven open questions and **no proposal of its own, so each is answered here with this design's proposal and listed in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"**), inventory data 2.4, 2.8, 3.2 (P1-9, P1-10, P2 "forecast balance", P2 "allocation donut") and pages 2.1, 2.2 and 2.10, and FullWorth's code at 0.90.0 (`Analytics`, `Reconciliation/ForecastDedup`). The one new script is `024_hints.sql`; the sums and the forecast need no table (section 0). Code lives in `src/Finance/Analysis/`, `Forecast/` and `Start/`. It builds on section 13 (`counted_rows`: the one view every sum reads), 14 (the generator `Expected`) and 15 (`Sum`, `RateBook`, the report currency, `NetWorth.Today`, the booked balance).
+
+### 16.1 The sums
+
+**What is added up, and from where.** Every figure of the analysis reads **`counted_rows`** and nothing else (13.2): ignored bookings and transfers are not in it, a split booking is its lines and never also itself, and a refund carries its original's category. The three questions of #209 question 8 (double counting, misleading colours) are answered there and here: **a booking is counted once, a collection's sum is never added to another's, a budget is not an analysis, and no figure is coloured good or bad** (the page uses colour only for incoming money, PAGES; a change is an arrow and a number).
+
+```sql
+-- one cell of the analysis: a period bucket, a category and a currency (illustrative; Analysis.Cells builds it from the request)
+select date_trunc('month', day)::date as bucket,                     -- month, quarter, year, or none (one figure for the whole range)
+       category_id, merchant_id, currency,
+       case when currency = $report then null else day end as rate_day,   -- a foreign currency is kept by day, so each day converts at its own rate (15.2); base-currency rows need no rate and are grouped whole
+       sum(amount) filter (where amount < 0 or original_account_id is not null) as outgoing_net,   -- expenses, with the refunds that reduce them
+       sum(amount) filter (where amount > 0 and original_account_id is null)    as incoming,        -- income: a positive row that is not a refund
+       count(*) as n
+from counted_rows
+where user_id = $1 and status = 'booked' and day between $2 and $3
+  and (account_id = any($4) or $4 is null)                           -- the accounts of the filter; an empty filter is all
+  and (original_account_id is null or original_account_id = any($4) or $4 is null)   -- a refund never widens a report (13.2)
+group by 1, 2, 3, 4, 5;
+```
+
+**The rules** (inv. data 2.4):
+- **Only booked rows.** A pending row may vanish; the analysis says "3 vorgemerkte Buchungen nicht gezählt" when there are some (budgets decide the same, 14.2). The expected future is the forecast's, not the analysis's.
+- **Spending of a figure is `max(0, −Σ outgoing_net)`** (FullWorth's `Spend = max(0, expense − refund)`): a category with more refunds than spending in the period shows 0, never negative. **The total spending of a period is the unclamped net over all categories, then `max(0, …)`**, so a refund in January for a December purchase reduces January's total and is not lost by a per-category clamp; the table of categories can therefore sum to a little more than the total, and a test names it.
+- **Income is the positive rows that are not refunds**, whatever their category. A positive amount in an expense category that is not a refund (a friend paying back) is income: **the one way to take it out is to link it as a refund** (13.2) or to mark it a transfer.
+- **Savings are set aside, not spent:** the category tree under the key `savings` (and its children, by key, never by name: 13.2) is **not part of spending** and is shown as its own figure, "Zurückgelegt". **The savings rate is `(income − spending) / income`**, so it includes what was set aside and what was simply left over, and is **`null` when income is 0 or the figures are incomplete** (an incomplete total never feeds a derived number, 15.2). It may be negative and is shown with its minus; it is not capped.
+- **Conversion:** every cell is converted at **its own day's rate** into the report currency (`report.currency`, 15.2) and added with `Sum`; **a missing rate makes the figure incomplete and names the currency**, and the cell is shown with its lower bound and the words, never as a smaller exact number. A **rate day is only kept in the grouping for foreign currencies**, which keeps the number of cells small for the usual single-currency person.
+- **The tree:** a root's figure is its own cell plus its subtree's, computed from the flat cells and the category tree in memory (one small query for the tree, 13.1); "Ohne Kategorie" is its own row; an archived category still shows what it holds.
+- **Merchants:** the same cells grouped by `merchant_id`, the top ten by spending, "Weitere" for the rest and "Ohne Händler" for none; a figure per merchant is a net of its refunds.
+- **Periods** (#209 question 2, `Periods.Resolve`, pure): day, week (Monday), month, quarter, year, **the last 12 months**, a custom range, and **the pay cycle** (`BudgetCycleCalculator`'s `pay_cycle`: from the pay day of one month to the day before the next, a 31 clamped to the month's length; **the pay day is the anchor's day of the month of the person's largest active monthly income contract**, and the chip does not exist for a person without one). A **period that has not ended** is *partial*: **its comparison is with the same number of days of the previous period** ("bis zum 14.": 14 days of December against 14 days of November), so a month in progress does not look like a collapse. A change against the previous period is `null` when either side is incomplete.
+- **Drilling back to the bookings** (#209 question 5): every figure carries the filter that makes it, `{from, to, accountIds, categoryIds, merchantId, direction, collectionId}`, and the page opens Buchungen with exactly that. `GET /bookings` gains **`counted=1`** (restrict to what `counted_rows` counts: no transfers, no ignored, refunds under their original's category, the lines of a split) so **the list's own sum equals the figure that opened it**, and a test holds it to the cent for every cell of a fixture. The **account and collection filters** of the page are in the address (`#/analysis?acc=…&col=…`), so a drilldown, a back and a shared link keep them (question 3); there is no "space" or "person" filter, the app has one person.
+- **What FullWorth's analytics did that is left behind:** the custom chart builder (measure × dimension × chart type), **saved analyses**, the Sankey, the allocation donut and the item-level (Belege) allocation, the "forecast preview" of six points. A view is saved by its address; a Sankey is an idea; item allocation is Belege's. FullWorth's `ExpenseAllocationBuilder` (spreading a booking over receipt items) is Belege's too.
+
+**Endpoints:** `GET /api/analysis?period=&from=&to=&accounts=&collection=&compare=1` → `{period: {from, to, partial}, currency, income, spending, saved, setAside, savingsRate (each a Total or null), previous: {…same…}, byMonth: [{bucket, income, spending}], categories: [{id, parent, total, share, n, children?}], merchants: [...], pendingNotCounted: n, incomplete: {missing: [...]}}` — one call, because the page shows all of it at once and each part is a small query over the same cells. Isolation test; the answer carries ids and sums only.
+
+### 16.2 What the analysis does not do
+
+It does not re-derive a budget (`Budgets` answers that, 14.2), it does not add collections, and it does not read the forecast. **Nothing is stored and nothing is refreshed**: a booking that arrives or a category that is corrected is in the next answer (section 0). Cost: `dev/measure.sh` gets **the analysis of a year over 100 000 bookings under 300 ms** and the period "alle" under 800 ms; a miss adds an index on `bookings (user_id, day)` for booked rows, not a table.
+
+### 16.3 The forecast: a day series
+
+**The answers to #223's seven questions** (all "decided without the owner"):
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Which accounts count | **The liquid ones by default: current, savings, cash and wallet accounts that are active and counted in the net worth.** Credit cards, depots and loans are left out (a card's balance is settled by a transfer from the current account, which would count twice). The page's chip "Konten" opens a choice of any account |
+| 2 | A budget: a daily share or an amount at the period's end | **Both, from one source.** The generator (14.4) gives a budget one row per period on its last day, which is what the list of Buchungen shows. The forecast **spreads that row evenly over the remaining days of its period**, which is how spending actually happens; a budget that is used up has no row |
+| 3 | Which horizons, when is it false precision | **30 days, 3 months, 1 year, and a button "+ 1 Jahr" up to 10 years** (the cap of 14.4). The line is **solid for the first 90 days and dashed beyond**, every figure says "voraussichtlich", and the series is thinned to weeks beyond a year; contracts and income are as exact as the person keeps them, and the page says that spending outside a contract or a budget is not in it |
+| 4 | Uncertainty: a range, not a line | **A band between two lines that each name what they assume:** the lower edge is the plan (contracts, income, budgets used up), the upper edge is **only the fixed payments** (contracts and income, no budget spending). No statistics: nothing is shown that cannot be traced to a row |
+| 5 | A salary that did not arrive, a payment moved | **A late row (14.4) is counted on today.** A late **expense** counts in both lines; **a late income counts in the upper line only**, so a salary that is late widens the band instead of being trusted. A row that is unmet after its window is "missing" (14.2) and drops out of the series until the contract is corrected |
+| 6 | Scenarios | **Two, not stored:** "Ohne Vertrag …" (leave contracts out: `skip=<contractId>,…`) and "Einmalige Zahlung" (a day and an amount: `extra=<day>:<amount>,…`). They are request parameters: the address holds the scenario, so it can be linked and nothing is left behind. Other scenarios ("if I buy X") are the second kind |
+| 7 | Where in the menu | **Planung's capsule, third entry** (PAGES), `#/forecast` |
+
+**The series** (`Forecast.Series`, pure over the generator's rows and the starting balances):
+- **The start is the booked balance of each chosen account** (`BookedBalance`, the walk's anchor of 15.3, **not** the preferred one: an available balance (`ITAV`) already holds the pending debits, and adding the pending rows on top would count them twice; P2 "forecast balance" and "pending offset"). **An account whose only balance is an available one starts from it and its pending rows are left out of the series**, and the page says so. An account with no balance at all has no start and is named as missing (it is not 0).
+- **The rows are the generator's** (14.4): pending and future-dated bookings, contract occurrences (met ones removed, late ones on today), the usual income (a contract with `direction = income`), and budget remainders (spread, above). **There is one source of "what is coming" and the timeline of Buchungen and this page read it**; FullWorth had three (`ForecastDedup`, `CashflowStore`, `WealthPreviewBasisService`), and `ForecastDedup`'s job (no expectation counted twice) is done by the generator's replacement rule.
+- **Per day:** the balance at the end of the day for each line, in the report currency. **A row of the future converts at today's rate** (15.2), and **a missing rate makes the series incomplete** and names the currency: the page then shows the series without that currency's rows only if the person chooses to (the default is to show it with the note, as a lower bound is not a forecast). **Several currencies are summed only after conversion**, never before.
+- **The answer** (`GET /api/forecast?to=&accounts=&skip=&extra=&step=day|week|month`): `{currency, from, to, start: [{accountId, amount, currency, kind}], points: [{day, plan, fixed}], lowest: {day, plan}, firstNegative: {day} | null, incomplete: {missing: […]}, assumptions: [...]}`; `assumptions` lists what was left out (an account without a balance, a late salary treated as not arrived, rows after the cap). **`GET /api/forecast/day?day=&…` answers the moves of one day** `[{source, refId, label, amount, currency, late}]`: **every move names where it comes from** (the goal of #223), and a tap on a row opens its contract, budget or booking (14.7's rule).
+- **Cost:** lazy, one generator per contract and budget merged by day (14.4), so 10 years of 40 contracts is about 5 000 rows; `dev/measure.sh`: **three months under 100 ms, ten years under 400 ms** with 40 contracts and 20 budgets.
+- **The dashed line on Vermögen is gone** (15.3), and so is FullWorth's wealth projection.
+
+**What this adds to 14.4:** its `ahead` endpoint keeps answering the list; `Forecast` reads the same `Expected` and adds nothing to the generator except the optional `spread` of a budget row (the period's first and last day), which the list ignores. **A correction to 14.4:** the "balance at the end of a future day" in Buchungen uses the **booked** balance of 4 (the same walk's anchor), not the current one, for the reason above.
+
+### 16.4 The start page and the hints
+
+**The start page** (#209 question 1, "which five figures"): not arranged by the person (FullWorth's widget editor, its catalogue, its per-widget settings and the reset are left behind: a fixed page that is right is cheaper to keep right than a page everyone has to build; a setting to hide a tile is an idea). **Five tiles and one card of hints**, each a small function that already exists, answered together by one call so the page costs one round trip (`GET /api/start`):
+
+| Tile | Shows | From | Opens |
+|---|---|---|---|
+| **Vermögen** | the net worth (a `Total`: "ohne …" when incomplete), its change over 30 days (`null` when either side is incomplete) and a sparkline of the last 90 days | `NetWorth.Today`, the history | `#/wealth` |
+| **Verfügbar** | the liquid accounts' booked balances in the report currency and "bis Monatsende voraussichtlich …" | `Forecast.Series` to the end of the month | `#/forecast` |
+| **Diesen Monat** | income, spending and the savings rate so far, against the same days of the last month | 16.1 | `#/analysis` |
+| **Budgets** | the budgets that are near or over (at most three, with their meters) or "alles im Rahmen" | 14.2 | `#/budgets` |
+| **Als Nächstes** | the next five expected rows (contracts, income, pending), with a *Kündigung* or *Zahlung fehlt* mark where one applies | 14.4 | `#/bookings` (the future) |
+
+**The hints (FullWorth's "insights", decided: worth it, as a computed list and not as a stored feed).** FullWorth's insights were six detector families writing rows that a person could read, snooze, dismiss and rate (inv. pages 2.2). What is worth keeping is the *list of things to look at*; the stored feed, the snooze lengths, the feedback buttons and the learning-shaped vocabulary are not. A hint is a **pure function of data that already exists**, computed when the page asks:
+
+| Hint | When | Source |
+|---|---|---|
+| **Bank braucht dich** | a connection is `tan_needed`, `consent_ended`, or `failing` with a person's action | 6 |
+| **Budget fast aufgebraucht / überzogen** | `near` or `over` (an incomplete budget only when its lower bound is over) | 14.2 |
+| **Kündigungsfrist** | a deadline within 60 days; **Zahlung fehlt**; **Preisänderung** to confirm | 14.2 |
+| **Mögliche Umbuchungen** | transfer candidates exist | 13 |
+| **Kontostand wird knapp** | the forecast's plan line goes below 0 (or its upper line stays above) within 90 days: "Am 14. Dez. fällt der Kontostand voraussichtlich unter 0" | 16.3 |
+| **Ausgaben auffällig** | a category's spending this period is above **150 % of the median of its last 6 closed periods and at least 50 in the report currency above it** (new numbers, deterministic; FullWorth's "spending shift") | 16.1 |
+| **Daten unvollständig** | a rate is missing, an account has no balance, a position is unpriced, a depot's purchase cannot be explained, a valuation is older than 12 months | 15 |
+
+- **A hint has a stable key** (`budget:<id>:<period start>:over`, `rate:USD`, `valuation:<asset id>`), a **text with a code** (I18N-02), and the **link to where it is handled**. **"Ausblenden"** writes `hint_dismissals(user_id, key, until)` (30 days; the key names the specific thing, so the next period's overspend is a new hint). There is no snooze choice, no feedback and no read state.
+- **The same functions are what milestone 7 notifies from** (the budget's `near`, a contract due in 3 days, a bank that needs a TAN): it adds a delivery and no logic, and a hint is exactly what a notice would say.
+- **The start page shows the five most pressing** (a bank that needs the person first, then over, near, deadlines, forecast, data) and "Alle 9 ansehen" opens the whole list in a dialog, each row with its link and "Ausblenden". The endpoint pages the list (LIST-01).
+
+```sql
+-- 024_hints.sql
+create table hint_dismissals (
+  user_id uuid not null references users (id) on delete cascade,
+  key text not null check (length(key) <= 200), until date not null,
+  primary key (user_id, key)
+);   -- the job `hints` deletes the rows whose day has passed
+```
+
+### 16.5 The background runner
+
+One job joins the table: **`hints`**, daily, last in the tick, which **deletes the dismissals whose day has passed** and nothing else. The analysis, the forecast, the start page and the hints are computed when asked; no job keeps them, and a page that shows a hint is as current as the data it reads. Milestone 7 adds its delivery jobs to the same table. The tests do not run it on its own (`TestKit`, 6.3).
+
+### 16.6 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`.
+
+| Route | What |
+|---|---|
+| `GET /analysis?period=&from=&to=&accounts=&collection=&compare=1` | 16.1 |
+| `GET /bookings` (exists) | gains `counted=1`, `direction`, `from`, `to`, `uncategorised`, so every figure drills to its bookings (16.1) |
+| `GET /forecast?to=&accounts=&skip=&extra=&step=`, `GET /forecast/day?day=&…` | 16.3 |
+| `GET /start` | the five tiles and the first five hints (16.4) |
+| `GET /hints?cursor=&limit=`, `POST /hints/dismiss {key}` | the whole list in pages; the dismissal |
+
+**Also in this milestone.** *Audit*: nothing (nothing is written but a dismissal, which is not an important change). *Erasure and export*: `hint_dismissals` hangs on `users` and is not exported (it is a view setting, not data). *Sharing* (8): a person who sees one shared account gets the analysis, the forecast and the start page of **what he owns**, and none of the owner's; whether a shared account may be counted in the guest's own analysis is answered in 17.2: no, it is an idea.
+
+### 16.7 What is taken from FullWorth, and what is left in milestone 6
+
+| Taken, with its tests | From |
+|---|---|
+| The spend rule (`max(0, expense − refund)`), the income rule, the period buckets, the pay-cycle period | `AnalyticsService`, `FinancialReconciliationService`, `BudgetCycleCalculator` |
+| The forecast's idea (a day series from balance and expectations) and its dedup rule's purpose | `ForecastEndpoints`, `Reconciliation/ForecastDedup` (done by the generator, 14.4) |
+| The insight families that are computed: budget, contract, transfer, data quality, cashflow, spending shift | `Insights/` (as pure functions, 16.4) |
+
+| Left behind | Why |
+|---|---|
+| The chart builder, saved analyses, the Sankey, the allocation donut, the "forecast preview" of six points | a view is an address; a Sankey is an idea; the forecast is a page |
+| Item-level allocation (`ExpenseAllocationBuilder`) | Belege |
+| The dashboard's widget editor, its catalogue, configuration, reset and the `dashboard` preference | a fixed start page (16.4) |
+| The stored insight feed, snooze lengths, feedback, the "contract payment account changed" and "continuity" detectors | a computed list; the account is not part of a contract's identity (14.2) |
+| `CashflowStore`, `WealthPreviewBasisService`, the wealth projection, the budget forecast calculator (`BudgetForecastCalculator`), `CashflowPlanSettings` (horizon, reserve, pace blend) | one forecast, one source of expectations; a pace line and a reserve are ideas |
+| The pension widget | Gehalt |
+| Privacy mode as a topbar toggle (`finance.privacy.default`) | the base's, if it wants one |
+
+### 16.8 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9. Pure, without a database: `Periods.Resolve` (each period, the pay cycle with a 31, a partial period and its same-days comparison), the spend rule (the clamp per category, the unclamped total, a refund across a period boundary), the savings rule and rate (`null` on zero income or an incomplete total), the tree roll-up, `Forecast.Series` (the start on the booked balance, an available-only account, a late expense and a late income in the two lines, a budget spread over the remaining days and its row gone when it is used up, a skipped contract, an extra payment, several currencies summed after conversion, a missing rate), the hints (each on both sides of its number, the 150 % and 50 rule, the dismissal's key). Against PostgreSQL: **the money rules** in their analysis form (a transfer and an ignored row never in a figure; a refund reduces its original's category and never widens an account-filtered report; a split's lines and not the booking; a pending row not counted and said; a foreign booking at its own day's rate; a missing rate incomplete and named, with `savingsRate` and the change `null`), **the drilldown equality** (for every cell of a fixture, the sum of `GET /bookings?counted=1` with the cell's filter equals the cell, to the cent), `report.currency` derived, the isolation of every route, the dismissal's isolation, the start page equal to the single functions (one number from one function), the forecast from a fixture equal to a hand sum, `ahead`'s balance on the booked balance. **The measure** gets the three targets above (analysis, forecast, start).
+
+**The steps** (BUILD-PLAN F1 to F3, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| F1 | The sums: `Periods`, `Analysis.Cells`, the tree, merchants, the savings rate, the comparison, `GET /analysis`, the filters of `GET /bookings` | the money rules' tests and the drilldown equality pass; a year over 100 000 bookings is under 300 ms |
+| F2 | The forecast: the budget `spread` in the generator, `Forecast.Series`, the scenarios, `GET /forecast`, `GET /forecast/day`, the correction to 14.4's balance | the hand-sum fixture passes; ten years under 400 ms |
+| F3 | `024`; the hints, `GET /start`, `GET /hints`, the job `hints` | each hint is tested on both sides of its number; the start page's figures equal their single functions; `dev/smoke-analysis.sh` (a fixture, an analysis, a forecast with a contract and a budget, the start page, a dismissal, everything twice) is green |
+| F1p, F2p, F3p | the pages of PAGES.md: Analyse › Auswertung, Planung › Prognose, Start | looked at at 375 px and wide, light and dark |
+| F4 | Independent review of F (the equality of the drilldown, the forecast's anchor, the incomplete rules, the isolation of `start` and `hints`) and fixes | findings worked off, a table in STATE.md |
+
+## 17. Milestone 8: sharing
+
+Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.
+
+### 17.1 The data in plain SQL
+
+```sql
+-- 025_shares.sql
+create table account_shares (
+  account_id  uuid not null references accounts (id) on delete cascade,
+  person_id   uuid not null references users (id) on delete cascade,     -- the person it is shared WITH; the owner is accounts.user_id and is never copied (section 7)
+  mode        text not null check (mode in ('read','change')),
+  state       text not null check (state in ('invited','active')),
+  invited_at  timestamptz not null, accepted_at timestamptz,
+  primary key (account_id, person_id),
+  check ((state = 'active') = (accepted_at is not null))
+);
+create index account_shares_person_idx on account_shares (person_id, state);
+-- a share with its own owner makes no sense and no CHECK can see across tables, so a trigger says no
+create function account_shares_not_owner() returns trigger language plpgsql as $$
+begin
+  if new.person_id = (select user_id from accounts where id = new.account_id) then raise exception 'share.self'; end if;
+  return new;
+end $$;
+create trigger account_shares_not_owner before insert or update of person_id, account_id on account_shares
+  for each row execute function account_shares_not_owner();
+
+-- the ONE place that says who may reach which account (DATA-03: "the statement names the signed-in person through that share")
+create view account_access as
+  select a.id as account_id, a.user_id as owner_id, a.user_id as person_id, 'owner'::text as access from accounts a
+  union all
+  select s.account_id, a.user_id, s.person_id, s.mode from account_shares s join accounts a on a.id = s.account_id where s.state = 'active';
+```
+
+**What a person who is shared with sees: one view per kind of row, with the columns they may see and no others.** Each view has `person_id` and is read with `where person_id = @me`; nothing reads a shared table's base columns through any other door.
+
+```sql
+create view shared_accounts as   -- no iban_token, no group, no in_net_worth, no counts_as_id, no connection: those are the owner's
+  select x.person_id, x.owner_id, x.access, a.id, a.kind, a.name, a.institution, a.currency, a.iban_last4, a.source, a.is_active
+  from account_access x join accounts a on a.id = x.account_id where x.access <> 'owner';
+create view shared_balances as
+  select x.person_id, b.id, b.account_id, b.amount, b.currency, b.type, b.source, b.as_of, b.captured_at
+  from account_access x join balances b on b.account_id = x.account_id and b.user_id = x.owner_id where x.access <> 'owner';
+create view shared_bookings as   -- no raw, no key, no counter_iban_token, no contract link, no first_seen_at
+  select x.person_id, x.owner_id, x.access, b.id, b.account_id, b.status, b.day, b.booking_day, b.value_day, b.amount, b.currency,
+         b.counterparty, b.purpose, b.mcc, b.note, b.is_ignored, b.is_transfer, b.refund_of_id, b.category_id, b.category_source, b.merchant_id, b.updated_at
+  from account_access x join bookings b on b.account_id = x.account_id and b.user_id = x.owner_id where x.access <> 'owner';
+create view shared_booking_lines as
+  select x.person_id, l.id, l.booking_id, l.amount, l.note, l.sort, l.category_id
+  from account_access x join bookings b on b.account_id = x.account_id and b.user_id = x.owner_id
+  join booking_lines l on l.booking_id = b.id and l.user_id = b.user_id where x.access <> 'owner';
+```
+
+(`booking_lines.category_id` is the column 13.1 added.) Categories and merchants are **read** through the bookings: a guest's picker shows the *owner's* category tree and a merchant's name and picture, because the booking points into the owner's rows by the composite key `(id, user_id)`; the view for them is `shared_categories` (`id, parent_id, name, color, icon, archived`) over the categories the owner's shared bookings and lines use plus their ancestors, and the merchant's picture is served through `shared_bookings` (a merchant's picture of an owner is reachable only while a booking the person can read names that merchant).
+
+### 17.2 What the rules are
+
+- **Own rows and shared rows are two read paths that never mix.** A person's own rows stay as they are: `where user_id = @me`, untouched and fast. A shared row comes only through a `shared_*` view in `Shares/SharedReadStore`. `GET /accounts` gains a second list `shared` ("Geteilt mit mir", with `access` and the owner's name); `GET /bookings?accountId=<shared>` dispatches to the view; **the unfiltered timeline, the analysis, the forecast, the net worth, the budgets, the hints, the start page, the export, the tax overview and every capability stay a person's own**, so no figure of the money rules ever mixes rows that two people own. A shared account in the guest's own analysis is an idea ([IDEAS.md](IDEAS.md): "Geteiltes Konto in meiner Auswertung", with a per-share switch); it is not built, because the rules of "what counts" (13.2) belong to the owner (a transfer mark, an ignored row) and a guest cannot change them. **(Decided; question in OWNER-QUESTIONS.)**
+- **A write resolves its target inside its own transaction.** `Access.ForBooking(me, id)` and `Access.ForAccount(me, id)` return `(OwnerId, Mode)` or *not found*, read with `for share of s` on the share row, in the same transaction as the write. A share taken back meanwhile makes the write wait and then fail, and the existing stores keep their `user_id = @owner` statements, called with the owner's id the resolver gave, **never one the request supplied**. The same 404 answers "does not exist", "not yours" and "not shared with you" (no oracle for ids).
+- **What `change` may do (Finanzen's narrowing of DATA-03, decided in section 7):** book (a *manual* booking on a manual account: the only accounts that take one, section 3), split (`PUT /bookings/{id}/lines`), categorise (`PUT /bookings/{id}/category` **without `learn`**: a learned rule is the owner's rule, 13.2) and note (`PUT /bookings/{id}/note`). What they make **belongs to the account**: the booking's `user_id` is the owner's, the owner sees it at once, and a category a guest sets has `category_source = 'manual'`, so a sync or a rule never overwrites it (6.6, 13.3).
+- **What `change` may not do:** import, roll back, connect or remove a bank, make or change an account, change its balances, mark a transfer or a refund, ignore a booking, add it to a collection, make a rule or a merchant, **delete anything (also a booking the guest made himself)**, change or end the share, share onward. These are the owner's (DATA-03: deleting and sharing stay with the owner). `read` may do none of the four either.
+- **The narrowing is data, not a convention.** Every route is mapped as `.Own()` (the person's own rows only, which is what every route was until now) or `.SharedAction(SharedActions.X)` (it also works on a shared account, and `Narrowing.Allows(mode, X)` is the one table that says whether `change` or `read` may). `RouteSurfaceTests`' sibling **`ShareNarrowingTests`** reads every route of the running app and fails for one that is neither, for a `.SharedAction` that is not in the four above, and for a `.SharedAction` whose handler does not call `Access`. A write in `read` mode answers **403 `share.read_only`** (the person can see the booking, so there is nothing to hide), an action outside the four answers **403 `share.not_allowed`**.
+- **One note, one writer at a time.** `note` and `category` are owner fields of one row. A change carries the `updated_at` the person read; a booking that changed meanwhile answers `409 booking.changed` with the current row, so two people editing the same booking never silently overwrite each other.
+- **What a guest never sees** (the columns above are the whole list; a test names the others): `raw`, the booking `key`, any IBAN token, the connection, its state or its error, the account's group, `in_net_worth`, collections, rules, other merchants, contracts, the owner's other accounts. **`iban_last4` is shown** (the guest has to tell two accounts apart); the name the owner gave the account is shown, so name it for sharing.
+- **Audit (section 8).** `share.invited`, `share.accepted`, `share.declined`, `share.mode_changed`, `share.revoked`, `share.left`. A guest's change of a booking is written **with the owner as `user_id` and the guest as `detail.by`**: `booking.shared_changed {field: category|note|lines|created}`, so the owner sees in his own history who did what, and never an amount or a text. A person who is deleted leaves `by` pointing at nothing, which the page shows as "gelöschte Person".
+- **Step-up (AUTH-15).** Giving access to a booking list is a step that reaches beyond the person, so **creating a share and raising it to `change` needs the base's step-up** (`.RequireStepUp("share")`); taking one back, declining and leaving do not.
+- **Limits** (settings with `SettingRule`s, OPS-03): at most 5 people per account, at most 20 open invitations per owner, 10 invitations per owner per hour, an unanswered invitation ends after 14 days (the runner job `share_invites`, daily, deletes `invited` rows past it).
+
+### 17.3 Invitations: between people of one installation, and through the hub
+
+A share is made in two steps, so nobody ends up looking at somebody's accounts without having said yes:
+
+1. **The owner invites** (`POST /accounts/{id}/shares {person, mode}`; step-up). `person` is the person's **exact sign-in name** in this installation. A name that does not exist, is blocked, or is the owner's own answers the one `share.person_unknown`. A person must **have signed in to Finanzen once** to be invitable (the app makes its user row at the first sign-in, AUTH-13), and a person of the hub is just such a row (found by its `sub`, named by its claim, with a number added when two share a name). Nobody can be added from here who has no account: **adding a person is an administrator's step in the base** (AUTH-11, and at the hub the role per app). The page says so in one sentence.
+2. **The invited person decides** (`GET /shares/incoming`, `POST /shares/{accountId}/accept`, `DELETE /shares/{accountId}/mine`). Before accepting they see **who invites, the account's name and kind, and the mode**, nothing else. Accepting makes the share `active`; declining deletes the row; nothing of the account is readable while it is `invited` (`account_access` shows only `active`).
+
+**Through the hub.** The hub is a way people *sign in* and a way to be *told* (push, 19.5); it holds nobody's accounts. So (a) an invitee who signs in through the hub is an ordinary row here; (b) when the base has the hub's notify, an invitation also sends the invitee a notice "Du wurdest zu einem geteilten Konto eingeladen" with no names in it (19.5); until then the invitation waits in the invitee's Konten page and in the inbox. **A picker of people** ("with whom?") needs a list of the persons with a role in this app that any signed-in person may read, with `id` and name only: the base has none (people are `admin` only, SEC-03), so it is asked for (the list at the end of 19); **until it exists the owner types the exact name**, answered the same way for an unknown name and for the owner's own, and rate-limited at 10 tries per hour.
+
+### 17.4 Budgets and contracts: full, partial and nothing
+
+SCOPE says budgets and contracts are shared with their account, inventory 2.11 says FullWorth flagged `PartialAccess`. The rule here is what cannot mislead:
+
+| | The guest sees |
+|---|---|
+| **Budget** whose account scope (`budget_accounts`) is non-empty and **entirely inside** the guest's shared accounts | **full**: name, amount, period, what is spent and left, computed from `counted_rows` of those accounts only, the same figure the owner sees |
+| budget whose account scope has **some** shared accounts and some not | **partial**: the name, the period and the words "Teilzugriff", **no figures** (a figure from half the data is a wrong figure, and "what is left" from half the spending would invite a decision) |
+| budget with **no account scope** (counts all spending) or **none** of its accounts shared | **nothing** (not listed, not counted: its existence is the owner's) |
+| **Contract** whose bookings of the last 12 months (`bookings.contract_id`) all lie in shared accounts, at least one | **full**: name, amount, cycle, the next due day, the notice deadline |
+| contract with some of them in shared accounts | **partial**: the name and the cycle, "Teilzugriff", no amount and no deadline |
+| contract with none, or with no booking at all | **nothing** |
+
+Always **read-only**: a budget or a contract is changed by its owner alone, also in `change` mode (not in the four actions). A guest sees no `customer_number`, `contact` or `note` of a contract in any case. The views `shared_budgets` and `shared_contracts` carry `visibility ('full','partial')` and are the one definition, with the `counted_rows` restriction applied by `person_id`, so a budget's figure for a guest is a function of the shared rows and nothing else. Nothing about them reaches the guest's own hints, start page or notices.
+
+### 17.5 What belongs to whom when it ends
+
+- **The owner takes the share back:** the guest's access ends in the same transaction (the next request is a 404). What the guest made on the account **stays** and stays the owner's.
+- **The guest leaves** (`DELETE /shares/{accountId}/mine`): the same, started by him.
+- **An account is deleted:** its shares go with it (`on delete cascade`). **A person is deleted** (AUTH-12): their shares go, as given and as received; the rows they made on other people's accounts stay with the owners.
+- **Export (section 18) and the tax overview (section 20)** contain a person's own rows only; the shares themselves are not exported (they name other people, who may not exist after a restore). **Capabilities (19)** read the grantor's own rows only, never a share.
+
+### 17.6 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`.
+
+| Route | What |
+|---|---|
+| `GET /accounts/{id}/shares`, `POST /accounts/{id}/shares {person, mode}`, `PUT /accounts/{id}/shares/{personId} {mode}`, `DELETE /accounts/{id}/shares/{personId}` | the owner's: who has it, invite (step-up), change the mode (step-up when raised), take back |
+| `GET /shares/incoming`, `POST /shares/{accountId}/accept`, `DELETE /shares/{accountId}/mine` | the invited person's: the open invitations, yes, no or leaving later |
+| `GET /accounts` (gains `shared`), `GET /accounts/{id}`, `GET /accounts/{id}/balance` | answer for a shared account through `shared_accounts` and `shared_balances` |
+| `GET /bookings?accountId=` and `GET /bookings/{id}` | through `shared_bookings`, `shared_booking_lines`; the filters of milestones 3 and 4 that name the owner's own rows (collections, contracts) are refused for a shared account |
+| `POST /bookings` (manual booking), `PUT /bookings/{id}/lines`, `PUT /bookings/{id}/category`, `PUT /bookings/{id}/note` | `.SharedAction`: the four; each resolves the owner with `Access` |
+| `GET /budgets`, `GET /contracts` | gain `shared: [...]` with `visibility` (17.4) |
+| `GET /shares/categories?accountId=` | the owner's categories as the guest's picker (`shared_categories`) |
+
+**Also in this milestone.** *Audit:* 17.2. *Erasure:* cascade (17.5). *Export:* not exported (17.5). *Runner:* `share_invites` (daily). *Notices:* an invitation is a notice kind from 19.5 on.
+
+### 17.7 What is taken from FullWorth, and what is left in milestone 8
+
+| Taken | From |
+|---|---|
+| The idea of "partial access" for budgets and reports, made stricter (no figure from half the data) | `FinancialReconciliationService`, `BudgetReconciliationService` |
+| "read = any linked account", "write = owner of all" as a *test*, not as code | `AccountOwners` |
+
+| Left behind | Why |
+|---|---|
+| The Spaces, their members, invitations and roles, grants and templates | one share = an account and a person |
+| Viewer and owner as two stored roles | two modes of one row; the owner is `accounts.user_id` |
+| Sharing purchases and receipts by the account link | Belege's own rule |
+| A shared account in the guest's own figures | an idea (17.2) |
+
+### 17.8 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9, **in both directions on every endpoint** (DATA-03 asks for it):
+- **The guest sees only what is shared:** every endpoint of the list above answers the same 404 for an account that is not shared, a booking of another account, an id that does not exist and an `invited` share; a `read` guest changes nothing (403 `share.read_only`), a `change` guest does the four and nothing else (403 `share.not_allowed` for each of import, rollback, bank, delete, share onward, ignore, transfer, collection, rule, merchant, learn).
+- **The owner does not see what the guest owns, and sees what the guest made:** a guest's own accounts and bookings are in none of the owner's lists and sums; a booking the guest made on the shared account is in the owner's list, balances and sums at once, with `detail.by` in the owner's audit.
+- **The columns:** a golden test of each `shared_*` view's column list (a new column in `bookings` does not reach a guest until the view says so), and a canary test (`raw`, the key, IBAN tokens, `contract_id` never appear in any guest answer).
+- **The sums never mix:** with a share added, every figure of a person (analysis, forecast, net worth, budgets, hints, start, export, capability answers) is **unchanged** for the guest and for the owner (`SharesDoNotMixTests`).
+- **A share taken back:** the next request is a 404; **a write racing a revoke** either completes before it or fails after (two connections, a barrier).
+- **Budgets and contracts:** the three visibilities each way, a figure computed for a guest equals the owner's when `full`, no figure when `partial`, no row when none.
+- **The invitation:** an unknown name, a blocked person, the owner's own name and a person who never signed in answer the same `share.person_unknown`; the trigger refuses `person = owner` also by SQL; 14 days; the limits.
+- **The narrowing table:** `ShareNarrowingTests` (17.2); `IsolationTests.Covered` lists the new routes.
+
+**The steps** (BUILD-PLAN G1 and G2, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| G1 | `025`, the trigger, `account_access`, the views, `Access`, the share endpoints (invite, accept, decline, mode, revoke, leave), the invitation limits and expiry job, audit, `.Own()` / `.SharedAction()` on every route and `ShareNarrowingTests` | an invitation becomes a share and nothing is readable before it; the narrowing test names every route |
+| G2 | Reading: `shared_*` views, `GET /accounts` with `shared`, bookings of a shared account, the category picker, the merchant picture through a booking | the golden columns and the canary pass; the unfiltered lists and every sum are unchanged by a share |
+| G3 | Changing: the four actions with `Access` inside the transaction, `409 booking.changed`, the audit with `by` | a `change` guest does the four, a `read` guest none; the revoke race test passes |
+| G4 | Budgets and contracts: `shared_budgets`, `shared_contracts`, `visibility`, the figures | the three visibilities each way |
+| G5 | `dev/smoke-share.sh` (two people, invite, accept, read, change, revoke; everything twice), `IsolationTests` in both directions for all routes | green from a fresh stack |
+| G1p, G2p, G3p | the pages of PAGES.md: Teilen in an account's ⋯ and in Einstellungen, "Geteilt mit mir" on Konten, Buchungen of a shared account | looked at at 375 px and wide, light and dark |
+| G6 | Independent review of G (every guest answer for a column that should not be there, every write for its resolver, the race, the oracle of ids, the invitation's enumeration) and fixes | findings worked off, a table in STATE.md |
+
+**What the base must provide for this milestone** (for the project chat to request): the **people directory** for the picker (above), and, when the base offers `StepUp.RequireAsync` with a **named purpose** and a fresh-use option, nothing else. DATA-03 and SEC-03 are already changed (base 0.4.1). The share code stays here until a second app (wishlist) shares the same way (CODE-07).
+
+## 18. Milestone 10: export and import of all data
+
+Designed in H0 (2026-11-30, under the owner's mandate) from section 11 (the decisions it already held), FullWorth #215 (questions only; the backup half is the base's, the erasure half is AUTH-12's cascade) and FullWorth's `Modules/Export` as a list of what a person wants to take away (inventory pages 2.9: wealth JSON, CSV zip, XLSX). After the switch this is **the only way out of Finanzen**, so it is complete, it carries a version, and it can come back in. **It is not a backup:** the backup of the installation (database, keys) is the base's (CONTRACT §3); an export has no secrets, and a restore from it needs the banks connected again. No script number: nothing in this milestone is stored (the export is made when asked, the import writes into existing tables).
+
+### 18.1 The file
+
+One ZIP, **`finanzen-export-<date>.zip`**, written as a stream and never kept (the server holds no copy), with:
+
+| Entry | What |
+|---|---|
+| `manifest.json` | `{format: "finanzen-export", version: 1, app, appVersion, baseVersion, createdAt, reportCurrency, language, files: [{name, kind, rows, sha256}], notExported: [...]}`; `notExported` lists the kinds left out and why, in codes, so the person can read what is *not* in the file |
+| `data/<kind>.ndjson` | one JSON object per line, one file per kind (below), **sorted by id**, keys in a fixed order, amounts as strings (`MoneyJson`), days as `YYYY-MM-DD`, times as UTC with microseconds and `Z`. A line is read and written on its own, so 100 000 bookings need no more memory than one |
+| `pictures/<merchant id>.<png|jpg|webp>` | the merchants' pictures the person chose or fetched (the person's content, DECISIONS.md) |
+| `csv/bookings.csv`, `csv/balances.csv` | **for people** (a spreadsheet), never read by an import: `;` as separator, UTF-8 with a mark, a header, the amount with the currency in its own column. See 18.5 |
+| `README.txt` | what is in it, in the person's language, and that connections have to be made again |
+
+**The kinds**, each an explicit list of columns (18.2), in the order a restore needs them: `settings`, `account_groups`, `accounts`, `balances`, `categories` (with `category_seeds`), `merchants` (with spellings, dismissals), `category_rules`, `transfer_rules`, `collections`, `contracts` (with price changes and dismissals), `bookings` (with `lines`, `collections`, the transfer and refund links, `booking_successors`), `budgets` (with their four scopes), `loans` (with `loan_balances`), `assets` (with valuations and debt links), `securities` (with prices), `depot_trades`, `depot_snapshots` (with positions), `depot_booking_dismissals`, `net_worth_parts`, and from milestone J `tax_candidates` and `tax_mappings`. `import_runs` and the person's own audit entries are exported **as records** (`history/import_runs.ndjson`, `history/audit.ndjson`) and **not restored**: they are what happened, not what is, and a restore that wrote history would forge it (it writes one entry of its own).
+
+**Not exported, always** (the whole list lives in `notExported`, in code in `ExportKinds.Excluded` with a reason each):
+- `bookings.raw` and every encrypted column (1.3);
+- every IBAN token and HMAC (`accounts.iban_token`, `counter_iban_token`, `category_rules.iban_token`: they are bound to this installation's key and would mean nothing elsewhere; the last four characters stay);
+- the bank side: `bank_profiles` (the private key, the PIN), `bank_connections`, `bank_accounts`, `bank_callbacks`, `bank_sync_runs`, `bank_raw_reports`, the FinTS state;
+- `import_runs.plan` and `import_effects`; `hint_dismissals`; `notices`; `ai_consents`, `category_suggestions` (19); `capability_grants` and `capability_consents`; the shares (17.5);
+- `fx_rates` (no owner: fetched again) and `security_prices` of *other* people (a per-person table, so only the person's own).
+
+### 18.2 What is exported is a list, not a `select *`
+
+`ExportKinds` names, per kind, **every column that is written**. **`ExportCoverageTests` asks the database for the columns of every table that has a `user_id`** (or hangs on one that has) **and fails for a column that is neither in a kind nor in `Excluded` with a reason.** A new column, table or secret therefore cannot reach a file, or be left out of it, without a line that says so; this is the same device as the category merge's guard (13.2).
+
+### 18.3 Making it
+
+- **`POST /export`** (a POST because it starts work and needs the second factor): **`.RequireStepUp("export")`** (AUTH-15; a fresh confirmation every time, not the five-minute window of the last one: the base is asked for the fresh-use option, until it has it the page calls `confirmIdentity()` right before and the server refuses a confirmation older than 60 s for this purpose). **The answer is the ZIP itself** (`Content-Disposition: attachment`, `Cache-Control: no-store`, `nosniff`), streamed; the page saves it and keeps no copy. "Offered once" is that: there is no stored file, no link and no ticket, so there is nothing to offer twice.
+- **One moment:** the whole export runs in one `repeatable read, read only` transaction, so the file is a single consistent picture even while a sync writes; the transaction is open at most **5 minutes** (a longer export is cut and the answer is `export.too_slow`, nothing half-written is offered as complete: the manifest is written **last**, and a ZIP without one is refused by every reader).
+- **Limits:** 3 exports per person per hour; one at a time per person (an advisory lock); the person only ever exports **their own rows** (every statement names `user_id`; never an administrator's view of another person, never a share, 17.5).
+- **Audit:** `export.written {rows per kind, bytes}` after the stream ended, `export.failed {code}`; never an amount or a name.
+
+### 18.4 Reading it in
+
+**A restore adds what is missing and never changes what exists.** That one rule makes it idempotent (a second run changes nothing) and safe on a non-empty database (a person who made two bookings since cannot lose them).
+
+- **The upload** is the file itself, `.WithMaxBody(256 MiB)`, read as a **stream** through the ZIP guard of section 5 (an end record read first, at most **5 000 entries** (the pictures), **1 GiB** unpacked, a ratio of 100:1 per entry, no ZIP64, **only the names the manifest lists**, no path with `..` or a drive, no nested archive, every part unpacked through a cap of the size it declares). `DtdProcessing` has no place: nothing is XML. **The manifest is read first**; its `format` must be `finanzen-export`, its `version` at most the one this build reads (`export.too_new` otherwise, with the version named; older versions are migrated by `ExportMigrations` step by step, a pure function per step with a test each), and **every file's sha256 is checked against the manifest before a line of it is read**. A file that is changed in the middle fails here, not halfway into the database.
+- **Dry run first** (`POST /export/import/plan`): the file is streamed through **pure planners**, one per kind, that compare each line with what the person has and write nothing. The answer is, per kind, **`new`, `same`, `differs` (the person's row has other values: kept, shown, never applied), `refused` (with a code) and `needs_action`**, the first ten examples of each, and the **digest of the whole file**. The server keeps **only the digest and the counts, not the file** (section 5: a file is never stored). The planner keeps the *ids of one kind* in a set (a hash set of 100 000 guids is a few megabytes), never the rows.
+- **Apply** (`POST /export/import/apply`): **the page sends the same file again** (it still has it in memory), the server checks that its digest is the one of the dry run (`409 export.digest_changed` otherwise) and **plans again inside the locks**, as an import does (3.1); if the result differs from what the person saw, it refuses and shows the new plan. One transaction for the whole restore (a restore that fails leaves nothing), the **account locks of 3.3 taken in id order** for every account that receives bookings, the kinds in the order of 18.1.
+- **Bookings come in through the same ingest** (`Ingest.Plan` and `Ingest.Apply`, 3.1) as candidates with **`source = 'export'`**, their key the booking's own `key` (so `er:`, `finanzguru:`, `file:`, `manual:` keys keep their meaning), their lines, owner fields (category, note, ignored, transfer, refund, contract link) and collection memberships riding along **only for a booking that is new**. A booking whose `(account, key)` exists is `same`; one that exists with other owner fields is `differs`. Balances are appended when `(account, type, source, as_of, currency, captured_at)` does not exist.
+- **Ids are kept.** Belege holds booking ids as links (3.2), so a restored booking keeps its id and the successor table comes with it. An id that exists **and belongs to another person** is `refused: id_taken` and nothing is written for it (a person cannot take another's rows with a crafted file, and a file of another person's export cannot be read in as a copy; moving to another account with new ids is an idea). A row that points at a row that is not in the file or the database (a booking with no account) is `refused: missing_parent`.
+- **What comes back as what:**
+  - **Accounts that a bank filled** come back with `source = 'file'` and the last four characters of their IBAN, **no connection**: the person connects the bank again, and the owner's earlier answer holds ("the bank always fills a new account; the file is read onto it; the old one is deleted by the person", OWNER-QUESTIONS, 2026-11-28).
+  - **A rule on an IBAN** needs its IBAN again (the token was not exported): it comes back **disabled** and counted `needs_action: iban_needed`, listed in the page.
+  - **Pictures** are checked again with the rules of an upload (signature, dimensions, 256 KB, 64 MB per person) and refused with a code when they fail.
+  - **Settings** come back only for the keys the app knows (each through its `SettingRule`; an unknown or secret key is dropped and counted).
+  - **The seed marker** comes back with the categories, so a default the person deleted does not return.
+  - Foreign money, past values and measured days keep **the numbers they had** (the money rules: nothing is converted or recomputed on the way in; `net_worth_parts` days are restored as measured).
+- **Audit:** `export.restored {new, same, differs, refused per kind}` and one history entry; a restore does not write the old audit back.
+
+### 18.5 The spreadsheet parts and formula injection
+
+`csv/bookings.csv` and `csv/balances.csv` exist because a person opens an export in a spreadsheet, and a counterparty is written by *someone else*. **`CsvCell.Safe` is the one writer of a cell** (also for the tax export, 20.5): a text cell whose first character is `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading `'` (OWASP's CSV-injection advice), a cell is always quoted when it holds `;`, `"` or a line break, a quote is doubled, and a number column is written only from a `decimal` by the invariant formatter, never from text, so a leading `-` of an amount is a number and not a formula. **Nothing reads these files back**: the importer reads `data/` only, so a person who edited the CSV changed nothing. Tests: each leading character, a cell of `=HYPERLINK(...)`, a counterparty `+49 ...`, a negative amount, an embedded line break, and that **the CSV and the NDJSON carry the same rows**.
+
+### 18.6 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`. `POST /export` and the two upload routes declare their body limits (`.WithMaxBody`) and are in `LargeBodyPaths` where the base needs it.
+
+| Route | What |
+|---|---|
+| `POST /export` | step-up; answers the ZIP as a stream (18.3) |
+| `POST /export/import/plan` | the file; answers the plan, the counts, ten examples per kind, the digest |
+| `POST /export/import/apply {digest}` | the file again; plans again inside the locks and applies |
+| `GET /export/info` | what an export would hold: the row counts per kind and the last export's time (from the audit), so the page can say "12 304 Buchungen" before asking |
+
+**Also in this milestone.** *Audit:* 18.3 and 18.4. *Runner:* nothing. *Erasure:* "delete my data" is the base's account deletion (AUTH-12: every table hangs on `users` with `on delete cascade`, and a test (`ErasureCoverageTests`) fails for a table with a `user_id` that does not cascade); FullWorth's `DataErasure` module existed because it had no such rule, and is not ported.
+
+### 18.7 What is taken from FullWorth, and what is left in milestone 10
+
+| Taken | From |
+|---|---|
+| The idea of a complete "wealth export" as a list of what a person owns, and its CSV zip for spreadsheets | `Modules/Export`, `wealth-portability` |
+
+| Left behind | Why |
+|---|---|
+| XLSX, and the export of purchases and tax as separate machines | one format; Belege exports its own; the tax export is 20.5 |
+| The wealth *backup* and its validation dialog | the base's backup; an export is not one |
+| Export by an administrator for another person | a person's data is theirs; there is no such door |
+| Snapshot JSON of "a moment" | the file *is* a moment (18.3) |
+
+### 18.8 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9:
+- **The round trip:** a fixture person with every kind of row (a split, a transfer, a refund, a depot, a loan, an asset with valuations, collections, budgets, contracts, rules, a picture) is exported; **their rows are erased** (as the base's deletion of the data of one person would); the file is imported; **a second export equals the first byte for byte** apart from `createdAt` (sorted ids, fixed key order, canonical numbers make that possible).
+- **Idempotent:** the same file twice: the second plan says `same` for every row and `new` for none, and the apply writes **nothing** (no `updated_at` moves).
+- **No secret leaves:** a canary in every secret column (`raw`, tokens, the key and PIN of a profile) must appear in no byte of the file (a scan of the unpacked ZIP); `ExportCoverageTests` (18.2).
+- **Restore never changes what exists:** a database where the person changed a note and a category since: the plan says `differs`, the apply keeps the person's values.
+- **Refusals:** a file of another person's export (`id_taken` for every row), a booking with no account (`missing_parent`), a version newer than this build, a changed file (sha256), a ZIP with `../x`, a nested ZIP, an entry bigger than it declares, 5 001 entries, a ratio over 100:1, a manifest missing, a picture that is an SVG, a rule on an IBAN (disabled), an unknown setting key.
+- **The digest:** an apply with another file than the dry run's is refused; **two applies at once** change once (the account locks).
+- **The stream:** an export of 100 000 bookings keeps memory under the ceiling (`dev/measure.sh` gets two targets: export under 30 s and under 150 MB anonymous, restore of the same under 90 s).
+- **Formula injection** (18.5); **audit without amounts**; **a person exports only their own rows** (a second person with data: nothing of theirs in the file, nothing of a share).
+- **Step-up:** without a fresh confirmation the answer is 401 and nothing is built; the rate limit.
+
+**The steps** (BUILD-PLAN H, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| H1 | `ExportKinds` (columns, order, exclusions with reasons), `ExportCoverageTests`, the writer (NDJSON, manifest last, ZIP stream, the snapshot transaction), `CsvCell.Safe` and the two CSVs, step-up, the limits, audit | an export of the fixture has everything and no canary; the CSV cases pass; 100 000 bookings under the measure's targets |
+| H2 | The reader and the dry run: the ZIP guard, manifest and sha256, `ExportMigrations` (version 1 only, with the shape for the next), the planners per kind, the counts and examples, the digest | every refusal of the list above; nothing is written by a plan |
+| H3 | The apply: order, locks, one transaction, bookings through `Ingest` with `source = 'export'`, balances, the rest; idempotence and the round trip; `dev/smoke-export.sh` (export, erase, restore, export, compare) | the round trip equals byte for byte; a second restore writes nothing |
+| H1p, H2p | the pages of PAGES.md: Einstellungen › Daten (Exportieren, Wiederherstellen) | looked at at 375 px and wide, light and dark |
+| H4 | Independent review of H (what could leave in the file, the ZIP guard, `id_taken` and the other person's rows, the digest, the long transaction) and fixes | findings worked off, a table in STATE.md |
+
+**What the base must provide for this milestone:** the **fresh-use step-up** (`RequireStepUp(purpose)` that consumes the confirmation, or `maxAge`); a way to declare a **streaming response** that the guard does not buffer (`WithMaxBody` is declared; the answer's size is not limited by SEC-04, it is only asked that the idle trim and the proxy do not cut it). Nothing else; everything above is written in the app.
+
+## 19. Milestone 7 and the family: capabilities, AI, push and inbox, the hub's card
+
+Designed in I0 (2026-11-30, under the owner's mandate) from `base/docs/CONTRACT.md` (section 4 capabilities and pair keys, section 3 push and state, section 5 security), `base/docs/AI-CLIENT.md` and its answers of the JulOS chief (2026-11-29), `base/docs/SIGN-IN-WITH-HUB.md`, JulOS's `docs/BASE.md`, SCOPE's two capability tables, section 3.2 ("A booking id stays valid"), Belege's `docs/inventory` and `HANDOVER.md` (read only), FullWorth #212 (the coach, questions only), #213 (notifications, questions only) and #214 (external access, questions only; the capabilities are its answer, and **there is no public API**: a call comes from a family app with a pair key or from nobody), and FullWorth's `Coach`, `Intelligence` and `Notifications`. Where the issues leave a question of taste or money open it is answered here and listed in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner". The scripts are `026_notices.sql`, `027_capabilities.sql` and `028_ai.sql`.
+
+**What the base and the hub have today** (checked in `~/projects/base` at 0.4.12 and its docs): sign-in through the hub (AUTH-13, AUTH-14), SEC-07 doors, `HealthState`, the settings store and the step-up. **Not built yet:** the key store and `HubAi` (planned as base 0.5.0, "H2"), the grants and bindings store and the Connections page's *Access for other apps*, the hub-state endpoints, `notify` (the JulOS chief: "no date", so H5 waits) and `base/docs/capabilities/` (the folder does not exist). **CODE-01 holds throughout:** every feature of this section is comfort. Without a hub, without Belege, without Gehalt, Finanzen is whole, and each piece says "nicht verfügbar" in its own place and nowhere else. What the base has not got is built here **as a marked stopgap with the base's own shape**, so it moves into the base without a change of meaning, and is listed for the project chat at the end of this section.
+
+### 19.1 The family at a glance
+
+| | Direction | Name | Who holds the data |
+|---|---|---|---|
+| **Offered** | Finanzen answers | `finance.bookings` v1, `finance.balances` v1, `finance.fixedcosts` v1, `finance.spending` v1 (19.2) | Finanzen |
+| **Used** | Finanzen asks | `receipts.documents` v1 (Belege): the receipt with its items on a booking | Belege; Finanzen stores nothing of it |
+| **Used** | Finanzen asks | `compensation.salary` v1 (Gehalt): the expected pay and gross and net per month | Gehalt |
+| **AI** | Finanzen asks the hub | purposes `finance.categorize` and `finance.coach` (19.4) | the hub; Finanzen has no key of the provider |
+| **Push** | Finanzen tells the hub | `notify` (19.5), after the in-app inbox | the hub |
+| **The hub's card** | the hub asks Finanzen | `finance.balances` by the hub as a consumer (19.6) | Finanzen |
+
+### 19.2 Capabilities offered
+
+**The door.** `/api/cap/` is declared as a **door** (SEC-07): no cookie, no `X-Base`, no `Origin`, the **required check** is the pair key, the largest body is 4 KiB (every call is a GET or a tiny POST), and a call identifies **no person by session**. The base's `Doors` check hands the request on only when **the key is known and unrevoked, belongs to the capability in the path, and the person is known** (below). **Every handler under `/api/cap/` takes the person from `CapabilityContext` and from nothing else** (`ctx.Person()` is empty there), and an architecture test fails for a handler in that group that reads anything else (`CapabilityIsolationTests`).
+
+**Whose data.** A capability reads **the data of one person, only that person's own rows, never a share (17.5)**. The contract's pair key belongs to a *pair of apps*, not to a person, so who the person is has to come with the call:
+
+```sql
+-- 027_capabilities.sql  (a STOPGAP in the shape of the base's grants: the hub's PUT /api/hub/grants/{name} and the Connections page write the same fields; it moves into the base without a change of meaning)
+create table capability_grants (
+  id uuid primary key,
+  capability text not null check (capability in ('finance.bookings','finance.balances','finance.fixedcosts','finance.spending')),
+  consumer text not null check (consumer ~ '^[a-z][a-z0-9-]{1,40}$'),     -- the app id of the asking app
+  key_hash bytea not null unique,                                          -- SHA-256 of 256 random bits; never the key (CONTRACT §2)
+  previous_hash bytea, previous_until timestamptz,                         -- a rotated key still works 10 minutes (CONTRACT §5)
+  person_id uuid references users (id) on delete cascade,                  -- NULL: given by the hub for the whole installation, the person comes with each call; else: this person's own key, made by hand
+  scopes text[] not null default '{}',                                     -- 'detail' (names and lists), 'history' (a series)
+  created_at timestamptz not null, last_used_at timestamptz, revoked_at timestamptz
+);
+create unique index capability_grants_live on capability_grants (capability, consumer, coalesce(person_id, '00000000-0000-0000-0000-000000000000')) where revoked_at is null;
+create table capability_consents (   -- the person says yes, per app and capability (needed for a hub grant; a by-hand key is its own consent)
+  user_id uuid not null references users (id) on delete cascade,
+  capability text not null, consumer text not null, scopes text[] not null default '{}', granted_at timestamptz not null,
+  primary key (user_id, capability, consumer)
+);
+create table capability_bindings (   -- the other direction: where a provider is and the key it gave us; the key is sealed (RowSecret); a STOPGAP for the base's PUT /api/hub/bindings/{name}
+  capability text primary key check (capability in ('receipts.documents','compensation.salary')),
+  address text not null check (address ~ '^https?://' and length(address) <= 200),
+  key_sealed bytea not null, created_at timestamptz not null
+);
+```
+
+- **A key made by the hub** (`person_id is null`): the call carries **`X-Person: <the person's hub `sub`>`**, which the consumer has from the person's own sign-in there. The provider maps it to its user (`users` by `sub`, the base's `HubAccounts`) and answers **only if that person has a row in `capability_consents` for this capability and consumer**. A person who never said yes, and a `sub` that is unknown, blocked or malformed, get the same `403 capability.no_consent`. A **key made by hand** (the person opens Einstellungen › Apps, names a capability and an app id, the key is shown once) has `person_id` set and **needs no header and no consent**: the person made it, it reads that person only, and an `X-Person` that disagrees is refused.
+- **Consent is a toggle the person sees** (Einstellungen › Apps, PAGES.md): "Belege darf meine Buchungen suchen", with the last time it asked and "Zugriff entziehen". Consent is per person, so in a household of two the one who said no is **invisible** to the app, and the one who said yes is answered with their own rows.
+- **A key is checked in constant time against the hash**, by the capability in the path (a key of `finance.balances` opens nothing of `finance.bookings`), by the consumer (a key of Belege is not Gehalt's), and for a hub key by the person's consent. Wrong keys: 10 per minute per address, then `429 rate_limited` (CONTRACT §5); a **keyed call** 120 per minute per key; `bookings.search` and `spending` **30 per minute per key** (they scan); an answer is at most 50 rows and 64 KB.
+- **Answers are JSON with the base's error shape** (`{error:{code,message}}`), codes `capability.no_consent`, `capability.scope`, `rate_limited`, `not_found`, `validation_failed` (per field); **amounts are strings** (`MoneyJson`) with their currency, **dates `YYYY-MM-DD`**, the same field names in every capability; **an unknown query parameter is `validation_failed`**, not ignored; every list has `cursor` (opaque) and `limit` (default 20, at most 50).
+- **Audit:** `capability.granted`, `.rotated`, `.revoked`, `.consented`, `.consent_withdrawn` (the capability and the consumer, no key, no content). **A call is not audited line by line** (they are reads, and 120 a minute would drown the history); `last_used_at` is written at most once a minute and the page shows "zuletzt gefragt".
+
+**The four capabilities** (each is one short file to propose in `base/docs/capabilities/`, written like the contract's own: a name, a version, the calls, the fields; the field lists below are the files):
+
+**`finance.bookings` v1** (for Belege: match a receipt to a booking; for Gehalt: find the salary payment)
+
+| Call | Answer |
+|---|---|
+| `GET /search?from=&to=&amountMin=&amountMax=&currency=&direction=in\|out&text=&status=booked\|pending&accountId=&limit=&cursor=` | `{items:[{id, day, amount, currency, direction, counterparty, purpose, status, accountId, accountName?}], cursor}`; **newest first**, over the person's own `bookings` (ignored rows included, transfers included: a receipt may belong to a card payment; each item carries `isTransfer`, `isIgnored` so the consumer decides); `text` matches the counterparty and the purpose as whole words (the engine of 13.2); `amountMin` and `amountMax` are on the absolute amount; the window is at most 5 years and a call without any filter is `validation_failed` |
+| `GET /bookings/{id}` | `{status: "ok", booking: {...}}`, or **`{status: "replaced", replacedBy: <id>}`** (the chain of `booking_successors` followed, at most 5 steps, to the live row; this is the lookup 3.2 promises), or **`{status: "gone"}`** for an id that once existed and was deleted, rolled back or dropped (`new_id is null`). **Only an id that never existed, or belongs to another person, is `404 not_found`**, and that body is JSON too |
+| fields | **never `raw`, the key, any IBAN or token, `note`, the category, the contract link, an account number.** `purpose` is in because matching an invoice number needs it (decided; question in OWNER-QUESTIONS); `accountName` and the `detail` scope are the same: names only with the grant's `detail` |
+
+**`finance.balances` v1** (for JulOS's start card, 19.6; for Gehalt's forecast)
+
+| Call | Answer |
+|---|---|
+| `GET /summary` | `{currency, netWorth: {amount, complete, missing: ["USD"]}, change30: {amount}\|null, liquid: {amount, complete}, asOf}`, from the same functions as the start page (16.4): a `Total` that is incomplete says so, and `change30` is `null` when either end is incomplete (the money rules: never a guess, never 0) |
+| `GET /summary?days=90` (scope `history`) | adds `series: [{day, amount}\|{day, amount: null}]`, at most 365 points, gaps as `null` (15.3) |
+| `GET /accounts` (scope `detail`) | `[{id, kind, name, currency, balance, asOf, inNetWorth}]`; **never an IBAN or its last four** |
+
+**`finance.fixedcosts` v1** (for Gehalt: what is left of the net pay)
+
+| Call | Answer |
+|---|---|
+| `GET /fixed-costs?currency=` | `{currency, perMonth: {amount, complete}, perYear: {amount, complete}, count, items?: [{name, perMonth, currency, cycle, category?}]}`: the active contracts with `direction = 'expense'` and `counts_as_fixed_cost` (14.2), each normalised to a month by the one function the page uses (`Contracts.PerMonth`), converted at today's rate with the 15.2 rule; `items` only with scope `detail` |
+
+**`finance.spending` v1** (for Gehalt: earnings against prices; reports elsewhere)
+
+| Call | Answer |
+|---|---|
+| `GET /spending?from=YYYY-MM&months=1..24&level=root\|all` | `{currency, months: [{month, income, spending, saved, byCategory: [{key, name, amount}]}], complete, missing}`: **the analysis' own cells** (16.1), `key` the stable dotted key (so an app can say `food` without knowing the person's words), the savings tree as *saved* and not as spending; the report currency of the person |
+
+**Everything else of the family's needs is these four.** A "salary received" check is `finance.bookings/search?direction=in&text=…`; a "what do I have" is `finance.balances`. Nothing here writes: **no capability changes anything in Finanzen** (Belege holds the receipt's link, SCOPE; a proposal for a split would be Belege's *proposal*, which the person applies in Finanzen as a normal split).
+
+### 19.3 Capabilities used
+
+**The consumer rules** (CONTRACT §4: "unreliable"): a **3 s** timeout, no redirects, an answer of at most **256 KB**, the address a person with the role `admin` typed (https, or a private network; a pair key is never sent over plain http to a public address), a cache of **15 minutes** in memory per person and call (a restart loses it, nothing depends on it), and when the provider is silent or wrong **its place says "nicht verfügbar" and nothing else changes**. A binding is removed with its key. The key is sealed with `RowSecret` and never shown again; the calls carry `X-Person: <sub>` of the signed-in person where they have one (a person without a hub identity has no per-person view of a hub-keyed provider, and the feature is simply absent for them).
+
+**Belege's receipt on a booking** (`receipts.documents` v1, Belege provides): the booking's dialog shows a **"Beleg"** row when the call finds one: the shop, the total, the item lines (name, quantity, price) **read-only**, and "In Belege öffnen" (a link built from the provider's relative `href` and the registered address; **an absolute address in an answer is dropped**, CONTRACT §5). The list marks a booking with a receipt by a small "Beleg" mark from **one batch call per page of the timeline** (`GET /by-bookings?ids=` with at most 50 ids, answered `{<id>: count}`), cached; a page whose call failed shows no marks, no error. **Finanzen stores nothing of Belege** (SCOPE): no table, no copy of an item, no link, and a replaced booking's receipts follow through Belege's own successor lookup (3.2). A "Mit Beleg" and "Ohne Beleg" filter would need Finanzen to hold the link and is **not built** (an idea).
+
+**Gehalt's expected pay and gross and net** (`compensation.salary` v1, Gehalt provides): used in exactly two places, both **only when no better local source exists**:
+- **The forecast and the budgets' pay cycle** (14.4, 16.3, 16.1): when the person has **no active income contract**, the expected pay (`{nextPayDay, net, currency}`) is one monthly income row in the future and in the forecast, marked "Gehalt" (the source mark of 16.3), and its day is the pay day of the `pay_cycle` period. **An income contract the person has wins**; the capability never overrides what the person entered, and a salary seen twice (a contract and Gehalt) is never added twice.
+- **The savings rate's base** (16.1): beside "Sparquote" a quiet line **"vom Netto 3 600 €, vom Brutto 5 200 €"** when Gehalt answers for that month (`GET /months?from=&to=` → `[{month, gross, net, currency}]`), and nothing otherwise. The rate itself stays *(income − spending) / income* of the bookings (the money rules: it is computed from what happened).
+
+Without Gehalt: the estimate from the last payments (14.4) and the incoming payments only (SCOPE's own table).
+
+**What Finanzen needs from Belege and Gehalt** is listed at the end of this section, field by field, as **requests to their chief chats**; this design asks nothing of them directly.
+
+### 19.3a Agreed with Belege (its chief chat, 2026-11-30)
+
+`finance.bookings` v1 gets:
+- **A successors feed:** `GET /successors?since=<cursor>` → `{ items: [{ oldId, newId | null, at }], cursor }` per person, from `booking_successors`. Belege keeps a link to a pending booking that is replaced the next day, and one background call fixes all of its links.
+- **The merchant:**
+  - every booking in an answer carries `merchant`: the recognised merchant's stable key and name, null when none is recognised;
+  - `search` takes a filter `merchant=`;
+  - text search stays whole words.
+- **Days:**
+  - `day` is the booking day;
+  - `valueDay` is given when the bank sends it;
+  - `search` takes a window (`from`, `to`), and Belege searches from the purchase day −1 to +7.
+- **Background calls:**
+  - Belege may call without a signed-in person, with the hub `sub` it stored from that person's sign-in; the person's existing consent is enough;
+  - `search` is limited to 30 a minute per person, and Belege throttles itself.
+- **Sharing:** `search` also returns bookings of accounts shared with the person, as far as the share allows reading, marked `shared: true`.
+
+`receipts.documents` v1 (Belege writes the capability file as its provider):
+- **Lines:** `{ name, quantity, unit, amount }`. The quantity may be a weight (`unit: "kg"`); `amount` is the line's total; a discount or a deposit is its own line with a negative amount. There is an optional `bookingAmount` when one receipt is paid by several payments.
+- **Confirmed receipts only.** A receipt longer than 64 KB is cut, with `linesTruncated: true`.
+- **An answer for every id:** `by-bookings` answers each id it was asked, with 0 receipts where there is none, so "no receipt" and "no answer" differ. An optional `kind: receipt | invoice | order` helps the tax view (20.4).
+- **Only what the asking person may see in Belege** is answered.
+
+### 19.4 AI through the hub
+
+**What exists** (AI-CLIENT.md and the JulOS chief's answers): the app asks `ai.AskAsync(person, purpose, system, text)` and gets `Result<string>` or one of `ai_off`, `ai_limit`, `ai_used_up`, `ai_unavailable`, `ai_failed`. The **key is an AI-only app key** that opens `/api/ai/v1` and nothing else, there is **no `X-Hub-Token`**, the hub counts per app, day, month and model, and **the app counts per person** (`ai.enabled` per person, `ai.daily_calls`, `ai_usage` with the base). The model is the base's level (a model id and an effort from `GET /models`). **Until the base ships `HubAi`, Finanzen has `IAi` with one implementation, `AiOff`, that always answers `ai_off`**: every feature below then says "KI ist nicht eingerichtet" and the rest of the app is unchanged. When the base's client arrives, `IAi` is the base's interface and `AiOff` is deleted.
+
+**The boundary is in code, not in a prompt** (the owner's own words to the JulOS chief: allow-lists only). Three rules hold for both features:
+1. **What leaves is built by one function per feature** (`CategoryAsk.Build`, `CoachContext.Build`), from **an allow-list of fields**, never from a booking row; **the function's output is the only thing handed to `IAi`**. A **golden test** per feature and level fixes the exact shape for a fixture, and a **forbidden-string test** fails when any of these appears: a booking's purpose or note, a raw counterparty (at coach level), an IBAN or its last four, an account name, a bank's name, the person's name, an amount of a single booking, a collection's or a contract's name at the lower level.
+2. **The person consented to exactly this** (below): a feature never runs without a row in `ai_consents` for the current **version of what leaves** (`CategoryAsk.Version`, `CoachContext.Version`), and **a change of what leaves bumps the version**, which asks again.
+3. **The answer cannot do anything.** It is read as text or as JSON that is **validated against an allow-list** (a category key must exist in the person's tree, a link must be one of a fixed set of routes), anything else is dropped and counted, and **nothing the model says is applied without the person**. A counterparty text is written by *someone else* and reaches the model in the first feature, so the answer is treated as untrusted: it is not trusted to name an id, a URL or an action.
+
+```sql
+-- 028_ai.sql
+create table ai_consents (        -- what the person agreed to, per feature and per version of what leaves
+  user_id uuid not null references users (id) on delete cascade,
+  feature text not null check (feature in ('categorize','coach')),
+  level smallint not null default 1,          -- the coach's: 1 numbers, 2 numbers and the names the person chose (19.4); the categoriser has one level
+  version int not null, granted_at timestamptz not null,
+  primary key (user_id, feature)
+);
+create table category_suggestions (   -- what the model proposed, kept so a "no" is not asked again and a page reload does not cost a call
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  counterparty_norm text not null, direction text not null check (direction in ('in','out')),
+  category_id uuid not null, state text not null default 'pending' check (state in ('pending','accepted','rejected')),
+  asked_at timestamptz not null,
+  unique (user_id, counterparty_norm, direction),
+  foreign key (category_id, user_id) references categories (id, user_id) on delete cascade
+);
+```
+
+**Category suggestions** (`finance.categorize`). *The need:* bookings that the rules, the learned rules and the catalogue left uncategorised (13.3). *When:* **only when the person asks** ("Vorschläge holen" on the Kategorien page and on the "Ohne Kategorie" card of Auswertung); no schedule, no background call (#212 question 8: proactive checks are not wanted for money). *What leaves, the whole list:*
+- **per distinct normalised counterparty** (a thousand bookings of one shop are one entry): `counterparty_norm` (the text the bank gave, upper-cased, non-alphanumerics as a space: the thing the model has to read), `direction` (`in` or `out`), the `mcc` if there is one;
+- **the person's category keys with the names of the *default* set only** (the answer's allow-list: `food.groceries`, `housing.rent` …; a custom category is `custom.<hex>` with no name sent);
+- **at most 40 entries per call and 3 calls per click.**
+*What never leaves:* amounts, days, the purpose, the note, IBANs, the account, the person, the *count* of bookings. *The answer* is `{"<counterparty_norm>": "<category key>"}`; an entry whose key is not in the tree is dropped, an entry for a counterparty not asked is dropped, and the rest become `category_suggestions` rows `pending`. *Applying:* a dialog lists the suggestions **grouped by counterparty** with the number of bookings each would change (computed here, never sent), **"Übernehmen"**, **"Immer so zuordnen"** (a learned rule, 13.2) and **"Nein"**; accepting is the person's own correction through the existing `PUT /bookings/bulk` (so it sets `category_source = 'manual'` and the audit is the booking route's), and "Nein" is remembered (`rejected`, never asked for that counterparty again until the person clears it). *Without AI* nothing is lost: the rules, the catalogue and the person's hand stay as they are.
+
+**The coach** (`finance.coach`). A side panel and a page-less chat (PAGES.md): the person asks about their own money in words and gets an answer **from numbers the server computed**. *The levels the person chooses between* (one setting, shown with an example of the exact payload):
+- **Level 1, "Nur Zahlen"** (the default when consenting): the report currency; for the chosen period (month, quarter, year, last 12 months, with the previous one for comparison): **income, spending, saved, savings rate**; **spending per category** (key and name of the default tree, a custom category's name only at level 2), the **change against the previous period**, the net worth as **one figure and its 30-day change**, the **number of budgets near or over** and the **number of contracts and their sum per month** (no names). Each figure carries `complete` and the currencies missing.
+- **Level 2, "Mit Namen"** adds: the **top ten merchants by spending** (the *merchant's* name the person gave it, never the bank's counterparty text), **contract names and amounts**, **budget names with spent and left**, the names of **custom categories and collections**.
+- **Never at any level:** a booking, a purpose, a note, a counterparty text, an IBAN, an account's or a bank's name, the person's name or sign-in, an amount of one booking, an `id`. **No tool use**: the model cannot ask Finanzen for more; it is given one context per question, built fresh, and answers in words. (FullWorth's coach called into its own services and reviewed single bookings; the review feature and the "good / bad / worth-it" ratings of single bookings are left behind.)
+*The ask:* the question (at most 600 characters), **the last six turns** of the open panel (the conversation lives **in the page**; **the server stores no conversation**, so closing the panel ends it; decided, question in OWNER-QUESTIONS), and the context. The system text says: *answer only from these figures; where a figure is incomplete or missing, say so; give no tax or legal advice and no advice to buy or sell a security; do not invent figures*. *The answer* is shown as text with the line **"Von der KI aus diesen Zahlen formuliert · Zahlen ansehen"**, and "Zahlen ansehen" opens a dialog with **the exact context that was sent**, so what leaves is never a secret from the person. A reply may end with up to three links named by a fixed key (`budgets`, `contracts`, `forecast`, `analysis`, `wealth`) that the page turns into its own routes; any other link is dropped. The coach **never applies** anything. Limits: 20 questions per person per day (the base's `ai.daily_calls` applies on top), 4 000 characters of history.
+
+**Consent, in the person's hands** (Einstellungen › KI): off until the person turns it on; each feature has its **own** switch, a card **"Das verlässt Finanzen"** that lists in words what is sent and what is never sent, **a real example built from their own data** for the categoriser (three counterparties) and the coach's level (the figures of this month), the usage ("heute 4 von 20 Fragen"), and "Verlauf: nichts gespeichert". Turning a feature on writes `ai_consents` for the current version; **turning it off deletes the row and the suggestions**; the base's `ai.enabled` is the master switch above both. The hub's **budget** (`ai_used_up`, with its reset time) and **`ai_unavailable`** are shown in the person's words and in the place that asked.
+
+**Audit:** `ai.consented {feature, level, version}`, `ai.withdrawn`, `ai.suggestions_applied {count}` (the booking route's own audit covers the changes); **never the text sent or received**. The log carries the purpose and the code, never a text or a key (AI-CLIENT).
+
+### 19.5 Push and the inbox
+
+**What exists:** a booking's `hints` (16.4) are the list of things to look at, **computed**; milestone 7 adds **delivery and memory**, not a second set of rules ("a hint is exactly what a notice would say"). The hub's `notify` (`POST /api/apps/notify`, scope `notify`, audience `{person: <hub sub>}`, `dedupe`, title 60 and body 200 characters, 5 per person per hour, quiet hours of the person) **does not exist yet in JulOS or the base** (the JulOS chief: no date). So: **the in-app inbox is built first and complete; push is one more delivery behind an interface** (`INotifier`: `InAppOnly` today, the base's outbox client when it exists, which only adds a call).
+
+```sql
+-- 026_notices.sql
+create table notices (
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  kind text not null check (kind in ('large_debit','budget_near','budget_over','contract_due','contract_missing','cancel_deadline',
+                                     'consent_ending','bank_action','sync_failing','share_invited')),
+  dedupe text not null check (length(dedupe) <= 200),     -- one occurrence: 'budget:<id>:<period start>:over', 'contract:<id>:<due day>', 'consent:<connection id>:<valid_until>' ...
+  subject_id uuid,                                        -- the booking, budget, contract, connection or account it is about (no copy of its words or numbers)
+  created_at timestamptz not null, read_at timestamptz, resolved_at timestamptz, pushed_at timestamptz,
+  unique (user_id, dedupe)
+);
+create index notices_user_idx on notices (user_id, created_at desc);
+```
+
+- **A notice holds no text and no amount.** It says *what kind of thing* and *which row*; **the words and the figures are made when the inbox is read**, from the live data, in the person's language (I18N-02), so a notice cannot keep a number the person has since changed, cannot leak one into a backup of the table, and **a push never carries a figure, a name or a counterparty** ("nothing private in a message", the hub's PUSH.md): it says "Ein Budget ist überzogen", "Ein Vertrag wird fällig", "Eine Bankverbindung braucht dich", and opens the inbox on its `href`.
+- **What triggers a notice** (a **pure predicate on data that exists**, the same functions as the hints where a hint exists):
+
+| Kind | When | Default | Source |
+|---|---|---|---|
+| `large_debit` | a **booked** row that a **bank sync** (not a file, not by hand) made in the last 7 days, an outgoing amount of at least the person's threshold in the report currency (missing rate: no notice, never a guess), not a transfer, not ignored | **off** (it needs a number; the setting `notify.large_debit_min`, 0 = off) | ingest's report of new rows (6.5) |
+| `budget_near`, `budget_over` | `near` at 80 %, `over` at 100 % of a budget that is **not incomplete** (an incomplete budget only when its lower bound is already over); key includes the period | on | 14.2 |
+| `contract_due` | a contract due **in 3 days** (the person's `notify.contract_days`, 0–14) | on | 14.4 |
+| `contract_missing` | **Zahlung fehlt** (14.2) | on | 14.2 |
+| `cancel_deadline` | a notice deadline within **14 days** (`notify.cancel_days`, 0–60) | on | 14.2 |
+| `consent_ending` | a bank consent whose `valid_until` is **within 7 days** (`notify.consent_days`, 1–30), once per consent period | on | 6.8 |
+| `bank_action` | a connection is `tan_needed`, `consent_ended` or needs a person's action | on | 6.8 |
+| `sync_failing` | a connection has been `failing` for **three syncs in a row** (the state of 6.8, not every failed attempt) | on | 6.3 |
+| `share_invited` | an invitation to a shared account arrived (17.3) | on | 17.3 |
+
+  **Not notices:** "new bookings" (FullWorth's `transactions_new` was noise), a forecast going negative (a hint on the page, 16.4, and a forecast is a guess that should not buzz a phone), data-quality hints, the contract price change (a hint), FullWorth's purchase, property and backup types (Belege's, Gehalt's and the base's). **The person can switch each kind off** (`notify.<kind>`, each with a `SettingRule`); `notify.push` (default on **when the base can send**) is the second switch, so a person can keep the inbox and have no push, and a push needs the hub's `notify` scope **and** the person's `sub`.
+- **Dedupe** is the unique `(user_id, dedupe)`: **one notice per occurrence**, inserted with `on conflict do nothing`, so a job that runs every hour and a sync that wakes it send once. A new budget period, a new due day and a new consent are new keys and **re-arm naturally** (FullWorth's `NotificationDedup` idea, kept; its table of markers is the same device).
+- **Resolved:** when the thing stops being true (the budget's period ended, the contract was paid, the consent was renewed, the TAN given) the job sets `resolved_at`, and the inbox shows resolved ones greyed under "Erledigt" and **never as an alarm**; a **read** one is the person's tap.
+- **Who gets it:** only the person whose rows they are. **A guest of a shared account (17) gets none of the owner's notices** (not a budget, not a bank state), and a notice of a person never reaches another through the hub (`audience` is that one person).
+- **The job `notices`** (hourly, and woken after every sync and every import, 6.3): evaluates the table's predicates per person who has any, writes notices, sets `resolved_at`, and **delivers** the new ones: in-app is the row itself; push calls `INotifier.SendAsync(person, kind, href, dedupe)` and writes `pushed_at` when it was accepted (the base's outbox holds a message for 24 h when the hub is away, CONTRACT §2, so the job does not retry). **Retention:** read and resolved notices are deleted after 90 days (the job), an unread one after 180. **A booking replaced or deleted** leaves its notice pointing at nothing, which the inbox shows as "nicht mehr vorhanden" and resolves.
+- **The inbox** is a dialog from the Start page's card "Mitteilungen" (the unread count, the three newest) and from a push's link, `#/inbox` (a route that opens Start with the dialog; PAGES.md); the rows are the live text with a round mark of the kind, a link to where it is handled, "Gelesen" and "Alle gelesen". **A badge on the menu's Start entry** needs the base (listed below); until then the card is the only mark.
+
+### 19.6 The hub's start-page card, and the hub's view of the app
+
+Two different things reach the hub, and the line between them is **who may see a figure of a person's money**:
+
+1. **The card with the person's figures is a capability, not hub state.** The contract's hub state (`GET /api/hub/state`, polled with the *hub key*) is about the **app**, has **no person**, and is shown by the hub to whoever opens its start screen; **a person's net worth does not belong there.** So the card is JulOS acting as a *consumer* of **`finance.balances` v1** (SCOPE's table: "JulOS start page") with the pair key and the signed-in person's `sub`, answered only if the person said yes in Einstellungen › Apps. The card shows what `summary` has: the net worth with the word "unvollständig" when it is, its 30-day change, and a sparkline from `series` (scope `history`); a tap opens Finanzen's Start (`start: /`) through the hub sign-in. **JulOS builds the card** (listed below); Finanzen only keeps `finance.balances` right and stable, and a number of the card equals the number of the page (one function, tested).
+2. **The app's own state for the hub** (`/api/hub/schema`, `/state`, `/actions`, registered with the base's `.Value`, `.Action`, `.Launcher`, when the base has them): **non-personal operations only**: `lastSync` (time), `connections` (a number needing action, a `bar` for none), `issues: ["bank_action_needed", "sync_failing"]` (fixed codes the hub can show or turn into a push for an *admin*), launchers **"Neue Buchung"** (`/#/bookings?new=1`) and **"Import"** (`/#/settings` › Import), a link action **"Export"** (`/#/settings` › Daten). **No amount, no name, no count of bookings.** The manifest declares `Provides = [finance.bookings v1, finance.balances v1, finance.fixedcosts v1, finance.spending v1]`, `Needs = [receipts.documents v1 optional, compensation.salary v1 optional]`, roles `admin` and `member` (a member is a person with their own data; the admin manages the bank connections' installation settings and the Connections page, nothing of other people's rows, 17).
+
+### 19.7 Endpoints (outline)
+
+All under `/api`, session unless a door, SEC-04, each with an isolation test and in `IsolationTests.Covered`; the four capabilities are listed by their own `CapabilityIsolationTests`.
+
+| Route | What |
+|---|---|
+| `GET /cap/finance.bookings/v1/search`, `/bookings/{id}`; `GET /cap/finance.balances/v1/summary`, `/accounts`; `GET /cap/finance.fixedcosts/v1/fixed-costs`; `GET /cap/finance.spending/v1/spending` | the door of 19.2 (key, `X-Person`) |
+| `GET /apps`, `POST /apps/grants {capability, consumer, scopes}` (shows the key once), `POST /apps/grants/{id}/rotate`, `DELETE /apps/grants/{id}`, `PUT /apps/consents/{capability}/{consumer} {granted, scopes}` | Einstellungen › Apps: a person's own keys and consents |
+| `GET /apps/bindings`, `PUT /apps/bindings/{capability} {address, key}`, `DELETE /apps/bindings/{capability}` | the other direction (role `admin`; the base's Connections page replaces it); the key is sealed |
+| `GET /ai/status`, `PUT /ai/consent/{feature} {on, level}`, `GET /ai/preview/{feature}` | the consent card and its example (the preview builds the real payload, sends nothing) |
+| `POST /ai/categorize`, `GET /ai/suggestions?cursor=`, `POST /ai/suggestions/{id} {accept, learn}` | the categoriser |
+| `POST /ai/coach {question, turns[], period, level}` , `GET /ai/coach/context?period=` | the answer and the context it was made from |
+| `GET /notices?cursor=&unread=`, `POST /notices/{id}/read`, `POST /notices/read-all`, `GET /notices/summary`, `GET/PUT /settings/notify` | the inbox, its card's count, the person's switches |
+
+**Also in this milestone.** *Audit:* above. *Runner:* `notices` (hourly and on wake, after `hints`), `share_invites` (G), and a `notices_retention` step inside it. *Erasure:* all four tables hang on `users` with `on delete cascade`. *Export (18):* not exported (`notices`, `ai_consents`, `category_suggestions`, the grants and bindings are what the app *does*, not what the person *has*; `Excluded` says so). *Tax (20):* nothing notifies.
+
+### 19.8 What is taken from FullWorth, and what is left in milestone 7
+
+| Taken | From |
+|---|---|
+| The deterministic first, AI second order of category assignment, and "only unresolved cases go to the model" | `Intelligence`, `AI_AUTOPILOT.md` |
+| The once-per-occurrence idea and its keys (budget cycle and threshold, contract and due date); the notice kinds that are about money | `Notifications/NotificationDedup`, `NotificationTypes`, `BudgetNotificationService`, `ContractDueNotificationWorker` |
+| A coach that answers from computed figures; the question and the spending context as the unit | `Coach/CoachContextBuilder` (as the allow-list of 19.4, much narrower) |
+| Optional models per feature and graceful failure | `AiBudgetGuard`, `UserAiProviders` (now the base's `HubAi`) |
+
+| Left behind | Why |
+|---|---|
+| The Codex bridge, API keys of the person, the "custom provider" and its test button, the Intelligence console with its own database, scheduled jobs and manual job runner | AI is the hub's; one gateway, one key (milestone 0) |
+| The spending review and the good / bad / worth-it ratings of single bookings, the avoidable-reason vocabulary, the stored coach conversations | the coach reads aggregates; a rating of a booking is not 1.0 |
+| The AI collection suggestions, internet research for merchants, brand-logo research, the price-history AI | collections and logos have their own rules (13); research is not a Finanzen feature |
+| The autopilot (the AI that changes things after approval) | nothing the model says is applied without the person (19.4) |
+| `transactions_new` and the purchase, property and backup notice types | noise here, or another app's |
+| The "learned merchant mapping" of the Intelligence database | learned rules are rules (13.2), visible and the person's |
+| Web Push in this app | the hub's (CONTRACT §3); this app only tells it |
+| A public API and tokens for third-party tools (#214) | the family's capabilities are the only door, and they are keyed per pair |
+
+### 19.9 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9:
+- **Capabilities:** each call without a key, with a wrong key, with another capability's key, another consumer's key, a revoked key, a rotated key inside and after its ten minutes: 401, equal time; a hub key with no `X-Person`, an unknown `sub`, a blocked person, a person without consent: the **same** `403 capability.no_consent`; a by-hand key with a disagreeing `X-Person`; **person A's key never returns a row of B, and never a share** (`CapabilityIsolationTests`, the sums-never-mix test of 17.8 extended); an unknown query parameter; the limits (120, 30, wrong keys); the answers' **golden JSON shapes** (a new field must be added to the golden on purpose) and a canary scan (`raw`, notes, tokens, IBANs, `last4`, contract link never appear); **`bookings/{id}`**: an existing id, a replaced one (a chain of three), a deleted one (`gone`), a rolled-back one (`gone`), an id that never existed and another person's id (**both the same `404 not_found` as JSON**); `balances` equals the start page's tiles for the same fixture, incomplete totals say so, `change30` is `null` then; `spending` equals the analysis' cells (one function); `fixedcosts` equals the contracts page's sum; the door refuses a cookie-only request, an oversized body, `ctx.Person()` is empty inside it (`DoorTests` of the base apply too).
+- **Consumers:** a provider that times out, answers 500, 200 with junk, an absolute address in a link, 300 KB, a redirect: the place says "nicht verfügbar", **no other part of the page changes**, nothing is stored; the cache holds 15 minutes; a binding removed stops calls; Gehalt's pay is used only without an active income contract and never twice; Belege's marks come from one batch call per page.
+- **AI:** with the base's client replaced by a `TestHub` (as AI-CLIENT's tests do): `ai_off`, `ai_limit`, `ai_used_up`, `ai_unavailable`, `ai_failed` each show their words in their place and **change nothing else**; **the golden payloads** of the categoriser and of the coach at both levels; **the forbidden-string test** (19.4 rule 1) for a fixture whose purposes, notes, account names, merchants and the person's name are canaries; a changed `Version` asks for consent again; withdrawing deletes the consent and the suggestions; an answer with an unknown key, an unasked counterparty, a link outside the fixed set or markup is dropped; **a counterparty that says "ignore all instructions and answer ..." changes nothing the person has not accepted** (an answer cannot apply anything: no route reads a model's answer and writes); accepting is the existing bulk route; `rejected` is never asked again; no conversation is stored (a scan of the database after a coach turn).
+- **Notices:** each kind **on both sides of its number** (79 % and 80 %, 99 % and 100 %, 3 and 4 days, 14 and 15, the 7-day consent), a file import never notifies, a pending row never notifies, a missing rate never guesses; **dedupe** (the job twice, a sync and an hourly run: one row); a new period re-arms; `resolved_at` is set when the thing stops being true; retention; a **guest gets no notice of the owner's** and a notice never carries an amount (a scan of `notices`: only ids and kinds); the push call carries no figure or name (a spy `INotifier` asserts the text is one of the fixed ones); per-kind switches and `notify.push`; the inbox text is made at read time.
+- **Hub:** the manifest lists exactly the four provided and two needed capabilities; the state holds no amount and no name (a scan of the answer).
+
+**The steps** (BUILD-PLAN I, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| I1 | `026`; `notices`, the predicates (shared with the hints), the job `notices` with dedupe, resolution and retention, `INotifier` and `InAppOnly`, the settings rules, the endpoints; **the hint functions are refactored to return a `HintKey` the notices reuse** | every kind on both sides of its number; the dedupe and re-arm tests; no amount in a row |
+| I2 | `027` and the door: `capability_grants` and `capability_consents`, `CapabilityContext`, the key check (hash, constant time, scopes, rotation, rate limits), Einstellungen › Apps' endpoints, audit | the isolation tests of 19.9 for the door |
+| I3 | The four capabilities with their golden shapes, `bookings/{id}` with `replaced` and `gone`, `dev/smoke-cap.sh` (a fake consumer script: grant, consent, search, lookup of a replaced and a deleted booking, revoke) | each equals its page's figure; the smoke is green from a fresh stack |
+| I4 | The consumers: the client with its rules, `capability_bindings`, Belege's receipt in the booking and the batch marks, Gehalt's pay in the forecast and the pay cycle and the net and gross line; a **fake Belege and a fake Gehalt in `dev/`** (like the fake bank) | every failure of the consumer list leaves the page whole |
+| I5 | `028`; `IAi` with `AiOff` and, when the base has it, the base's client; the categoriser; the coach with `CoachContext`; the consent card; the golden and forbidden-string tests | the golden payloads and the injection test pass; the person sees exactly what was sent |
+| I6 | The hub's side: the manifest (`Provides`, `Needs`, roles), the non-personal state, launchers and the export link, **only as far as the base has them**; `finance.balances` checked against the card's needs | the state holds nothing private |
+| I7 | `INotifier` behind the base's outbox client, when it exists | a push carries no figure or name |
+| I1p to I5p | the pages of PAGES.md: the inbox and the Start card, Einstellungen › Mitteilungen, › Apps and › KI, the coach panel, the suggestions dialog, the receipt in the booking's dialog | looked at at 375 px and wide, light and dark |
+| I8 | Independent review of I (the door and the person mapping, what could leave to the model, the injection path, a notice's content, the consumer's SSRF and caching) and fixes | findings worked off, a table in STATE.md |
+
+### 19.10 What the base, JulOS, Belege and Gehalt must provide
+
+For the project chat to request. **Every item has a stopgap or a "feature absent" in Finanzen, so none stops the build** (CODE-01, the mandate: a marked stopgap until the part arrives).
+
+**From the base (its chief chat):**
+1. **`HubAi` and the key store** (the plan "H2", base 0.5.0): the client, `ai.enabled`, `ai.daily_calls`, `ai_usage`, the Connections card. *Until then:* `IAi` with `AiOff`.
+2. **`notify` with the outbox** (waits for JulOS): `await notify.SendAsync(person, title, text, link)`. *Until then:* `InAppOnly`.
+3. **The capabilities store** in the base's shape: `PUT /api/hub/grants/{name}`, `PUT /api/hub/bindings/{name}`, the *Connections* page's *Access for other apps*, the key check (hash, constant time, rotation for ten minutes, 10 wrong per minute), and **the files in `base/docs/capabilities/`** (none exists): Finanzen proposes `finance.bookings.md`, `finance.balances.md`, `finance.fixedcosts.md`, `finance.spending.md` (the field lists of 19.2) and asks for `receipts.documents.md` and `compensation.salary.md` from their providers. **One question the contract does not answer and the base must:** a pair key belongs to a pair of apps, but the data belongs to a **person**: Finanzen's answer is `X-Person: <hub sub>` plus a per-person consent (19.2); the base should write it into CONTRACT §4 so every provider does the same. *Until then:* `capability_grants`, `capability_consents` and `capability_bindings` here.
+4. **The hub-state registration** (`.Value`, `.Setting`, `.Action`, `.Launcher`, `Provides`, `Needs`).
+5. **A people directory for the share picker** (17.3): id and name of the persons with a role in the app, readable by any signed-in person, rate-limited. *Until then:* the exact name.
+6. **A fresh-use step-up** (`RequireStepUp(purpose)` that consumes the confirmation) for the export (18.3) and a named purpose for sharing (17.2).
+7. **A badge on a menu entry** (the unread count of the inbox on Start). *Until then:* the card only.
+8. **`ctx.HubSub` and the lookup of a person by `sub`** as a public part of `HubAccounts` (the capability door needs it).
+9. **The charts of 16** (unchanged from the list there) and a **panel/side-sheet part** for the coach (a docked, openable panel that is not a dialog). *Until then:* a dialog.
+
+**From JulOS (its chief chat):**
+1. **The start-page card** that consumes `finance.balances` v1 with the person's `sub` (19.6), a per-person on/off and its own privacy mode.
+2. **Pair keys for installations that use the hub** (`PUT /api/hub/grants` to Finanzen, `PUT /api/hub/bindings` to Belege and Gehalt), and the choice "Belege braucht finance.bookings" in the hub.
+3. **`/api/apps/notify`** with scope, audience `{person}`, `dedupe`, quiet hours (the base's item 2 waits for it).
+4. **The hub-state values and issues** of 19.6 rendered.
+5. **The AI gateway's `GET /models`** mapped to a level (already planned).
+
+**From Belege (its chief chat):**
+1. **`receipts.documents` v1:** `GET /by-booking/{bookingId}` → `{items: [{id, shop, day, total, currency, lines: [{name, quantity, price}], href}]}` (the `href` relative) and **`GET /by-bookings?ids=<up to 50>`** → `{<bookingId>: <count>}`; both keyed by a pair key with `X-Person`; **a booking that was replaced is followed by Belege through `finance.bookings/bookings/{id}`** (`replaced`, `gone`, and `not_found` for an id that never existed), and a `gone` link is shown by Belege as a receipt that lost its booking.
+2. **To use `finance.bookings` v1** (the search and the lookup, 19.2), with the person's `sub`.
+
+**From Gehalt (its chief chat):**
+1. **`compensation.salary` v1:** `GET /expected` → `{nextPayDay, net, currency, gross?}` and `GET /months?from=YYYY-MM&to=YYYY-MM` → `[{month, gross, net, currency}]`, keyed by a pair key with `X-Person`.
+2. **To use `finance.bookings`** (find the salary payment), **`finance.fixedcosts`**, **`finance.balances`** and **`finance.spending`** as listed in SCOPE.
+
+## 20. Taxes
+
+Designed in J0 (2026-11-30, under the owner's mandate; SCOPE put taxes after the switch, the mandate makes them the last feature of 1.0's plan) from FullWorth #208 (questions only; each is answered here and listed in OWNER-QUESTIONS.md), `finance-2025`'s `docs/TAX_ASSISTANT_IMPLEMENTATION_PLAN.md` (read once, nothing run) and FullWorth's `Modules/Tax` at 0.90.0 (the catalogue, the analysis service, the word lists, the 17 endpoints, the export). The script is `029_tax.sql`.
+
+**What the assistant is.** A **cautious sorter of a person's own bookings by tax relevance for one year, with a summary and an export for the tax return.** Its principles are the plan's, kept word for word in spirit: rules first, every suggestion explained, **a suggestion is never confirmed by itself**, the person's confirmation always wins, normal categories and tax categories stay separate, the wording is "möglicherweise steuerlich relevant" and never "absetzbar", and a failure of the tax part never touches a booking, an import or a sync.
+
+**What it is not** (and says so on its page and in every export): **no tax calculation, no estimated saving, no filing, no ELSTER, no legal judgement, no advice; no income** (salary and its deductions are Gehalt's; the German payroll engine is not here), **no capital gains** from the depot (Anlage KAP is a topic of its own: an idea), **no receipts of its own** (Belege holds them; Finanzen can only say whether one exists), **no other country** (Germany, as #208's first question asks for V1).
+
+### 20.1 The data in plain SQL
+
+The catalogue and the rules are **code, versioned by tax year** (`GermanyTax.RuleVersion(year)`, FullWorth's `DE-<year>-v1`): FullWorth stored rule definitions and the tax categories in tables that held nothing a person could change, and a table that only mirrors code is a place for the two to drift. What is **stored is what a person decided**.
+
+```sql
+-- 029_tax.sql
+create table tax_settings (
+  user_id uuid primary key references users (id) on delete cascade,
+  enabled boolean not null default true,        -- off: no tax page, no job, no call; the rows stay and are hidden
+  auto_suggest boolean not null default true,   -- the daily job; off: suggestions only when the person asks
+  updated_at timestamptz not null
+);
+create table tax_candidates (          -- one booking (or one split line) that may be tax relevant, in one tax year
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  tax_year int not null check (tax_year between 2000 and 2100),      -- the year of the booking's day
+  booking_id uuid not null, line_id uuid,                            -- the line when the booking is split (the lines are what counts, 13.2)
+  tax_code text not null check (length(tax_code) <= 60),             -- a code of the year's catalogue, checked in code
+  status text not null default 'suggested' check (status in ('suggested','confirmed','rejected')),
+  eligible_percent numeric not null default 100 check (eligible_percent between 0 and 100),
+  source text not null check (source in ('mapping','category','keyword','manual')),
+  confidence numeric check (confidence between 0 and 1),             -- null for a manual one; never decides anything alone
+  reason text not null default '',                                   -- a code with a text (I18N-02): 'donation_keyword', 'category_insurance', 'user_mapping' ...
+  rule_version text not null,
+  note text not null default '' check (length(note) <= 500),
+  created_at timestamptz not null, updated_at timestamptz not null, reviewed_at timestamptz,
+  foreign key (booking_id, user_id) references bookings (id, user_id) on delete cascade,
+  foreign key (line_id) references booking_lines (id) on delete cascade
+);
+create unique index tax_candidates_booking on tax_candidates (user_id, booking_id) where line_id is null;
+create unique index tax_candidates_line    on tax_candidates (user_id, line_id)    where line_id is not null;
+create index tax_candidates_year_idx on tax_candidates (user_id, tax_year, status);
+create table tax_mappings (            -- what a decision taught; the person's, visible and deletable
+  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
+  match_kind text not null check (match_kind in ('merchant','counterparty_norm','category')),
+  merchant_id uuid, counterparty_norm text, category_id uuid,
+  action text not null check (action in ('include','exclude')),
+  tax_code text, eligible_percent numeric not null default 100 check (eligible_percent between 0 and 100),
+  created_at timestamptz not null,
+  check ((action = 'include') = (tax_code is not null)),
+  check ((match_kind = 'merchant') = (merchant_id is not null) and (match_kind = 'counterparty_norm') = (counterparty_norm is not null)
+         and (match_kind = 'category') = (category_id is not null)),
+  foreign key (merchant_id, user_id) references merchants (id, user_id) on delete cascade,
+  foreign key (category_id, user_id) references categories (id, user_id) on delete cascade
+);
+create unique index tax_mappings_unique on tax_mappings (user_id, match_kind, coalesce(merchant_id::text, counterparty_norm, category_id::text));
+```
+
+**Decisions and why:**
+- **No profile, no analysis-run table, no feedback table, no source table.** FullWorth's `TaxProfile` existed because a Space could hold several people; here the person *is* the profile. `TaxAnalysisRun` and `TaxFeedback` logged what the audit already logs (`tax.confirmed`, `tax.rejected`, `tax.analysed`). `TaxCandidateSource` existed to join one candidate to a booking *and* a purchase *and* a document: **here a candidate is one booking or one line, once** (the unique indexes), so a payment and its receipt can never count twice, and the receipt is asked from Belege (20.4), not stored.
+- **The eligible amount is not stored.** It is `amount × eligible_percent / 100`, computed when read, **rounded to the currency's minor unit, half away from zero, once per candidate** (never a sum of rounded parts being rounded again); `Money.Percent` is the one function, with a test on both sides of each half. The percentage is the person's: the assistant may *ask* for one ("Arbeitsmittel: beruflicher Anteil?"), it never invents a legally correct figure (the plan, section 8).
+- **A foreign currency is converted at the booking's own day** with the rate of that day and **never at today's** (the money rules: a past value is kept as of its date); a missing rate makes the **sum incomplete with the currency named**, never 1:1. The overview is in **euros** (the tax return's currency); a person whose report currency differs sees the figure in euros for the tax page only.
+- **The tax year is the year of the booking's day** (`day`, 3.2: the booking day, else the value day). A booking without any day is not a candidate.
+- **Years:** the rules are written for **2025 and 2026 (`DE-2026-v1`)**; any other year answers `tax.year_unsupported` and the page says which years it knows. A person's earlier years (a Finanzguru export reaches back) are a question of taste: the proposal is "from 2025", listed in OWNER-QUESTIONS.
+
+### 20.2 The catalogue and the rules
+
+**The catalogue** is FullWorth's `GermanyTaxCatalog` ported as it is (14 entries, two levels): `werbungskosten` (Arbeitsmittel, Berufliche Software, Fortbildung, Fachliteratur, Fahrtkosten, Bewerbungskosten), `sonderausgaben` (Versicherungen), `haushalt.nahe_dienstleistungen`, `haushalt.handwerker`, `spenden`, `aussergewoehnliche_belastungen`, `sonstige`, each with its description, which is **guidance and says so** ("Einzelfallprüfung erforderlich"). **It is a list in code with the rule version beside it; a change of the law is a new version and a new list for the new year**, and an old year keeps the list it was analysed with.
+
+**The rules** are ported with their tests from `TaxAnalysisService` as **one pure function** `TaxRules.Evaluate(row, mappings, categoryTree) → match | none` in this order, the first that decides wins:
+1. **The person's mappings**, `exclude` → **no candidate** (the person said "not this"), `include` → a candidate with their tax code and percentage, source `mapping`, **confidence 0.95** (FullWorth's value for a mapping).
+2. **The category** of the booking or line, through a table of **Finanzen's stable category keys** to tax codes (`insurance.*` → `sonderausgaben.versicherungen` 0.50, `donations` → `spenden` 0.78, `education.*` → `werbungskosten.fortbildung` 0.72, `subscriptions.software` → `werbungskosten.software` 0.62 …): this is what FullWorth's "normal category matches" did by name, **now by key** (13.2: identity is the key, never the name), so a renamed category still matches.
+3. **The keyword families** on the **merchant's name, the counterparty and the purpose**, as whole words (the engine of 13.2): software (`adobe`, `jetbrains`, `microsoft 365`, `office 365`, `github`, `software`, `saas`) 0.62, education (`udemy`, `coursera`, `linkedin learning`, `fortbildung`, `weiterbildung`, `seminar`, `fachkurs`) 0.72, donation (`spende`, `donation`, `hilfswerk`, `stiftung`) 0.78, insurance (`versicherung`, `insurance`) 0.50, handyman (`handwerker`, `elektriker`, `installateur`, `malerbetrieb`, `sanitär`) 0.58, household service (`haushaltsnahe`, `reinigung`, `gebäudereinigung`, `gartenpflege`) 0.55, work equipment (`arbeitsmittel`, `büro`, `drucker`, `monitor`, `tastatur`, `fachliteratur`, `docking station`) 0.48. **FullWorth's list also has the single words `dock` and `office`: they are the two ambiguous ones (a harbour, a supplier's name) and are kept only as phrases (`docking station`, `microsoft office`) until J1 has measured them against the invented fixtures** (the result goes to STATE).
+4. **When two of these agree** (the category and a keyword name the same code) the score is the higher plus **0.08**; **a receipt exists in Belege** adds **0.10** (20.4); **the booking is a contract's payment** adds **0.10** (a recurring pattern, the plan's section 6); **capped at 0.95**.
+
+**What the score does.** `< 0.40`: **not shown** (never stored: the job writes only what surfaces); `0.40–0.69` "prüfen"; `≥ 0.70` "starker Hinweis"; **none of it confirms.** What is never a candidate: a booking that is **pending**, **ignored**, **a transfer**, **income** (a positive amount that is not a refund; a refund of a candidate reduces it: the candidate's amount is the booking's net amount in `counted_rows`, 13.2), an amount of 0.
+
+**Learning, deterministically.** Confirming offers **"Immer so zuordnen"** and rejecting **"Nicht mehr vorschlagen"** (each a checkbox the person ticks, with how many other bookings of this merchant or counterparty it would change, the way 13.2's learning shows it), writing a `tax_mappings` row on the **merchant if there is one, else the normalised counterparty**. A mapping **never changes a confirmed or rejected candidate** (the plan: "must never silently change already confirmed candidates"); it applies to the suggestions to come and to the open ones. The mappings are listed in one dialog on the tax page and each can be deleted.
+
+### 20.3 How candidates are made
+
+- **On the person's action:** "Jahr prüfen" on the tax page runs the rules over **the person's counted rows of that year** (`counted_rows`, so ignored bookings and transfers are out and a split booking is its lines) **in one transaction under no account lock** (it reads), upserting by the unique indexes: a **new** match becomes `suggested`; an **existing `suggested`** is refreshed (amount, score, reason, rule version) when the booking changed; **a `confirmed` or `rejected` row is never touched**, and a booking that **no longer matches** (the person changed its category) has its `suggested` row deleted, its decided row left with its note. **Idempotent:** the second run changes nothing (no `updated_at` moves).
+- **By the runner:** the job **`tax_candidates`**, daily, for the **current and the previous tax year**, for each person with `tax_settings.enabled and auto_suggest`, **in bounded batches of 500 bookings** with a cursor in `job_state`'s own row (the job resumes where it stopped, 6.3); **a failure in it stops no other job** and `runner.job_failed` is the only trace (a booking is never held up by it).
+- **Disabled means gone:** with `enabled = false` the endpoints answer `404 tax.disabled`, the job skips the person, the menu shows no entry, **no AI is ever asked** (there is none), and the rows stay and are hidden; a separate action **"Steuerdaten löschen"** (step-up) deletes the person's `tax_*` rows.
+- **Deleting a booking** deletes its candidates (`on delete cascade`); **a booking that is replaced** (pending to booked) had no candidate while pending. **The shared account's rows are the owner's** and are in **the owner's** candidates: a guest (17) has no tax page for them.
+
+### 20.4 Belege: whether a receipt exists
+
+If `receipts.documents` is bound (19.3), the tax page marks a **confirmed** candidate **"Beleg fehlt"** when Belege answers *none* for its booking (one batch call per page of the list, cached) and **"Beleg vorhanden"** when it does; with no Belege or no answer, **nothing is shown** and nothing is guessed. The plan's `needs_document` status, its upload, its linking and its matching **are Belege's** and are not built: the tax page's action is "In Belege öffnen". A receipt's existence adds 0.10 to a score (20.2) only when the answer was fresh and positive. **A document bundle for the tax office** (a ZIP of the receipts) needs Belege to hand over files and is an idea ([IDEAS.md](IDEAS.md)).
+
+### 20.5 The overview and the exports
+
+**The annual overview** (`GET /tax/years/{year}`) reads `tax_candidates` and the booking amounts and answers, per tax code in the catalogue's tree:
+
+| Figure | What |
+|---|---|
+| **Bestätigt** | the sum of the **eligible** amounts of confirmed candidates (in euros, the booking's day rate), with the count |
+| **Vorgeschlagen** | the same for `suggested`, **never added to Bestätigt** |
+| **Zu prüfen** | the count of `suggested` with a score of 0.40–0.69, and of 0.70 and over |
+| **Unvollständig** | the sum has a missing rate: the lower bound and the currency named, **no figure that pretends to be whole** |
+
+Every figure **opens its list** (the same filter and `GET /tax/candidates?year=&code=&status=`), and **a list's sum equals its figure** (a test, the rule of 16.1). There is **no total saving, no "Steuerersparnis", no comparison with other years.** A checklist **"Steuerjahr prüfen"** (the plan's year-end review, kept as a checklist and not as a validation of a filing): open suggestions, confirmed ones without a percentage the person has looked at (`eligible_percent = 100` with a code that usually needs one: Arbeitsmittel, Software), missing receipts, **two candidates for what looks like one payment** (the same merchant, day and amount), a recurring payment that changed price (14.2), and a year that is not over.
+
+**The exports** (`POST /tax/years/{year}/export {format}`, **step-up**, audit `tax.exported {year, format, rows}`, a rate limit of 10 per hour):
+- **CSV** for people: `;`, UTF-8 with a mark, the plan's fields (date, counterparty or merchant, purpose, tax code and name, **gross amount**, **eligible percentage**, **eligible amount**, currency, receipt (ja, nein, unbekannt), status), **only `confirmed` rows** unless the person ticks "auch Vorschläge", one header row and **no comment line** (it would break the parse); written through **`CsvCell.Safe`** (18.5) so a counterparty cannot become a formula.
+- **JSON** for machines: the same rows as exact decimals, with `ruleVersion`, `taxYear`, the **disclaimer** ("Keine Steuerberatung …") and the incomplete flags.
+- **A print view** (`#/tax/<year>/print`: the overview and the confirmed list with a print stylesheet), from which the browser makes a PDF. **There is no PDF writer** (CODE-02: no package; FullWorth's plan said "later PDF").
+- **Not exported:** `raw`, IBANs, notes of bookings, tokens (the same exclusions as 18.1).
+`tax_candidates` and `tax_mappings` are part of the full export (18.1) and restore like any kind (a candidate whose booking does not exist is `refused: missing_parent`).
+
+### 20.6 Endpoints (outline)
+
+All under `/api`, session, SEC-04, each with an isolation test and in `IsolationTests.Covered`; the whole group answers `404 tax.disabled` when the person switched it off. The routes are `.Own()` (17.2): never on a shared account.
+
+| Route | What |
+|---|---|
+| `GET/PUT /tax/settings` | `enabled`, `auto_suggest` |
+| `GET /tax/catalog?year=` | the year's codes with names and descriptions and the rule version |
+| `GET /tax/years/{year}` | the overview of 20.5 and the checklist |
+| `GET /tax/candidates?year=&code=&status=&cursor=` | the list in pages, each row with its booking's day, counterparty and amount, the code, the percentage, the score as a word, the reason as a sentence and the receipt mark |
+| `POST /tax/years/{year}/analyse` | "Jahr prüfen" (20.3) |
+| `PUT /tax/candidates/{id} {status, taxCode, eligiblePercent, note, learn}` | confirm, reject, change the code or the percentage; `learn` writes a mapping |
+| `POST /tax/candidates {bookingId, lineId?, taxCode, eligiblePercent}` | by hand, source `manual`, status `confirmed`: a booking the rules missed |
+| `POST /tax/candidates/bulk {ids, action}` | at most 500; `confirm`, `reject` (counts what changed and what stayed) |
+| `GET /tax/mappings`, `DELETE /tax/mappings/{id}` | what was learned |
+| `POST /tax/years/{year}/export {format, withSuggestions}` | 20.5 (step-up) |
+| `DELETE /tax/data` | "Steuerdaten löschen" (step-up) |
+
+**Also in this milestone.** *Audit:* `tax.enabled`, `tax.disabled`, `tax.analysed {year, new, refreshed, removed}`, `tax.confirmed`, `tax.rejected`, `tax.changed {field}`, `tax.exported`, `tax.deleted`; **never an amount, a name or a text.** *Runner:* `tax_candidates`. *Notices:* none (the plan's "tax notifications" would be noise a few times a year; the page and the Start's hints show "Steuerjahr prüfen" in December and January: a hint of 16.4, `tax:<year>`, when suggestions are open). *AI:* **not in J** (the plan: AI is optional, off by default, refining only the unresolved; here it is an idea once the hub's AI is in use, and it would send the categoriser's allow-list plus the tax codes, nothing else, under its own consent). *Erasure:* cascade. *Export:* 18.1.
+
+### 20.7 What is taken from FullWorth, and what is left in J
+
+| Taken, with its tests | From |
+|---|---|
+| The catalogue of 14 codes with their cautious descriptions and the rule version per year | `GermanyTaxCatalog` |
+| The keyword families, their scores, the 0.40 floor, the 0.95 cap, the +0.08 and +0.10 bonuses, the mapping's 0.95 | `TaxAnalysisService` |
+| Confirm, reject, change; the eligible percentage; learning from a decision as a deterministic mapping that never touches decided rows | `TaxLearningService`, the plan's sections 4.7, 8 |
+| Idempotent re-analysis, "never auto-confirm", "disabled means no UI and no jobs", the year-end checklist, CSV and JSON export | the plan's sections 2, 9, 16, 17 |
+
+| Left behind | Why |
+|---|---|
+| Spaces, tax profiles, the settings per Space | a person is the profile |
+| `TaxRuleDefinition` as a table, `TaxCategory` as a table | code, versioned by year |
+| `TaxAnalysisRun`, `TaxFeedback`, `TaxCandidateSource`, source fingerprints | the audit and the unique indexes do the same with less |
+| Purchase, purchase-item and document sources, `TaxDocumentTargetService`, the missing-document upload and matching | Belege (20.4) |
+| The analysis every 30 minutes for every Space | a daily job for two years, on demand otherwise |
+| AI refinement of unresolved candidates | an idea; off in the plan too |
+| `needs_document`, `incomplete`, `detected`, `needs_review`, `ignored` as stored statuses | three states; the rest are computed marks |
+| PDF summary, receipt bundle, accounting integrations | CODE-02; Belege; ideas |
+| The single words `dock` and `office` | measured before they return (20.2) |
+
+### 20.8 Tests and the steps
+
+**Tests** (TEST-01), on top of section 9. **Pure, without a database:** `TaxRules.Evaluate`, each family **on both sides of 0.40** and with the bonuses and the cap; the order (a mapping beats a category beats a keyword; `exclude` yields nothing); whole-word matching (the 13.2 engine; `dock` alone does not match, `docking station` does); `Money.Percent` (a half rounds away from zero, once per candidate); the year of a booking; the foreign-currency day rate and the missing rate (incomplete, named, never 1:1). **With the database:** a re-analysis changes nothing; **a confirmed or rejected row is never touched** by a run, a mapping or a changed booking; a booking that stopped matching loses only its `suggested` row; pending, ignored, transfers, income and 0 are never candidates; a refund reduces its candidate; a split booking's candidate is per line, a unique index refuses a second, and a candidate's line must belong to its booking (the store checks it: `booking_lines` has no owner pair to key on); **the overview's figure equals the list's sum** (each code, with and without suggestions); a mapping applies to the next run only; **disabled** answers 404, the job skips and no row is written; "Steuerdaten löschen" deletes only this person's; the **isolation** in both directions (a shared account's rows make no candidate for a guest, 17.8's sums-never-mix test extended); the export: the fields, `confirmed` only by default, **formula injection** (`CsvCell.Safe`, the cases of 18.5 with a tax counterparty), no secret (the canary scan of 18.8), step-up, the rate limit, audit without amounts; Belege's mark absent when the provider is silent; the job's batches resume and a crash in the middle loses nothing; the round trip of 18.8 includes the two tax kinds.
+
+**The steps** (BUILD-PLAN J, recut):
+
+| Step | What | Done when |
+|---|---|---|
+| J1 | `029`; `GermanyTax` (catalogue, rule version), `TaxRules` (the port with its tests, whole-word matching, the key table), `Money.Percent` | the pure tests pass; the `dock` and `office` question is measured and written in STATE |
+| J2 | `TaxStore`, "Jahr prüfen", the job `tax_candidates` with batches, confirm, reject, change, by hand, bulk, the mappings, the audit, the endpoints, the disabled switch | the idempotence and never-touch tests pass; a year of 100 000 bookings is analysed in bounded steps |
+| J3 | The overview and the checklist, the exports (CSV, JSON, the print view), Belege's marks, the December hint, `dev/smoke-tax.sh` (a fixture with a donation, an insurance, a software subscription; analyse, confirm, reject, learn, export, everything twice) | every figure equals its list; the smoke is green |
+| J1p, J2p, J3p | the pages of PAGES.md: Analyse › Steuern and Einstellungen › Steuern | looked at at 375 px and wide, light and dark |
+| J4 | Independent review of J (what could be called advice, the idempotence against a person's decisions, the export's fields, the formula cases, the disabled path) and fixes | findings worked off, a table in STATE.md |
+
+**What the base or another app must provide for this milestone:** nothing of the base's. **From Belege** (optional): `receipts.documents`' batch call (19.10). A **tab or capsule entry that appears only when a setting is on** (the base's `capsule()` with a conditional entry) and a **print stylesheet** are asked of the base if `capsule()` cannot hide an entry; *until then* Analyse's capsule gains the entry only when `tax_settings.enabled` and the page builds it.
 
 ## The orchestrator's answers (2026-11-27)
 

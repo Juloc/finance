@@ -4,3 +4,9 @@ New ideas land here, not in code. One line each, with the date. The owner decide
 
 - 2026-11-27: Company fuel card, things bought for others and money paid back: how such bookings count (FullWorth chat "Beleg-Konzept"; the answer may belong to Belege, Finanzen or both).
 - 2026-11-27: Paperless scans without a document type are not picked up by FullWorth's presets (they filter by type). Belege should not depend on the type alone.
+- 2026-11-30: Real estate manager (FullWorth's rental units, leases, rental cashflows, improvements, energy certificates, documents, housing costs, the external valuation estimate), a wealth emergency fund, benchmarks and a watchlist, broker CSV and PDF imports, a Sankey and saved analyses, a pace line and reserve in the forecast, splitting a loan payment into interest and principal by the plan, a setting to hide start-page tiles (left out of milestones 5 and 6, ARCHITECTURE 15.8 and 16.7).
+- 2026-11-30: A shared account in the guest's own analysis, net worth and forecast, with a switch per share (the owner's rules of "what counts" would have to be shown to the guest first; ARCHITECTURE 17.2).
+- 2026-11-30: Copy an export into another person's account with new ids (ARCHITECTURE 18.4); an export as a spreadsheet with all kinds.
+- 2026-11-30: "Mit Beleg" and "Ohne Beleg" filters in Buchungen, which need the link to be kept here (ARCHITECTURE 19.3).
+- 2026-11-30: The tax assistant: AI refinement of unresolved candidates, capital gains (Anlage KAP) from the depot, a ZIP of receipts from Belege, earlier tax years (ARCHITECTURE 20).
+
