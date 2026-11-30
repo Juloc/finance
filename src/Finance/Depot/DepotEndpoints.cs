@@ -87,8 +87,12 @@ internal static class DepotEndpoints
         app.MapGet("/api/depots/{accountId:guid}/performance", async (Guid accountId, DateOnly? from, DateOnly? to, Guid? securityId, HttpContext ctx, DepotService depots, AccountStore accounts, TimeProvider time) =>
         {
             if (!await IsDepotAsync(accounts, ctx, accountId)) return Error.NotFound().ToHttp();
-            var end = to ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-            var begin = from ?? end.AddYears(-1);
+            var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+            var (end, begin) = (to ?? today, from ?? (to ?? today).AddYears(-1));
+            var v = new Validator();
+            PlanDates.CheckPast(v, "from", begin, today);
+            PlanDates.CheckPast(v, "to", end, today);
+            if (v.Error is { } dates) return dates.ToHttp();
             if (begin >= end) return Error.Invalid("invalid", "Some fields are not valid.").ToHttp();
             var (result, start) = await depots.PerformanceAsync(ctx.Person().UserId, accountId, securityId, begin, end, ctx.RequestAborted);
             string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
@@ -124,13 +128,11 @@ internal static class DepotEndpoints
         {
             var v = new Validator();
             if (body.Day is not { } day) v.Fail("day", Validator.Required);
-            else if (day > DateOnly.FromDateTime(time.GetLocalNow().DateTime)) v.Fail("day", "balance.future");
+            else PlanDates.CheckPast(v, "day", day, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
             if (body.Price is not (> 0m and < 1_000_000_000m) || !Plain(body.Price.Value, 6)) v.Fail("price", Validator.OutOfRange);
             var currency = MoneyJson.Currency(v, body.Currency);
             if (v.Error is { } error) return error.ToHttp();
-            if (await store.GetAsync(ctx.Person().UserId, id, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
-            await store.StorePricesAsync(ctx.Person().UserId, id, [(body.Day!.Value, body.Price!.Value, currency)], "manual", ctx.RequestAborted);
-            return Results.NoContent();
+            return (await store.AddManualPriceAsync(ctx.Person().UserId, id, body.Day!.Value, body.Price!.Value, currency, ctx.RequestAborted)).ToHttp();
         });
 
         app.MapPost("/api/depots/prices/refresh", async (HttpContext ctx, PriceService prices) =>
@@ -149,7 +151,7 @@ internal static class DepotEndpoints
         var type = v.OneOf("type", b.Type, TradeTypes.All);
         var currency = MoneyJson.Currency(v, b.Currency);
         if (b.Day is not { } day) v.Fail("day", Validator.Required);
-        else if (day > DateOnly.FromDateTime(time.GetLocalNow().DateTime)) v.Fail("day", "balance.future");
+        else PlanDates.CheckPast(v, "day", day, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
         var needsSecurity = TradeTypes.WithSecurity.Contains(type);
         var isin = string.IsNullOrWhiteSpace(b.Isin) ? null : b.Isin.Trim().ToUpperInvariant();
         var wkn = string.IsNullOrWhiteSpace(b.Wkn) ? null : b.Wkn.Trim().ToUpperInvariant();

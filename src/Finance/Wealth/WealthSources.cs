@@ -18,13 +18,13 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
 
     public static string GroupOf(string kind) => kind switch { "depot" => "depots", "loan" => "debts", _ => "accounts" };
 
-    public async Task<List<SourceValue>> TodayAsync(Guid userId, CancellationToken ct)
+    public async Task<List<SourceValue>> TodayAsync(Guid userId, CancellationToken ct, PriceBook? prices = null)
     {
         var sources = new List<SourceValue>();
         var counted = (await accounts.AllAsync(userId, ct)).Where(Counts).ToList();
         var latest = (await balances.LatestDayAsync(userId, [.. counted.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
         // a depot with positions (a trade or a snapshot) is valued by them; its entered balance is only the fallback of a depot with none, never both (P1-7)
-        var valued = await depots.SourcesAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct);
+        var valued = await depots.SourcesAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, prices);
         foreach (var a in counted)
         {
             if (valued.TryGetValue(a.Id, out var fromPositions)) { sources.AddRange(fromPositions); continue; }
@@ -33,9 +33,14 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
         }
         foreach (var a in await assets.ListAsync(userId, ct))
             if (a.Fields.InNetWorth && a.Current is { } v) sources.Add(new("asset", "assets", null, a.Id, null, a.Fields.Name, a.Fields.Currency, v.Amount * a.Fields.SharePercent / 100m));
+        sources.AddRange(await depots.ReportGapsAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct));
         foreach (var l in await loans.ListAsync(userId, ct))
-            if (l.InNetWorth && l.IsActive && l.AccountId is null && l.DebtValue is { } debt)
-                sources.Add(new("loan", "debts", null, null, l.Id, l.Name, l.Currency, -debt));
+        {
+            if (!l.InNetWorth || !l.IsActive) continue;
+            // a debt nobody can state (no figure, or a linked account with no balance in the loan's currency) is named, so the total reads incomplete: never a silent skip, never 0
+            if (l.DebtValue is not { } debt) sources.Add(new("loan", "debts", null, null, l.Id, l.Name, l.Currency, null, "loan:" + l.Name));
+            else if (l.AccountId is null) sources.Add(new("loan", "debts", null, null, l.Id, l.Name, l.Currency, -debt));
+        }
         return sources;
     }
 }

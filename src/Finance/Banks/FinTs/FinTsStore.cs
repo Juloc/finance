@@ -127,7 +127,20 @@ public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, ContentMac ma
         return [.. rows.Select(r => new UnreadReport(r.UserId, r.Id, r.AccountId, r.At, box.Open("bank_raw_reports", "body", r.Id, r.Body)))];
     }
 
-    /// <summary>The depot job has made its snapshot from the report; the report itself stays for the last-10 rule. Inside the transaction of the snapshot.</summary>
-    public static Task MarkReadAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid reportId, DateTimeOffset at, CancellationToken ct) =>
-        conn.ExecAsync(tx, "update bank_raw_reports set read_at = $3 where user_id = $1 and id = $2", ct, userId, reportId, at);
+    /// <summary>
+    /// The depot job has read the report; it stays for the last-10 rule. Inside the transaction of the snapshot. <paramref name="problem"/> is <c>empty</c> (it named no holding the job could use) or
+    /// <c>unreadable</c> (it did not open or parse): no snapshot was made from it, and <see cref="DepotsWithUnreadReportAsync"/> says so until a later one is.
+    /// </summary>
+    public static Task MarkReadAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid reportId, DateTimeOffset at, string? problem, CancellationToken ct) =>
+        conn.ExecAsync(tx, "update bank_raw_reports set read_at = $3, read_problem = $4 where user_id = $1 and id = $2", ct, userId, reportId, at, problem);
+
+    /// <summary>The depot accounts of a person whose newest report gave no snapshot and no snapshot is newer than it: what the bank said last could not be used, so the depot's value is not known to be complete.</summary>
+    public async Task<HashSet<Guid>> DepotsWithUnreadReportAsync(Guid userId, CancellationToken ct) =>
+        [.. await db.QueryAsync(
+            """
+            select r.account_id from bank_raw_reports r
+            where r.user_id = $1 and r.read_problem is not null
+              and r.captured_at = (select max(x.captured_at) from bank_raw_reports x where x.user_id = r.user_id and x.account_id = r.account_id)
+              and not exists (select 1 from depot_snapshots s where s.user_id = r.user_id and s.account_id = r.account_id and s.captured_at >= r.captured_at)
+            """, r => r.GetGuid(0), ct, userId)];
 }

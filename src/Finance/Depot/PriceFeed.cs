@@ -37,9 +37,12 @@ public sealed class PriceConfig(SettingsStore settings, bool development)
 {
     public bool Development => development;
 
-    /// <summary>The price source: the owner asked for a free one (decision of 2026-11-28), so Yahoo is the default; <c>none</c> leaves prices to the bank's report and to the person.</summary>
+    /// <summary>
+    /// The price source: the owner asked for a free one (decision of 2026-11-28), so Yahoo is the default in production; <b>in development the default is <c>none</c></b>, so a plain development stack never calls the
+    /// real source (docs/DEVELOPMENT.md). <c>none</c> leaves prices to the bank's report and to the person.
+    /// </summary>
     public async Task<string> SourceAsync(CancellationToken ct) =>
-        (await settings.GetInstanceAsync(ct)).TryGetValue(PriceSettings.Source, out var json) && JsonSerializer.Deserialize<string>(json) is { } s ? s : PriceSettings.Yahoo;
+        (await settings.GetInstanceAsync(ct)).TryGetValue(PriceSettings.Source, out var json) && JsonSerializer.Deserialize<string>(json) is { } s ? s : development ? PriceSettings.None : PriceSettings.Yahoo;
 
     /// <summary>The host is fixed in code: no free address. Only in development a setting may name the fake.</summary>
     public async Task<string> BaseUrlAsync(CancellationToken ct) =>
@@ -51,7 +54,7 @@ public sealed class PriceConfig(SettingsStore settings, bool development)
 
 /// <summary>
 /// The free price source, by ISIN only (ARCHITECTURE 15.4, the owner's decision of 2026-11-28; FullWorth's Yahoo preset): <c>v1/finance/search?q=ISIN</c> gives the symbol, once per security, and
-/// <c>v8/finance/chart/SYMBOL?period1&amp;period2&amp;interval=1d</c> gives the days and the adjusted closes. <b>Only what the source needs goes out:</b> the ISIN, then the symbol and two timestamps. Never a
+/// <c>v8/finance/chart/SYMBOL?period1&amp;period2&amp;interval=1d&amp;events=split</c> gives the days, the plain closes and the splits. <b>Only what the source needs goes out:</b> the ISIN, then the symbol, two timestamps and the constant <c>events=split</c>. Never a
 /// quantity, a value, an account, a name, the person or any other holding in the same request. It follows the rules of the other outbound calls (<see cref="PublicHttp"/>: https, 443, public addresses at
 /// the connection, no redirect; 15 s; a body of at most 1 MB). The endpoint is unofficial and may change or refuse: that is a code and the positions stay priced with the newest price there is.
 /// </summary>
@@ -59,7 +62,7 @@ public sealed class PriceFeed(PublicHttp http, PriceConfig config, TimeProvider 
 {
     public const int MaxBody = 1024 * 1024;
     public static readonly TimeSpan PerRequest = TimeSpan.FromSeconds(15);
-    private static readonly Regex SymbolShape = new(@"^[A-Za-z0-9.\-=^]{1,24}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SymbolShape = new(@"^(?!.*\.\.)[A-Za-z0-9.\-=^]{1,24}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public static bool IsSymbol(string? text) => text is not null && SymbolShape.IsMatch(text);
 
@@ -101,48 +104,85 @@ public sealed class PriceFeed(PublicHttp http, PriceConfig config, TimeProvider 
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (!doc.RootElement.TryGetProperty("quotes", out var quotes) || quotes.ValueKind != JsonValueKind.Array || quotes.GetArrayLength() == 0) return null;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("quotes", out var quotes) || quotes.ValueKind != JsonValueKind.Array || quotes.GetArrayLength() == 0 || quotes[0].ValueKind != JsonValueKind.Object) return null;
             return quotes[0].TryGetProperty("symbol", out var symbol) && symbol.ValueKind == JsonValueKind.String && IsSymbol(symbol.GetString()) ? symbol.GetString() : null;
         }
-        catch (JsonException) { throw new PriceException("prices.unreadable"); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { throw new PriceException("prices.unreadable"); }
     }
 
     public async Task<IReadOnlyList<(DateOnly Day, decimal Price, string Currency)>> ChartAsync(string symbol, DateOnly from, DateOnly to, CancellationToken ct)
     {
         if (!IsSymbol(symbol)) throw new PriceException("prices.not_found");
         long Unix(DateOnly d) => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds();
-        var body = await GetAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?period1={Unix(from)}&period2={Unix(to.AddDays(1))}&interval=1d", ct);
-        return ParseChart(body, from, to);
+        var body = await GetAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?period1={Unix(from)}&period2={Unix(to.AddDays(1))}&interval=1d&events=split", ct);
+        var (rows, dropped) = ParseChart(body, from, to);
+        if (dropped > 0) log.LogInformation("{Dropped} price entries were out of bounds and dropped", dropped);      // counts only: the symbol names a holding
+        return rows;
     }
 
-    /// <summary>The days, the adjusted closes (the closes when there are none) and the quote currency in major units. A day without a price is skipped; an unknown currency string is refused.</summary>
-    public static IReadOnlyList<(DateOnly Day, decimal Price, string Currency)> ParseChart(byte[] body, DateOnly from, DateOnly to)
+    /// <summary>The first and the last second of the days a timestamp may name (2000 to 2100): anything else is a hostile or broken answer.</summary>
+    private const long MinSeconds = 946_684_800, MaxSeconds = 4_102_444_800, MaxOffset = 14 * 3600;
+
+    /// <summary>
+    /// The days with their <b>plain closes</b> and the quote currency in major units, and how many entries were dropped. The plain close is split-adjusted by the source but not dividend-adjusted, so a past value stays
+    /// what it was on its day (ARCHITECTURE 15.4); the splits come with the answer (<c>events.splits</c>) and every day <b>before</b> a split is multiplied back by its ratio, so the price is the one that was quoted on that
+    /// day and the ledger's own split trade explains the quantity. The day is the exchange's (the timestamp plus <c>meta.gmtoffset</c>, bounded). A day without a price, a timestamp outside 2000 to 2100 and a
+    /// price outside 0 to 1e9 are dropped and counted; an unknown currency string is refused; any answer that is not the shape (a value that is no object, an array of the wrong kind) is unreadable, never an exception.
+    /// </summary>
+    public static (IReadOnlyList<(DateOnly Day, decimal Price, string Currency)> Rows, int Dropped) ParseChart(byte[] body, DateOnly from, DateOnly to)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (!doc.RootElement.TryGetProperty("chart", out var chart) || !chart.TryGetProperty("result", out var results) || results.ValueKind != JsonValueKind.Array || results.GetArrayLength() == 0) throw new PriceException("prices.not_found");
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("chart", out var chart) || chart.ValueKind != JsonValueKind.Object
+                || !chart.TryGetProperty("result", out var results) || results.ValueKind != JsonValueKind.Array || results.GetArrayLength() == 0) throw new PriceException("prices.not_found");
             var result = results[0];
-            var raw = result.TryGetProperty("meta", out var meta) && meta.TryGetProperty("currency", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (result.ValueKind != JsonValueKind.Object) throw new PriceException("prices.unreadable");
+            var meta = result.TryGetProperty("meta", out var m) && m.ValueKind == JsonValueKind.Object ? m : default;
+            var raw = meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("currency", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
             if (QuoteCurrency.Read(raw) is not { } quote) throw new PriceException("prices.currency_unknown");
-            if (!result.TryGetProperty("timestamp", out var stamps) || stamps.ValueKind != JsonValueKind.Array) return [];
-            var indicators = result.TryGetProperty("indicators", out var i) ? i : default;
+            if (!result.TryGetProperty("timestamp", out var stamps) || stamps.ValueKind != JsonValueKind.Array) return ([], 0);
+            var offset = meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("gmtoffset", out var g) && g.ValueKind == JsonValueKind.Number && g.TryGetInt64(out var o) && Math.Abs(o) <= MaxOffset ? o : 0;
             JsonElement closes = default;
-            if (indicators.ValueKind == JsonValueKind.Object)
-            {
-                if (indicators.TryGetProperty("adjclose", out var adj) && adj.ValueKind == JsonValueKind.Array && adj.GetArrayLength() > 0 && adj[0].TryGetProperty("adjclose", out var a)) closes = a;
-                else if (indicators.TryGetProperty("quote", out var q) && q.ValueKind == JsonValueKind.Array && q.GetArrayLength() > 0 && q[0].TryGetProperty("close", out var cl)) closes = cl;
-            }
+            if (result.TryGetProperty("indicators", out var indicators) && indicators.ValueKind == JsonValueKind.Object
+                && indicators.TryGetProperty("quote", out var q) && q.ValueKind == JsonValueKind.Array && q.GetArrayLength() > 0 && q[0].ValueKind == JsonValueKind.Object && q[0].TryGetProperty("close", out var cl)) closes = cl;
             if (closes.ValueKind != JsonValueKind.Array) throw new PriceException("prices.unreadable");
-            var rows = new List<(DateOnly, decimal, string)>();
+            var splits = ReadSplits(result, offset);
+            var (rows, dropped) = (new List<(DateOnly, decimal, string)>(), 0);
             for (var n = 0; n < Math.Min(stamps.GetArrayLength(), closes.GetArrayLength()); n++)
             {
-                if (stamps[n].ValueKind != JsonValueKind.Number || !stamps[n].TryGetInt64(out var seconds) || closes[n].ValueKind != JsonValueKind.Number || !closes[n].TryGetDecimal(out var price) || price <= 0m) continue;
-                var day = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime);
-                if (day >= from && day <= to) rows.Add((day, Math.Round(price / quote.Divisor, 8, MidpointRounding.AwayFromZero), quote.Currency));
+                if (closes[n].ValueKind == JsonValueKind.Null) continue;      // a day the market did not quote
+                if (stamps[n].ValueKind != JsonValueKind.Number || !stamps[n].TryGetInt64(out var seconds) || seconds is < MinSeconds or > MaxSeconds || closes[n].ValueKind != JsonValueKind.Number || !closes[n].TryGetDecimal(out var price)) { dropped++; continue; }
+                var day = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(seconds + offset).UtcDateTime);
+                if (day < from || day > to) continue;
+                if (price is <= 0m or >= 1e15m) { dropped++; continue; }      // before the splits multiply it
+                foreach (var (splitDay, ratio) in splits) if (splitDay > day) price *= ratio;
+                price = Math.Round(price / quote.Divisor, 8, MidpointRounding.AwayFromZero);
+                if (price is <= 0m or >= 1_000_000_000m) { dropped++; continue; }
+                rows.Add((day, price, quote.Currency));
             }
-            return rows;
+            return (rows, dropped);
         }
-        catch (JsonException) { throw new PriceException("prices.unreadable"); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or OverflowException or ArgumentException) { throw new PriceException("prices.unreadable"); }
+    }
+
+    /// <summary>The splits of an answer as the day and the ratio (new pieces per old): <c>numerator / denominator</c>, both above 0, the ratio between 1/10 000 and 10 000; anything else is not a split.</summary>
+    private static List<(DateOnly Day, decimal Ratio)> ReadSplits(JsonElement result, long offset)
+    {
+        var splits = new List<(DateOnly, decimal)>();
+        if (!result.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Object || !events.TryGetProperty("splits", out var list) || list.ValueKind != JsonValueKind.Object) return splits;
+        foreach (var split in list.EnumerateObject())
+        {
+            if (split.Value.ValueKind != JsonValueKind.Object || !Number(split.Value, "date", out var date) || !Number(split.Value, "numerator", out var numerator) || !Number(split.Value, "denominator", out var denominator)
+                || date is < MinSeconds or > MaxSeconds || numerator <= 0m || denominator <= 0m || numerator / denominator is < 0.0001m or > 10_000m) continue;
+            splits.Add((DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds((long)date + offset).UtcDateTime), numerator / denominator));
+        }
+        return splits;
+
+        static bool Number(JsonElement parent, string name, out decimal value)
+        {
+            value = 0m;
+            return parent.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetDecimal(out value);
+        }
     }
 }

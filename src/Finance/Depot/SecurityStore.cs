@@ -11,7 +11,7 @@ namespace Finance.Depot;
 /// </summary>
 public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
 {
-    public const int MaxSecurities = 2000;
+    public const int MaxSecurities = 2000, MaxManualPrices = 20_000;
     private const string Columns = "id, isin, wkn, name, price_symbol, symbol_checked_on, price_error";
 
     private static Security Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.TextOrNull(1), r.TextOrNull(2), r.GetString(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.TextOrNull(6));
@@ -71,11 +71,29 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
                     """, ct, userId, securityId, r.Day, source, r.Price, r.Currency);
         }, ct);
 
+    /// <summary>A price the person typed, one per security and day (a new one for the same day replaces it). At most <see cref="MaxManualPrices"/> a person: the table of a person must not grow without end through a loop of requests; a security of somebody else is "not found".</summary>
+    public Task<Result> AddManualPriceAsync(Guid userId, Guid securityId, DateOnly day, decimal price, string currency, CancellationToken ct) =>
+        db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
+            if (await conn.Cmd(tx, "select 1 from securities where user_id = $1 and id = $2", userId, securityId).ExecuteScalarAsync(ct) is null) return Error.NotFound();
+            var replaces = await conn.Cmd(tx, "select 1 from security_prices where user_id = $1 and security_id = $2 and day = $3 and source = 'manual'", userId, securityId, day).ExecuteScalarAsync(ct) is not null;
+            if (!replaces && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from security_prices where user_id = $1 and source = 'manual'", userId).ExecuteScalarAsync(ct)) >= MaxManualPrices)
+                return Error.Conflict("security.too_many_prices", "There are too many prices.");
+            await conn.ExecAsync(tx,
+                """
+                insert into security_prices (user_id, security_id, day, source, price, currency) values ($1, $2, $3, 'manual', $4, $5)
+                on conflict (security_id, day, source) do update set price = excluded.price, currency = excluded.currency
+                """, ct, userId, securityId, day, price, currency);
+            return Result.Success;
+        }, ct);
+
     public async Task<PriceBook> BookAsync(Guid userId, CancellationToken ct = default) =>
         new(await db.QueryAsync("select security_id, day, source, price, currency from security_prices where user_id = $1", r => new PriceRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4)), ct, userId));
 
-    public async Task<DateOnly?> NewestMarketDayAsync(Guid userId, Guid securityId, CancellationToken ct = default) =>
-        await db.ScalarAsync<DateOnly?>("select max(day) from security_prices where user_id = $1 and security_id = $2 and source = 'market'", ct, userId, securityId);
+    /// <summary>The newest stored market day of each security of the person that has one: the job fetches the stalest first, and a security with none is the stalest of all.</summary>
+    public async Task<Dictionary<Guid, DateOnly>> NewestMarketDaysAsync(Guid userId, CancellationToken ct = default) =>
+        (await db.QueryAsync("select security_id, max(day) from security_prices where user_id = $1 and source = 'market' group by security_id", r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1)), ct, userId)).ToDictionary(x => x.Item1, x => x.Item2);
 
     public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities", r => r.GetGuid(0), ct);
 }

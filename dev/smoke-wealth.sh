@@ -15,11 +15,11 @@ SMOKE_SERVICES="  fake-bank:
 source dev/smoke-lib.sh
 smoke_start
 
-# the first tick of the runner is a minute after the start: the fetch must already point at the fake (an empty setting is the real provider)
-api PUT /api/instance-settings/rates.enabled '{"value": true}' >/dev/null
-api PUT /api/instance-settings/depot.price_source '{"value": "yahoo"}' >/dev/null
+# the first tick of the runner is a minute after the start: the fetch must point at the fake before it is switched on (both are off by default in development, and an empty address is the real provider)
 api PUT /api/instance-settings/rates.base_url '{"value": "http://fake-bank:8090/fake/rates"}' >/dev/null
 api PUT /api/instance-settings/depot.price_base_url '{"value": "http://fake-bank:8090/fake/prices"}' >/dev/null
+api PUT /api/instance-settings/rates.enabled '{"value": true}' >/dev/null
+api PUT /api/instance-settings/depot.price_source '{"value": "yahoo"}' >/dev/null
 [ "$(api GET /api/instance-settings | jq -r '.settings["rates.base_url"]')" = "http://fake-bank:8090/fake/rates" ] && pass "the rate fetch points at the fake" || { fail "rates.base_url"; exit 1; }
 
 echo "== accounts in two currencies, before any rate is there"

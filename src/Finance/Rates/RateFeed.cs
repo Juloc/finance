@@ -51,8 +51,9 @@ public sealed class RatesConfig(SettingsStore settings, bool development)
 {
     public bool Development => development;
 
+    /// <summary>On by default in production; <b>off by default in development</b>, so a plain development stack never calls the real provider: a script or a person switches it on and points it at the fake (docs/DEVELOPMENT.md).</summary>
     public async Task<bool> EnabledAsync(CancellationToken ct) =>
-        !(await settings.GetInstanceAsync(ct)).TryGetValue(RateSettings.Enabled, out var json) || JsonSerializer.Deserialize<bool>(json);
+        (await settings.GetInstanceAsync(ct)).TryGetValue(RateSettings.Enabled, out var json) ? JsonSerializer.Deserialize<bool>(json) : !development;
 
     public async Task<string> BaseUrlAsync(CancellationToken ct) =>
         (await settings.GetInstanceAsync(ct)).TryGetValue(RateSettings.BaseUrl, out var json) && JsonSerializer.Deserialize<string>(json) is { Length: > 0 } own && RateSettings.NormalizeBase(own, development) is { Length: > 0 } ok
@@ -68,6 +69,9 @@ public sealed class RateFetcher(PublicHttp http, RatesConfig config, TimeProvide
 {
     public const int MaxBody = 2 * 1024 * 1024;
     public static readonly TimeSpan PerRequest = TimeSpan.FromSeconds(15);
+
+    /// <summary>The rates that are plausible (units of a currency for one euro): anything outside is a broken or hostile answer, dropped and counted, never stored.</summary>
+    public const decimal MinRate = 0.000001m, MaxRate = 10_000_000m;
 
     public async Task<(List<RateRow> Rows, int Dropped)> FetchAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
@@ -100,7 +104,7 @@ public sealed class RateFetcher(PublicHttp http, RatesConfig config, TimeProvide
     }
 
     /// <summary>
-    /// The rows of an answer <c>{"rates": {"2026-03-02": {"USD": 1.1, …}, …}}</c>. Only a day inside the window, a three-letter upper-case currency that is not EUR and a rate above zero are
+    /// The rows of an answer <c>{"rates": {"2026-03-02": {"USD": 1.1, …}, …}}</c>. Only a day inside the window, a three-letter upper-case currency that is not EUR and a rate between <see cref="MinRate"/> and <see cref="MaxRate"/> are
     /// kept; every other entry is counted and dropped. An answer that is not that shape is unreadable.
     /// </summary>
     public static (List<RateRow> Rows, int Dropped) Parse(byte[] body, DateOnly from, DateOnly to)
@@ -115,7 +119,7 @@ public sealed class RateFetcher(PublicHttp http, RatesConfig config, TimeProvide
                 if (!DateOnly.TryParseExact(day.Name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) || d < from || d > to || day.Value.ValueKind != JsonValueKind.Object) { dropped++; continue; }
                 foreach (var c in day.Value.EnumerateObject())
                 {
-                    if (c.Name.Length == 3 && c.Name != "EUR" && c.Name.All(char.IsAsciiLetterUpper) && c.Value.ValueKind == JsonValueKind.Number && c.Value.TryGetDecimal(out var rate) && rate > 0) rows.Add(new(d, c.Name, rate));
+                    if (c.Name.Length == 3 && c.Name != "EUR" && c.Name.All(char.IsAsciiLetterUpper) && c.Value.ValueKind == JsonValueKind.Number && c.Value.TryGetDecimal(out var rate) && rate is >= MinRate and <= MaxRate) rows.Add(new(d, c.Name, rate));
                     else dropped++;
                 }
             }

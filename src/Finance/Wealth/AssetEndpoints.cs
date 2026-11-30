@@ -90,7 +90,7 @@ internal static class AssetEndpoints
     {
         if (money is not null && money.Amount < 0) v.Fail("amount", Validator.OutOfRange);
         if (valuedOn is not { } day) v.Fail("valuedOn", Validator.Required);
-        else if (day > DateOnly.FromDateTime(time.GetLocalNow().DateTime)) v.Fail("valuedOn", "balance.future");
+        else PlanDates.CheckPast(v, "valuedOn", day, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
         return v.Ok ? new Valuation(Guid.Empty, money!.Amount, valuedOn!.Value, default, method, note) : null;
     }
 

@@ -223,15 +223,19 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     // ---- the price source
 
+    /// <summary>The price source is off by default in development (a plain development stack never calls the real one): the tests that fetch switch it on, and the fake answers.</summary>
+    private async Task YahooOnAsync() => await app.Anna.Put("/api/instance-settings/depot.price_source", new { value = "yahoo" });
+
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
     private static string ChartFor(string currency) =>
-        "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"" + currency + "\"},\"timestamp\":[" + string.Join(",", Enumerable.Range(1, 3).Select(i => new DateTimeOffset(DateOnly.FromDateTime(DateTime.Now).AddDays(-i).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds())) + "],\"indicators\":{\"adjclose\":[{\"adjclose\":[101,102,103]}]}}]}}";
+        "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"" + currency + "\"},\"timestamp\":[" + string.Join(",", Enumerable.Range(1, 3).Select(i => new DateTimeOffset(DateOnly.FromDateTime(DateTime.Now).AddDays(-i).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds())) + "],\"indicators\":{\"quote\":[{\"close\":[101,102,103]}]}}]}}";
 
     [Fact]
     public async Task The_price_fetch_finds_the_symbol_by_the_isin_and_sends_nothing_but_the_isin_the_symbol_and_two_timestamps()
     {
         FinanceApp.SkipIfMissing();
+        await YahooOnAsync();
         app.Logos.Reset();
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
@@ -241,7 +245,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, done.GetProperty("asked").GetInt32());
         Assert.Equal(2, app.Logos.Seen.Count);
         Assert.Matches(@"^GET https://query1\.finance\.yahoo\.com/v1/finance/search\?q=XS0000000017&quotesCount=1 \| User-Agent=Finanzen; Accept=application/json \| body=none$", app.Logos.Seen[0]);
-        Assert.Matches(@"^GET https://query1\.finance\.yahoo\.com/v8/finance/chart/BSPL\.AS\?period1=\d+&period2=\d+&interval=1d \| User-Agent=Finanzen; Accept=application/json \| body=none$", app.Logos.Seen[1]);
+        Assert.Matches(@"^GET https://query1\.finance\.yahoo\.com/v8/finance/chart/BSPL\.AS\?period1=\d+&period2=\d+&interval=1d&events=split \| User-Agent=Finanzen; Accept=application/json \| body=none$", app.Logos.Seen[1]);
         Assert.All(app.Logos.Seen, line => { Assert.DoesNotContain("700", line); Assert.DoesNotContain("Beispiel", line); Assert.DoesNotContain(p.Id.ToString(), line); Assert.DoesNotContain("Cookie", line); });
         var security = (await p.OkAsync(p.Get("/api/securities"))).GetProperty("items")[0];
         Assert.Equal("BSPL.AS", Text(security, "priceSymbol"));
@@ -261,6 +265,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_source_that_does_not_know_the_isin_leaves_a_code_on_the_security_and_a_switched_off_person_asks_nothing()
     {
         FinanceApp.SkipIfMissing();
+        await YahooOnAsync();
         app.Logos.Reset();
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
@@ -281,6 +286,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_price_source_that_refuses_is_unreachable_and_a_redirect_is_not_followed()
     {
         FinanceApp.SkipIfMissing();
+        await YahooOnAsync();
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
         await p.OkAsync(p.Post($"/api/depots/{depot}/trades", Buy(Ago(10), 1m, 10m)));

@@ -1,3 +1,5 @@
+using Finance.Rates;
+
 namespace Finance.Depot;
 
 /// <summary>A position on one day: the quantity (null: unknown, the walk went below zero), the part of it the ledger does not explain and whether the ledger explains more than the bank ever showed.</summary>
@@ -99,13 +101,15 @@ public static class DepotLedger
     }
 
     /// <summary>
-    /// The moving average cost per piece of a position on a day (buys with their fees; a sale takes out at the average; a split changes the pieces and not the cost), <b>null (unknown, never 0 and never the
-    /// price)</b> as soon as a buy without a price or value is in the position, and again 0 pieces start afresh.
+    /// The moving average cost per piece of a position on a day, <b>in the currency <paramref name="convert"/> converts to</b> (buys with their fees, each converted at its own day's rate; a sale takes out at the
+    /// average; a split changes the pieces and not the cost). <see cref="AverageCostResult.PerPiece"/> is <b>null (unknown, never 0 and never the price)</b> as soon as a buy without a price or value is in the position, and
+    /// again 0 pieces start afresh. When a buy could not be converted (no rate) the cost is null too and <see cref="AverageCostResult.MissingRate"/> names the currency, so a gain is never made across two currencies.
     /// </summary>
-    public static decimal? AverageCost(Guid security, DateOnly day, IReadOnlyList<Trade> trades)
+    public static AverageCostResult AverageCost(Guid security, DateOnly day, IReadOnlyList<Trade> trades, Func<decimal, string, DateOnly, Conversion> convert)
     {
         decimal quantity = 0, cost = 0;
         var unknown = false;
+        string? missing = null;
         foreach (var t in trades.Where(t => t.SecurityId == security && TradeTypes.MovesQuantity(t.Type) && t.Day <= day && t.Quantity is not null).OrderBy(t => t.Day).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id))
         {
             var q = t.Quantity!.Value;
@@ -113,7 +117,9 @@ public static class DepotLedger
             {
                 case "buy" or "transfer_in":
                     var paid = t.Type == "buy" ? t.Amount ?? (t.Price is { } p ? p * q : null) : t.CostPrice is { } c ? c * q : null;
-                    if (paid is null) unknown = true; else cost += paid.Value + (t.Type == "buy" ? t.Fees : 0m);
+                    if (paid is null) unknown = true;
+                    else if (convert(paid.Value + (t.Type == "buy" ? t.Fees : 0m), t.Currency, t.Day) is { Value: { } converted }) cost += converted.Amount;
+                    else missing = t.Currency;
                     quantity += q;
                     break;
                 case "sell" or "transfer_out":
@@ -124,8 +130,11 @@ public static class DepotLedger
                     quantity *= q;
                     break;
             }
-            if (quantity == 0) (cost, unknown) = (0m, false);
+            if (quantity == 0) (cost, unknown, missing) = (0m, false, null);
         }
-        return unknown || quantity <= 0 ? null : cost / quantity;
+        return unknown || missing is not null || quantity <= 0 ? new(null, unknown ? null : missing) : new(cost / quantity, null);
     }
 }
+
+/// <summary>The average cost per piece, or why there is none: unknown (a buy without a price: null both) or a currency with no rate.</summary>
+public sealed record AverageCostResult(decimal? PerPiece, string? MissingRate);

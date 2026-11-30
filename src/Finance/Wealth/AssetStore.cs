@@ -73,6 +73,7 @@ public sealed class AssetStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     {
         var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
         {
+            await PersonLock.TakeAsync(conn, tx, userId, ct);      // a valuation is added under the person's lock: the currency check and that insert must not run past each other
             if (await conn.Cmd(tx, "select currency from assets where user_id = $1 and id = $2 for update", userId, id).ExecuteScalarAsync(ct) is not string currency) return Error.NotFound();
             if (currency != f.Currency && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from asset_valuations where user_id = $1 and asset_id = $2", userId, id).ExecuteScalarAsync(ct)) > 0)
                 return Error.Conflict("asset.currency_fixed", "The currency of an asset cannot change once it has a value.");

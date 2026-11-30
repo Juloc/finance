@@ -87,7 +87,9 @@ public sealed record FinTsHolding(
     string? Exchange,
     /// <summary>Der Einstandskurs JE STUECK, wenn die Bank ihn nennt - nicht der Einstandswert.</summary>
     decimal? CostPrice = null,
-    string? CostCurrency = null);
+    string? CostCurrency = null,
+    /// <summary>Der Kurs ist ein Prozentsatz des Nennwerts (<c>90A::MRKT//PRCT/</c>), kein Betrag je Stueck; die Menge ist dann der Nennwert.</summary>
+    bool PricePercent = false);
 
 public sealed record FinTsTanMethod(
     string SecurityFunction,

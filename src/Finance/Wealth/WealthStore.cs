@@ -21,10 +21,14 @@ public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time)
         {
             var (day, now) = (Today, time.GetUtcNow());
             await conn.ExecAsync(tx, "delete from net_worth_parts where user_id = $1 and day = $2", ct, userId, day);
-            foreach (var s in sources.DistinctBy(s => (s.Key, s.Currency)))
+            // one row per source and currency: the parts of a key are merged, and a part that could not be valued makes the whole row null (it reads as missing, never as a smaller figure that looks complete)
+            foreach (var g in sources.GroupBy(s => (s.Key, s.Currency)))
+            {
+                var (s, amount) = (g.First(), g.Any(x => x.Amount is null) ? (decimal?)null : g.Sum(x => x.Amount!.Value));
                 await conn.ExecAsync(tx,
                     "insert into net_worth_parts (user_id, day, kind, account_id, asset_id, loan_id, currency, amount, captured_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-                    ct, userId, day, s.Kind, s.AccountId, s.AssetId, s.LoanId, s.Currency, s.Amount, now);
+                    ct, userId, day, s.Kind, s.AccountId, s.AssetId, s.LoanId, s.Currency, amount, now);
+            }
         }, ct);
 
     public Task<List<MeasuredPart>> PartsAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct = default) =>

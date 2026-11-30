@@ -7,8 +7,10 @@ import { avatar } from '/base/parts.js';
 /* ---------- money ---------- */
 
 /** What a total of the server leaves out, in words ("ohne 2 JPY: Kurs fehlt"), or null when it is complete: a figure that leaves something out says so next to the number. */
-export const missingWords = (keys) => keys.map((k) => (k.startsWith('price:') ? t('total.price', { name: k.slice(6) }) : k)).join(', ');
-export const totalNote = (total) => (!total || total.complete ? null : t('total.missing', { what: Object.entries(total.missing).map(([k, n]) => `${n} ${k.startsWith('price:') ? t('total.price', { name: k.slice(6) }) : k}`).join(', ') }));
+// what a total leaves out is a currency (a rate is missing) or "kind:name" (a price, a balance of a loan, the pieces of a security, a depot statement that could not be used)
+const missingWord = (k) => { const [kind, ...name] = k.split(':'); return name.length && ['price', 'loan', 'quantity', 'report'].includes(kind) ? t(`total.${kind}`, { name: name.join(':') }) : k; };
+export const missingWords = (keys) => keys.map(missingWord).join(', ');
+export const totalNote = (total) => (!total || total.complete ? null : t('total.missing', { what: Object.entries(total.missing).map(([k, n]) => `${n} ${missingWord(k)}`).join(', ') }));
 
 const formats = new Map();
 /** An amount of the API (a string such as "-54.23") in its currency, in the person's language; incoming money has a "+". Display only: the figure stays a string everywhere else. */

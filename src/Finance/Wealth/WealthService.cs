@@ -9,7 +9,8 @@ using Finance.Rates;
 namespace Finance.Wealth;
 
 public sealed record HistoryStart(DateOnly Day, string Kind, Guid Id, string Name);
-public sealed record HistoryGaps(int Days, IReadOnlyList<string> Missing);
+/// <summary><see cref="Missing"/> is why days are holes; <see cref="NoBalance"/> names the accounts left out of every day because they have booked rows and no balance figure at all (nothing to walk from).</summary>
+public sealed record HistoryGaps(int Days, IReadOnlyList<string> Missing, IReadOnlyList<string> NoBalance);
 /// <summary>A point with no figure is a gap: <see cref="Total"/> is null on a day a rate or a price was missing. It is never a smaller total.</summary>
 public sealed record SeriesPoint(DateOnly Day, string? Total, bool Measured, IReadOnlyDictionary<string, string?>? Parts);
 public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<SeriesPoint> Points, IReadOnlyList<HistoryStart> Starts, HistoryGaps Gaps);
@@ -73,10 +74,10 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var chosen = StepFor(start, end, step);
         var days = Days(start, end, chosen);
 
-        var live = await sources.TodayAsync(userId, ct);
-        var series = await SeriesAsync(userId, ct);
+        var prices = await depots.PricesAsync(userId, ct);
+        var live = await sources.TodayAsync(userId, ct, prices);
+        var (series, noBalance) = await SeriesAsync(userId, prices, ct);
         var measured = (await store.PartsAsync(userId, start, end, ct)).ToLookup(p => (p.Day, p.Kind, p.SourceId, p.Currency));
-        var liveByKey = live.ToDictionary(s => (s.Kind, s.Key.Id, s.Currency));
         var book = await rates.LoadAsync(series.Select(s => s.Source.Currency).Concat(live.Select(s => s.Currency)).Append(currency), start, end, ct);
 
         var points = new List<SeriesPoint>();
@@ -113,21 +114,22 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
             points.Add(new(day, MoneyJson.Text(point.Rounded), allMeasured, parts?.ToDictionary(p => p.Key, p => p.Value.Point() is { } x ? MoneyJson.Text(x.Rounded) : null)));
         }
         var starts = series.Where(s => s.First is { } f && f > start && f <= end).Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
-        return new(currency, chosen, points, starts, new(gapDays, [.. missing]));
+        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance));
     }
 
     /// <summary>
     /// The sources that count now, each with its back-cast: the balance walk of every (account, currency) with a booked figure or a booked row, the valuations of an asset, the timeline of a loan that is no
     /// loan account's. The flags are the <b>current</b> ones: a person who says "this does not count" means it for all days.
     /// </summary>
-    private async Task<List<Series>> SeriesAsync(Guid userId, CancellationToken ct)
+    private async Task<(List<Series> Series, List<string> NoBalance)> SeriesAsync(Guid userId, PriceBook prices, CancellationToken ct)
     {
-        var result = new List<Series>();
+        var (result, noBalance) = (new List<Series>(), new List<string>());
         var counted = (await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).ToList();
         var ids = counted.Select(a => a.Id).ToArray();
         var anchors = (await balances.BookedAnchorsAsync(userId, ids, ct)).ToLookup(b => (b.AccountId, b.Currency));
         var sums = (await bookings.DailySumsAllAsync(userId, ids, ct)).ToLookup(s => (s.AccountId, s.Currency));
-        var valuers = await depots.ValuersAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct);
+        var latest = (await balances.LatestDayAsync(userId, ids, ct)).ToLookup(b => b.AccountId);
+        var valuers = await depots.ValuersAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, prices);
         foreach (var a in counted)
         {
             if (valuers.TryGetValue(a.Id, out var valuer))
@@ -138,6 +140,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                     var currencyOfSeries = c;
                     result.Add(new(new("depot", "depots", a.Id, null, null, a.Name, c, null), d =>
                     {
+                        if (valuer.FirstDay is { } first && d < first) return Cast.None;      // before the depot's first trade or snapshot there is no depot, and no quantity to be unknown
                         var (values, unpriced) = valuer.At(d);
                         if (currencyOfSeries == valuer.AccountCurrency && unpriced.Count > 0) return new Cast(null, unpriced[0]);
                         return values.TryGetValue(currencyOfSeries, out var v) ? v : Cast.None;
@@ -145,14 +148,23 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 }
                 continue;
             }
-            var currencies = anchors.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency).Concat(sums.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency)).Distinct().Order(StringComparer.Ordinal);
+            // the anchors are the booked figures; an account that has none in a currency (an available balance only, a file without a balance) walks from the preferred one (ARCHITECTURE 15.3, the rule of 4)
+            var preferred = CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency;
+            var currencies = anchors.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency).Concat(sums.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency)).Concat(preferred.Select(b => b.Currency)).Distinct().Order(StringComparer.Ordinal).ToList();
+            var walks = new List<(string Currency, BalanceWalk Walk)>();
             foreach (var currency in currencies)
             {
-                var walk = new BalanceWalk(anchors[(a.Id, currency)].Select(b => (b.AsOf, b.Amount)), sums[(a.Id, currency)].Select(s => (s.Day, s.Sum)));
-                var loan = a.Kind == "loan";
+                var from = anchors[(a.Id, currency)].Select(b => (b.AsOf, b.Amount)).ToList();
+                if (from.Count == 0 && preferred.FirstOrDefault(b => b.Currency == currency) is { } fallback) from.Add((fallback.AsOf, fallback.Amount));
+                var walk = new BalanceWalk(from, sums[(a.Id, currency)].Select(s => (s.Day, s.Sum)));
+                if (walk.Anchored) walks.Add((currency, walk));
+            }
+            // booked rows and not one figure in any currency: nothing to walk from, so the account is left out of the history by name (a booking in a currency the account holds no figure in moves nothing)
+            if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(a.Name);
+            var loan = a.Kind == "loan";
+            foreach (var (currency, walk) in walks)
                 result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, a.Name, currency, null),
                     d => walk.At(d) is { } v ? (loan ? -Math.Abs(v) : v) : Cast.None, walk.FirstDay));
-            }
         }
         foreach (var a in await assets.ListAsync(userId, ct))
         {
@@ -165,10 +177,15 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var figures = (await loans.FiguresAsync(userId, [.. raws.Select(r => r.Id)], ct)).ToLookup(f => f.LoanId, f => f.Figure);
         foreach (var raw in raws)
         {
-            if (!figures[raw.Id].Any()) continue;
+            // a loan with no figure at all is a debt nobody can state: named on every day, as today names it (WealthSources), never a silent skip
+            if (!figures[raw.Id].Any())
+            {
+                result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null, "loan:" + raw.Fields.Name), _ => new Cast(null, "loan:" + raw.Fields.Name), null));
+                continue;
+            }
             var timeline = new LoanTimeline(figures[raw.Id], raw.Plan, Money.Digits(raw.Fields.Currency));
             result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null), d => timeline.At(d) is { } at ? -at.Amount : Cast.None, figures[raw.Id].Min(f => f.AsOf)));
         }
-        return result;
+        return (result, noBalance);
     }
 }

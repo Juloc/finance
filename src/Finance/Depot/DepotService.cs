@@ -11,7 +11,7 @@ namespace Finance.Depot;
 
 public sealed record PriceView(string Price, string Currency, DateOnly Day, string Source, bool Stale);
 public sealed record PositionView(Guid SecurityId, string? Isin, string? Wkn, string Name, string? Quantity, string Unexplained, bool Overexplained, PriceView? Price, string? Value, string? ValueCurrency,
-    string? CostPrice, string? Gain, string? PriceError);
+    string? CostPrice, string? Gain, string? PriceError, string? CostMissing = null);
 public sealed record DepotView(Guid AccountId, string Name, string Institution, string Currency, DateOnly On, DateOnly? LastReport, TotalDto Value, IReadOnlyList<PositionView> Positions);
 public sealed record DepotSummary(Guid AccountId, string Name, string Institution, string Currency, DateOnly? LastReport, int Positions, TotalDto Value, bool FromBalance);
 public sealed record ProposalView(Guid BookingId, DateOnly Day, string Text, Guid SecurityId, string SecurityName, string Gross, string Currency, string? Quantity, bool Confident);
@@ -28,9 +28,11 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     // ---- the snapshots made from the bank's reports (the runner job)
 
     /// <summary>
-    /// The job <c>depot_snapshots</c>: at most 20 unread reports, oldest first, each into a snapshot of its capture day in one transaction with the person's lock. A holding is a security by ISIN (WKN when there is none);
-    /// <b>a holding with neither is counted and the run is partial, never dropped silently</b>; the bank's price becomes a <c>bank</c> price row, and a holding with a market value and no price gets the value over the quantity.
-    /// A report of the same day replaces that day's positions. A report that cannot be read is marked read anyway (it would fail at every tick), and the raw report stays for the last-10 rule. Only counts are logged.
+    /// The job <c>depot_snapshots</c>: at most 20 unread reports, oldest first, each into a snapshot of its capture day in one transaction with the person's lock and the depot's. A holding is a security by ISIN (WKN
+    /// when there is none); <b>a holding with neither is counted and the run is partial, never dropped silently</b>; the bank's price becomes a <c>bank</c> price row (<see cref="HoldingPrice"/>: a bond priced in percent
+    /// is priced per unit of its nominal), and a holding with a market value and no price gets the value over the quantity. A report of the same day replaces that day's positions. <b>A report that gives no usable
+    /// holding makes no snapshot</b> (an empty one would value the depot at 0 and call it complete): it is marked read with its problem and the net worth names the depot until a later report makes a snapshot. A report
+    /// that cannot be read is marked read anyway (it would fail at every tick), and the raw report stays for the last-10 rule. Only counts are logged.
     /// </summary>
     public async Task ReadReportsAsync(CancellationToken ct)
     {
@@ -43,6 +45,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                 await db.InTransactionAsync(async (conn, tx) =>
                 {
                     await PersonLock.TakeAsync(conn, tx, report.UserId, ct);
+                    await conn.ExecAsync(tx, AccountLock.Sql, ct, report.AccountId);
                     var asOf = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(report.CapturedAt, time.LocalTimeZone).DateTime);
                     var positions = new Dictionary<Guid, SnapPosition>();
                     foreach (var h in holdings)
@@ -51,11 +54,15 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                         if (isin is null && wkn is null) { skipped++; continue; }
                         var security = await securities.FindOrCreateAsync(conn, tx, report.UserId, isin, wkn, h.Name.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 200)] : isin ?? wkn!, ct);
                         if (!security.Ok) { skipped++; continue; }
-                        if (h.Quantity <= 0m) continue;
-                        var price = h.Price is > 0m ? h.Price : h.MarketValue is > 0m && h.MarketValueCurrency is { Length: 3 } ? h.MarketValue / h.Quantity : null;
-                        var priceCurrency = h.Price is > 0m ? h.PriceCurrency ?? h.MarketValueCurrency : h.MarketValueCurrency;
+                        if (h.Quantity <= 0m) { skipped++; continue; }
+                        var (price, priceCurrency) = HoldingPrice(h);
                         var mine = new SnapPosition(security.Value.Id, h.Quantity, price, priceCurrency, h.PriceDate ?? asOf, h.MarketValue, h.MarketValueCurrency, h.CostPrice, h.CostCurrency);
                         positions[mine.SecurityId] = positions.TryGetValue(mine.SecurityId, out var again) ? mine with { Quantity = again.Quantity + mine.Quantity, MarketValue = null, CostPrice = null } : mine;
+                    }
+                    if (positions.Count == 0)
+                    {
+                        await FinTsStore.MarkReadAsync(conn, tx, report.UserId, report.Id, time.GetUtcNow(), report.Body is null ? "unreadable" : "empty", ct);
+                        return;
                     }
                     var snapshot = await conn.Cmd(tx, "select id from depot_snapshots where user_id = $1 and account_id = $2 and as_of = $3", report.UserId, report.AccountId, asOf).ExecuteScalarAsync(ct) as Guid?;
                     if (snapshot is { } existing)
@@ -83,17 +90,32 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                                 """, ct, report.UserId, p.SecurityId, p.PriceDay ?? asOf, p.Price, c);
                     }
                     made = positions.Count;
-                    await FinTsStore.MarkReadAsync(conn, tx, report.UserId, report.Id, time.GetUtcNow(), ct);
+                    await FinTsStore.MarkReadAsync(conn, tx, report.UserId, report.Id, time.GetUtcNow(), null, ct);
                 }, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 // an unreadable report: counted, marked read, never retried; nothing of its text is logged
                 log.LogWarning("A depot report could not be read: {Type}", e.GetType().Name);
-                await db.ExecAsync("update bank_raw_reports set read_at = $3 where user_id = $1 and id = $2 and read_at is null", ct, report.UserId, report.Id, time.GetUtcNow());
+                await db.ExecAsync("update bank_raw_reports set read_at = $3, read_problem = 'unreadable' where user_id = $1 and id = $2 and read_at is null", ct, report.UserId, report.Id, time.GetUtcNow());
             }
-            log.LogInformation("A depot report was read: {Positions} position(s), {Skipped} without an identifier", made, skipped);
+            log.LogInformation("A depot report was read: {Positions} position(s), {Skipped} without an identifier or a quantity", made, skipped);
         }
+    }
+
+    /// <summary>
+    /// The bank's price of a holding as <b>a price per unit</b> with its currency. A price in currency is taken as it is. A bond is priced in percent of its nominal (and its quantity is the nominal): the unit price
+    /// is then the market value over the nominal, else the percentage over 100 in the market value's currency; with neither currency there is no price (a percentage has none of its own, and one is never guessed).
+    /// A holding with no price but a market value gets the value over the quantity.
+    /// </summary>
+    public static (decimal? Price, string? Currency) HoldingPrice(FinTsHolding h)
+    {
+        var valueCurrency = h.MarketValueCurrency is { Length: 3 } c ? c : null;
+        if (h.PricePercent)
+            return h.MarketValue is > 0m && valueCurrency is not null ? (h.MarketValue / h.Quantity, valueCurrency)
+                : h.Price is > 0m && valueCurrency is not null ? (h.Price / 100m, valueCurrency) : (null, null);
+        if (h.Price is > 0m) return (h.Price, h.PriceCurrency ?? h.MarketValueCurrency);
+        return h.MarketValue is > 0m && valueCurrency is not null ? (h.MarketValue / h.Quantity, valueCurrency) : (null, h.MarketValueCurrency);
     }
 
     // ---- positions and values
@@ -105,39 +127,60 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
 
     private async Task<Ctx> LoadAsync(Guid userId, Guid accountId, CancellationToken ct) => new(await depot.AllAsync(userId, accountId, ct), await depot.SnapshotsAsync(userId, accountId, ct));
 
-    /// <summary>The positions of a depot at the end of a day with their prices, values and cost; the figures of a security that cannot be valued say why.</summary>
-    private static (List<PositionView> Positions, List<(Security Security, decimal Quantity, PricePoint? Price)> Raw) Build(Ctx ctx, DateOnly day, IReadOnlyDictionary<Guid, Security> known, PriceBook book)
+    /// <summary>
+    /// The positions of a depot at the end of a day with their prices, values and cost; the figures of a security that cannot be valued say why. A security whose quantity is unknown (the walk went below zero) is
+    /// returned apart, to be named by every total, never left out silently. <paramref name="rates"/> null leaves the cost out (the net worth does not need it); with it, <b>the cost is in the price's currency</b>:
+    /// every buy is converted at its own day's rate, and a missing rate leaves the cost and the gain out and says which currency (<see cref="PositionView.CostMissing"/>), never a gain across two currencies.
+    /// </summary>
+    private static (List<PositionView> Positions, List<(Security Security, decimal Quantity, PricePoint? Price)> Raw, List<Security> Unknown) Build(Ctx ctx, DateOnly day, IReadOnlyDictionary<Guid, Security> known, PriceBook book, RateBook? rates, string accountCurrency)
     {
-        var (views, raw) = (new List<PositionView>(), new List<(Security, decimal, PricePoint?)>());
+        var (views, raw, unknown) = (new List<PositionView>(), new List<(Security, decimal, PricePoint?)>(), new List<Security>());
         foreach (var id in DepotPositions.Securities(ctx.Trades, ctx.Snapshots))
         {
             if (!known.TryGetValue(id, out var security)) continue;
             var at = DepotPositions.At(id, day, ctx.Trades, ctx.Snapshots);
-            if (at.Quantity is not { } q) { views.Add(new(id, security.Isin, security.Wkn, security.Name, null, MoneyJson.Text(at.Unexplained), at.Overexplained, null, null, null, null, null, security.PriceError)); continue; }
+            if (at.Quantity is not { } q) { unknown.Add(security); views.Add(new(id, security.Isin, security.Wkn, security.Name, null, MoneyJson.Text(at.Unexplained), at.Overexplained, null, null, null, null, null, security.PriceError)); continue; }
             if (q == 0m) continue;
             var price = book.At(id, day);
-            string? value = null, valueCurrency = null, cost = null, gain = null;
+            string? value = null, valueCurrency = null, cost = null, gain = null, costMissing = null;
             if (price is not null) { (value, valueCurrency) = (Plain(decimal.Round(q * price.Price, Money.Digits(price.Currency), MidpointRounding.AwayFromZero)), price.Currency); }
-            // the cost per piece: the ledger's average when it explains the whole position, else the bank's figure; unknown stays unknown (never 0, never the price)
-            var ledger = at.Unexplained == 0m ? DepotLedger.AverageCost(id, day, ctx.Trades) : null;
-            var bank = ctx.Snapshots.Where(s => s.AsOf <= day).MaxBy(s => s.AsOf)?.Positions.FirstOrDefault(p => p.SecurityId == id) is { CostPrice: { } cp } ? cp : (decimal?)null;
-            var perPiece = ledger ?? bank;
-            if (perPiece is { } per)
+            if (rates is not null)
             {
-                cost = Plain(Math.Round(per, 6, MidpointRounding.AwayFromZero));
-                if (price is not null) gain = Plain(decimal.Round(q * (price.Price - per), Money.Digits(price.Currency), MidpointRounding.AwayFromZero));
+                // the cost per piece in the price's currency (else the depot's): the ledger's average when it explains the whole position, else the bank's figure; unknown stays unknown (never 0, never the price)
+                var target = price?.Currency ?? accountCurrency;
+                Conversion Convert(decimal amount, string from, DateOnly d) => rates.Convert(amount, from, target, d);
+                var ledger = at.Unexplained == 0m ? DepotLedger.AverageCost(id, day, ctx.Trades, Convert) : null;
+                decimal? perPiece = ledger?.PerPiece;
+                costMissing = ledger?.MissingRate;
+                if (ledger?.PerPiece is null && costMissing is null && ctx.Snapshots.Where(s => s.AsOf <= day).MaxBy(s => s.AsOf) is { } snap && snap.Positions.FirstOrDefault(p => p.SecurityId == id) is { CostPrice: { } cp, CostCurrency: { } cc })
+                {
+                    var converted = Convert(cp, cc, snap.AsOf);
+                    (perPiece, costMissing) = (converted.Value?.Amount, converted.MissingCurrency);
+                }
+                if (perPiece is { } per)
+                {
+                    cost = Plain(Math.Round(per, 6, MidpointRounding.AwayFromZero));
+                    if (price is not null) gain = Plain(decimal.Round(q * (price.Price - per), Money.Digits(price.Currency), MidpointRounding.AwayFromZero));
+                }
             }
-            views.Add(new(id, security.Isin, security.Wkn, security.Name, MoneyJson.Text(q), MoneyJson.Text(at.Unexplained), at.Overexplained, price is null ? null : new(MoneyJson.Text(price.Price), price.Currency, price.Day, price.Source, price.Stale), value, valueCurrency, cost, gain, security.PriceError));
+            views.Add(new(id, security.Isin, security.Wkn, security.Name, MoneyJson.Text(q), MoneyJson.Text(at.Unexplained), at.Overexplained, price is null ? null : new(MoneyJson.Text(price.Price), price.Currency, price.Day, price.Source, price.Stale), value, valueCurrency, cost, gain, security.PriceError, costMissing));
             raw.Add((security, q, price));
         }
-        return ([.. views.OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)], raw);
+        return ([.. views.OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)], raw, unknown);
     }
 
-    private static TotalDto Total(IEnumerable<(Security Security, decimal Quantity, PricePoint? Price)> raw, RateBook rates, string currency, DateOnly day)
+    /// <summary>The rates a depot's own figures need on a day: every currency of its trades, of the bank's cost figures and of the prices of its securities, from its first day on.</summary>
+    private Task<RateBook> RatesForAsync(Ctx ctx, PriceBook book, string accountCurrency, string currency, DateOnly day, CancellationToken ct) =>
+        rates.LoadAsync(ctx.Trades.Select(t => t.Currency).Concat(ctx.Snapshots.SelectMany(s => s.Positions).Select(p => p.CostCurrency ?? accountCurrency))
+            .Concat(book.Currencies(DepotPositions.Securities(ctx.Trades, ctx.Snapshots))).Append(accountCurrency).Append(currency),
+            ctx.Trades.Select(t => t.Day).Concat(ctx.Snapshots.Select(s => s.AsOf)).Append(day).Min(), day, ct);
+
+    private static TotalDto Total(IEnumerable<(Security Security, decimal Quantity, PricePoint? Price)> raw, IEnumerable<Security> unknown, RateBook rates, string currency, DateOnly day)
     {
         var sum = new Sum(currency);
         foreach (var (security, q, price) in raw)
             if (price is null) sum.Leave("price:" + security.Name); else sum.Add(rates.Convert(q * price.Price, price.Currency, currency, day));
+        foreach (var security in unknown) sum.Leave("quantity:" + security.Name);
         return TotalDto.From(sum.Total());
     }
 
@@ -152,9 +195,9 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         foreach (var a in all)
         {
             var ctx = await LoadAsync(userId, a.Id, ct);
-            var (views, raw) = Build(ctx, today, known, book);
+            var (views, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var rateBook = await rates.LoadAsync(raw.Where(r => r.Price is not null).Select(r => r.Price!.Currency).Append(currency), today, today, ct);
-            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, rateBook, currency, today), !withPositions.Contains(a.Id)));
+            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, rateBook, currency, today), !withPositions.Contains(a.Id)));
         }
         return result;
     }
@@ -165,9 +208,10 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         var (day, currency) = (on ?? Today, await report.ResolveAsync(userId, requested, ct));
         var known = (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id);
         var ctx = await LoadAsync(userId, accountId, ct);
-        var (views, raw) = Build(ctx, day, known, await securities.BookAsync(userId, ct));
-        var rateBook = await rates.LoadAsync(raw.Where(r => r.Price is not null).Select(r => r.Price!.Currency).Append(currency), day, day, ct);
-        return new(accountId, account.Name, account.Institution, account.Currency, day, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, Total(raw, rateBook, currency, day), views);
+        var book = await securities.BookAsync(userId, ct);
+        var rateBook = await RatesForAsync(ctx, book, account.Currency, currency, day, ct);
+        var (views, raw, unknown) = Build(ctx, day, known, book, rateBook, account.Currency);
+        return new(accountId, account.Name, account.Institution, account.Currency, day, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, Total(raw, unknown, rateBook, currency, day), views);
     }
 
     // ---- what the net worth adds up
@@ -176,34 +220,53 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     /// The value sources of the depots that have positions (a trade or a snapshot), by account: one per currency the prices are in, an amount of 0 when everything was sold, and a part with no amount, named by the
     /// security, for a position without a price. A depot with none of this is not in the answer: its entered balance is its fallback ("von Hand"), <b>never both</b> (P1-7).
     /// </summary>
-    public async Task<Dictionary<Guid, List<Wealth.SourceValue>>> SourcesAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct)
+    public async Task<Dictionary<Guid, List<Wealth.SourceValue>>> SourcesAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, PriceBook? prices = null)
     {
         var result = new Dictionary<Guid, List<Wealth.SourceValue>>();
         if (depots.Count == 0) return result;
         var (today, known) = (Today, (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
-        var book = await securities.BookAsync(userId, ct);
+        var book = prices ?? await securities.BookAsync(userId, ct);
         var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
         foreach (var a in depots.Where(a => withPositions.Contains(a.Id)))
         {
-            var (_, raw) = Build(await LoadAsync(userId, a.Id, ct), today, known, book);
+            var (_, raw, unknown) = Build(await LoadAsync(userId, a.Id, ct), today, known, book, null, a.Currency);
             var list = raw.Where(r => r.Price is not null).GroupBy(r => r.Price!.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price))).ToList();
             list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + r.Security.Name)));
+            list.AddRange(unknown.Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "quantity:" + u.Name)));
             if (list.Count == 0) list.Add(new("depot", "depots", a.Id, null, null, a.Name, a.Currency, 0m));
             result[a.Id] = list;
         }
         return result;
     }
 
+    /// <summary>The prices of a person, read once: a request that needs them twice (the history) hands them to both.</summary>
+    public Task<PriceBook> PricesAsync(Guid userId, CancellationToken ct) => securities.BookAsync(userId, ct);
+
+    /// <summary>
+    /// The depots whose newest report gave no snapshot (it named no usable holding, or did not open) and that no later snapshot covers: one part with no amount, named by the depot, so the total reads incomplete
+    /// instead of the depot reading as 0 or as its older positions (ARCHITECTURE 15.4). It adds nothing to the sum and merges into the depot's own row when the day is measured.
+    /// </summary>
+    public async Task<List<Wealth.SourceValue>> ReportGapsAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct)
+    {
+        if (depots.Count == 0) return [];
+        var open = await reports.DepotsWithUnreadReportAsync(userId, ct);
+        return [.. depots.Where(a => open.Contains(a.Id)).Select(a => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "report:" + a.Name))];
+    }
+
     /// <summary>The value of a depot on any day, for the history: the positions of that day times the price of that day, by price currency; what could not be priced is named.</summary>
-    public async Task<Dictionary<Guid, DepotValuer>> ValuersAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct)
+    public async Task<Dictionary<Guid, DepotValuer>> ValuersAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, PriceBook? prices = null)
     {
         var result = new Dictionary<Guid, DepotValuer>();
         if (depots.Count == 0) return result;
         var known = (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id);
-        var book = await securities.BookAsync(userId, ct);
+        var book = prices ?? await securities.BookAsync(userId, ct);
         var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
-        foreach (var a in depots.Where(a => withPositions.Contains(a.Id))) result[a.Id] = new(await LoadAsync(userId, a.Id, ct) is var c ? c.Trades : [], (await depot.SnapshotsAsync(userId, a.Id, ct)), known, book, a.Currency);
+        foreach (var a in depots.Where(a => withPositions.Contains(a.Id)))
+        {
+            var ctx = await LoadAsync(userId, a.Id, ct);
+            result[a.Id] = new(ctx.Trades, ctx.Snapshots, known, book, a.Currency);
+        }
         return result;
     }
 
@@ -282,7 +345,8 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             {
                 case "buy" or "sell":
                     var gross = t.Amount ?? (t.Price is { } p && t.Quantity is { } q ? p * q : null);
-                    flow = gross is { } g && Convert(g, t.Currency, t.Day) is { } c ? (t.Type == "buy" ? -(c + ConvertOr0(t.Fees, t)) : c - ConvertOr0(t.Fees, t) - ConvertOr0(t.Taxes, t)) : null;
+                    // a fee or a tax with no rate leaves the flow out (and the figure incomplete), never counts as 0
+                    flow = gross is { } g && Convert(g, t.Currency, t.Day) is { } c && InDay(t.Fees, t) is { } fees && InDay(t.Taxes, t) is { } taxes ? (t.Type == "buy" ? -(c + fees) : c - fees - taxes) : null;
                     break;
                 case "transfer_in" or "transfer_out":
                     flow = book.At(t.SecurityId!.Value, t.Day) is { } pp && t.Quantity is { } tq && Convert(tq * pp.Price, pp.Currency, t.Day) is { } tv ? (t.Type == "transfer_in" ? -tv : tv) : null;
@@ -296,7 +360,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         }
         return (incomplete ? new(null, null, DepotPerformance.Incomplete) : DepotPerformance.Compute(start, to, ValueAt, flows, dividends), start);
 
-        decimal ConvertOr0(decimal amount, Trade t) => amount == 0m ? 0m : Convert(amount, t.Currency, t.Day) ?? 0m;
+        decimal? InDay(decimal amount, Trade t) => amount == 0m ? 0m : Convert(amount, t.Currency, t.Day);
         static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
     }
 }
@@ -316,7 +380,12 @@ public sealed class DepotValuer(IReadOnlyList<Trade> trades, IReadOnlyList<Snaps
         var (values, unpriced) = (new Dictionary<string, decimal>(), new List<string>());
         foreach (var id in DepotPositions.Securities(trades, snapshots))
         {
-            if (DepotPositions.QuantityAt(id, day, trades, snapshots) is not { } q || q == 0m) continue;
+            if (DepotPositions.QuantityAt(id, day, trades, snapshots) is not { } q)
+            {
+                if (known.TryGetValue(id, out var unknownQuantity)) unpriced.Add("quantity:" + unknownQuantity.Name);      // the walk went below zero: named, never left out
+                continue;
+            }
+            if (q == 0m) continue;
             if (book.At(id, day) is { } price) values[price.Currency] = values.GetValueOrDefault(price.Currency) + q * price.Price;
             else if (known.TryGetValue(id, out var s)) unpriced.Add("price:" + s.Name);
         }

@@ -57,7 +57,7 @@ app.MapGet("/fake/prices/v8/finance/chart/{symbol}", (string symbol, long period
     return Results.Json(new JsonObject { ["chart"] = new JsonObject { ["result"] = new JsonArray(new JsonObject
     {
         ["meta"] = new JsonObject { ["currency"] = "EUR" }, ["timestamp"] = stamps,
-        ["indicators"] = new JsonObject { ["adjclose"] = new JsonArray(new JsonObject { ["adjclose"] = closes }) },
+        ["indicators"] = new JsonObject { ["quote"] = new JsonArray(new JsonObject { ["close"] = closes }) },
     }) } });
 });
 app.MapGet("/fake/authorize", (string state) => bank.Authorize(state) is { } to ? Results.Redirect(to) : Results.NotFound());

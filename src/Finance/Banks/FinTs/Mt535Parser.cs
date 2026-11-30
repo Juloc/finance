@@ -184,7 +184,8 @@ public static class Mt535Parser
         if (name.Length == 0 && isin is null) return null;
 
         var (quantity, _) = ReadAmount(First(fields, "93B") ?? First(fields, "93C") ?? First(fields, "93A"));
-        var (price, priceCurrency) = ReadAmount(First(fields, "90B") ?? First(fields, "90A"));
+        // 90B is an amount in a currency; 90A is a percentage of the nominal (PRCT) or a discount, premium or yield, which is no price at all: a percentage is marked, the others are not read
+        var (price, priceCurrency, pricePercent) = ReadPrice(First(fields, "90B"), First(fields, "90A"));
         var (market, marketCurrency) = ReadAmount(First(fields, "19A"));
         var priceDate = ReadDate(First(fields, "98A") ?? First(fields, "98C"));
         var exchange = ReadExchange(First(fields, "94B"));
@@ -202,7 +203,24 @@ public static class Mt535Parser
             marketCurrency ?? priceCurrency,
             exchange,
             costPrice,
-            costCurrency);
+            costCurrency,
+            pricePercent);
+    }
+
+    /// <summary>
+    /// The price of a holding: the amount of <c>90B</c> in its currency, else the percentage of <c>90A::…//PRCT/</c> (no currency, marked: a bond is priced in percent of its nominal, and the quantity is the nominal).
+    /// Any other <c>90A</c> qualifier (discount, premium, yield) is not a price and is left empty.
+    /// </summary>
+    private static (decimal? Price, string? Currency, bool Percent) ReadPrice(string? amountField, string? percentField)
+    {
+        if (!string.IsNullOrWhiteSpace(amountField))
+        {
+            var (price, currency) = ReadAmount(amountField);
+            return (price, currency, false);
+        }
+        if (string.IsNullOrWhiteSpace(percentField) || !percentField.Split('/', StringSplitOptions.RemoveEmptyEntries).Contains("PRCT")) return (null, null, false);
+        var (percent, _) = ReadAmount(percentField);
+        return (percent, null, percent is not null);
     }
 
     /// <summary>

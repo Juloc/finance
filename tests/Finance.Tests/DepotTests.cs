@@ -1,5 +1,6 @@
 using System.Text;
 using Finance.Depot;
+using Finance.Rates;
 
 namespace Finance.Tests;
 
@@ -94,19 +95,22 @@ public class DepotTests
 
     // ---- the average cost
 
+    /// <summary>The average cost in EUR with every trade in EUR (nothing to convert).</summary>
+    private static decimal? Avg(DateOnly day, IReadOnlyList<Trade> trades) => DepotLedger.AverageCost(Fund, day, trades, (amount, from, _) => new(new Derived(amount, from), null, [])).PerPiece;
+
     [Fact]
     public void The_average_cost_is_a_moving_average_with_fees_and_is_unknown_after_a_buy_without_a_price()
     {
         var day = D("2026-12-31");
-        Assert.Equal(11m, DepotLedger.AverageCost(Fund, day, [T("buy", "2026-01-01", 10m, amount: 100m, fees: 10m)]));                    // (100 + 10) / 10
+        Assert.Equal(11m, Avg(day, [T("buy", "2026-01-01", 10m, amount: 100m, fees: 10m)]));                    // (100 + 10) / 10
         var two = new[] { T("buy", "2026-01-01", 10m, amount: 100m), T("buy", "2026-02-01", 10m, price: 20m), T("sell", "2026-03-01", 5m) };
-        Assert.Equal(15m, DepotLedger.AverageCost(Fund, day, two));                                                                      // (100 + 200) / 20; a sale keeps the average
-        Assert.Equal(5m, DepotLedger.AverageCost(Fund, day, [T("buy", "2026-01-01", 10m, amount: 100m), T("split", "2026-02-01", 2m), T("buy", "2026-03-01", 10m, amount: 50m)]));   // 150 / 30
+        Assert.Equal(15m, Avg(day, two));                                                                      // (100 + 200) / 20; a sale keeps the average
+        Assert.Equal(5m, Avg(day, [T("buy", "2026-01-01", 10m, amount: 100m), T("split", "2026-02-01", 2m), T("buy", "2026-03-01", 10m, amount: 50m)]));   // 150 / 30
         // a buy with neither price nor value: unknown, never 0 and never the price
-        Assert.Null(DepotLedger.AverageCost(Fund, day, [T("buy", "2026-01-01", 10m, amount: 100m), T("buy", "2026-02-01", 10m)]));
+        Assert.Null(Avg(day, [T("buy", "2026-01-01", 10m, amount: 100m), T("buy", "2026-02-01", 10m)]));
         // ... until the position is closed and a new one starts
-        Assert.Equal(5m, DepotLedger.AverageCost(Fund, day, [T("buy", "2026-01-01", 10m), T("sell", "2026-02-01", 10m), T("buy", "2026-03-01", 10m, amount: 50m)]));
-        Assert.Null(DepotLedger.AverageCost(Fund, day, [T("buy", "2026-01-01", 1m, amount: 1m), T("sell", "2026-02-01", 1m)]));        // nothing held: no cost
+        Assert.Equal(5m, Avg(day, [T("buy", "2026-01-01", 10m), T("sell", "2026-02-01", 10m), T("buy", "2026-03-01", 10m, amount: 50m)]));
+        Assert.Null(Avg(day, [T("buy", "2026-01-01", 1m, amount: 1m), T("sell", "2026-02-01", 1m)]));        // nothing held: no cost
     }
 
     // ---- prices
@@ -224,11 +228,12 @@ public class DepotTests
         Encoding.UTF8.GetBytes(("{'chart':{'result':[{'meta':{'currency':'" + currency + "'},'timestamp':[1767225600,1767312000,1767398400]," + indicators + "}]}}").Replace('\'', '"'));
 
     [Fact]
-    public void The_chart_is_read_for_its_days_adjusted_closes_and_a_quote_in_pence()
+    public void The_chart_is_read_for_its_days_plain_closes_and_a_quote_in_pence()
     {
-        var rows = PriceFeed.ParseChart(Chart("GBp", "'indicators':{'adjclose':[{'adjclose':[1050.5,null,0]}],'quote':[{'close':[1,2,3]}]}"), D("2025-12-01"), D("2026-12-31"));
-        Assert.Equal([(D("2026-01-01"), 10.505m, "GBP")], rows);                                             // pence divided by 100, a null and a 0 skipped, adjclose before close
-        var closes = PriceFeed.ParseChart(Chart("EUR", "'indicators':{'quote':[{'close':[1.5,2.5,3.5]}]}"), D("2026-01-02"), D("2026-01-03"));
+        var (rows, dropped) = PriceFeed.ParseChart(Chart("GBp", "'indicators':{'adjclose':[{'adjclose':[1,2,3]}],'quote':[{'close':[1050.5,null,0]}]}"), D("2025-12-01"), D("2026-12-31"));
+        Assert.Equal([(D("2026-01-01"), 10.505m, "GBP")], rows);                                             // pence divided by 100, a null skipped, a 0 dropped and counted, the plain close and never the adjusted one
+        Assert.Equal(1, dropped);
+        var closes = PriceFeed.ParseChart(Chart("EUR", "'indicators':{'quote':[{'close':[1.5,2.5,3.5]}]}"), D("2026-01-02"), D("2026-01-03")).Rows;
         Assert.Equal([D("2026-01-02"), D("2026-01-03")], closes.Select(r => r.Day));                         // only the days of the window
     }
 
