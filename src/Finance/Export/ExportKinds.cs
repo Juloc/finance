@@ -117,7 +117,7 @@ public static class ExportKinds
     public static readonly IReadOnlyList<Kind> Histories =
     [
         new("import_runs", "import_runs", [U("id"), U("account_id"), S("format"), S("file_name"), S("state"), J("counts"), T("created_at"), T("applied_at")], Id, History: true),
-        new("audit", "app_audit", [U("id"), T("at"), S("action"), new Col("subject", ColType.Uuid, Sql: "(case when \"action\" like 'share.%' then null else \"subject\" end)::text"), new Col("detail", ColType.Json, Sql: "(\"detail\" - 'by' - 'person' - 'owner')::text")], Id, History: true),
+        new("audit", "app_audit", [U("id"), T("at"), S("action"), new Col("subject", ColType.Uuid, Sql: "(case when \"action\" like 'share%' or \"action\" like '%shared%' then null else \"subject\" end)::text"), new Col("detail", ColType.Json, Sql: "((case when \"action\" like 'share.%' or \"action\" like '%shared%' then \"detail\" - 'account' else \"detail\" end) - 'by' - 'person' - 'owner')::text")], Id, History: true),
     ];
 
     public static IEnumerable<Kind> Everything => All.Concat(Histories);
