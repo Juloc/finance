@@ -24,9 +24,11 @@ import { dataPage } from '/pages/data.js';
 import { taxPage, taxPrintPage } from '/pages/tax.js';
 import { taxSettingsPage } from '/pages/taxsettings.js';
 import { taxState } from '/plan.js';
+import { sayUnhandled } from '/feedback.js';
 
 addMessages('de', de);
 addMessages('en', en);
+sayUnhandled();                         // a promise nobody caught is said aloud (STOPGAP for base 0.5.2)
 pwa();                                  // installable: the service worker, the quiet offline line, "new version"
 
 start({ icon: 'wallet', onSignedIn: run });

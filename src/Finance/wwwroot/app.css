@@ -184,3 +184,23 @@
   :root { color-scheme: light; }              /* paper is light: the tokens follow (COLOR-01) */
   .tax-print { max-width: none; }
 }
+
+.waiting, .waiting * { cursor: progress !important; }
+[aria-busy="true"] { opacity: 0.6; pointer-events: none; }
+.job-slot { visibility: hidden; }
+.job-slot.on { visibility: visible; }
+
+/* Progress of a long job (feedback.js, a stopgap for the base's progress part): the height never changes; without a total the bar moves instead of filling */
+.progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); min-height: 1.4em; font-size: var(--text-s); }
+.progress-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.progress-count { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progress-bar { display: block; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-m) var(--ease); }
+.progress.indeterminate .progress-fill { width: 35%; animation: progress-move 1.2s var(--ease) infinite alternate; }
+@keyframes progress-move { from { transform: translateX(0); } to { transform: translateX(185%); } }
+@media (prefers-reduced-motion: reduce) { .progress.indeterminate .progress-fill { animation: none; width: 100%; opacity: 0.4; } }
+
+/* The chart's slot: while a range is read the chart is covered by a skeleton of its own size (the room is the chart's, nothing moves) */
+.chart-slot { position: relative; }
+.chart-slot.loading::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-xs); background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }

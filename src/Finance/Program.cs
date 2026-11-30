@@ -29,6 +29,7 @@ using Finance.Rates;
 using Finance.Wealth;
 using Finance.Shares;
 using Finance.Export;
+using Finance.Jobs;
 using Finance.Tax;
 
 // The health check of the container: dotnet Finance.dll health
@@ -54,6 +55,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
     Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment()), .. RateSettings.Rules(builder.Environment.IsDevelopment()), .. PriceSettings.Rules(builder.Environment.IsDevelopment()), .. ShareSettings.Rules],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
+builder.Services.AddSingleton<JobRegistry>();
 builder.Services.AddSingleton<AppAuditStore>();
 builder.Services.AddSingleton<AccountGroupStore>();
 builder.Services.AddSingleton<AccountStore>();
@@ -200,6 +202,7 @@ app.MapWealth();
 app.MapDepots();
 app.MapShares();
 app.MapExport();
+app.MapJobs();
 app.MapTax();
 app.Run();
 return 0;

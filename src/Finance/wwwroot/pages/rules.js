@@ -1,7 +1,8 @@
 /* Regeln (PAGES.md "Regeln", Einstellungen › Ordnen): the person's rules in the order they apply, each as one sentence with its round mark, a switch and ⋯; what was learned
  * from corrections ("Gelernt") and from confirmed transfers ("Umbuchungs-Gedächtnis") in folded cards of the same tiles. "+ Regel" and "Erneut anwenden" in the bar. */
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openMenu, openDialog, confirmDialog, switchField, emptyState, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, switchField, emptyState, toast, errorText, ApiError } from '/base/base.js';
+import { openActions, attempt, progress, failure, withJob } from '/feedback.js';
 import { foldCard, toolbar, avatar } from '/base/parts.js';
 import { fmtMoney, loadAll } from '/lib.js';
 import { loadCategories, loadMerchants, categoryMark } from '/assign.js';
@@ -17,10 +18,10 @@ export async function rulesPage(app) {
   const fail = (e) => { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); };
 
   const mark = (r) => (r.markTransfer && !r.categoryId ? avatar({ name: t('rule.target.transfer'), icon: 'arrows', cat: 4 }) : categoryMark(cats, r.categoryId));
-  const move = async (r, direction) => { try { await api('POST', `/api/rules/${r.id}/move`, { direction }); app.refresh(); } catch (e) { fail(e); } };
+  const move = async (r, direction) => { await api('POST', `/api/rules/${r.id}/move`, { direction }); app.refresh(); };
   const remove = async (r) => {
     if (!await confirmDialog({ title: t('rule.deleteTitle'), text: t('rule.deleteText'), confirmLabel: t('common.delete'), danger: true })) return;
-    try { await api('DELETE', '/api/rules/' + r.id); toast(t('rule.deleted'), { kind: 'ok' }); app.refresh(); } catch (e) { fail(e); }
+    await api('DELETE', '/api/rules/' + r.id); toast(t('rule.deleted'), { kind: 'ok' }); app.refresh();
   };
   const toggle = async (r, on) => {
     try {
@@ -31,14 +32,20 @@ export async function rulesPage(app) {
   };
 
   /** "passt auf 128 Buchungen" is filled in when the tile comes into view: one preview per rule, not all at once. */
+  const countOf = (row) => {
+    const r = row._rule, cell = row.querySelector('.rule-count');
+    cell.textContent = t('rule.matches.wait');
+    return api('POST', '/api/rules/preview', { matchField: r.matchField === 'counterparty_norm' ? 'counterparty_norm' : r.matchField, matchMode: r.matchMode, pattern: r.pattern, merchantId: r.merchantId || null, direction: r.direction, minAmount: r.minAmount ?? null, maxAmount: r.maxAmount ?? null, mcc: r.mcc || null,
+        categoryId: r.categoryId || null, markTransfer: r.markTransfer, stop: r.stop, iban: undefined })
+        .then((p) => { cell.textContent = t('rule.matches', { n: fmtNumber(p.matches) }); })
+      // a count that could not be made says why and can be asked again; it never stays on "wird berechnet"
+      .catch((e) => cell.replaceChildren(errorText(e) + ' ', h('button', { class: 'btn mini', type: 'button', onclick: () => countOf(row) }, t('common.retry'))));
+  };
   const seen = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
       seen.unobserve(e.target);
-      const r = e.target._rule;
-      api('POST', '/api/rules/preview', { matchField: r.matchField === 'counterparty_norm' ? 'counterparty_norm' : r.matchField, matchMode: r.matchMode, pattern: r.pattern, merchantId: r.merchantId || null, direction: r.direction, minAmount: r.minAmount ?? null, maxAmount: r.maxAmount ?? null, mcc: r.mcc || null,
-        categoryId: r.categoryId || null, markTransfer: r.markTransfer, stop: r.stop, iban: undefined })
-        .then((p) => { e.target.querySelector('.rule-count').textContent = t('rule.matches', { n: fmtNumber(p.matches) }); }).catch(() => {});
+      countOf(e.target);
     }
   });
 
@@ -49,7 +56,7 @@ export async function rulesPage(app) {
         h('span', { class: 'row-sub' }, h('span', { class: 'rule-count', text: r.matchField === 'iban' ? '' : t('rule.matches.wait') }), r.stop ? null : ' · ' + t('rule.thenMore'))),
       h('span', { class: 'row-end' },
         switchField({ label: t('rule.enabled'), name: 'on', checked: r.isEnabled, onchange: (e) => toggle(r, e.target.checked) }),
-        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('rule.more'), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, [
+        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('rule.more'), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, [
           { label: t('common.edit'), icon: 'edit', run: () => ruleDialog({ rule: r, cats, merchants, onDone: app.refresh }) },
           ...(index > 0 ? [{ label: t('category.up'), icon: 'up', run: () => move(r, 'up') }] : []),
           ...(index < own.length - 1 ? [{ label: t('category.down'), icon: 'down', run: () => move(r, 'down') }] : []),
@@ -60,10 +67,15 @@ export async function rulesPage(app) {
   };
   const learnedTile = (r) => h('li', null, h('div', { class: 'row wrap' }, categoryMark(cats, r.categoryId),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title wrap', text: r.matchField === 'merchant' ? `${(merchants.get(r.merchantId) || { name: '?' }).name} (${t('rule.dir.' + r.direction)}) → ${cats.name(r.categoryId)}` : `${r.pattern} (${t('rule.dir.' + r.direction)}) → ${cats.name(r.categoryId)}` })),
-    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: () => remove(r) }, icon('trash')))));
+    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: (e) => attempt(e.currentTarget, () => remove(r)) }, icon('trash')))));
   const memoryTile = (m) => h('li', null, h('div', { class: 'row wrap' }, avatar({ name: '', icon: 'arrows', cat: 4 }),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title wrap', text: t('memory.line', { account: accountName(m.accountId), counterparty: m.counterpartyNorm, dir: t('rule.dir.' + m.direction), target: m.targetAccountId ? accountName(m.targetAccountId) : t('memory.nowhere') }) })),
-    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: async () => { try { await api('DELETE', '/api/transfers/rules/' + m.id); app.refresh(); } catch (e) { fail(e); } } }, icon('trash')))));
+    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: (e) => attempt(e.currentTarget, async () => {
+      if (!await confirmDialog({ title: t('memory.deleteTitle'), text: t('memory.deleteText'), confirmLabel: t('common.delete'), danger: true })) return;
+      await api('DELETE', '/api/transfers/rules/' + m.id);
+      toast(t('memory.deleted'), { kind: 'ok' });
+      app.refresh();
+    }) }, icon('trash')))));
 
   const mine = h('div', { class: 'stack s' });
   function paint() {
@@ -80,17 +92,30 @@ export async function rulesPage(app) {
   });
   paint();
 
+  /** Regeln erneut anwenden: the dialog opens at once with the progress of the check (account k of n), then shows what would change; applying shows its progress in the same place. */
   async function reapply() {
-    const dry = await api('POST', '/api/rules/reapply', { dryRun: true });
-    const body = h('div', { class: 'stack' },
+    const slot = h('div', { class: 'stack' });
+    const work = (label) => { const bar = progress({ label }); slot.replaceChildren(bar.el); return bar; };
+    let dry = null;
+    openDialog({ title: t('reapply.title'), body: slot, size: 'm', actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('reapply.apply'), kind: 'primary', run: async () => {
+      if (!dry || !dry.changes) return false;
+      const r = await withJob((job) => api('POST', '/api/rules/reapply?job=' + job, { dryRun: false }), work(t('reapply.applying')));
+      toast(t('reapply.done', { n: fmtNumber(r.changes) }), { kind: 'ok' });
+      app.refresh();
+    } }] });
+    const check = async () => {
+    try { dry = await withJob((job) => api('POST', '/api/rules/reapply?job=' + job, { dryRun: true }), work(t('reapply.checking'))); }
+    catch (e) { slot.replaceChildren(failure(e, check)); return; }
+    slot.replaceChildren(h('div', { class: 'stack' },
       h('p', { text: t('reapply.summary', { changes: fmtNumber(dry.changes), protected: fmtNumber(dry.protected) }) }),
       dry.protected ? h('p', { class: 'muted', text: t('reapply.protected') }) : null,
       dry.examples.length ? h('ul', { class: 'list' }, dry.examples.map((x) => h('li', null, h('div', { class: 'row wrap' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: x.counterparty || '—' }),
-        h('span', { class: 'row-sub', text: `${x.day ? fmtDay(x.day) + ' · ' : ''}${x.before ? cats.name(x.before) : t('category.none')} → ${x.after ? cats.name(x.after) : t('category.none')}` })), h('span', { class: 'row-end', text: fmtMoney(x.amount, x.currency) }))))) : null);
-    openDialog({ title: t('reapply.title'), body, size: 'm', actions: [{ label: t('common.cancel'), kind: 'ghost' }, ...(dry.changes ? [{ label: t('reapply.apply'), kind: 'primary', run: async () => { const r = await api('POST', '/api/rules/reapply', { dryRun: false }); toast(t('reapply.done', { n: fmtNumber(r.changes) }), { kind: 'ok' }); app.refresh(); } }] : [])] });
+        h('span', { class: 'row-sub', text: `${x.day ? fmtDay(x.day) + ' · ' : ''}${x.before ? cats.name(x.before) : t('category.none')} → ${x.after ? cats.name(x.after) : t('category.none')}` })), h('span', { class: 'row-end', text: fmtMoney(x.amount, x.currency) }))))) : null));
+    };
+    await check();
   }
   app.bar([
-    { label: t('rules.reapply'), icon: 'refresh', kind: 'ghost', run: () => { reapply().catch(fail); return false; } },
+    { label: t('rules.reapply'), icon: 'refresh', kind: 'ghost', run: async () => { await reapply(); return false; } },
     { label: t('rule.newShort'), icon: 'plus', kind: 'primary', run: () => { ruleDialog({ cats, merchants, onDone: app.refresh }); return false; } },
   ]);
 

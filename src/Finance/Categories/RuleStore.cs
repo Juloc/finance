@@ -3,6 +3,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
+using Finance.Jobs;
 using Npgsql;
 
 namespace Finance.Categories;
@@ -197,15 +198,15 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
     /// "Erneut anwenden" (ARCHITECTURE 13.3): every booking that is not protected is decided again by <see cref="Categorizer"/>. A dry run only counts; the
     /// apply is one transaction per account under that account's lock. It is in the request, not in the runner: a miss of the measured target would move it.
     /// </summary>
-    public async Task<Result<ReapplyOutcome>> ReapplyAsync(Guid userId, bool dryRun, CancellationToken ct = default)
+    public async Task<Result<ReapplyOutcome>> ReapplyAsync(Guid userId, bool dryRun, CancellationToken ct = default, JobProgress? progress = null)
     {
         await using var hold = await PersonLock.TryHoldScanAsync(db, userId, ct);
         if (hold is null) return Busy;
-        try { return await ReapplyHeldAsync(userId, dryRun, ct); }
+        try { return await ReapplyHeldAsync(userId, dryRun, ct, progress); }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.QueryCanceled) { return TooSlow; }
     }
 
-    private async Task<ReapplyOutcome> ReapplyHeldAsync(Guid userId, bool dryRun, CancellationToken ct)
+    private async Task<ReapplyOutcome> ReapplyHeldAsync(Guid userId, bool dryRun, CancellationToken ct, JobProgress? progress)
     {
         var context = await db.InTransactionAsync((conn, tx) => assigner.LoadAsync(conn, tx, userId, ct), ct);
         var accounts = await db.QueryAsync("select id from accounts where user_id = $1 order by id", r => r.GetGuid(0), ct, userId);
@@ -213,6 +214,7 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         var examples = new List<AssignExample>();
         foreach (var account in accounts)
         {
+            progress?.Step("accounts", accounts.IndexOf(account) + 1, accounts.Count);
             var result = await db.InTransactionAsync(async (conn, tx) =>
             {
                 await PersonLock.LimitStatementsAsync(conn, tx, ct);

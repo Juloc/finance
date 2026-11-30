@@ -2,7 +2,8 @@
  * data), then the tiles: Vermögen, Verfügbar, Diesen Monat, Budgets, Als Nächstes. No title, no greeting, nothing to arrange. A tile with nothing to show is absent; one with something left out says so in
  * words. Every figure is the answer of the function that owns it (the server's start answer repeats no sum). Before any account exists it is the empty state. */
 import { t, fmtDay, fmtNumber } from '/base/i18n.js';
-import { h, icon, api, emptyState, openDialog, openMenu } from '/base/base.js';
+import { h, icon, api, emptyState, openDialog, toast } from '/base/base.js';
+import { openActions, attempt } from '/feedback.js';
 import { numberBox, numberStrip, spark, meter, avatar } from '/base/parts.js';
 import { fmtMoney, totalNote, missingWords } from '/lib.js';
 import { loadCategories } from '/assign.js';
@@ -23,7 +24,7 @@ function hintText(hint, cats) {
 const hintRow = (hint, cats, { menu = false, onDismiss } = {}) => h('li', null, h('div', { class: 'row' },
   h('span', { class: 'row-lead' }, avatar({ icon: HINT_MARKS[hint.rank], cat: hint.rank <= 2 ? 3 : 6 })),
   h('a', { class: 'row-main hint-link', href: hint.link }, h('span', { class: 'row-title', text: hintText(hint, cats) })),
-  menu ? h('button', { class: 'btn ghost icon-btn', type: 'button', 'aria-label': t('hint.more'), onclick: (e) => openMenu(e.currentTarget, [{ label: t('hint.dismiss'), icon: 'eye', run: () => onDismiss(hint) }]) }, icon('more')) : null));
+  menu ? h('button', { class: 'btn ghost icon-btn', type: 'button', 'aria-label': t('hint.more'), onclick: (e) => openActions(e.currentTarget, [{ label: t('hint.dismiss'), icon: 'eye', run: () => onDismiss(hint) }]) }, icon('more')) : null));
 
 export async function startPage(app) {
   const start = await api('GET', '/api/start');
@@ -36,14 +37,14 @@ export async function startPage(app) {
   const [cats, unchecked] = await Promise.all([needNames ? loadCategories() : null, api('GET', '/api/bookings?unconfirmed=true&limit=1')]);
 
   // ---- the hints: at most five, the whole list in a dialog with "Ausblenden"
-  const dismiss = async (hint) => { await api('POST', '/api/hints/dismiss', { key: hint.key }); app.refresh(); };
+  const dismiss = async (hint) => { await api('POST', '/api/hints/dismiss', { key: hint.key }); toast(t('start.hintDismissed'), { kind: 'ok' }); app.refresh(); };
   async function allHints() {
     const all = await api('GET', '/api/hints?limit=200');
     const names = all.items.some((x) => x.code === 'hint.spending') ? await loadCategories() : null;
     openDialog({ title: t('start.hints'), size: 's', body: h('div', { class: 'stack s' }, h('ul', { class: 'list' }, all.items.map((x) => hintRow(x, names, { menu: true, onDismiss: dismiss }))), all.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null), actions: [{ label: t('common.close'), kind: 'ghost' }] });
   }
   const hints = start.hints.items.length ? h('section', { class: 'panel pad stack s' }, h('b', { text: t('start.hints') }), h('ul', { class: 'list' }, start.hints.items.map((x) => hintRow(x, cats, { menu: true, onDismiss: dismiss }))),
-    start.hints.total > start.hints.items.length ? h('button', { class: 'btn ghost mini', type: 'button', onclick: allHints }, t('start.allHints', { n: start.hints.total })) : null,
+    start.hints.total > start.hints.items.length ? h('button', { class: 'btn ghost mini', type: 'button', onclick: (e) => attempt(e.currentTarget, allHints) }, t('start.allHints', { n: start.hints.total })) : null,
     start.hints.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null) : start.hints.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null;
   const waiting = unchecked.items.length ? h('section', { class: 'panel pad stack s' }, h('ul', { class: 'list' }, h('li', null, h('a', { class: 'row link', href: '#/bookings/review' }, h('span', { class: 'row-lead' }, avatar({ icon: 'tag', cat: 6 })),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('start.check') }), h('span', { class: 'row-sub', text: t('start.checkSub') })), h('span', { class: 'row-end' }, icon('right')))))) : null;

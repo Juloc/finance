@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Jobs;
 
 namespace Finance.Depot;
 
@@ -136,7 +137,10 @@ internal static class DepotEndpoints
         });
 
         app.MapPost("/api/depots/prices/refresh", async (HttpContext ctx, PriceService prices) =>
-            (await prices.RefreshAsync(ctx.Person().UserId, ctx.RequestAborted)).ToHttp(n => Results.Ok(new { asked = n })));
+        {
+            using var job = ctx.Job();
+            return (await prices.RefreshAsync(ctx.Person().UserId, ctx.RequestAborted, job)).ToHttp(n => Results.Ok(new { asked = n }));
+        });
     }
 
     private static Error? Currency(string? currency) => currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)) ? Error.Invalid("invalid", "Some fields are not valid.") : null;

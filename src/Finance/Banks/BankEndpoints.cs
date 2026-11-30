@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Jobs;
 using Finance.Banks.EnableBanking;
 using Finance.Banks.FinTs;
 
@@ -49,7 +50,10 @@ internal static class BankEndpoints
             (await banks.ChooseAsync(ctx.Person().UserId, id, body, ctx.RequestAborted)).ToHttp(c => Results.Ok(c)));
         // "Jetzt aktualisieren": reads now, with the person's own headers; it bypasses the cadence, never the rest after a rate limit (6.8)
         bank.MapPost("/connections/{id:guid}/sync", async (Guid id, HttpContext ctx, BankSyncService sync) =>
-            (await sync.SyncAsync(ctx.Person().UserId, id, "manual", PsuContext.Of(ctx), null, ctx.RequestAborted)).ToHttp(s => Results.Ok(s)));
+        {
+            using var job = ctx.Job();
+            return (await sync.SyncAsync(ctx.Person().UserId, id, "manual", PsuContext.Of(ctx), null, ctx.RequestAborted, job)).ToHttp(s => Results.Ok(s));
+        });
         bank.MapGet("/connections/{id:guid}/runs", async (Guid id, int? limit, HttpContext ctx, BankSyncStore sync) =>
             await sync.RunsAsync(ctx.Person().UserId, id, Math.Clamp(limit ?? 20, 1, 50), ctx.RequestAborted) is { } runs ? Results.Ok(new Page<SyncRun>(runs, null)) : Error.NotFound().ToHttp());
         app.MapPost("/api/accounts/{id:guid}/refresh", async (Guid id, HttpContext ctx, AccountStore accounts, BankSyncStore store, BankSyncService sync) =>
@@ -57,7 +61,8 @@ internal static class BankEndpoints
             var userId = ctx.Person().UserId;
             if (await accounts.FindAsync(userId, id, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
             if (await store.FindBankAccountAsync(userId, id, ctx.RequestAborted) is not { } link) return Error.Conflict("bank.not_linked", "No bank fills this account.").ToHttp();
-            return (await sync.SyncAsync(userId, link.ConnectionId, "manual", PsuContext.Of(ctx), link.BankAccountId, ctx.RequestAborted)).ToHttp(s => Results.Ok(s));
+            using var job = ctx.Job();
+            return (await sync.SyncAsync(userId, link.ConnectionId, "manual", PsuContext.Of(ctx), link.BankAccountId, ctx.RequestAborted, job)).ToHttp(s => Results.Ok(s));
         });
         bank.MapDelete("/connections/{id:guid}", async (Guid id, HttpContext ctx, BankService banks) => (await banks.RemoveAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
 

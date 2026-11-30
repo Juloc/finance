@@ -72,3 +72,7 @@ The database's compose service starts `postgres -c jit=off`: the queries of Fina
 
 The hint of the start page and the card of offers in Buchungen read the same window (`TransferService.OfferMonths`): the full look over a long history (about 200 ms at 100 000 bookings) is too slow for a page that opens at once, and two windows made the number in the hint differ from the rows on the page. A pair older than that is linked by hand; "Erneut suchen" (`POST /transfers/detect`) still looks at everything and links what is sure.
 
+
+## Live progress is a small in-memory job registry, polled by the page
+
+A long request names a job (`?job=<guid>`), reports its step and how far it is into `JobRegistry` (`Finance.Jobs`, per person, in memory, dropped a minute after it ended) and the page asks `GET /api/jobs/{id}` every half second; the answer of the work stays the answer of its own request, so no route changed its shape, nothing is stored, and an id that is not the person's is "not found" like an unknown one. A queue or push channel would be a new moving part for numbers that are only shown; a restart loses the progress of a job that the restart killed anyway.

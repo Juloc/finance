@@ -9,6 +9,7 @@ using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
 using Finance.Categories;
+using Finance.Jobs;
 using Finance.Transfers;
 using Npgsql;
 
@@ -200,7 +201,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     public Task<Guid?> UploadOfAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
         db.ScalarAsync<Guid?>("select upload_id from import_runs where user_id = $1 and id = $2", ct, userId, runId);
 
-    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default)
+    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null)
     {
         await ExpireAsync(userId, ct);
         Guid? written = null;
@@ -284,8 +285,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 }
             }
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
+            var writtenRows = 0;
             foreach (var batch in fresh.Chunk(BatchRows))
             {
+                progress?.Step("writing", writtenRows, fresh.Count);
+                writtenRows += batch.Length;
                 await writer.InsertAsync(conn, tx, userId, account, now,
                     [.. batch.Select(f => new NewBooking(f.Id, f.Key, f.Candidate.Status, f.Candidate.BookingDay, f.Candidate.ValueDay, f.Candidate.Money.Amount, f.Candidate.Money.Currency,
                         f.Candidate.Counterparty, f.Candidate.Purpose, null, null, null, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Candidate.Raw)),

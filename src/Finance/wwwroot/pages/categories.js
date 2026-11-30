@@ -1,7 +1,8 @@
 /* Kategorien (PAGES.md "Kategorien", Einstellungen › Ordnen): every root category is a white card that folds, its children soft tiles inside it. A page with its name and
  * the back arrow, a toolbar with search and "Archivierte zeigen", "+ Kategorie" in the bar. The seed is made as the page opens, in the person's language. */
 import { t, tp } from '/base/i18n.js';
-import { h, icon, api, openMenu, openDialog, confirmDialog, emptyState, prefs, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, emptyState, prefs, toast, errorText, ApiError } from '/base/base.js';
+import { openActions } from '/feedback.js';
 import { foldCard, toolbar } from '/base/parts.js';
 import { buildCategories, categoryMark, categoryDialog, pickCategory } from '/assign.js';
 
@@ -43,7 +44,7 @@ export async function categoriesPage(app) {
 
   const tile = (c) => h('li', null, h('div', { class: 'row' + (c.archivedAt ? ' archived' : '') },
     categoryMark(cats, c.id), h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.name }), h('span', { class: 'row-sub', text: [count(c), c.archivedAt ? t('category.archivedMark') : null].filter(Boolean).join(' · ') })),
-    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('category.more', { name: c.name }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, menu(c)) }, icon('more')))));
+    h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('category.more', { name: c.name }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, menu(c)) }, icon('more')))));
 
   const list = h('div', { class: 'stack l' });
   function paint() {
@@ -56,7 +57,7 @@ export async function categoriesPage(app) {
       const total = cats.subtree(root.id).map((id) => cats.get(id)).reduce((s, c) => s + c.bookings, 0);
       const card = foldCard({
         title: root.name, sub: tp('categories.bookings', total), lead: categoryMark(cats, root.id),
-        actions: [h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('category.more', { name: root.name }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, menu(root)) }, icon('more'))],
+        actions: [h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('category.more', { name: root.name }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, menu(root)) }, icon('more'))],
         body: () => h('ul', { class: 'list pad-x' }, kids.length ? kids.map(tile) : [h('li', null, h('p', { class: 'muted pad', text: t('categories.noChildren') }))]),
         open: !!q || !folded.has(root.id),
         onToggle: (open) => { if (open) folded.delete(root.id); else folded.add(root.id); prefs.set('categories.folded', [...folded]).catch(() => {}); },

@@ -10,6 +10,7 @@ import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll, loadAcc
 import { shareDialog, loadSharedAssignData, modeWords } from '/share-ui.js';
 import { pickCategory, loadCategories } from '/assign.js';
 import { bookingUi, loadAssignData } from '/booking-ui.js';
+import { attempt, wrapActions } from '/feedback.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
@@ -122,7 +123,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     label: t('bookings.label'),
     search: { label: t('common.search'), placeholder: t('bookings.search'), value: kept.q, onInput: (v) => { kept.q = v.trim(); list.reload(); } },
     filters: shared ? [] : [{ label: t('filter.title'), icon: 'filter', run: filterDialog }],
-    menu: shared ? undefined : () => (account ? accountMenu(account, ctx)
+    menu: shared ? undefined : () => wrapActions(account ? accountMenu(account, ctx)
       : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/accounts' }]),
     menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
   });
@@ -259,7 +260,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     const body = h('div', { class: 'stack' });
     const paint = (items) => body.replaceChildren(...(items.length ? items.map((o) => h('div', { class: 'stack s offer' }, leg(o.first), leg(o.second),
       h('div', { class: 'bk-actions' }, h('span', { class: 'muted', text: t('booking.sure.' + o.confidence) }),
-        h('button', { class: 'btn mini primary', type: 'button', onclick: async () => { try { await api('POST', '/api/transfers/link', { firstId: o.first.id, secondId: o.second.id }); toast(t('booking.linked'), { kind: 'ok' }); const fresh = await api('GET', '/api/transfers/candidates'); paint(fresh.items); list.reload(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } } }, t('booking.link'))))) : [h('p', { class: 'muted', text: t('offers.none') })]));
+        h('button', { class: 'btn mini primary', type: 'button', onclick: (e) => attempt(e.currentTarget, async () => { await api('POST', '/api/transfers/link', { firstId: o.first.id, secondId: o.second.id }); const fresh = await api('GET', '/api/transfers/candidates'); paint(fresh.items); list.reload(); }, t('booking.linked')) }, t('booking.link'))))) : [h('p', { class: 'muted', text: t('offers.none') })]));
     paint(pairs.items);
     openDialog({ title: t('offers.title'), body, size: 'm', actions: [{ label: t('common.close'), kind: 'ghost' }] });
   }

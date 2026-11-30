@@ -2,7 +2,8 @@
  * the ZIP and the page saves it. "Wiederherstellen" has the three named steps of an import (file, dry run, done): the plan is the server's, nothing is written before "Wiederherstellen", and the page
  * sends the same file again with the digest of the plan. A restore adds what is missing and never changes what is there. */
 import { t, fmtDate, fmtNumber } from '/base/i18n.js';
-import { h, icon, api, toast, errorText, loading, badge, ApiError } from '/base/base.js';
+import { h, icon, api, toast, errorText, badge, busy as working, ApiError } from '/base/base.js';
+import { progress, progressPanel, withJob } from '/feedback.js';
 import { confirmIdentity, withStepUp } from '/base/account.js';
 import { table, flowSteps, fileDrop, numberBox, numberStrip, dayList, dayLabelOf, avatar, foldCard } from '/base/parts.js';
 import { moneyNode } from '/lib.js';
@@ -22,18 +23,22 @@ async function post(url, body, type) {
 
 export async function dataPage(app) {
   const info = await api('GET', '/api/export/info');
-  let step = 'file', file = null, plan = null, result = null, busy = false, list = null;
+  let step = 'file', file = null, plan = null, result = null, restoring = false, list = null;
   const root = h('div', { class: 'page narrow stack' });
   const fail = (e) => toast(errorText(e), { kind: 'danger' });
 
   /* ---------- Exportieren ---------- */
+  // the export's progress holds its room from the start (hidden until the job runs): nothing moves when it begins
+  const exportBar = progress({ label: t('data.exportTitle') });
+  const exportSlot = h('div', { class: 'job-slot' }, exportBar.el);
   async function exportAll(button) {
-    button.disabled = true;
     try {
       // the base's proof stands five minutes; an export wants one of the last minute, so it asks again whatever stands (ARCHITECTURE 18.3)
       const way = await api('GET', '/api/auth/step-up');
       if (!await confirmIdentity({ purpose: 'export', text: t('data.exportConfirm'), state: { ...way, fresh: false } })) return;
-      const res = await post('/api/export', '{}', 'application/json');
+      exportSlot.classList.add('on');
+      exportBar.set({ step: 'working' });
+      const res = await working(button, withJob((job) => post('/api/export?job=' + job, '{}', 'application/json'), exportBar));
       const blob = await res.blob();
       const link = h('a', { href: URL.createObjectURL(blob), download: (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'finanzen-export.zip' });
       document.body.append(link); link.click(); link.remove();
@@ -41,7 +46,7 @@ export async function dataPage(app) {
       toast(t('data.exported'), { kind: 'ok' });
       info.lastExport = new Date().toISOString();
       paint();
-    } catch (e) { fail(e); } finally { button.disabled = false; }
+    } catch (e) { fail(e); } finally { exportSlot.classList.remove('on'); }
   }
   function exportCard() {
     const counts = MAIN.filter((k) => info.counts[k] !== undefined).map((k) => t('data.count.' + k, { n: fmtNumber(info.counts[k]) }));
@@ -50,7 +55,7 @@ export async function dataPage(app) {
       h('p', { text: t('data.exportText') }),
       h('p', { class: 'muted', text: counts.join(' · ') }),
       info.lastExport ? h('p', { class: 'muted', text: t('data.lastExport', { when: fmtDate(info.lastExport) }) }) : null,
-      h('div', null, button),
+      h('div', null, button), exportSlot,
       foldCard({ title: t('data.notIncluded'), body: () => h('ul', { class: 'list lines' }, NOT_EXPORTED.map((c) => h('li', null, h('div', { class: 'row wrap' },
         h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('export.not.' + c) }), h('span', { class: 'row-sub wrap-text', text: t('export.not.' + c + '.why') })))))) }).el);
   }
@@ -63,30 +68,39 @@ export async function dataPage(app) {
 
   async function check(picked) {
     if (!picked) return;
-    root.replaceChildren(loading());
+    const work = showWork(t('job.reading'));
     try {
-      plan = await withStepUp(() => post('/api/export/import/plan', picked, 'application/zip').then((r) => r.json()), { purpose: 'export.import', text: t('data.importConfirm') });
+      plan = await withStepUp(() => withJob((job) => post('/api/export/import/plan?job=' + job, picked, 'application/zip'), work).then((r) => r.json()), { purpose: 'export.import', text: t('data.importConfirm') });
       if (!plan) { paint(); return; }
       file = picked; step = 'plan';
     } catch (e) { fail(e); }
     paint();
   }
 
+  /** The restore's card while a request runs: the cards stay, the progress of the job stands where the file or the plan was. */
+  function showWork(label) {
+    if (list) { list.destroy(); list = null; }
+    const panel = progressPanel(label);
+    root.replaceChildren(exportCard(), h('div', { class: 'stack' }, stepsEl(), panel.el));
+    return panel.bar;
+  }
+
   async function restore() {
-    busy = true; paint();
+    restoring = true;
+    const work = showWork(t('job.applying'));
     try {
       try {
-        result = await withStepUp(() => post('/api/export/import/apply?digest=' + encodeURIComponent(plan.digest), file, 'application/zip').then((r) => r.json()), { purpose: 'export.import', text: t('data.importConfirm') });
+        result = await withStepUp(() => withJob((job) => post('/api/export/import/apply?digest=' + encodeURIComponent(plan.digest) + '&job=' + job, file, 'application/zip'), work).then((r) => r.json()), { purpose: 'export.import', text: t('data.importConfirm') });
       } catch (e) {
         if (!(e instanceof ApiError) || e.code !== 'export.digest_changed') throw e;
         // the data changed since the dry run: the file is planned again and its new plan is shown
         toast(errorText(e), { kind: 'danger' });
         plan = await post('/api/export/import/plan', file, 'application/zip').then((r) => r.json());
-        busy = false; paint(); return;
+        restoring = false; paint(); return;
       }
       if (result) step = 'done';
     } catch (e) { fail(e); }
-    busy = false; paint();
+    restoring = false; paint();
   }
 
   const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
@@ -152,7 +166,7 @@ export async function dataPage(app) {
     const nothing = !total(plan, 'new');
     return [h('p', { class: 'muted pad-x', text: t('data.fileOf', { when: fmtDate(plan.createdAt), version: plan.version }) }), strip, planTable(plan), reasons(plan), examples(plan), ...(comingList(plan) || []),
       h('div', { class: 'row-actions pad-x' }, h('button', { class: 'btn ghost', type: 'button', text: t('common.back'), onclick: reset }),
-        h('button', { class: 'btn primary', type: 'button', disabled: nothing || busy, text: nothing ? t('data.nothingNew') : t('data.apply', { n: fmtNumber(total(plan, 'new')) }), onclick: restore }))];
+        h('button', { class: 'btn primary', type: 'button', disabled: nothing || restoring, text: nothing ? t('data.nothingNew') : t('data.apply', { n: fmtNumber(total(plan, 'new')) }), onclick: restore }))];
   }
 
   function doneCard() {

@@ -6,6 +6,7 @@ using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
 using Finance.Audit;
+using Finance.Jobs;
 using Npgsql;
 
 namespace Finance.Export;
@@ -34,6 +35,7 @@ internal static class ExportEndpoints
             if (hold is null) return Error.Conflict("export.running", "An export or a restore of yours is running.").ToHttp();
             if (limiter.Try(who.UserId, limits.PerHour) is > 0 and var wait) return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many exports. Try again later.", RetryAfter: wait).ToHttp();
 
+            using var job = ctx.Job();
             ctx.Response.ContentType = "application/zip";
             ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"finanzen-export-{time.GetUtcNow():yyyy-MM-dd}.zip\"";
             ctx.Response.Headers.CacheControl = "no-store";
@@ -48,7 +50,7 @@ internal static class ExportEndpoints
             {
                 try
                 {
-                    var result = await writer.WriteAsync(who.UserId, pipe.Writer.AsStream(), stop.Token);
+                    var result = await writer.WriteAsync(who.UserId, pipe.Writer.AsStream(), stop.Token, job);
                     await pipe.Writer.CompleteAsync(result.Ok ? null : new ExportFailed(result.Error!.Code));
                     return result;
                 }
@@ -100,11 +102,14 @@ internal static class ExportEndpoints
         if (apply && string.IsNullOrEmpty(digest)) return new Error(ErrorKind.Invalid, "validation", "The digest of the plan is needed.", new Dictionary<string, string> { ["digest"] = "required" }).ToHttp();
         await using var hold = await PersonLock.TryHoldScanAsync(db, who.UserId, ctx.RequestAborted, "export");
         if (hold is null) return Error.Conflict("export.running", "An export or a restore of yours is running.").ToHttp();
+        using var job = ctx.Job();
+        job.Step("reading");
         var opened = await ExportFile.OpenAsync(ctx.Request.Body, limits, ctx.RequestAborted);
         if (!opened.Ok) return opened.Error!.ToHttp();
         using var file = opened.Value;
         // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
         if (limiter.Try(who.UserId, limits.RestoresPerHour, "restore") is > 0 and var wait) return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait).ToHttp();
+        job.Step(apply ? "applying" : "checking");
         var run = await restore.RunAsync(who.UserId, file, apply ? digest : null, ctx.RequestAborted);
         if (!run.Ok) return run.Error!.ToHttp();
         if (apply && !run.Value.Applied)

@@ -2,10 +2,11 @@
  * accounts, a FinTS bank with its TAN and its PIN. Every secret goes from a field to the server and nowhere else: it is not kept in a variable longer than
  * the request, not logged and not shown again. What changes a key or a login is confirmed first (AUTH-15, withStepUp). */
 import { t } from '/base/i18n.js';
-import { h, icon, api, openDialog, confirmDialog, field, passwordField, segmented, notice, emptyState, loading, formValues, clearErrors, showErrors, copyText, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, field, passwordField, segmented, notice, emptyState, loading, skeleton, formValues, clearErrors, showErrors, copyText, toast, errorText, ApiError } from '/base/base.js';
 import { withStepUp } from '/base/account.js';
 import { avatar } from '/base/parts.js';
 import { send } from '/lib.js';
+import { failure, progress } from '/feedback.js';
 
 /** A request that changes what lets the app into a bank: the person confirms first (AUTH-15). Resolves to the answer, or to nothing when it failed (the form shows why) or the person did not confirm. */
 async function stepped(form, request, text) {
@@ -107,14 +108,14 @@ export function pickBankDialog({ lang }) {
   }
   let reason = null;
   async function load() {
-    results.replaceChildren(loading());
+    results.replaceChildren(skeleton(6));
     try {
       const answer = await api('GET', '/api/bank/institutions?country=' + country);
       list = answer.items; reason = answer.emptyReason; paint(reason);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       list = [];
-      results.replaceChildren(notice(errorText(e), 'danger'));
+      results.replaceChildren(failure(e, load));
     }
   }
   openDialog({ title: t('banks.pick.title'), body, actions: [{ label: t('common.cancel'), kind: 'ghost' }] });
@@ -160,10 +161,16 @@ export function fintsDialog({ onAnswer }) {
   const form = h('form', { class: 'form', autocomplete: 'off' }, h('p', { class: 'muted', text: t('banks.fints.text') }),
     field({ label: t('banks.fints.login'), name: 'login', required: true, maxlength: 100, autocomplete: 'off', spellcheck: 'false' }),
     passwordField({ label: t('banks.fints.pin'), name: 'pin', required: true, maxlength: 100, autocomplete: 'off' }),
-    field({ label: t('banks.fints.medium'), name: 'tanMedium', maxlength: 100, autocomplete: 'off', hint: t('banks.fints.mediumHint') }));
+    field({ label: t('banks.fints.medium'), name: 'tanMedium', maxlength: 100, autocomplete: 'off', hint: t('banks.fints.mediumHint') }),
+    // the bank is asked and may take a while: the sentence holds its room from the start (hidden until the request runs)
+    h('div', { class: 'job-slot' }, notice(t('banks.fints.asking'))));
   const connect = async () => {
     const v = formValues(form);
-    const answer = await stepped(form, () => api('POST', '/api/bank/fints/connect', { login: v.login, pin: v.pin, tanMedium: v.tanMedium || null }), t('banks.fints.confirm'));
+    const slot = form.querySelector('.job-slot');
+    slot.classList.add('on');
+    let answer;
+    try { answer = await stepped(form, () => api('POST', '/api/bank/fints/connect', { login: v.login, pin: v.pin, tanMedium: v.tanMedium || null }), t('banks.fints.confirm')); }
+    finally { slot.classList.remove('on'); }
     if (!answer) return false;
     onAnswer(answer);
   };
@@ -195,14 +202,17 @@ export function pinDialog({ connection, onDone }) {
 export function tanDialog({ id, challenge, onDone }) {
   let current = challenge, timer = 0, closed = false;
   const text = h('p', { class: 'pre', text: '' });
-  const wait = h('p', { class: 'muted' }, t('banks.tan.waiting'));
+  // the approval in the bank's app: a moving bar and how often the bank was asked
+  let tries = 0;
+  const wait = progress({ label: t('banks.tan.waiting') });
+  wait.set({ note: t('banks.tan.tries', { n: 0 }) });
   const form = h('form', { class: 'form', autocomplete: 'off' }, text,
     field({ label: t('banks.tan.field'), name: 'tan', class: 'input code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 40 }));
-  const body = h('div', { class: 'stack' }, form, wait);
+  const body = h('div', { class: 'stack' }, form, wait.el);
   const paint = () => {
     text.textContent = current.text + (current.medium ? '\n' + t('banks.tan.medium', { medium: current.medium }) : '');
     form.querySelector('[data-field="tan"]').hidden = current.decoupled;
-    wait.hidden = !current.decoupled;
+    wait.el.hidden = !current.decoupled;
   };
 
   // an answer either ends the dialog (the bank accepted) or carries the bank's next challenge
@@ -214,6 +224,7 @@ export function tanDialog({ id, challenge, onDone }) {
   }
   async function poll() {
     if (closed) return;
+    wait.set({ note: t('banks.tan.tries', { n: ++tries }) });
     try { if (took(await api('POST', `/api/bank/connections/${id}/poll`))) dialog.close(); }
     catch (e) {
       if (!(e instanceof ApiError)) throw e;

@@ -2,7 +2,8 @@
  * between "budgets used up" and "only the fixed payments". Solid for 90 days, dashed beyond; every figure says "voraussichtlich". The scenario (a contract left out, a one-off payment) and the
  * horizon are in the address (#/forecast/h=90&skip=…&extra=2027-02-03:-800), so it can be linked and nothing is left behind. Every move names where it comes from. */
 import { t, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, field, switchField, formValues, emptyState, errorText } from '/base/base.js';
+import { h, icon, api, openDialog, field, switchField, formValues, emptyState, skeleton } from '/base/base.js';
+import { failure } from '/feedback.js';
 import { chips, numberBox, numberStrip, avatar } from '/base/parts.js';
 import { fmtMoney, readAmount, loadAll, missingWords, today } from '/lib.js';
 import { lineChart } from '/wealth-chart.js';
@@ -77,7 +78,11 @@ export async function forecastPage(app, params) {
       h('button', { class: 'btn ghost mini', type: 'button', onclick: () => go({ day: a.firstNegative.day }) }, t('forecast.whatMoves'))))) : null;
 
   // ---- the moves of the day chosen (or of the next one that has any)
-  async function loadMoves() {
+  const loadMoves = async () => {
+    detail.replaceChildren(skeleton(3));
+    try { await readMoves(); } catch (e) { detail.replaceChildren(failure(e, loadMoves)); }
+  };
+  async function readMoves() {
     // without a day the server names the first one with a move, under the same scenario and accounts as the chart
     const dq = new URLSearchParams({ to: query.get('to') });
     if (selectedDay) dq.set('day', selectedDay);
@@ -96,7 +101,7 @@ export async function forecastPage(app, params) {
     const href = hrefOf(m);
     return h('li', { class: 'forecast-move' }, href ? h('a', { class: 'row link', href }, inner) : h('div', { class: 'row' }, inner));
   }
-  loadMoves().catch((e) => detail.replaceChildren(h('p', { class: 'wealth-sub', text: errorText(e) })));
+  loadMoves();
 
   function accountsDialog() {
     const picker = chips({ label: t('forecast.accounts'), items: accounts.filter((x) => x.isActive).map((x) => ({ value: x.id, label: x.name })), value: state.acc ? state.acc.split(',') : [], multiple: true });

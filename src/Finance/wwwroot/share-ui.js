@@ -2,7 +2,8 @@
  * Buchungen of a shared account needs (the owner's categories and the merchants of its bookings). Nothing here reads a row of somebody else except through /api/shares and the
  * shared parts of /api/accounts and /api/bookings: the server answers with the columns a guest may see and no others. */
 import { t } from '/base/i18n.js';
-import { h, icon, api, openDialog, confirmDialog, field, formValues, clearErrors, showErrors, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, field, formValues, clearErrors, showErrors, busy, skeleton, toast, errorText, ApiError } from '/base/base.js';
+import { failure } from '/feedback.js';
 import { chips, avatar } from '/base/parts.js';
 import { withStepUp } from '/base/account.js';
 import { buildCategories } from '/assign.js';
@@ -11,29 +12,41 @@ export const modeWords = (mode) => t('share.mode.' + mode);
 
 const MODES = () => [{ value: 'viewer', label: t('share.mode.viewer') }, { value: 'editor', label: t('share.mode.editor') }];
 
-async function guard(fn) {
-  try { return await fn(); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); return undefined; }
+/** An action of the sharing: its button shows it works, a failure is a toast with the reason (and returns undefined). */
+async function guard(fn, button) {
+  try { return await (button ? busy(button, fn()) : fn()); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); return undefined; }
 }
 
 /** "Teilen …": who has the account, their rights, taking back, and inviting a person by the exact sign-in name (asks for the second factor first, AUTH-15). */
-export async function shareDialog({ account, onDone }) {
-  let items = (await api('GET', `/api/accounts/${account.id}/shares`)).items;
-  const body = h('div', { class: 'stack' });
-  const reload = async () => { items = (await api('GET', `/api/accounts/${account.id}/shares`)).items; paint(); onDone && onDone(); };
+export function shareDialog({ account, onDone }) {
+  // the dialog opens at once with a skeleton; the people it is shared with are read meanwhile, and a failure says why with a retry
+  let items = [];
+  const body = h('div', { class: 'stack' }, skeleton(4));
+  const read = async () => { items = (await api('GET', `/api/accounts/${account.id}/shares`)).items; };
+  const reload = async () => { await read(); paint(); onDone && onDone(); };
+  const load = async () => {
+    body.replaceChildren(skeleton(4));
+    try { await read(); paint(); } catch (e) { body.replaceChildren(failure(e, load)); }
+  };
 
-  const setMode = (s, mode) => guard(async () => {
-    // lowering is free; giving the right to change asks again, and a person who cancels leaves it as it was
-    const done = await withStepUp(() => api('PUT', `/api/accounts/${account.id}/shares/${s.personId}`, { mode }), { purpose: 'share' });
-    if (done === undefined && mode === 'editor') { paint(); return; }
-    await reload();
-  });
-  const remove = async (s) => {
+  // a chip that was pressed and did not take (the server said no, or the person did not confirm) goes back to the right it had, visibly
+  const setMode = async (s, mode) => {
+    const done = await guard(async () => {
+      // lowering is free; giving the right to change asks again, and a person who cancels leaves it as it was
+      const answer = await withStepUp(() => api('PUT', `/api/accounts/${account.id}/shares/${s.personId}`, { mode }), { purpose: 'share' });
+      if (answer === undefined && mode === 'editor') return false;
+      await reload();
+      return true;
+    });
+    if (!done) paint();
+  };
+  const remove = async (s, button) => {
     if (!await confirmDialog({ title: t('share.removeTitle'), text: t('share.removeText', { person: s.person }), confirmLabel: t('share.remove'), danger: true })) return;
-    await guard(async () => { await api('DELETE', `/api/accounts/${account.id}/shares/${s.personId}`); toast(t('share.removed'), { kind: 'ok' }); await reload(); });
+    await guard(async () => { await api('DELETE', `/api/accounts/${account.id}/shares/${s.personId}`); toast(t('share.removed'), { kind: 'ok' }); await reload(); }, button);
   };
   const row = (s) => h('li', { class: 'stack s' }, h('div', { class: 'row share-row' }, avatar({ name: s.person }),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: s.person }), s.state === 'invited' ? h('span', { class: 'row-sub', text: t('share.invitedState') }) : null),
-    h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('share.removeOf', { person: s.person }), onclick: () => remove(s) }, icon('trash'))),
+    h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('share.removeOf', { person: s.person }), onclick: (e) => remove(s, e.currentTarget) }, icon('trash'))),
     chips({ label: t('share.rights'), items: MODES(), value: s.mode, onchange: (mode) => setMode(s, mode) }));
 
   const form = h('form', { class: 'form' }, field({ label: t('share.person'), name: 'person', maxlength: 100, autocomplete: 'off', required: true, hint: t('share.personHint') }));
@@ -60,20 +73,20 @@ export async function shareDialog({ account, onDone }) {
       h('p', { class: 'muted', text: t('share.editNote') }),
       h('h3', { class: 'section-title', text: t('share.invite') }), form, pick);
   }
-  paint();
   openDialog({ title: t('menu.share'), body, size: 's', actions: [{ label: t('common.close'), kind: 'ghost' }, { label: t('share.send'), icon: 'plus', kind: 'primary', run: async () => { await invite(); return false; } }] });
+  load();
 }
 
 /** The open invitations as a card (Konten and Einstellungen): who invites, to which account, with what rights, and the two answers. */
 export function invitationsCard(invites, { onDone }) {
   if (!invites.length) return null;
   // the yes names the mode the card showed; one the owner changed meanwhile is refused, and the card is read again so the new mode is what the person answers
-  const answer = async (i, accept) => {
+  const answer = async (i, accept, button) => {
     const done = await guard(async () => {
       if (accept) await api('POST', `/api/shares/${i.accountId}/accept`, { mode: i.mode }); else await api('DELETE', `/api/shares/${i.accountId}/mine`);
       toast(t(accept ? 'share.accepted' : 'share.declined'), { kind: 'ok' });
       return true;
-    });
+    }, button);
     onDone();
     return done;
   };
@@ -81,8 +94,8 @@ export function invitationsCard(invites, { onDone }) {
     h('ul', { class: 'list pad-x pad-b stack' }, invites.map((i) => h('li', { class: 'stack s' },
       h('div', { class: 'row' }, avatar({ name: i.owner }), h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('share.invitesYou', { owner: i.owner, account: i.account, mode: modeWords(i.mode) }) }))),
       h('div', { class: 'bk-actions' },
-        h('button', { class: 'btn mini primary', type: 'button', onclick: () => answer(i, true) }, t('share.accept')),
-        h('button', { class: 'btn mini', type: 'button', onclick: () => answer(i, false) }, t('share.decline')))))));
+        h('button', { class: 'btn mini primary', type: 'button', onclick: (e) => answer(i, true, e.currentTarget) }, t('share.accept')),
+        h('button', { class: 'btn mini', type: 'button', onclick: (e) => answer(i, false, e.currentTarget) }, t('share.decline')))))));
 }
 
 /** "Geteilt mit mir" on Konten: the accounts as rows, with whose they are and what the person may do; they are counted in none of the person's own figures. */
@@ -114,15 +127,15 @@ export async function sharingPage(app) {
   const refresh = () => app.refresh();
   const given = (s) => h('li', null, h('div', { class: 'row' }, avatar({ name: s.person }),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: s.person }), h('span', { class: 'row-sub', text: [s.account, modeWords(s.mode), s.state === 'invited' ? t('share.invitedState') : null].filter(Boolean).join(' · ') })),
-    h('button', { class: 'btn mini', type: 'button', onclick: async () => {
+    h('button', { class: 'btn mini', type: 'button', onclick: async (e) => {
       if (!await confirmDialog({ title: t('share.removeTitle'), text: t('share.removeText', { person: s.person }), confirmLabel: t('share.remove'), danger: true })) return;
-      await guard(async () => { await api('DELETE', `/api/accounts/${s.accountId}/shares/${s.personId}`); toast(t('share.removed'), { kind: 'ok' }); refresh(); });
+      await guard(async () => { await api('DELETE', `/api/accounts/${s.accountId}/shares/${s.personId}`); toast(t('share.removed'), { kind: 'ok' }); refresh(); }, e.target.closest('button'));
     } }, t('share.remove'))));
   const received = (r) => h('li', null, h('div', { class: 'row' }, avatar({ name: r.owner }),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: r.account }), h('span', { class: 'row-sub', text: t('share.byOwner', { owner: r.owner, mode: modeWords(r.mode) }) })),
-    h('button', { class: 'btn mini', type: 'button', onclick: async () => {
+    h('button', { class: 'btn mini', type: 'button', onclick: async (e) => {
       if (!await confirmDialog({ title: t('share.leaveTitle'), text: t('share.leaveText', { account: r.account }), confirmLabel: t('share.leave'), danger: true })) return;
-      await guard(async () => { await api('DELETE', `/api/shares/${r.accountId}/mine`); toast(t('share.left'), { kind: 'ok' }); refresh(); });
+      await guard(async () => { await api('DELETE', `/api/shares/${r.accountId}/mine`); toast(t('share.left'), { kind: 'ok' }); refresh(); }, e.target.closest('button'));
     } }, t('share.leave'))));
   const section = (title, list, rowOf, text) => h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: title }),
     list.length ? h('ul', { class: 'list pad-x pad-b' }, list.map(rowOf)) : h('p', { class: 'muted pad', text }));

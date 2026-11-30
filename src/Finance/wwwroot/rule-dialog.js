@@ -1,6 +1,6 @@
 /* What Regeln needs besides its page: how a rule reads as one sentence in words, and the dialog that makes or changes one with its live preview. */
 import { t, fmtNumber } from '/base/i18n.js';
-import { h, icon, api, openDialog, field, switchField, segmented, formValues, showErrors, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, field, switchField, segmented, formValues, showErrors, toast, errorText, ApiError } from '/base/base.js';
 import { fmtMoney } from '/lib.js';
 import { categoryChip, pickCategory, loadCategories } from '/assign.js';
 
@@ -56,7 +56,10 @@ export async function ruleDialog({ rule, cats, merchants, onDone }) {
         if (mine !== serial) return;
         previewBox.replaceChildren(h('div', { class: 'stack s' }, h('span', { text: t('rule.preview.count', { n: fmtNumber(r.matches), total: fmtNumber(r.total) }) }),
           ...r.examples.map((x) => h('span', { class: 'muted', text: `${x.counterparty || '—'} · ${fmtMoney(x.amount, x.currency)}` }))));
-      } catch { if (mine === serial) previewBox.replaceChildren(h('span', { class: 'muted', text: t('rule.preview.wait') })); }
+      } catch (e) {
+        // a preview that failed says why and can be asked again; it never stays on "wird berechnet"
+        if (mine === serial) previewBox.replaceChildren(h('span', { text: errorText(e) }), h('button', { class: 'btn mini', type: 'button', onclick: preview }, t('common.retry')));
+      }
     }, 300);
   };
 
@@ -97,6 +100,7 @@ export async function ruleDialog({ rule, cats, merchants, onDone }) {
 
   const save = async () => {
     try { await api(rule ? 'PUT' : 'POST', '/api/rules' + (rule ? '/' + rule.id : ''), body()); } catch (e) { if (e instanceof ApiError) { showErrors(form, e); return false; } throw e; }
+    toast(t('rule.saved'), { kind: 'ok' });
     onDone();
   };
   const dialog = openDialog({ title: rule ? t('rule.edit') : t('rule.new'), body: form, actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }] });

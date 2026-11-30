@@ -6,6 +6,7 @@ import { h, icon, api, openDialog, confirmDialog, field, segmented, switchField,
 import { toolbar, chips, numberBox, numberStrip, foldCard, avatar, spark } from '/base/parts.js';
 import { fmtMoney, moneyNode, readAmount, today, loadAll, send } from '/lib.js';
 import { pickCategory, loadCategories, categoryChip, loadMerchants } from '/assign.js';
+import { attempt, loadInto } from '/feedback.js';
 import { planCapsule, contractMark, cycleText, CYCLES } from '/plan.js';
 import { sharedPlanCard } from '/share-ui.js';
 
@@ -59,12 +60,13 @@ export async function contractDialog({ contract, data, accounts, onDone, prefill
     field({ label: t('contract.note'), name: 'note', type: 'textarea', rows: 3, value: c.note || '', maxlength: 2000 }));
   const payments = h('div', { class: 'stack s' });
   if (contract) {
-    api('GET', `/api/bookings?contractId=${contract.id}&limit=12`).then(({ items }) => {
-      if (!items.length) return;
+    // the payments: a skeleton of three lines holds the room, a failure says why and can be tried again
+    loadInto(payments, { lines: 3, load: () => api('GET', `/api/bookings?contractId=${contract.id}&limit=12`), render: ({ items }) => {
+      if (!items.length) return null;
       const values = [...items].reverse().map((b) => Math.abs(Number(b.amount)));
-      payments.replaceChildren(h('h3', { class: 'section-title', text: t('contract.payments') }), h('div', { class: 'contract-spark' }, spark(values, { label: t('contract.sparkLabel') }).el),
-        h('ul', { class: 'list' }, items.slice(0, 6).map((b) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtDay(b.day) }), h('span', { class: 'row-sub', text: b.counterparty })), h('span', { class: 'row-end' }, moneyNode(b.amount, b.currency)))))));
-    }).catch(() => {});
+      return [h('h3', { class: 'section-title', text: t('contract.payments') }), h('div', { class: 'contract-spark' }, spark(values, { label: t('contract.sparkLabel') }).el),
+        h('ul', { class: 'list' }, items.slice(0, 6).map((b) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtDay(b.day) }), h('span', { class: 'row-sub', text: b.counterparty })), h('span', { class: 'row-end' }, moneyNode(b.amount, b.currency))))))];
+    } });
   }
   const body = (extra) => ({ name: extra.name, matchText: extra.matchText || '', direction: state.direction, amount: readAmount(extra.amount), currency: (extra.currency || '').toUpperCase(), cycle: extra.cycle, interval: Number(extra.interval) || 1, anchorOn: extra.anchorOn,
     endsOn: extra.endsOn || null, accountId: extra.accountId || null, categoryId: state.categoryId, countsAsFixedCost: extra.countsAsFixedCost, minTermEndsOn: extra.minTermEndsOn || null,
@@ -125,7 +127,8 @@ export async function contractsPage(app, { id } = {}) {
     api('GET', '/api/contracts/summary'), loadCategories(), loadMerchants(), loadAll('/api/accounts')]);
   const data = { cats, merchants };
   let state = 'active', query = '';
-  const guard = async (fn) => { try { await fn(); app.refresh(); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); } };
+  // a button of a tile: busy while it works, a toast with the result or the reason (and a retry), then the page is drawn again
+  const guard = (button, fn, ok) => attempt(button, async () => { await fn(); app.refresh(); }, ok);
 
   const boxes = summary.items.flatMap((s) => [
     numberBox({ icon: 'coins', value: fmtMoney(s.perMonth, s.currency), label: t('contract.perMonth') + (summary.items.length > 1 ? ' · ' + s.currency : '') }),
@@ -136,15 +139,15 @@ export async function contractsPage(app, { id } = {}) {
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: p.name }),
       h('span', { class: 'row-sub', text: [cycleText(p.cycle, p.interval), fmtMoney(p.amount, p.currency), tp('contract.proposalPayments', p.payments), t(p.sure ? 'contract.sure' : 'contract.likely')].join(' · ') })),
     h('span', { class: 'row-end' },
-      h('button', { class: 'btn mini primary', type: 'button', onclick: () => guard(async () => { await api('POST', '/api/contracts/proposals/accept', { providerKey: p.providerKey, currency: p.currency, direction: p.direction, cycle: p.cycle, interval: p.interval, amount: Number(p.amount) }); toast(t('contract.added'), { kind: 'ok' }); }) }, t('contract.proposalYes')),
-      h('button', { class: 'btn mini', type: 'button', onclick: () => guard(async () => { await api('POST', '/api/contracts/proposals/dismiss', { providerKey: p.providerKey, currency: p.currency }); }) }, t('contract.proposalNo')))));
+      h('button', { class: 'btn mini primary', type: 'button', onclick: (e) => guard(e.currentTarget, async () => { await api('POST', '/api/contracts/proposals/accept', { providerKey: p.providerKey, currency: p.currency, direction: p.direction, cycle: p.cycle, interval: p.interval, amount: Number(p.amount) }); }, t('contract.added')) }, t('contract.proposalYes')),
+      h('button', { class: 'btn mini', type: 'button', onclick: (e) => guard(e.currentTarget, () => api('POST', '/api/contracts/proposals/dismiss', { providerKey: p.providerKey, currency: p.currency }), t('contract.proposalDismissed')) }, t('contract.proposalNo')))));
   const proposalCard = proposals.items.length ? foldCard({ title: t('contract.proposals'), sub: tp('contract.proposalCount', proposals.items.length), body: () => h('ul', { class: 'list pad-x' }, proposals.items.map(proposalTile)), open: true }).el : null;
 
   const changeTile = (c) => h('li', null, h('div', { class: 'row proposal-row' }, h('span', { class: 'row-lead' }, icon('refresh')),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.contractName }), h('span', { class: 'row-sub', text: t('contract.priceChange', { from: fmtMoney(c.oldAmount, c.currency), to: fmtMoney(c.newAmount, c.currency), percent: (c.percent > 0 ? '+' : '') + String(c.percent).replace('.', ',') }) })),
     h('span', { class: 'row-end' },
-      h('button', { class: 'btn mini primary', type: 'button', onclick: () => guard(() => api('POST', `/api/contracts/price-changes/${c.id}/confirm`)) }, t('contract.priceYes')),
-      h('button', { class: 'btn mini', type: 'button', onclick: () => guard(() => api('POST', `/api/contracts/price-changes/${c.id}/ignore`)) }, t('contract.priceNo')))));
+      h('button', { class: 'btn mini primary', type: 'button', onclick: (e) => guard(e.currentTarget, () => api('POST', `/api/contracts/price-changes/${c.id}/confirm`), t('contract.priceConfirmed')) }, t('contract.priceYes')),
+      h('button', { class: 'btn mini', type: 'button', onclick: (e) => guard(e.currentTarget, () => api('POST', `/api/contracts/price-changes/${c.id}/ignore`), t('contract.priceIgnored')) }, t('contract.priceNo')))));
   const changeCard = changes.items.length ? h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: t('contract.priceChanges') }), h('ul', { class: 'list pad-x pad-b' }, changes.items.map(changeTile))) : null;
 
   const open = (c) => contractDialog({ contract: c, data, accounts, onDone: app.refresh });

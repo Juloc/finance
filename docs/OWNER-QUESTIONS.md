@@ -18,6 +18,7 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 - **A test copy** with the owner's own Finanzguru export on this machine comes after phase I, before the first release.
 - **The ~150 choices decided without the owner** are asked later, all of them, in forms; until then they stand.
 
+- **The names of the two sharing rights:** **Lesen** (`viewer`, en "Read") and **Schreiben** (`editor`, en "Write"), in the dialog, the chips, the invitations, the settings and the texts. This replaces "Nur lesen" and "Mitbearbeiten".
 - **Where Finanzen's work goes (agent rules 1.2, C-04):** every phase is pushed to `dev`, with a dev pre-release (`v0.1.0-dev.N`) after each finished and reviewed phase; `main` gets the first real release only after phase K, with the owner's yes in this chat. This replaces "commit to main" of the mandate.
 - **Capabilities between family apps (I):** yes, the owner's rule. The admin binds two apps once; a pair key then opens the data of all people of both apps, with no yes per person. **What makes it safe, in the owner's words: every person automatically sees their own linked data and no other.** So the protection is the consumer's: a consumer asks with `person=<hub sub>` of the signed-in person and shows a row only when its `person` is that person; a row with another person or none is dropped. Finanzen as provider marks every row with its `person`, never answers a share's data, and keeps the narrow field lists of ARCHITECTURE 19.2; Finanzen as consumer (Belege, Gehalt) filters as above, with a test that person B never sees a row of A even when the provider sends it.
 
@@ -236,7 +237,6 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 
 | What | Decision | Turn it if |
 |---|---|---|
-| The names of the two rights | **Nur lesen** (`viewer`) and **Mitbearbeiten** (`editor`) | he wants other words |
 | What an editor sees of the owner's categories | **The whole tree** (without archived ones), so he can choose one; a reader sees only the categories the shared bookings use and their parents | he does not want the whole tree of categories shown to an editor |
 | A guest's change must name the version he read | Yes: 400 without it, 409 with the current row when somebody changed the booking meanwhile; the owner is not asked | he wants last-write-wins for the guest |
 | What a guest sees of the owner's other rows | Nothing of the account's links: no contract, no collections, no rules, no transfer partner; a merchant by its name and picture only | he wants the contract of a booking shown |

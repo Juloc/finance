@@ -3,6 +3,7 @@ using Base.Core;
 using Finance.Banks.EnableBanking;
 using Finance.Banks.FinTs;
 using Finance.Imports;
+using Finance.Jobs;
 
 namespace Finance.Banks;
 
@@ -27,8 +28,9 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
 
     private sealed record AccountOutcome(bool Complete, EbFailure? ConnectionFailure, EbFailure? AccountFailure);
 
-    public async Task<Result<SyncSummary>> SyncAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct)
+    public async Task<Result<SyncSummary>> SyncAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct, JobProgress? progress = null)
     {
+        progress?.Step("connecting");
         // the one entry for every provider: a FinTS connection is read by its own service, with the same lock, store and runs
         if (await store.ProviderOfAsync(userId, connectionId, ct) == "fints") return await fints.SyncAsync(userId, connectionId, trigger, onlyBankAccount, ct);
         var manual = trigger == "manual";
@@ -52,8 +54,10 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         if (connectionFailure is null)
         {
             var headers = psu?.For(target.RequiredHeaders);
-            foreach (var account in target.Accounts.Where(a => onlyBankAccount is null || a.Id == onlyBankAccount))
+            var wanted = target.Accounts.Where(a => onlyBankAccount is null || a.Id == onlyBankAccount).ToList();
+            foreach (var account in wanted)
             {
+                progress?.Step("accounts", wanted.IndexOf(account) + 1, wanted.Count);
                 var outcome = await SyncAccountAsync(userId, loaded.App, account, headers, counts, ct);
                 complete &= outcome.Complete;
                 accountFailure ??= outcome.AccountFailure;

@@ -1,6 +1,7 @@
 /* Konten (PAGES.md): no title, the groups as white cards that fold, every account a row with its round mark, its balance and its ⋯; the actions are in the bar. */
 import { t, tp } from '/base/i18n.js';
-import { h, icon, api, busy, openMenu, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
+import { h, icon, api, busy, openDialog, confirmDialog, field, formValues, emptyState, prefs, toast, errorText } from '/base/base.js';
+import { openActions } from '/feedback.js';
 import { foldCard } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, bankNote, refreshNow } from '/bank/state.js';
 import { fmtMoney, totalNote, moneyNode, accountMark, accountLine, accountDialog, balanceDialog, accountMenu, groupName, loadAll, loadAccounts } from '/lib.js';
@@ -39,7 +40,7 @@ export async function accountsPage(app) {
         head ? [moneyNode(head.amount, head.currency, { sign: false }), ...others.map((o) => h('span', { class: 'muted', text: fmtMoney(o.amount, o.currency) }))]
           : h('button', { class: 'btn mini', type: 'button', text: t('accounts.enterBalance'), onclick: () => balanceDialog({ account: a, onDone: app.refresh }) }),
         banks.has(a.id) ? h('button', { class: 'btn ghost icon-only row-refresh', type: 'button', 'aria-label': t('banks.refreshOf', { name: a.name }), title: t('banks.refreshAccount'), onclick: (e) => busy(e.currentTarget, ctx.bankRefresh(a)) }, icon('refresh')) : null,
-        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.more', { name: a.name }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, accountMenu(a, ctx)) }, icon('more')))));
+        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.more', { name: a.name }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, accountMenu(a, ctx)) }, icon('more')))));
   };
 
   const groupCard = (id, title, list, { menu } = {}) => {
@@ -50,7 +51,7 @@ export async function accountsPage(app) {
     const card = foldCard({
       title, sub: [tp('accounts.count', list.length), totalNote(converted)].filter(Boolean).join(' · '),
       actions: [total ? h('b', { class: 'group-sum', title: own, text: total }) : null,
-        menu ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.groupMore', { name: title }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, menu) }, icon('more')) : null].filter(Boolean),
+        menu ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('accounts.groupMore', { name: title }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, menu) }, icon('more')) : null].filter(Boolean),
       body: h('ul', { class: 'list lines' }, list.map(row)),
       open: !folded.has(id),
       onToggle: (open) => {
@@ -70,13 +71,15 @@ export async function accountsPage(app) {
     const form = h('form', { class: 'form' }, field({ label: t('group.name'), name: 'name', value: g ? g.name : '', maxlength: 60, required: true, autocomplete: 'off' }));
     const dialog = openDialog({
       title: g ? t('group.rename') : t('group.new'), body: form, size: 's',
-      actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: async () => { await api(g ? 'PUT' : 'POST', '/api/groups' + (g ? '/' + g.id : ''), formValues(form)); app.refresh(); } }],
+      actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: async () => { await api(g ? 'PUT' : 'POST', '/api/groups' + (g ? '/' + g.id : ''), formValues(form)); toast(t('group.saved'), { kind: 'ok' }); app.refresh(); } }],
     });
     form.addEventListener('submit', (e) => { e.preventDefault(); dialog.el.querySelector('.dialog-foot .btn.primary').click(); });
   }
   async function removeGroup(g) {
     if (!await confirmDialog({ title: t('group.deleteTitle'), text: t('group.deleteText', { name: groupName(g) }), confirmLabel: t('common.delete'), danger: true })) return;
-    try { await api('DELETE', '/api/groups/' + g.id); app.refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); }
+    await api('DELETE', '/api/groups/' + g.id);
+    toast(t('group.deleted'), { kind: 'ok' });
+    app.refresh();
   }
 
   const visible = accounts.filter((a) => a.isActive);

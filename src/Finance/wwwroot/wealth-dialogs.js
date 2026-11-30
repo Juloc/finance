@@ -3,6 +3,7 @@ import { t, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, toast } from '/base/base.js';
 import { spark } from '/base/parts.js';
 import { fmtMoney, readAmount, today, send } from '/lib.js';
+import { attempt } from '/feedback.js';
 
 const KINDS = ['real_estate', 'vehicle', 'precious_metal', 'collectible', 'receivable', 'business_interest', 'insurance_pension', 'other'];
 export const KIND_MARKS = { real_estate: ['home', 4], vehicle: ['car', 0], precious_metal: ['coins', 1], collectible: ['star', 3], receivable: ['receipt', 5], business_interest: ['briefcase', 6], insurance_pension: ['shield', 2], other: ['safe', 8] };
@@ -78,7 +79,12 @@ function valuesPart(asset, onDone) {
     list.length ? h('ul', { class: 'list' }, list.map((v) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' },
       h('span', { class: 'row-title', text: fmtMoney(v.amount, asset.currency) }), h('span', { class: 'row-sub', text: `${fmtDay(v.valuedOn)} · ${t('asset.method.' + v.method)} · ${t('asset.recorded', { day: fmtDay(v.recordedAt) })}` }),
       v.note ? h('span', { class: 'row-sub', text: v.note }) : null),
-      h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: async () => { await api('DELETE', `/api/assets/${asset.id}/valuations/${v.id}`); onDone(); } }, icon('trash')))))))
+      h('span', { class: 'row-end' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: (e) => attempt(e.currentTarget, async () => {
+        if (!await confirmDialog({ title: t('asset.valueDeleteTitle'), text: t('asset.valueDeleteText'), confirmLabel: t('common.delete'), danger: true })) return;
+        await api('DELETE', `/api/assets/${asset.id}/valuations/${v.id}`);
+        toast(t('asset.valueDeleted'), { kind: 'ok' });
+        onDone();
+      }) }, icon('trash')))))))
       : h('p', { class: 'wealth-sub', text: t('asset.noValue') }), form,
     asset.equity !== null && asset.equity !== undefined ? h('p', { class: 'wealth-sub', text: t('asset.equity', { equity: fmtMoney(asset.equity, asset.currency) }) }) : null);
 }

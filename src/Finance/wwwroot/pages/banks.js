@@ -2,15 +2,16 @@
  * and the switch for reading in the background. The floating bar connects a bank (Enable Banking) or a FinTS bank. Everything a person must do is a button
  * on the row it belongs to; a warning is one line that does it when pressed. */
 import { t, tp, getLang, fmtAgo } from '/base/i18n.js';
-import { h, icon, api, openMenu, confirmDialog, emptyState, switchField, badge, prefs, toast, errorText, busy, ApiError } from '/base/base.js';
+import { h, icon, api, confirmDialog, emptyState, switchField, badge, prefs, toast, errorText, busy, ApiError } from '/base/base.js';
+import { openActions, progress, withJob } from '/feedback.js';
 import { avatar } from '/base/parts.js';
 import { loadAll } from '/lib.js';
-import { concern, stateWord, lastRead, resting, validUntil, loadConnections, refreshConnection, summaryText, unchosen } from '/bank/state.js';
+import { concern, stateWord, lastRead, resting, validUntil, loadBanks, refreshConnection, summaryText, unchosen } from '/bank/state.js';
 import { profileDialog, verifyProfile, removeProfile, pickBankDialog, chooseDialog, fintsDialog, pinDialog, tanDialog } from '/bank/dialogs.js';
 
 /** `chooseId`: the callback sends the person here with the connection that was just made, so its accounts are chosen on the page of the app (not on the callback). */
 export async function banksPage(app, { chooseId } = {}) {
-  const [profile, connections, accounts] = await Promise.all([api('GET', '/api/bank/profile'), loadConnections(), loadAll('/api/accounts')]);
+  const [profile, connections, accounts] = await Promise.all([api('GET', '/api/bank/profile'), loadBanks(), loadAll('/api/accounts')]);
   const refresh = () => app.refresh();
   const hasApp = !!profile.appId;
   const later = (fn) => setTimeout(fn, 0);        // a dialog that follows a dialog starts after the first one has closed
@@ -23,13 +24,18 @@ export async function banksPage(app, { chooseId } = {}) {
     catch (e) { if (e instanceof ApiError && e.status === 404) return read(c); fail(e); }   // nothing parked: a refresh makes the bank ask anew
   }
   async function read(c) {
+    // the row says it is being read, and its line of facts becomes the progress of the read (connecting, then account k of n)
+    const row = rows.get(c.id);
+    const bar = progress({ label: t('banks.reading') });
+    const [facts, word] = [row.facts.cloneNode(true), row.word.textContent];
+    row.facts.replaceChildren(bar.el); row.word.textContent = t('banks.reading');
     try {
-      const summary = await refreshConnection(c.id);
+      const summary = await withJob((job) => refreshConnection(c.id, job), bar);
       const { text, kind } = summaryText(summary);
       toast(text, { kind });
       refresh();
       if (summary.errorCode === 'bank.tan_needed') later(() => askTan(c));
-    } catch (e) { fail(e); if (e instanceof ApiError && e.code === 'bank.tan_pending') later(() => askTan(c)); }
+    } catch (e) { row.facts.replaceChildren(...facts.childNodes); row.word.textContent = word; fail(e); if (e instanceof ApiError && e.code === 'bank.tan_pending') later(() => askTan(c)); }
   }
   async function renew(c) {
     try {
@@ -59,20 +65,23 @@ export async function banksPage(app, { chooseId } = {}) {
   ].map((item) => (item === '-' ? item : { ...item, run: () => item.run(c) }));
 
   /* ---------- the connected banks ---------- */
+  const rows = new Map();           // connection id -> the parts of its row that a read changes
   function connectionRow(c) {
     const problem = concern(c);
     const word = stateWord(c);
     const facts = [t('banks.provider.' + c.provider), tp('accounts.count', c.accounts.length), lastRead(c), validUntil(c), resting(c), c.failures ? tp('banks.failures', c.failures) : null].filter(Boolean);
     const act = problem && problem.action ? ACTIONS[problem.action] : null;
+    const wordEl = badge(word.text, word.kind), factsEl = h('span', { class: 'row-sub', text: facts.join(' · ') });
+    rows.set(c.id, { word: wordEl, facts: factsEl });
     return h('li', null, h('div', { class: 'row wrap' },
       avatar({ name: c.institution, icon: 'bank', cat: 4 }),
       h('span', { class: 'row-main' },
-        h('span', { class: 'row-title' }, c.institution, ' ', badge(word.text, word.kind)),
-        h('span', { class: 'row-sub', text: facts.join(' · ') }),
+        h('span', { class: 'row-title' }, c.institution, ' ', wordEl),
+        factsEl,
         problem ? h('span', { class: 'row-sub bank-concern ' + problem.tone, text: problem.long }) : null),
       h('span', { class: 'row-end' },
         act ? h('button', { class: 'btn mini', type: 'button', onclick: (e) => busy(e.currentTarget, Promise.resolve(act.run(c))) }, act.label) : null,
-        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('banks.more', { name: c.institution }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, menuOf(c)) }, icon('more')))));
+        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('banks.more', { name: c.institution }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, menuOf(c)) }, icon('more')))));
   }
 
   /* ---------- the application at Enable Banking ---------- */
@@ -83,9 +92,9 @@ export async function banksPage(app, { chooseId } = {}) {
       profile.active === false ? h('span', { class: 'row-sub bank-concern warn', text: t('banks.app.inactive') }) : null),
     h('span', { class: 'row-end' },
       h('button', { class: 'btn mini', type: 'button', onclick: () => profileDialog({ profile, onDone: profileDone }) }, hasApp ? t('banks.app.change') : t('banks.app.enter')),
-      hasApp ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('banks.more', { name: t('banks.app.title') }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, [
-        { label: t('banks.app.verify'), icon: 'refresh', run: () => verifyProfile(profileDone).catch(fail) },
-        { label: t('banks.app.remove'), icon: 'trash', danger: true, run: () => removeProfile(profileDone).catch(fail) }]) }, icon('more')) : null)));
+      hasApp ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('banks.more', { name: t('banks.app.title') }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, [
+        { label: t('banks.app.verify'), icon: 'refresh', run: () => verifyProfile(profileDone) },
+        { label: t('banks.app.remove'), icon: 'trash', danger: true, run: () => removeProfile(profileDone) }]) }, icon('more')) : null)));
 
   /* ---------- the bar: connect a bank ---------- */
   const connect = () => { if (!hasApp) { profileDialog({ profile, onDone: profileDone }); return false; } pickBankDialog({ lang: getLang() }); return false; };

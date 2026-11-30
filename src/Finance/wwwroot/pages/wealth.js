@@ -1,7 +1,8 @@
 /* Vermögen (PAGES.md "Vermögen", ARCHITECTURE 15): the net worth as one figure with what it leaves out said in words, its history (gaps are gaps), what it is made of, the things owned that are
  * no account (Sachwerte), the depots with their positions, trades and returns, and the loans with their plan. One column of white cards; no title; every figure is a derived one beside its facts. */
 import { t, tp, fmtDay, fmtNumber, hasKey } from '/base/i18n.js';
-import { h, icon, api, prefs, emptyState, toast, errorText, openMenu, confirmDialog } from '/base/base.js';
+import { h, icon, api, prefs, emptyState, toast, errorText, confirmDialog, skeleton } from '/base/base.js';
+import { openActions, attempt, failure, progress, withJob, waiting } from '/feedback.js';
 import { tabs, chips, numberBox, numberStrip, foldCard, avatar, meter, table } from '/base/parts.js';
 import { fmtMoney, totalNote, missingWords, loadAll } from '/lib.js';
 import { lineChart } from '/wealth-chart.js';
@@ -35,10 +36,15 @@ export async function wealthPage(app) {
   let range = prefs.get('wealth.range', '1y');
   const chart = lineChart({ label: t('wealth.history') });
   const change = h('span', { class: 'wealth-change' });
+  const slot = h('div', { class: 'chart-slot' });
   const loadHistory = async () => {
     const months = RANGES.find(([k]) => k === range)[1];
     const from = months === null ? '2000-01-01' : dayAgo(months);
-    const history = await api('GET', `/api/wealth/history?from=${from}&currency=${currency}`);
+    slot.classList.add('loading');
+    let history;
+    try { history = await api('GET', `/api/wealth/history?from=${from}&currency=${currency}`); }
+    catch (e) { gap.replaceChildren(failure(e, loadHistory)); return; }
+    finally { slot.classList.remove('loading'); }
     chart.update(history.points, history.starts, currency);
     const figures = history.points.filter((p) => p.total !== undefined);
     // a change is shown only when both ends are figures and the whole of today's figure is complete: never computed from an incomplete total
@@ -60,7 +66,8 @@ export async function wealthPage(app) {
       ? h('details', null, h('summary', { text: t('wealth.holdings') }), h('ul', { class: 'list' }, wealth.holdings.map((x) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtMoney(x.amount, x.currency) }))))))) : null);
   const historyCard = h('section', { class: 'panel pad stack s' }, h('b', { text: t('wealth.history') }),
     tabs({ label: t('wealth.rangeLabel'), size: 's', value: range, items: RANGES.map(([k]) => ({ value: k, label: t('wealth.range.' + k) })), onchange: (v) => { range = v; prefs.set('wealth.range', v).catch(() => {}); loadHistory(); } }),
-    chart.el, gap);
+    slot, gap);
+  slot.append(chart.el);
   loadHistory();
 
   // ---- what it is made of
@@ -82,7 +89,7 @@ export async function wealthPage(app) {
       columns: [{ key: 'name', label: t('asset.name'), render: (a) => h('span', { class: 'row-main' }, avatar({ name: a.name, icon: KIND_MARKS[a.kind][0], cat: KIND_MARKS[a.kind][1], size: 's' }), ' ', a.name, h('span', { class: 'row-sub', text: a.value ? t('asset.valuedAt', { day: fmtDay(a.value.valuedOn) }) + (a.value.stale ? ' · ' + t('asset.stale') : '') : t('asset.noValueShort') })) },
         { key: 'value', label: t('asset.value'), align: 'end', render: (a) => (a.value ? fmtMoney(a.value.counted, a.currency) : '–') }],
       groups: kinds.map(([kind, list]) => ({ id: kind, title: t('asset.kind.' + kind), count: list.length, rows: list })),
-      onRowClick: async (a) => openAsset(await api('GET', '/api/assets/' + a.id)),
+      onRowClick: (a) => attempt(null, async () => openAsset(await waiting(api('GET', '/api/assets/' + a.id)))),
     }).el : h('p', { class: 'wealth-sub', text: t('wealth.assetsEmpty') }));
 
   // ---- Depots
@@ -110,8 +117,9 @@ export async function wealthPage(app) {
 // ---- a depot's body, made when the card is first opened
 
 function depotBody(d, app, cardOf) {
-  const box = h('div', { class: 'fold-pad' }, h('p', { class: 'wealth-sub', text: t('common.loading') }));
-  (async () => {
+  const box = h('div', { class: 'fold-pad' });
+  const fillBody = async () => {
+    box.replaceChildren(skeleton(4));
     const [detail, securitiesAll, proposals, trades] = await Promise.all([api('GET', `/api/depots/${d.accountId}`), api('GET', '/api/securities'), api('GET', `/api/depots/${d.accountId}/proposals`), api('GET', `/api/depots/${d.accountId}/trades?limit=25`)]);
     const securities = securitiesAll.items;
     const byId = new Map(securities.map((s) => [s.id, s]));
@@ -119,6 +127,10 @@ function depotBody(d, app, cardOf) {
     // the performance: a window and two figures, or "nicht verfügbar" with the reason as a line (never a percentage from half the data)
     const perf = h('div', { class: 'stack s' });
     const loadPerf = async (window) => {
+      perf.replaceChildren(skeleton(1));
+      try { await showPerf(window); } catch (e) { perf.replaceChildren(failure(e, () => loadPerf(window))); }
+    };
+    const showPerf = async (window) => {
       const to = new Date().toISOString().slice(0, 10);
       const from = window === 'all' ? '2000-01-01' : window === 'ytd' ? `${to.slice(0, 4)}-01-01` : dayAgo(window === '1m' ? 1 : window === '3m' ? 3 : 12);
       const r = await api('GET', `/api/depots/${d.accountId}/performance?from=${from}&to=${to}`);
@@ -147,28 +159,36 @@ function depotBody(d, app, cardOf) {
     const tradeRows = trades.items.map((x) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: `${t('trade.type.' + x.type)}${x.securityId && byId.get(x.securityId) ? ' · ' + byId.get(x.securityId).name : ''}` }),
       h('span', { class: 'row-sub', text: [fmtDay(x.day), x.quantity ? t('depot.pieces', { n: x.quantity }) : null, x.price ? t('depot.at', { price: fmtMoney(x.price, x.currency) }) : null, x.source === 'booking' ? t('depot.fromBooking') : null].filter(Boolean).join(' · ') })),
       h('span', { class: 'row-end' }, x.amount || (x.price && x.quantity) ? h('span', { class: 'money', text: fmtMoney(x.amount || Math.round(Number(x.price) * Number(x.quantity) * 100) / 100, x.currency) }) : null,
-        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('wealth.more'), onclick: (e) => openMenu(e.currentTarget, [
+        h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('wealth.more'), onclick: (e) => openActions(e.currentTarget, [
           { label: t('common.edit'), icon: 'edit', run: () => tradeDialog({ depot: d, trade: x, securities, onDone: app.refresh }) },
-          { label: t('common.delete'), icon: 'trash', run: async () => { if (!await confirmDialog({ title: t('trade.deleteTitle'), text: t('trade.deleteText'), confirmLabel: t('common.delete'), danger: true })) return; try { await api('DELETE', `/api/depots/${d.accountId}/trades/${x.id}`); app.refresh(); } catch (err) { toast(errorText(err), { kind: 'danger' }); } } },
+          { label: t('common.delete'), icon: 'trash', run: async () => { if (!await confirmDialog({ title: t('trade.deleteTitle'), text: t('trade.deleteText'), confirmLabel: t('common.delete'), danger: true })) return; await api('DELETE', `/api/depots/${d.accountId}/trades/${x.id}`); toast(t('trade.deleted'), { kind: 'ok' }); app.refresh(); } },
         ]) }, icon('more'))))));
     box.replaceChildren(...[windows, perf, h('section', { class: 'stack s' }, h('h3', { class: 'section-title', text: t('depot.positions.title') }), positions), proposalCard,
       h('section', { class: 'stack s' }, h('h3', { class: 'section-title', text: t('depot.trades') }), tradeRows.length ? h('ul', { class: 'list' }, tradeRows) : h('p', { class: 'wealth-sub', text: t('depot.noTrades') }),
-        h('div', null, h('button', { class: 'btn ghost', type: 'button', onclick: async (e) => { try { const r = await api('POST', '/api/depots/prices/refresh'); toast(t('depot.refreshed'), { kind: 'ok' }); app.refresh(); return r; } catch (err) { toast(errorText(err), { kind: 'danger' }); } } }, icon('refresh'), t('depot.refresh'))))].filter(Boolean));
-  })().catch((e) => box.replaceChildren(h('p', { class: 'wealth-sub', text: errorText(e) })));
+        h('div', { class: 'stack s' }, h('div', null, h('button', { class: 'btn ghost', type: 'button', onclick: (e) => attempt(e.currentTarget, async () => {
+          // "Kurse aktualisieren": the bar says which security it is on (k of n); its room is held from the start
+          pslot.classList.add('on');
+          try { await withJob((job) => api('POST', '/api/depots/prices/refresh?job=' + job), pbar); } finally { pslot.classList.remove('on'); }
+          app.refresh();
+        }, t('depot.refreshed')) }, icon('refresh'), t('depot.refresh'))), pslot))].filter(Boolean));
+  };
+  const pbar = progress({ label: t('depot.refresh') });
+  const pslot = h('div', { class: 'job-slot' }, pbar.el);
+  fillBody().catch((e) => box.replaceChildren(failure(e, fillBody)));
   return box;
 }
 
 function proposalList(d, items, app) {
-  const act = async (fn, done) => { try { await fn(); toast(done, { kind: 'ok' }); app.refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } };
+  const act = (button, fn, done) => attempt(button, async () => { await fn(); app.refresh(); }, done);
   const tile = (p) => h('li', null, h('div', { class: 'row proposal-row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: p.securityName }),
     h('span', { class: 'row-sub', text: [fmtDay(p.day), fmtMoney(p.gross, p.currency), p.quantity ? t('depot.pieces', { n: p.quantity }) : t('depot.quantityNeeded')].join(' · ') }), h('span', { class: 'row-sub', text: p.text })),
     h('span', { class: 'row-end' },
-      h('button', { class: 'btn mini', type: 'button', onclick: () => (p.quantity ? act(() => api('POST', `/api/depots/${d.accountId}/proposals/accept`, { items: [{ bookingId: p.bookingId }] }), t('depot.accepted'))
+      h('button', { class: 'btn mini', type: 'button', onclick: (e) => (p.quantity ? act(e.currentTarget, () => api('POST', `/api/depots/${d.accountId}/proposals/accept`, { items: [{ bookingId: p.bookingId }] }), t('depot.accepted'))
         : tradeDialog({ depot: d, securities: d.securities || [], preset: { type: 'buy', day: p.day, amount: p.gross, security: (d.securities || []).find((x) => x.id === p.securityId) }, onDone: app.refresh })) }, t('depot.accept')),
-      h('button', { class: 'btn ghost mini', type: 'button', onclick: () => act(() => api('POST', `/api/depots/${d.accountId}/proposals/dismiss`, { bookingIds: [p.bookingId] }), t('depot.dismissed')) }, t('depot.dismiss')))));
+      h('button', { class: 'btn ghost mini', type: 'button', onclick: (e) => act(e.currentTarget, () => api('POST', `/api/depots/${d.accountId}/proposals/dismiss`, { bookingIds: [p.bookingId] }), t('depot.dismissed')) }, t('depot.dismiss')))));
   const confident = items.filter((p) => p.confident);
   return h('div', { class: 'stack s pad-x pad-b' }, h('ul', { class: 'list' }, items.map(tile)),
-    confident.length ? h('div', null, h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api('POST', `/api/depots/${d.accountId}/proposals/accept`, { items: confident.map((p) => ({ bookingId: p.bookingId })) }), t('depot.accepted')) }, t('depot.acceptConfident'))) : null);
+    confident.length ? h('div', null, h('button', { class: 'btn secondary', type: 'button', onclick: (e) => act(e.currentTarget, () => api('POST', `/api/depots/${d.accountId}/proposals/accept`, { items: confident.map((p) => ({ bookingId: p.bookingId })) }), t('depot.accepted')) }, t('depot.acceptConfident'))) : null);
 }
 
 // ---- a loan's body
@@ -185,20 +205,21 @@ function loanBody(l, accounts, app) {
   const schedule = h('div', { class: 'stack s' });
   const actions = h('div', { class: 'row-actions' },
     h('button', { class: 'btn secondary', type: 'button', onclick: () => figureDialog({ loan: l, onDone: app.refresh }) }, icon('edit'), t('loan.newFigure')),
-    l.payment && !l.contractId ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { await api('POST', `/api/loans/${l.id}/contract`); toast(t('loan.contractMade'), { kind: 'ok' }); app.refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } } }, t('loan.makeContract')) : null,
+    l.payment && !l.contractId ? h('button', { class: 'btn ghost', type: 'button', onclick: (e) => attempt(e.currentTarget, async () => { await api('POST', `/api/loans/${l.id}/contract`); app.refresh(); }, t('loan.contractMade')) }, t('loan.makeContract')) : null,
     l.contractId ? h('a', { class: 'btn ghost', href: '#/contracts/' + l.contractId }, t('loan.openContract')) : null,
     h('button', { class: 'btn ghost', type: 'button', onclick: () => loanDialog({ loan: l, accounts, onDone: app.refresh }) }, icon('sliders'), t('common.edit')));
   box.append(boxes.length ? numberStrip(boxes, t('loan.numbers')) : null, l.interestLeft ? h('p', { class: 'wealth-sub', text: t('loan.interestLeft', { amount: fmtMoney(l.interestLeft, l.currency) }) }) : null, schedule, actions);
   if (l.payment) {
     schedule.append(foldCard({ title: t('loan.schedule'), body: () => {
-      const inner = h('div', { class: 'stack s pad-x pad-b' }, h('p', { class: 'wealth-sub', text: t('common.loading') }));
-      api('GET', `/api/loans/${l.id}/schedule`).then((s) => {
+      const inner = h('div', { class: 'stack s pad-x pad-b' }, skeleton(4));
+      const loadPlan = () => api('GET', `/api/loans/${l.id}/schedule`).then((s) => {
         // the remaining debt along the plan (PAGES.md "Kredite"), the interest and principal of each year under it
         const chart = lineChart({ label: t('loan.chart'), height: 150 });
         chart.update(s.rows.map((r) => ({ day: r.day, total: r.remaining, measured: true })), [], l.currency);
         inner.replaceChildren(h('b', { text: t('loan.chart') }), chart.el, h('ul', { class: 'list' }, s.years.map((y) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: String(y.year) }),
           h('span', { class: 'row-sub', text: t('loan.yearLine', { interest: fmtMoney(y.interest, l.currency), principal: fmtMoney(y.principal, l.currency) }) })))))));
-      }).catch((e) => inner.replaceChildren(h('p', { class: 'wealth-sub', text: errorText(e) })));
+      }).catch((e) => inner.replaceChildren(failure(e, () => { inner.replaceChildren(skeleton(4)); return loadPlan(); })));
+      loadPlan();
       return inner;
     } }).el);
   }

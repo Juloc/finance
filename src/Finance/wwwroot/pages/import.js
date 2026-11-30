@@ -1,7 +1,8 @@
 /* Import aus Datei (PAGES.md): three named steps. 1 the file; 2 which account is which and which balances recompute (a CSV: its columns and the account); 3 the dry run
  * with its four counts and the coming bookings as day cards like Buchungen. Nothing is written before "übernehmen"; the plan is the server's (ARCHITECTURE 3, 5). */
 import { t, fmtDate, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openMenu, confirmDialog, field, badge, loading, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, confirmDialog, field, badge, toast, errorText, ApiError } from '/base/base.js';
+import { openActions, attempt, progressPanel, withJob } from '/feedback.js';
 import { table, flowSteps, fileDrop, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, accountMark, accountDialog, loadAll } from '/lib.js';
 
@@ -9,12 +10,12 @@ const NO_DAY = '0001-01-01';
 const ROLES = ['booking_day', 'value_day', 'counterparty', 'purpose', 'amount', 'currency', 'ignore'];
 
 /** The file goes to the server as a form (the page's api() sends JSON); the answer is read like any other. */
-async function upload(file, fields = {}) {
+async function upload(file, fields = {}, job = null) {
   const form = new FormData();
   form.append('file', file, file.name);
   for (const [k, v] of Object.entries(fields)) if (v) form.append(k, v);
   let res;
-  try { res = await fetch('/api/imports', { method: 'POST', body: form, headers: { 'X-Base': '1' }, credentials: 'same-origin' }); }
+  try { res = await fetch('/api/imports' + (job ? '?job=' + job : ''), { method: 'POST', body: form, headers: { 'X-Base': '1' }, credentials: 'same-origin' }); }
   catch { throw new ApiError(0, { error: 'network' }); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data || {});
@@ -43,13 +44,21 @@ export async function importPage(app, { accountId }) {
   function reset() { file = columns = dry = null; roles = []; keep.clear(); go('file'); }
   function go(next) { step = next; paint(); scrollTo(0, 0); }
   const fail = (e) => toast(errorText(e), { kind: 'danger' });
+  /** The page while the server works: the three steps stay, the progress of the job stands where the content was (n of m, and the step it is on). */
+  function showWork(label) {
+    if (list) { list.destroy(); list = null; }
+    const panel = progressPanel(label);
+    root.replaceChildren(stepsEl(), panel.el);
+    app.bar([]);
+    return panel.bar;
+  }
+  const uploadWith = (picked, fields, work) => withJob((job) => upload(picked, fields, job), work);
 
   async function take(picked) {
     if (!picked) return;
-    root.replaceChildren(loading());
-    app.bar([]);
+    const work = showWork(t('job.reading'));
     try {
-      const answer = await upload(picked, { accountId: accountId || '' });
+      const answer = await uploadWith(picked, { accountId: accountId || '' }, work);
       file = picked;
       if (answer.step === 'columns') { columns = answer; dry = null; roles = [...answer.roles]; csvAccount = accountId || answer.accountId || ''; go('columns'); }
       else { columns = null; dry = answer; go('accounts'); }
@@ -67,28 +76,26 @@ export async function importPage(app, { accountId }) {
   function historyCard() {
     const runs = history.items.filter((r) => r.state === 'applied' || r.state === 'rolled_back');
     if (!runs.length) return null;
-    const more = h('button', { class: 'btn ghost wide', type: 'button', hidden: !history.next, text: t('common.more'), onclick: async () => {
+    const more = h('button', { class: 'btn ghost wide', type: 'button', hidden: !history.next, text: t('common.more'), onclick: (e) => attempt(e.currentTarget, async () => {
       const page = await api('GET', '/api/imports?limit=30&cursor=' + encodeURIComponent(history.next));
       history = { items: [...history.items, ...page.items], next: page.next }; paint();
-    } });
+    }) });
     return h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: t('import.history') }),
       h('ul', { class: 'list lines' }, runs.map((r) => h('li', null, h('div', { class: 'row' },
         avatar({ icon: 'file', cat: r.state === 'applied' ? 2 : 8 }),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: r.fileName }),
           h('span', { class: 'row-sub', text: [fmtDate(r.appliedAt || r.createdAt), t('import.runCounts', { n: r.counts.new, e: r.counts.enriched })].join(' · ') })),
         h('span', { class: 'row-end' }, r.state === 'rolled_back' ? badge(t('import.rolledBack')) : null,
-          h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('import.runMore', { name: r.fileName }), 'aria-haspopup': 'menu', onclick: (e) => openMenu(e.currentTarget, [
+          h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('import.runMore', { name: r.fileName }), 'aria-haspopup': 'menu', onclick: (e) => openActions(e.currentTarget, [
             ...(r.accountId ? [{ label: t('menu.bookings'), icon: 'list', href: '#/bookings/' + r.accountId }] : []),
             ...(r.state === 'applied' ? [{ label: t('import.rollback'), icon: 'refresh', danger: true, run: () => rollback(r) }] : []),
           ]) }, icon('more'))))))), more);
   }
   async function rollback(r) {
     if (!await confirmDialog({ title: t('import.rollbackTitle'), text: t('import.rollbackText', { name: r.fileName }), confirmLabel: t('import.rollback'), danger: true })) return;
-    try {
-      await api('POST', `/api/imports/${r.id}/rollback`);
-      toast(t('import.rolledBackDone'), { kind: 'ok' });
-      history = await api('GET', '/api/imports?limit=30'); paint();
-    } catch (e) { fail(e); }
+    await api('POST', `/api/imports/${r.id}/rollback`);
+    toast(t('import.rolledBackDone'), { kind: 'ok' });
+    history = await api('GET', '/api/imports?limit=30'); paint();
   }
 
   /* ---------- step 2 of a CSV: which column is what, and the account ---------- */
@@ -108,14 +115,18 @@ export async function importPage(app, { accountId }) {
       h('section', { class: 'panel pad stack' }, accountField)];
   }
   async function csvToDry() {
-    dry = await upload(file, { accountId: csvAccount, roles: roles.join(',') });
+    const work = showWork(t('job.reading'));
+    try { dry = await uploadWith(file, { accountId: csvAccount, roles: roles.join(',') }, work); }
+    catch (e) { paint(); throw e; }
     keep.clear(); go('dry');
   }
 
   /* ---------- step 2: which account is which, which balances recompute ---------- */
   async function remap(sourceKey, value) {
     const body = { accounts: dry.accounts.map((a) => ({ sourceKey: a.sourceKey, accountId: (a.sourceKey === sourceKey ? value : a.accountId) || null })) };
+    root.setAttribute('aria-busy', 'true');
     try { dry = await api('PUT', `/api/imports/${dry.id}/accounts`, body); keep.clear(); } catch (e) { fail(e); }
+    root.removeAttribute('aria-busy');
     paint();
   }
   function accountsStep() {
@@ -147,10 +158,10 @@ export async function importPage(app, { accountId }) {
   function pagedList(title, first, show, rowOf) {
     let page = first;
     const ul = h('ul', { class: 'list lines' }, page.items.map(rowOf));
-    const more = h('button', { class: 'btn ghost wide', type: 'button', text: t('common.more'), hidden: !page.next, onclick: async () => {
-      try { page = await api('GET', `/api/imports/${dry.id}/rows?show=${show}&limit=50&cursor=${encodeURIComponent(page.next)}`); } catch (e) { fail(e); return; }
+    const more = h('button', { class: 'btn ghost wide', type: 'button', text: t('common.more'), hidden: !page.next, onclick: (e) => attempt(e.currentTarget, async () => {
+      page = await api('GET', `/api/imports/${dry.id}/rows?show=${show}&limit=50&cursor=${encodeURIComponent(page.next)}`);
       ul.append(...page.items.map(rowOf)); more.hidden = !page.next;
-    } });
+    }) });
     return h('section', { class: 'panel' }, h('h2', { class: 'section-title pad', text: title }), ul, more);
   }
   function dryStep() {
@@ -195,17 +206,21 @@ export async function importPage(app, { accountId }) {
 
   async function apply() {
     let made = 0, added = 0;
+    const work = showWork(t('job.writing'));
     try {
-      for (const run of dry.accounts) {
+      for (const [i, run] of dry.accounts.entries()) {
         const rows = [...keep].filter((k) => k.startsWith(run.runId + ':')).map((k) => Number(k.split(':')[1]));
-        const done = await api('POST', `/api/imports/${run.runId}/apply`, { digest: run.digest, keep: rows });
+        // one account after the other: "Konto k von n" until the server says how far its rows are
+        if (dry.accounts.length > 1) work.set({ step: 'accounts', done: i + 1, total: dry.accounts.length });
+        const done = await withJob((job) => api('POST', `/api/imports/${run.runId}/apply?job=${job}`, { digest: run.digest, keep: rows }), work);
         made += done.new + done.enriched + (done.kept || 0); added += done.new;
       }
     } catch (e) {
-      if (!(e instanceof ApiError) || e.code !== 'import.changed') throw e;
-      // the account changed since the dry run: the file is read again and its new plan is shown
+      if (!(e instanceof ApiError)) throw e;
       toast(errorText(e), { kind: 'danger' });
-      dry = await upload(file, { accountId: accountId || '' }); keep.clear(); go('dry');
+      if (e.code !== 'import.changed') { paint(); return false; }
+      // the account changed since the dry run: the file is read again and its new plan is shown
+      dry = await uploadWith(file, { accountId: accountId || '' }, showWork(t('job.reading'))); keep.clear(); go('dry');
       return false;
     }
     toast(t('import.done', { n: made }), { kind: 'ok' });

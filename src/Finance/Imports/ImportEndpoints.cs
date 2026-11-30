@@ -4,6 +4,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Jobs;
 using Finance.Secrets;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -60,6 +61,8 @@ internal static class ImportEndpoints
         {
             var userId = ctx.Person().UserId;
             var ct = ctx.RequestAborted;
+            using var job = ctx.Job();
+            job.Step("reading");
             var v = new Validator();
             if (!ctx.Request.HasFormContentType) { v.Fail("file", Validator.Required); return v.Error!.ToHttp(); }
             // a bank file stays in memory and is never stored (ARCHITECTURE 5); above the form's usual threshold it would be buffered to a temporary file
@@ -121,6 +124,7 @@ internal static class ImportEndpoints
             var runs = new List<PlannedRun>();
             foreach (var source in sources)
             {
+                job.Step("planning", runs.Count + 1, sources.Count);
                 var planned = await imports.PlanAsync(userId, upload, source, accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId, ct);
                 if (!planned.Ok) return planned.Error!.ToHttp();
                 runs.Add(planned.Value);
@@ -161,7 +165,8 @@ internal static class ImportEndpoints
             var userId = ctx.Person().UserId;
             // the kept view of the file is stale after an apply, and it holds every row of it while the apply needs the room: let go of it first
             if (await imports.UploadOfAsync(userId, id, ctx.RequestAborted) is { } uploadId) lists.Forget(userId, uploadId);
-            var applied = await imports.ApplyAsync(userId, id, digest, (body.Keep ?? []).ToHashSet(), ctx.RequestAborted);
+            using var job = ctx.Job();
+            var applied = await imports.ApplyAsync(userId, id, digest, (body.Keep ?? []).ToHashSet(), ctx.RequestAborted, job);
             // a plan that changed is answered with the new dry run of its file, as an upload is: the person looks at it and applies again with its digest
             if (applied is { Ok: true, Value: Changed changed })
             {

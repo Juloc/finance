@@ -1,4 +1,5 @@
 using Base.Core;
+using Finance.Jobs;
 using Finance.Accounts;
 
 namespace Finance.Depot;
@@ -47,7 +48,7 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
     }
 
     /// <summary>A person's action: at most 6 a minute, one at a time for the person and two for the installation; <c>409 prices.running</c> while one runs.</summary>
-    public async Task<Result<int>> RefreshAsync(Guid userId, CancellationToken ct)
+    public async Task<Result<int>> RefreshAsync(Guid userId, CancellationToken ct, JobProgress? progress = null)
     {
         if (await config.SourceAsync(ct) == PriceSettings.None || !await config.PersonWantsAsync(userId, ct)) return Error.Invalid("prices.source_off", "The price source is switched off.");
         lock (_recent)
@@ -63,11 +64,11 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
             lock (_running) _running.Remove(userId);
             return Error.TooMany(10);
         }
-        try { return (await FetchForAsync(userId, PerTick, ct)).Attempts; }
+        try { return (await FetchForAsync(userId, PerTick, ct, progress)).Attempts; }
         finally { _gate.Release(); lock (_running) _running.Remove(userId); }
     }
 
-    private async Task<(int Attempts, int Unreachable)> FetchForAsync(Guid userId, int budget, CancellationToken ct)
+    private async Task<(int Attempts, int Unreachable)> FetchForAsync(Guid userId, int budget, CancellationToken ct, JobProgress? progress = null)
     {
         var (today, known) = (Today, (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
         var open = new Dictionary<Guid, DateOnly>();       // the security and the first day it was held
@@ -88,6 +89,7 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
         foreach (var (id, firstHeld) in open.OrderBy(o => newestDays.TryGetValue(o.Key, out var d) ? d : DateOnly.MinValue).ThenBy(o => o.Key))
         {
             if (attempts >= budget || !known.TryGetValue(id, out var security)) continue;
+            progress?.Step("securities", attempts + 1, Math.Min(open.Count, budget));
             if (attempts++ > 0 && pace.Gap > TimeSpan.Zero) await Task.Delay(pace.Gap, time, ct);
             try
             {

@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Bookings;
+using Finance.Jobs;
 using Finance.Shares;
 
 namespace Finance.Categories;
@@ -88,7 +89,10 @@ internal static class CategoryEndpoints
         });
 
         app.MapPost("/api/rules/reapply", async (ReapplyRequest body, HttpContext ctx, RuleStore rules) =>
-            (await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted)).ToHttp(v => Results.Ok(v)));
+        {
+            using var job = ctx.Job();
+            return (await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted, job)).ToHttp(v => Results.Ok(v));
+        });
 
         // the person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule)
         app.MapPut("/api/bookings/{id:guid}/category", async (Guid id, SetCategoryRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers) =>

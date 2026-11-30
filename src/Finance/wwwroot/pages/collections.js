@@ -1,7 +1,8 @@
 /* Sammlungen (PAGES.md "Sammlungen"): the list (a tile per collection with its dates, its number of bookings and its sum per currency) and the page of one collection with its
  * numbers per currency and its bookings as the same day cards as Buchungen. A booking is in many collections, so their sums are never added; the page says so in words. */
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, confirmDialog, field, formValues, emptyState, toast, errorText, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, confirmDialog, field, formValues, emptyState, skeleton, toast, errorText, ApiError } from '/base/base.js';
+import { failure } from '/feedback.js';
 import { toolbar, chips, numberBox, numberStrip, dayList, dayLabelOf, avatar } from '/base/parts.js';
 import { fmtMoney, totalNote, moneyNode, loadAll, send } from '/lib.js';
 import { colorChoice, symbolChoice } from '/assign.js';
@@ -110,6 +111,8 @@ export async function collectionPage(app, { id }) {
     const box = h('div', { class: 'stack s' });
     const count = h('span', { class: 'muted' });
     const paint = async () => {
+      box.replaceChildren(skeleton(6));
+      try {
       const p = new URLSearchParams({ limit: 100 });
       if (q.text) p.set('q', q.text); if (q.from) p.set('from', q.from); if (q.to) p.set('to', q.to);
       const { items: rows } = await api('GET', '/api/bookings?' + p);
@@ -117,6 +120,7 @@ export async function collectionPage(app, { id }) {
         h('span', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': b.counterparty || b.purpose || t('booking.noName'), checked: picked.has(b.id), onchange: (e) => { if (e.target.checked) picked.add(b.id); else picked.delete(b.id); count.textContent = tp('collection.pick', picked.size); } })),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: b.counterparty || b.purpose || t('booking.noName') }), h('span', { class: 'row-sub', text: [b.day ? fmtDay(b.day) : null, names.get(b.accountId)].filter(Boolean).join(' · ') })),
         h('span', { class: 'row-end' }, moneyNode(b.amount, b.currency)))))) : h('p', { class: 'muted', text: t('collection.nothingToAdd') }));
+      } catch (e) { box.replaceChildren(failure(e, paint)); }
     };
     const search = h('input', { class: 'input', type: 'search', placeholder: t('bookings.search'), 'aria-label': t('common.search'), oninput: (e) => { clearTimeout(search._t); search._t = setTimeout(() => { q = { ...q, text: e.target.value.trim() }; paint(); }, 250); } });
     openDialog({ title: t('collection.addBookings'), body: h('div', { class: 'stack s' }, h('div', { class: 'search' }, icon('search'), search), count, box), size: 'm',

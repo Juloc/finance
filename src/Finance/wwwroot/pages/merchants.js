@@ -9,7 +9,7 @@ import { merchantDialog } from '/merchant-dialog.js';
 export async function merchantsPage(app) {
   const [cats, { items }, common] = await Promise.all([loadCategories(), api('GET', '/api/merchants'), api('GET', '/api/merchants/proposals')]);
   let query = '';
-  const open = (m) => merchantDialog({ cats, merchantId: m.id, onDone: app.refresh });
+  const open = (m) => merchantDialog({ cats, merchantId: m.id, title: m.name, onDone: app.refresh });
   const tile = (m) => h('li', null, h('button', { class: 'row row-button', type: 'button', onclick: () => open(m) },
     merchantMark(m, cats, m.categoryId),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: m.name }), h('span', { class: 'row-sub', text: [tp('merchants.spellings', m.spellings), m.categoryId ? cats.name(m.categoryId) : null].filter(Boolean).join(' · ') })),

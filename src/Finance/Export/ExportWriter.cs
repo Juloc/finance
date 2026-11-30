@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Base.Core;
+using Finance.Jobs;
 using Base.Data;
 using Base.Web;
 using Base.Web.Settings;
@@ -28,7 +29,7 @@ public sealed class ExportWriter(NpgsqlDataSource db, TimeProvider time, Setting
 
     private static readonly JsonWriterOptions Pretty = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public async Task<Result<ExportResult>> WriteAsync(Guid userId, Stream output, CancellationToken ct)
+    public async Task<Result<ExportResult>> WriteAsync(Guid userId, Stream output, CancellationToken ct, JobProgress? progress = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(limits.MaxExport);
@@ -45,8 +46,10 @@ public sealed class ExportWriter(NpgsqlDataSource db, TimeProvider time, Setting
             using (var zip = new ZipArchive(counting, ZipArchiveMode.Create, leaveOpen: true))
             {
                 var buffer = new ArrayBufferWriter<byte>(4096);
-                foreach (var kind in ExportKinds.Everything)
+                var kinds = ExportKinds.Everything.ToList();
+                foreach (var kind in kinds)
                 {
+                    progress?.Step("kinds", rows.Count + 1, kinds.Count);
                     var count = await WriteKindAsync(zip, conn, tx, userId, kind, buffer, written, timeout.Token);
                     rows[kind.Name] = count;
                 }

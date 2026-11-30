@@ -8,8 +8,10 @@ import { loadAll } from '/lib.js';
 const WARN_DAYS = 14;
 const DAY = 86400000;
 
-/** All connections of the person; a person without any bank gets an empty list, and a server that cannot say leaves the pages as they were. */
-export const loadConnections = () => loadAll('/api/bank/connections').catch(() => []);
+/** All connections of the person. A page whose subject is the banks asks with loadBanks(), which fails when the server cannot say (a failure must never read as "no bank yet"). */
+export const loadBanks = () => loadAll('/api/bank/connections');
+/** The same for the pages that only decorate their accounts with the bank: a server that cannot say leaves them as they were. */
+export const loadConnections = () => loadBanks().catch(() => []);
 
 /** The days left of the consent: 0 on the last day, negative when it has passed, null when the bank named no end. */
 export function daysLeft(c, now = Date.now()) {
@@ -65,8 +67,8 @@ export function bankOfAccounts(connections) {
 }
 
 /** "Jetzt aktualisieren" of one account; resolves to the summary of the read, the caller says what happened (errors are the caller's: they are ApiErrors). */
-export const refreshAccount = (accountId) => api('POST', `/api/accounts/${accountId}/refresh`);
-export const refreshConnection = (id) => api('POST', `/api/bank/connections/${id}/sync`);
+export const refreshAccount = (accountId, job) => api('POST', `/api/accounts/${accountId}/refresh` + (job ? '?job=' + job : ''));
+export const refreshConnection = (id, job) => api('POST', `/api/bank/connections/${id}/sync` + (job ? '?job=' + job : ''));
 
 /** "Jetzt aktualisieren" of one account with the answer as a toast, then onDone: the same on Konten and Buchungen. */
 export async function refreshNow(account, onDone) {
