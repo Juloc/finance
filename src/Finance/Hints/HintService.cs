@@ -1,62 +1,77 @@
 using Base.Core;
 using Finance.Accounts;
 using Finance.Analysis;
-using Finance.Balances;
 using Finance.Banks;
 using Finance.Budgets;
+using Finance.Categories;
 using Finance.Contracts;
 using Finance.Forecast;
 using Finance.Rates;
 using Finance.Transfers;
 using Finance.Wealth;
-using Finance.Categories;
 
 namespace Finance.Hints;
 
+/// <summary>The hints of a person; <see cref="Incomplete"/> says that a family of them could not be worked out (it is logged, the others are here): the page then says so quietly, and never shows a short list as a whole one.</summary>
+public sealed record HintList(IReadOnlyList<Hint> Items, bool Incomplete);
+
+/// <summary>What the start page has read already, so the hints do not read it again: the forecast (still being made, so a task), the status of the budgets, the report currency, the accounts, what counts toward the net worth and the set-aside categories.</summary>
+public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<BudgetRow> Budgets, string Currency, IReadOnlyList<Account> Accounts, IReadOnlyList<SourceValue> Sources, Guid[] Savings);
+
 /// <summary>
 /// The hints (ARCHITECTURE 16.4), computed when the page asks: a pure function of state that already exists, with no stored feed, no snooze and no read state. The same functions are what milestone 7 notifies from. A hint a
-/// person hid is left out until the day of its dismissal has passed; the key names the specific thing, so the next period's overspend is a new hint.
+/// person hid is left out until the day of its dismissal has passed; the key names the specific thing, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
 /// </summary>
 public sealed class HintService(BankStore banks, BudgetStore budgets, ContractStore contracts, TransferService transfers, ForecastService forecast, AnalysisStore analysis, CategoryStore categories,
-    AccountStore accounts, BalanceStore balanceStore, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TimeProvider time)
+    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TimeProvider time, ILogger<HintService> log)
 {
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    /// <param name="forecast">The forecast of the next <see cref="HintRules.ForecastDays"/> days when the caller has it already (the start page does): it is then not made twice.</param>
-    public async Task<List<Hint>> AllAsync(Guid userId, CancellationToken ct, ForecastAnswer? forecast = null)
+    /// <param name="shared">What the caller has read already (the start page does).</param>
+    public async Task<HintList> AllAsync(Guid userId, CancellationToken ct, HintShared? shared = null)
     {
         var today = Today;
-        var hints = new List<Hint>();
-        await BanksAsync(userId, hints, ct);
-        await BudgetsAsync(userId, hints, ct);
-        await ContractsAsync(userId, today, hints, ct);
-        await TransfersAsync(userId, hints, ct);
-        await ForecastAsync(userId, today, hints, forecast, ct);
-        await SpendingAsync(userId, today, hints, ct);
-        await DataAsync(userId, today, hints, ct);
+        // the families do not wait for each other: each reads on a connection of its own, and each fails alone (null: its kind of failure is in the log)
+        async Task<List<Hint>?> Family(string name, Func<Task<List<Hint>>> run)
+        {
+            try { return await run(); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                log.LogWarning("The hints of the family {Family} could not be worked out: {Kind}", name, e.GetType().Name);
+                return null;
+            }
+        }
+        var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, ct)),
+            Family("transfers", () => TransfersAsync(userId, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
+            Family("data", () => DataAsync(userId, today, shared, ct)));
         var hidden = await store.HiddenAsync(userId, today, ct);
-        return [.. hints.Where(h => !hidden.Contains(h.Key)).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)];
+        return new([.. families.SelectMany(f => f ?? []).Where(h => !hidden.Contains(h.Key)).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
 
-    private async Task BanksAsync(Guid userId, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> BanksAsync(Guid userId, CancellationToken ct)
     {
+        var hints = new List<Hint>();
         foreach (var c in (await banks.ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, null), ct)).Items)
             if (c.State is "tan_needed" or "consent_ended" || c is { State: "failing", NextRunAt: null })
                 hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), "#/settings/banks"));
+        return hints;
     }
 
-    private async Task BudgetsAsync(Guid userId, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> BudgetsAsync(Guid userId, HintShared? shared, CancellationToken ct)
     {
-        foreach (var b in await budgets.ListAsync(userId, null, ct))
+        var hints = new List<Hint>();
+        foreach (var b in shared?.Budgets ?? await budgets.ListAsync(userId, null, ct))
         {
             if (!b.IsActive || b.State is not ("near" or "over")) continue;      // an incomplete budget ("unknown") only speaks once its lower bound is over, which is "over"
             hints.Add(new($"budget:{b.Id:N}:{b.PeriodStart:yyyy-MM-dd}:{b.State}", b.State == "over" ? HintRules.Over : HintRules.Near, "hint.budget." + b.State,
                 HintRules.Args(("name", b.Name), ("percent", decimal.Round(b.Percent).ToString("0"))), $"#/budgets/{b.Id}"));
         }
+        return hints;
     }
 
-    private async Task ContractsAsync(Guid userId, DateOnly today, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> ContractsAsync(Guid userId, DateOnly today, CancellationToken ct)
     {
+        var hints = new List<Hint>();
         foreach (var c in await contracts.ListAsync(userId, null, ct))
         {
             if (c.Ended) continue;
@@ -67,28 +82,28 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         }
         foreach (var p in await contracts.PriceChangesAsync(userId, ct))
             hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(p.Percent, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"#/contracts/{p.ContractId}"));
+        return hints;
     }
 
-    private async Task TransfersAsync(Guid userId, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> TransfersAsync(Guid userId, CancellationToken ct)
     {
-        var (_, pairs) = await transfers.DetectAsync(userId, null, false, ct, Today.AddMonths(-6));
-        if (pairs.Count(p => p.Confidence != TransferPair.Auto) is > 0 and var n)
-            hints.Add(new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "#/bookings/transfers"));
+        return await transfers.OfferCountAsync(userId, ct) is > 0 and var n ? [new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "#/bookings/transfers")] : [];
     }
 
-    private async Task ForecastAsync(Guid userId, DateOnly today, List<Hint> hints, ForecastAnswer? given, CancellationToken ct)
+    /// <summary>The balance goes below zero in the next days. Not when a currency had no rate: the forecast is then a lower bound that may be too low, and a hint on it would be a guess.</summary>
+    private async Task<List<Hint>> ForecastAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
-        var f = given ?? await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
-        if (f.FirstNegative is { } n && f.Start.Count > 0)
-            hints.Add(new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "#/forecast"));
+        var f = (shared is null ? null : await shared.Forecast) ?? await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
+        return f is { FirstNegative: { } n, Start.Count: > 0, Missing.Count: 0 }
+            ? [new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "#/forecast")] : [];
     }
 
     /// <summary>A category whose spending in the month so far is far above its usual (the median of its last six closed months).</summary>
-    private async Task SpendingAsync(Guid userId, DateOnly today, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> SpendingAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
-        var currency = await report.ResolveAsync(userId, null, ct);
-        var all = await categories.ListAsync(userId, ct);
-        var savings = AnalysisService.SavingsTree(all).ToArray();
+        var hints = new List<Hint>();
+        var currency = shared?.Currency ?? await report.ResolveAsync(userId, null, ct);
+        var savings = shared?.Savings ?? [.. await categories.SavingsIdsAsync(userId, ct)];
         var first = new DateOnly(today.Year, today.Month, 1);
         var months = Enumerable.Range(0, HintRules.UsualPeriods + 1).Select(i => first.AddMonths(-i)).ToList();      // this month first, then the closed ones
         // one pass over the seven months, split by month here
@@ -101,7 +116,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             if (monthIndex.TryGetValue(c.Key[(bar + 1)..], out var i)) cells[i].Add(c with { Key = bar == 0 ? null : c.Key[..bar] });
         }
         var book = await rates.LoadAsync(all7.Select(c => c.Currency).Append(currency), months[^1], today, ct);
-        // each category's spending per month in the report currency; a month with a missing rate is not trusted and the category is left out of the comparison
+        // each category's spending per month in the report currency; a month with a missing rate is not trusted: it is no figure, not a 0
         decimal? Spent(int month, string key)
         {
             var sum = new Sum(currency);
@@ -111,23 +126,27 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         foreach (var key in cells[0].Where(c => c.Key is not null && c.Spend != 0).Select(c => c.Key!).Distinct())
         {
             if (Spent(0, key) is not { } current) continue;
-            var closed = Enumerable.Range(1, HintRules.UsualPeriods).Select(i => Spent(i, key) ?? 0m).ToList();
+            // only the closed months that can be trusted; with fewer than the rule's three with spending, the category says nothing
+            var closed = Enumerable.Range(1, HintRules.UsualPeriods).Select(i => Spent(i, key)).OfType<decimal>().ToList();
             if (HintRules.SpendingAboveUsual(current, closed))
                 hints.Add(new($"spending:{key.Replace("-", "")}:{first:yyyy-MM}", HintRules.Spending, "hint.spending", HintRules.Args(("categoryId", key), ("usual", MoneyJson.Text(decimal.Round(HintRules.Median(closed)))), ("currency", currency)), "#/analysis/period=month"));
         }
+        return hints;
     }
 
-    private async Task DataAsync(Guid userId, DateOnly today, List<Hint> hints, CancellationToken ct)
+    private async Task<List<Hint>> DataAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
+        var hints = new List<Hint>();
         var covered = (await rates.CoveredAsync(today, ct)).ToHashSet();
         foreach (var c in await rates.HeldAsync(userId, ct))
             if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "#/wealth"));
-        var counted = (await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).ToList();
-        var withBalance = (await balanceStore.LatestDayAsync(userId, [.. counted.Select(a => a.Id)], ct)).Select(b => b.AccountId).ToHashSet();
-        foreach (var a in counted.Where(a => !withBalance.Contains(a.Id)))
+        // an account has "no balance" when nothing of it counts toward the net worth: a depot valued by its positions has one though it has no entered figure
+        var valued = (shared?.Sources ?? await sources.TodayAsync(userId, ct)).Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).ToHashSet();
+        foreach (var a in (shared?.Accounts ?? await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
             hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance", HintRules.Args(("name", a.Name)), "#/accounts"));
         foreach (var a in await assets.ListAsync(userId, ct))
             if (a.Fields.InNetWorth && a.Current is { } v && HintRules.ValuationOld(v.ValuedOn, today))
                 hints.Add(new($"valuation:{a.Id:N}", HintRules.Data, "hint.valuation", HintRules.Args(("name", a.Fields.Name)), "#/wealth"));
+        return hints;
     }
 }

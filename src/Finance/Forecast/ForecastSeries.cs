@@ -62,6 +62,19 @@ public static class ForecastSeries
         return new(start, [.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
     }
 
+    /// <summary>The first day from today to <paramref name="to"/> on which a move happens (a budget's spread begins on its first day), or null: where the page opens its list of moves.</summary>
+    public static DateOnly? FirstMoveDay(DateOnly today, DateOnly to, IReadOnlyList<Move> moves)
+    {
+        DateOnly? first = null;
+        foreach (var m in moves)
+        {
+            if (m.Day < today) continue;
+            var day = m.SpreadFrom is { } from && from > today ? from : m.SpreadFrom is not null ? today : m.Day;
+            if (day <= to && (first is null || day < first)) first = day;
+        }
+        return first;
+    }
+
     /// <summary>What happens on one day, each move with the amount it has that day (a budget's even share): every move names where it comes from (16.3).</summary>
     public static List<(Move Move, decimal Amount)> MovesOn(DateOnly day, DateOnly today, IReadOnlyList<Move> moves)
     {

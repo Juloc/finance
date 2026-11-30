@@ -58,7 +58,7 @@ export async function forecastPage(app, params) {
   const detail = h('section', { class: 'panel pad stack s' });
   const chart = lineChart({ label: t('forecast.title'), height: 220, tip: (p, c) => [fmtMoney(p.total, c), `${fmtDay(p.day)} · ${t('forecast.expected')}`], onSelect: (p) => { go({ day: p.day }); } });
   chart.update(points, [], currency, { dashedFrom: addDays(a.from, SOLID), selected: selectedDay ? points.findIndex((p) => p.day >= selectedDay) : -1 });
-  const assumptionWords = a.assumptions.map((x) => t('forecast.assume.' + x.code, { name: x.code.startsWith('account') ? accountName(x.ref) : contractName(x.ref) }));
+  const assumptionWords = a.assumptions.map((x) => t('forecast.assume.' + x.code, { name: x.code.startsWith('account') ? accountName(x.ref) : x.name || contractName(x.ref) }));
   const missing = a.missing.length ? t('forecast.missing', { what: missingWords(a.missing) }) : null;
   const legend = h('div', { class: 'stack s' },
     h('p', { class: 'wealth-sub' }, h('span', { text: `${t('forecast.edgeLow')} · ${t('forecast.edgeHigh')}` })),
@@ -78,15 +78,12 @@ export async function forecastPage(app, params) {
 
   // ---- the moves of the day chosen (or of the next one that has any)
   async function loadMoves() {
-    let day = selectedDay;
-    if (!day) {
-      const next = await api('GET', '/api/bookings/ahead?limit=1');
-      day = next.items[0] ? next.items[0].day : null;
-    }
-    if (!day) { detail.replaceChildren(h('b', { text: t('forecast.moves') }), h('p', { class: 'wealth-sub', text: t('forecast.noMoves') })); return; }
-    const dq = new URLSearchParams({ day });
+    // without a day the server names the first one with a move, under the same scenario and accounts as the chart
+    const dq = new URLSearchParams({ to: query.get('to') });
+    if (selectedDay) dq.set('day', selectedDay);
     for (const [k, name] of [['acc', 'accounts'], ['skip', 'skip'], ['extra', 'extra']]) if (state[k]) dq.set(name, state[k]);
-    const { items } = await api('GET', '/api/forecast/day?' + dq);
+    const { day, items } = await api('GET', '/api/forecast/day?' + dq);
+    if (!day) { detail.replaceChildren(h('b', { text: t('forecast.moves') }), h('p', { class: 'wealth-sub', text: t('forecast.noMoves') })); return; }
     detail.replaceChildren(h('b', { text: `${t('forecast.moves')} · ${fmtDay(day)}` }),
       items.length ? h('ul', { class: 'list' }, items.map((m) => moveRow(m))) : h('p', { class: 'wealth-sub', text: t('forecast.noMoves') }));
   }
@@ -120,7 +117,7 @@ export async function forecastPage(app, params) {
       switchField({ label: t('forecast.incoming'), name: 'incoming', checked: false }));
     openDialog({ title: t('forecast.oncePayment'), size: 's', body: form, actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('filter.apply'), kind: 'primary', run: () => {
       const v = formValues(form), amount = readAmount(v.amount);
-      if (!v.day || !amount) return false;
+      if (!v.day || v.day < today() || !amount) return false;      // a payment in the past is no forecast
       const signed = (v.incoming ? 1 : -1) * Math.abs(amount);
       go({ extra: [...extras.map((e) => e.join(':')), `${v.day}:${signed}`].join(',') });
     } }] });

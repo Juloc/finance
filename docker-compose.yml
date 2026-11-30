@@ -14,6 +14,8 @@ services:
 
   db:
     image: postgres:18
+    # no JIT: the queries here are short and the compiler's start costs more than the query (a start page read 20 ms of it a time, ARCHITECTURE 16.10)
+    command: ["postgres", "-c", "jit=off"]
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: app

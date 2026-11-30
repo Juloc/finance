@@ -12,28 +12,31 @@ internal static class ForecastEndpoints
 {
     public static void MapForecast(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/forecast", async (DateOnly? to, string? accounts, string? skip, string? extra, string? step, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts) =>
+        app.MapGet("/api/forecast", async (DateOnly? to, string? accounts, string? skip, string? extra, string? step, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
             if (step is not null) v.OneOf("step", step, ForecastService.Steps);
             if (to is { } t && t > forecast.Cap) v.Fail("to", Validator.OutOfRange);
-            return await Query(v, userId, to, accounts, skip, extra, step, currency, ctx, forecast, accountStore, contracts) is { } q ? Results.Ok(await forecast.ForecastAsync(userId, q, ctx.RequestAborted)) : v.Error is { } e ? e.ToHttp() : Error.NotFound().ToHttp();
+            return await Query(v, userId, to, accounts, skip, extra, step, currency, ctx, forecast, accountStore, contracts, time) is { } q ? Results.Ok(await forecast.ForecastAsync(userId, q, ctx.RequestAborted)) : v.Error is { } e ? e.ToHttp() : Error.NotFound().ToHttp();
         });
 
-        app.MapGet("/api/forecast/day", async (DateOnly? day, DateOnly? to, string? accounts, string? skip, string? extra, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts) =>
+        // without a day the answer is the first day that has a move (the page opens on it), under the same accounts and scenario as the chart
+        app.MapGet("/api/forecast/day", async (DateOnly? day, DateOnly? to, string? accounts, string? skip, string? extra, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
-            if (day is null) v.Fail("day", Validator.Required);
-            else if (day > forecast.Cap) v.Fail("day", Validator.OutOfRange);
+            if (day > forecast.Cap) v.Fail("day", Validator.OutOfRange);
+            if (to > forecast.Cap) v.Fail("to", Validator.OutOfRange);
             if (v.Error is { } bad) return bad.ToHttp();
-            return await Query(v, userId, to, accounts, skip, extra, null, currency, ctx, forecast, accountStore, contracts) is { } q ? Results.Ok(new { items = await forecast.DayAsync(userId, day!.Value, q, ctx.RequestAborted) }) : v.Error is { } e ? e.ToHttp() : Error.NotFound().ToHttp();
+            if (await Query(v, userId, to, accounts, skip, extra, null, currency, ctx, forecast, accountStore, contracts, time) is not { } q) return v.Error is { } e ? e.ToHttp() : Error.NotFound().ToHttp();
+            var (found, items) = await forecast.DayAsync(userId, day, q, ctx.RequestAborted);
+            return Results.Ok(new { day = found, items });
         });
     }
 
     /// <summary>The query, or null with the validator's error or, when nothing is wrong with the form, a contract or account that is not the person's (the caller answers "not found").</summary>
-    private static async Task<ForecastQuery?> Query(Validator v, Guid userId, DateOnly? to, string? accounts, string? skip, string? extra, string? step, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts)
+    private static async Task<ForecastQuery?> Query(Validator v, Guid userId, DateOnly? to, string? accounts, string? skip, string? extra, string? step, string? currency, HttpContext ctx, ForecastService forecast, AccountStore accountStore, ContractStore contracts, TimeProvider time)
     {
         if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))) v.Fail("currency", Validator.NotValid);
         var accountIds = Guids(v, "accounts", accounts);
@@ -44,7 +47,9 @@ internal static class ForecastEndpoints
             foreach (var part in extra.Split(',', ForecastService.MaxExtra + 1))
             {
                 var bits = part.Split(':');
-                if (bits.Length == 2 && DateOnly.TryParseExact(bits[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && Amount(bits[1]) is { } amount and not 0 && day <= forecast.Cap)
+                // a one-off payment lies in the future and is an amount a person can make: not past, and under the limit no sum of money reaches
+                if (bits.Length == 2 && DateOnly.TryParseExact(bits[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && Amount(bits[1]) is { } amount and not 0 && Math.Abs(amount) <= Money.Limit
+                    && day >= DateOnly.FromDateTime(time.GetLocalNow().DateTime) && day <= forecast.Cap)
                     extras.Add((day, amount));
                 else v.Fail("extra", Validator.NotValid);
             }

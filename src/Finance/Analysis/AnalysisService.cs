@@ -66,12 +66,12 @@ public sealed class AnalysisService(AnalysisStore store, CategoryStore categorie
             AnalysisMath.Merchants(byMerchant, book, currency, range.Through), pending, new(missing));
     }
 
-    /// <summary>The figures of the month that holds today against the same days of the one before: the same <see cref="AnalysisMath"/> as <see cref="AnalyzeAsync"/> over the same cells, so the two agree to the cent.</summary>
-    public async Task<PeriodFigures> MonthFiguresAsync(Guid userId, CancellationToken ct)
+    /// <summary>The figures of the month that holds today against the same days of the one before (the report currency and the set-aside categories of a caller that has them already; the start page does): the same <see cref="AnalysisMath"/> as <see cref="AnalyzeAsync"/> over the same cells, so the two agree to the cent.</summary>
+    public async Task<PeriodFigures> MonthFiguresAsync(Guid userId, CancellationToken ct, string? reportCurrency = null, Guid[]? savingsIds = null)
     {
         var range = Periods.Resolve("month", null, Today(time))!;
-        var currency = await report.ResolveAsync(userId, null, ct);
-        var savings = SavingsTree(await categories.ListAsync(userId, ct)).ToArray();
+        var currency = reportCurrency ?? await report.ResolveAsync(userId, null, ct);
+        var savings = savingsIds ?? [.. await categories.SavingsIdsAsync(userId, ct)];
         var filter = new AnalysisFilter(null, null);
         var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
         var now = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savings, ct);

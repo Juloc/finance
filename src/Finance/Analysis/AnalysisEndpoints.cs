@@ -12,13 +12,16 @@ internal static class AnalysisEndpoints
     public static void MapAnalysis(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/analysis", async (string? period, DateOnly? at, DateOnly? from, DateOnly? to, string? accounts, Guid? collection, string? compare, string? currency,
-            HttpContext ctx, AnalysisService analysis, AccountStore accountStore, CollectionStore collections) =>
+            HttpContext ctx, AnalysisService analysis, AccountStore accountStore, CollectionStore collections, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
             var kind = v.OneOf("period", period ?? "month", Periods.Kinds);
             if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))) v.Fail("currency", Validator.NotValid);
             if (compare is not (null or "0" or "1" or "true" or "false")) v.Fail("compare", Validator.NotValid);
+            // a day outside the plan window would be centuries of buckets (or an overflow of the calendar) for one request
+            var today = AnalysisService.Today(time);
+            foreach (var (field, day) in new[] { ("at", at), ("from", from), ("to", to) }) PlanDates.Check(v, field, day, today);
             if (kind == "custom" && (from is null || to is null)) v.Fail(from is null ? "from" : "to", Validator.Required);
             else if (from is { } f && to is { } t && t < f) v.Fail("to", Validator.OutOfRange);
             Guid[]? accountIds = null;

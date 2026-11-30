@@ -13,7 +13,7 @@ import { bookingUi, loadAssignData } from '/booking-ui.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
-const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false };
+const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, notSavings: false, uncategorised: false, accountIds: [], drill: false };
 
 /** `review` opens with "Kategorie prüfen" on; `offers` opens the review of the transfers that are offered (both come from the start page). */
 export async function bookingsPage(app, { accountId, review, offers, filter }) {
@@ -23,8 +23,8 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
   if (filter) {
     const q = new URLSearchParams(filter);
     Object.assign(kept, { q: '', direction: q.get('direction') || '', from: q.get('from') || '', to: q.get('to') || '', categoryIds: (q.get('categoryIds') || '').split(',').filter(Boolean), collectionId: q.get('collectionId') || '', merchantId: q.get('merchantId') || '',
-      contractId: '', unconfirmed: false, transfers: false, noFuture: true, counted: true, uncategorised: q.get('uncategorised') === '1', accountIds: (q.get('accountIds') || '').split(',').filter(Boolean), drill: true });
-  } else if (kept.drill) Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false });
+      contractId: '', unconfirmed: false, transfers: false, noFuture: true, counted: true, notSavings: q.get('notSavings') === '1', uncategorised: q.get('uncategorised') === '1', accountIds: (q.get('accountIds') || '').split(',').filter(Boolean), drill: true });
+  } else if (kept.drill) Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', noFuture: false, counted: false, notSavings: false, uncategorised: false, accountIds: [], drill: false });
   const banks = bankOfAccounts(connections);   // accounts a bank fills, by the account's id
   // an account somebody shared with the person is read through the shared parts of the server: the owner's categories, the merchants of its bookings, and none of the person's own filters
   const own = accountId ? accounts.find((a) => a.id === accountId) : null;
@@ -76,7 +76,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     kept.collectionId ? { label: collectionName(kept.collectionId), onRemove: () => change({ collectionId: '' }) } : null,
     kept.merchantId ? { label: (data.merchants.get(kept.merchantId) || { name: '?' }).name, onRemove: () => change({ merchantId: '' }) } : null,
     kept.contractId ? { label: (data.contracts.find((c) => c.id === kept.contractId) || { name: '?' }).name, onRemove: () => change({ contractId: '' }) } : null,
-    kept.counted ? { label: t('filter.counted'), onRemove: () => change({ counted: false, uncategorised: false, accountIds: [], drill: false }) } : null,
+    kept.counted ? { label: t('filter.counted'), onRemove: () => change({ counted: false, notSavings: false, uncategorised: false, accountIds: [], drill: false }) } : null,
     kept.uncategorised ? { label: t('filter.uncategorised'), onRemove: () => change({ uncategorised: false }) } : null,
     kept.noFuture && !kept.drill ? { label: t('filter.noFuture'), onRemove: () => change({ noFuture: false }) } : null,
     kept.unconfirmed ? { label: t('filter.review'), onRemove: () => change({ unconfirmed: false }) } : null,
@@ -107,7 +107,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     openDialog({
       title: t('filter.title'), body: form, size: 's',
       actions: [
-        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, uncategorised: false, accountIds: [], drill: false }); if (account) location.hash = '#/bookings'; else change({}); } },
+        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', contractId: '', unconfirmed: false, transfers: false, noFuture: false, counted: false, notSavings: false, uncategorised: false, accountIds: [], drill: false }); if (account) location.hash = '#/bookings'; else change({}); } },
         { label: t('common.cancel'), kind: 'ghost' },
         { label: t('filter.apply'), kind: 'primary', run: () => {
           const v = formValues(form);
@@ -185,6 +185,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     if (kept.unconfirmed) q.set('unconfirmed', 'true');
     if (kept.transfers) q.set('transfers', 'true');
     if (kept.counted) q.set('counted', '1');
+    if (kept.notSavings) q.set('notSavings', '1');
     if (kept.uncategorised) q.set('uncategorised', '1');
     if (kept.accountIds.length) q.set('accountIds', kept.accountIds.join(','));
     if (withFuture) q.set('past', 'true');

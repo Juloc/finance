@@ -64,7 +64,7 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    private sealed record Raw(Guid Id, BudgetFields Fields, DateTimeOffset CreatedAt);
+    internal sealed record Raw(Guid Id, BudgetFields Fields, DateTimeOffset CreatedAt);
 
     private const string Columns = "id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at";
 
@@ -108,13 +108,13 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     // ---- what counts
 
     /// <summary>A counted row as a budget reads it: an outgoing booking or a refund (an incoming booking that is no refund is no spending); <see cref="AccountId"/> is the account of its original for a refund, never its own, so a refund does not widen a report.</summary>
-    private sealed record Row(Guid BookingId, DateOnly Day, string Status, decimal Amount, string Currency, Guid? CategoryId, Guid? MerchantId, Guid AccountId);
+    internal sealed record Row(Guid BookingId, DateOnly Day, string Status, decimal Amount, string Currency, Guid? CategoryId, Guid? MerchantId, Guid AccountId);
 
     /// <summary>
     /// The counted rows of the person over a range, read <b>once</b> for every budget of a request (ARCHITECTURE 14.2): the scope of each budget is judged in memory, so twenty
     /// budgets over a hundred thousand bookings cost one scan, not twenty. <c>members</c> are the bookings of the collections some scope names.
     /// </summary>
-    private sealed class Ledger(Row[] rows, Dictionary<Guid, HashSet<Guid>> members, RateBook book)
+    internal sealed class Ledger(Row[] rows, Dictionary<Guid, HashSet<Guid>> members, RateBook book)
     {
         public Row[] Rows => rows;
         public Dictionary<Guid, HashSet<Guid>> Members => members;
@@ -177,7 +177,7 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     // ---- the status
 
     /// <summary>Which periods a budget's figures need, before anything is read: the current one, those a carry reaches, and with history the five before it.</summary>
-    private sealed record Frame(BudgetPeriod Current, List<BudgetPeriod> Prior, List<BudgetPeriod> History, DateOnly First);
+    internal sealed record Frame(BudgetCycle Cycle, BudgetPeriod Current, List<BudgetPeriod> Prior, List<BudgetPeriod> History, DateOnly First);
 
     private static Frame FrameOf(Raw raw, DateOnly at, bool withHistory)
     {
@@ -193,11 +193,11 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
             var back = current;
             for (var i = 0; i < 5; i++) { back = cycle.Previous(back.Start); history.Insert(0, back); }
         }
-        return new(current, prior, history, new[] { current.Start }.Concat(prior.Select(p => p.Start)).Concat(history.Select(p => p.Start)).Min());
+        return new(cycle, current, prior, history, new[] { current.Start }.Concat(prior.Select(p => p.Start)).Concat(history.Select(p => p.Start)).Min());
     }
 
     /// <summary>The figures of one budget in one period, before they are written as text.</summary>
-    private sealed record Figures(BudgetPeriod Current, decimal Carried, decimal Effective, decimal Spent, List<(BudgetPeriod Period, decimal Spent)> History, ScopeSet Scope, DayTotals Days);
+    internal sealed record Figures(BudgetPeriod Current, decimal Carried, decimal Effective, decimal Spent, List<(BudgetPeriod Period, decimal Spent)> History, ScopeSet Scope, DayTotals Days);
 
     /// <param name="until">A last day later than the current period's end: the days after it are in <see cref="Figures.Days"/> too (the expected future asks for the periods ahead).</param>
     private static Figures FiguresOf(Raw raw, Frame frame, ScopeSet scope, Ledger ledger, bool pending, DateOnly? until = null)
@@ -233,6 +233,47 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
         return (items, await LedgerAsync(userId, items.Min(i => i.Item2.First), new[] { items.Max(i => i.Item2.Current.End), until ?? DateOnly.MinValue }.Max(), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
     }
 
+    /// <summary>
+    /// The budgets of a person and the counted rows they need, read <b>once</b> for everything one request asks of them: the status of each (<see cref="BudgetStore.Statuses"/>) and the plans of the expected future
+    /// (<see cref="BudgetStore.Plans"/>). The start page used to read the rows four times. <see cref="Until"/> is the last day the rows were read to: the end of the period that holds the day asked for, so a
+    /// budget row that closes after a horizon still has its days inside it.
+    /// </summary>
+    public sealed class Snapshot
+    {
+        internal Snapshot(DateOnly today, DateOnly until, List<(Raw Raw, Frame Frame, ScopeSet Scope)> items, Ledger ledger) { Today = today; Until = until; Items = items; Ledger = ledger; }
+        public DateOnly Today { get; }
+        public DateOnly Until { get; }
+        internal List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items { get; }
+        internal Ledger Ledger { get; }
+    }
+
+    /// <param name="through">The day the expected future is asked for; each budget is read to the end of its period that holds it.</param>
+    public async Task<Snapshot> SnapshotAsync(Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
+    {
+        var tree = await TreeAsync(userId, ct);
+        var items = new List<(Raw, Frame, ScopeSet)>();
+        foreach (var raw in await RawsAsync(userId, "", ct)) items.Add((raw, FrameOf(raw, today, false), await ExpandAsync(userId, raw.Fields.Scope, ct, tree)));
+        if (items.Count == 0) return new(today, through, items, new Ledger([], [], RateBook.Empty));
+        var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
+        return new(today, until, items, await LedgerAsync(userId, items.Min(i => i.Item2.First), until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
+    }
+
+    /// <summary><see cref="ListAsync"/> for the day the snapshot was made for.</summary>
+    public List<BudgetRow> Statuses(Snapshot s) =>
+        [.. s.Items.OrderBy(i => Array.IndexOf(BudgetCycle.Periods, i.Raw.Fields.Period)).ThenBy(i => i.Raw.Fields.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Raw.Id).Select(i => StatusOf(i.Raw, i.Frame, s.Today, false, i.Scope, s.Ledger))];
+
+    /// <summary><see cref="PlansAsync"/> up to <see cref="Snapshot.Until"/>.</summary>
+    public List<PlanFigures> Plans(Snapshot s) => [.. s.Items.Where(i => i.Raw.Fields.IsActive && (i.Raw.Fields.EndsOn is not { } end || end >= s.Today)).Select(i => PlanOf(i.Raw, i.Frame, i.Scope, s.Ledger, s.Until))];
+
+    private static PlanFigures PlanOf(Raw raw, Frame frame, ScopeSet scope, Ledger ledger, DateOnly until)
+    {
+        var (f, figures) = (raw.Fields, FiguresOf(raw, frame, scope, ledger, true, until));
+        Guid? account = scope.Accounts.Length == 1 ? scope.Accounts[0] : null;
+        Guid? category = f.Scope.Categories.Count == 1 && f.Scope.Merchants.Count == 0 && f.Scope.Collections.Count == 0 ? f.Scope.Categories[0].Id : null;
+        return new PlanFigures(new BudgetPlan(raw.Id, f.Name, f.Currency, f.Amount, frame.Cycle, f.StartsOn, f.EndsOn, scope, account, category), figures.Current, figures.Effective, figures.Spent,
+            period => Spend(figures.Days, period, f.StartsOn, f.EndsOn, f.Currency));
+    }
+
     private async Task<List<Raw>> RawsAsync(Guid userId, string where, CancellationToken ct, params object?[] args)
     {
         var scopes = await ScopesAsync(userId, null, ct);
@@ -243,8 +284,7 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     public async Task<List<BudgetRow>> ListAsync(Guid userId, DateOnly? at, CancellationToken ct = default)
     {
         var day = at ?? Today;
-        var (items, ledger) = await LoadAsync(userId, await RawsAsync(userId, "", ct), day, false, ct);
-        return [.. items.OrderBy(i => Array.IndexOf(BudgetCycle.Periods, i.Raw.Fields.Period)).ThenBy(i => i.Raw.Fields.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Raw.Id).Select(i => StatusOf(i.Raw, i.Frame, day, false, i.Scope, ledger))];
+        return Statuses(await SnapshotAsync(userId, day, day, ct));
     }
 
     private async Task<Raw?> FindRawAsync(Guid userId, Guid id, CancellationToken ct) => (await RawsAsync(userId, "and id = $2", ct, id)).FirstOrDefault();
@@ -401,16 +441,5 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     /// The active budgets that have not ended, in the form the expected future needs, and, for the current period of each, what has been spent including pending rows (they are on the list
     /// on their own days). <see cref="PlanFigures.SpentIn"/> says the same for any period up to <paramref name="to"/>: a bank-announced debit of a later period is spent there too.
     /// </summary>
-    public async Task<List<PlanFigures>> PlansAsync(Guid userId, DateOnly today, DateOnly to, CancellationToken ct = default)
-    {
-        var (items, ledger) = await LoadAsync(userId, await RawsAsync(userId, "and is_active and (ends_on is null or ends_on >= $2)", ct, today), today, false, ct, to);
-        return [.. items.Select(i =>
-        {
-            var (f, figures) = (i.Raw.Fields, FiguresOf(i.Raw, i.Frame, i.Scope, ledger, true, to));
-            Guid? account = i.Scope.Accounts.Length == 1 ? i.Scope.Accounts[0] : null;
-            Guid? category = f.Scope.Categories.Count == 1 && f.Scope.Merchants.Count == 0 && f.Scope.Collections.Count == 0 ? f.Scope.Categories[0].Id : null;
-            return new PlanFigures(new BudgetPlan(i.Raw.Id, f.Name, f.Currency, f.Amount, BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays), f.StartsOn, f.EndsOn, i.Scope, account, category), figures.Current, figures.Effective, figures.Spent,
-                period => Spend(figures.Days, period, f.StartsOn, f.EndsOn, f.Currency));
-        })];
-    }
+    public async Task<List<PlanFigures>> PlansAsync(Guid userId, DateOnly today, DateOnly to, CancellationToken ct = default) => Plans(await SnapshotAsync(userId, today, to, ct));
 }

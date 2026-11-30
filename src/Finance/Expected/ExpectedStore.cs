@@ -20,14 +20,14 @@ public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, Date
 /// <summary>What narrows the future: the account, words, the direction, categories (with their subcategories) and one contract.</summary>
 public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null);
 
+/// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
+public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
+
 /// <summary>
 /// The expected future in the same list as the real bookings (ARCHITECTURE 14.4): the pending and future-dated bookings, the contracts' expected payments and the rest of
 /// every budget, ascending by day, then by source (pending, contract, budget), then by id. The first answer looks a year ahead from today (or from <c>from</c>); the
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
 /// </summary>
-/// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
-public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
-
 public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, BudgetStore budgets, TimeProvider time)
 {
     public const int Years = 10;
@@ -47,15 +47,17 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
 
     /// <summary>
     /// What the generator gives from the first late day to <paramref name="to"/>, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
-    /// before the budgets are worked out, as if they did not exist (a scenario of the forecast).
+    /// before the budgets are worked out, as if they did not exist (a scenario of the forecast). The rows go on to the end of the budget period that holds <paramref name="to"/> (the snapshot's last day), so a budget
+    /// row that closes after the horizon still spreads its share inside it; a caller that lists the rows cuts them at <paramref name="to"/>. A caller that has read the budgets already passes its <paramref name="snapshot"/>.
     /// </summary>
-    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default)
+    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
     {
-        var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, to);
+        snapshot ??= await budgets.SnapshotAsync(userId, today, to, ct);
+        var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, snapshot.Until);
         if (skip is { Count: > 0 }) contractRows = [.. contractRows.Where(r => !skip.Contains(r.RefId))];
         // a budget needs the contract rows of its whole current period, which may begin before today
-        var plans = await budgets.PlansAsync(userId, today, to, ct);
-        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, to), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
+        var plans = budgets.Plans(snapshot);
+        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
     }
 
     public async Task<AheadPage> AheadAsync(Guid userId, DateOnly? from, AheadFilter filter, PageRequest page, CancellationToken ct = default)

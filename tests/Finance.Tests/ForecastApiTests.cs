@@ -114,7 +114,6 @@ public class ForecastApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await p.Get("/api/forecast?extra=nonsense")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await p.Get($"/api/forecast?extra={Day(3)}:0")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await p.Get("/api/forecast?step=year")).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await p.Get("/api/forecast/day")).Status);
         var tenYears = await p.OkAsync(p.Get($"/api/forecast?to={Today.AddDays(3650):yyyy-MM-dd}"));
         Assert.Equal("week", tenYears.GetProperty("step").GetString());
         Assert.True(tenYears.GetProperty("points").GetArrayLength() < 600);

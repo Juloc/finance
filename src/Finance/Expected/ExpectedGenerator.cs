@@ -46,7 +46,8 @@ public static class ExpectedGenerator
     public static List<ExpectedItem> Budgets(IEnumerable<PlanFigures> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly today, DateOnly to)
     {
         var rows = new List<ExpectedItem>();
-        var payments = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0).OrderBy(r => r.Day).ToList();      // sorted once for every budget
+        // a late payment is still to come, and the forecast counts it today (16.3): it is covered in the period that holds today, wherever its own day lies
+        var payments = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0).Select(r => (Day: r.Late ? today : r.Day, r.Amount, r.Currency, r.CategoryId, r.AccountId)).OrderBy(r => r.Day).ToList();      // sorted once for every budget
         foreach (var (plan, current, effective, spent, spentIn) in plans)
         {
             if (plan.EndsOn is { } finished && finished < today) continue;

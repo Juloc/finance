@@ -66,6 +66,14 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         return await db.QueryAsync(Counts + " order by c.sort, c.name, c.id", Read, ct, userId);
     }
 
+    /// <summary>The ids of the category tree <c>savings</c> (by key) and everything below it, without the counts and without seeding: what a sum needs to leave the set-aside rows out. A person whose categories are not seeded has none, and no booking of theirs has a category.</summary>
+    public Task<List<Guid>> SavingsIdsAsync(Guid userId, CancellationToken ct = default) =>
+        db.QueryAsync(
+            """
+            with recursive tree as (select id from categories where user_id = $1 and key = 'savings' union select c.id from categories c join tree t on c.parent_id = t.id where c.user_id = $1)
+            select id from tree
+            """, r => r.GetGuid(0), ct, userId);
+
     public async Task<Category?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         await db.FirstAsync(Counts + " and c.id = $2", Read, ct, userId, id);
 

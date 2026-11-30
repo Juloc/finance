@@ -34,7 +34,7 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past, string? counted, string? uncategorised, string? accountIds,
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past, string? counted, string? uncategorised, string? accountIds, string? notSavings,
             int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts, SharedReadStore shared, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
@@ -43,12 +43,13 @@ internal static class BookingEndpoints
             if (direction is not null) v.OneOf("direction", direction, BookingFilter.Directions);
             if (counted is not (null or "0" or "1" or "true" or "false")) v.Fail("counted", Validator.NotValid);
             if (uncategorised is not (null or "0" or "1" or "true" or "false")) v.Fail("uncategorised", Validator.NotValid);
+            if (notSavings is not (null or "0" or "1" or "true" or "false")) v.Fail("notSavings", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
             if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null)
             {
                 // an account somebody shared with the person: its own rows through the shared view, and none of the filters that name the person's own rows (ARCHITECTURE 17.6)
                 if (await shared.ModeOnAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
-                if (categoryIds is not null || merchantId is not null || collectionId is not null || contractId is not null || accountIds is not null || unconfirmed == true || transfers == true || past == true || Truthy(counted) || Truthy(uncategorised))
+                if (categoryIds is not null || merchantId is not null || collectionId is not null || contractId is not null || accountIds is not null || unconfirmed == true || transfers == true || past == true || Truthy(counted) || Truthy(uncategorised) || Truthy(notSavings))
                     return Error.NotFound().ToHttp();
                 return Results.Ok(await shared.BookingsAsync(userId, account, text.Length == 0 ? null : text, direction, from, to, PageRequest.From(limit, cursor), ctx.RequestAborted));
             }
@@ -73,7 +74,7 @@ internal static class BookingEndpoints
             if (merchantId is { } merchant && !await merchants.ExistsAsync(userId, merchant, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (collectionId is { } collection && !await collections.ExistsAsync(userId, collection, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (contractId is { } contract && !await contracts.ExistsAsync(userId, contract, ctx.RequestAborted)) return Error.NotFound().ToHttp();
-            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null, counted is "1" or "true", uncategorised is "1" or "true", accountIdList);
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null, counted is "1" or "true", uncategorised is "1" or "true", accountIdList, notSavings is "1" or "true");
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         }).SharedAction(SharedAction.Read);

@@ -13,11 +13,13 @@ internal static class HintEndpoints
     {
         app.MapGet("/api/hints", async (int? limit, string? cursor, HttpContext ctx, HintService hints) =>
         {
-            var all = await hints.AllAsync(ctx.Person().UserId, ctx.RequestAborted);
+            var list = await hints.AllAsync(ctx.Person().UserId, ctx.RequestAborted);
+            var all = list.Items;
             var page = PageRequest.From(limit, cursor);
             if (Cursor.TryDecode(page.Cursor, 2, out var parts) && int.TryParse(parts[0], out var rank)) all = [.. all.Where(h => h.Rank > rank || h.Rank == rank && string.CompareOrdinal(h.Key, parts[1]) > 0)];
             var taken = all.Take(page.Limit + 1).ToList();
-            return Results.Ok(Page<Hint>.From(taken, page.Limit, h => Cursor.Encode(h.Rank.ToString(), h.Key)));
+            var shown = Page<Hint>.From(taken, page.Limit, h => Cursor.Encode(h.Rank.ToString(), h.Key));
+            return Results.Ok(new { items = shown.Items, next = shown.Next, incomplete = list.Incomplete });
         });
 
         app.MapPost("/api/hints/dismiss", async (DismissRequest body, HttpContext ctx, HintStore store, TimeProvider time) =>

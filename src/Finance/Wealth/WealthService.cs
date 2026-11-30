@@ -28,10 +28,11 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    public async Task<WealthToday> TodayAsync(Guid userId, string? requested, CancellationToken ct)
+    /// <param name="list">What counts toward the net worth, when the caller has read it already (the start page).</param>
+    public async Task<WealthToday> TodayAsync(Guid userId, string? requested, CancellationToken ct, IReadOnlyList<SourceValue>? list = null)
     {
         var currency = await report.ResolveAsync(userId, requested, ct);
-        var list = await sources.TodayAsync(userId, ct);
+        list ??= await sources.TodayAsync(userId, ct);
         var today = Today;
         return NetWorth.Today(list, await rates.LoadAsync(list.Select(s => s.Currency).Append(currency), today, today, ct), currency, today);
     }
@@ -65,7 +66,8 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
 
     private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First);
 
-    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct)
+    /// <param name="live">What counts toward the net worth today, when the caller has read it already (the start page).</param>
+    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null)
     {
         var (today, currency) = (Today, await report.ResolveAsync(userId, requested, ct));
         var end = to is { } t && t < today ? t : today;
@@ -75,7 +77,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var days = Days(start, end, chosen);
 
         var prices = await depots.PricesAsync(userId, ct);
-        var live = await sources.TodayAsync(userId, ct, prices);
+        live ??= await sources.TodayAsync(userId, ct, prices);
         var (series, noBalance) = await SeriesAsync(userId, prices, ct);
         var measured = (await store.PartsAsync(userId, start, end, ct)).ToLookup(p => (p.Day, p.Kind, p.SourceId, p.Currency));
         var book = await rates.LoadAsync(series.Select(s => s.Source.Currency).Concat(live.Select(s => s.Currency)).Append(currency), start, end, ct);

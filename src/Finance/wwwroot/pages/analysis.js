@@ -90,20 +90,31 @@ export async function analysisPage(app, params) {
 
   // ---- the months (or days) of the period: until the base has a bar chart, a row of two meters each; a tap opens Buchungen with that bucket
   const top = Math.max(1, ...a.byMonth.map((b) => Math.max(Number(b.income.amount), Number(b.spending.amount))));
-  const bucketLabel = (b) => (a.bucketUnit === 'month' ? new Date(b.bucket + 'T00:00:00').toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) : fmtDay(b.bucket));
-  const bucketLink = (b) => {
+  // a bucket can reach beyond the period (the month of a period that starts on the 16th): its label and its links are cut to the days the figures count
+  const span = (b) => {
     const first = new Date(b.bucket + 'T00:00:00'), last = a.bucketUnit === 'month' ? new Date(first.getFullYear(), first.getMonth() + 1, 0) : first;
-    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const d = new URLSearchParams({ from: iso(first), to: iso(last) });
+    return [first < new Date(a.period.from + 'T00:00:00') ? new Date(a.period.from + 'T00:00:00') : first, last > new Date(a.period.through + 'T00:00:00') ? new Date(a.period.through + 'T00:00:00') : last, first, last];
+  };
+  const bucketLabel = (b) => {
+    if (a.bucketUnit !== 'month') return fmtDay(b.bucket);
+    const [from, through, first, last] = span(b);
+    return from.getTime() === first.getTime() && through.getTime() === last.getTime() ? first.toLocaleDateString(locale(), { month: 'long', year: 'numeric' })
+      : new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(from, through);
+  };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // two lists, so each sums to a figure that is shown: the income, and the spending without what is set aside
+  const bucketLink = (b, extra) => {
+    const [from, through] = span(b);
+    const d = new URLSearchParams({ from: iso(from), to: iso(through), ...extra });
     if (state.acc) d.set('accountIds', state.acc);
     if (state.col) d.set('collectionId', state.col);
     return '#/bookings/f/' + d;
   };
-  const months = h('section', { class: 'panel pad stack s' }, h('b', { text: t('analysis.byMonth') }), h('ul', { class: 'list' }, a.byMonth.map((b) => h('li', null, h('a', { class: 'row link an-bucket', href: bucketLink(b) },
+  const months = h('section', { class: 'panel pad stack s' }, h('b', { text: t('analysis.byMonth') }), h('ul', { class: 'list' }, a.byMonth.map((b) => h('li', null, h('div', { class: 'row an-bucket' },
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: bucketLabel(b) }),
       meter({ value: Number(b.income.amount), max: top, bare: true, label: t('analysis.income'), cat: 1 }).el, meter({ value: Number(b.spending.amount), max: top, bare: true, label: t('analysis.spending') }).el,
-      h('span', { class: 'row-sub', text: `${t('analysis.income')} ${fmtMoney(b.income.amount, currency)} · ${t('analysis.spending')} ${fmtMoney(b.spending.amount, currency)}` })),
-    h('span', { class: 'row-end' }, icon('right')))))));
+      h('span', { class: 'row-sub' }, h('a', { href: bucketLink(b, { direction: 'in' }), text: `${t('analysis.income')} ${fmtMoney(b.income.amount, currency)}` }), ' · ',
+        h('a', { href: bucketLink(b, { direction: 'out', notSavings: '1' }), text: `${t('analysis.spending')} ${fmtMoney(b.spending.amount, currency)}` }))))))));
 
   // ---- the categories as a tree
   const catRow = (n, depth) => {
@@ -126,7 +137,7 @@ export async function analysisPage(app, params) {
     const mark = known ? merchantMark(known, cats, null, 'row') : avatar({ name: m.other ? '…' : '–', icon: m.other ? 'more' : undefined });
     const inner = [h('span', { class: 'row-lead' }, mark), h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: name }), h('span', { class: 'row-sub', text: [tp('analysis.bookings', m.n), totalNote(m.total)].filter(Boolean).join(' · ') })),
       h('span', { class: 'row-end' }, h('span', { class: 'money', text: fmtMoney(m.total.amount, currency) }))];
-    return h('li', null, m.id ? h('a', { class: 'row link', href: drill({ direction: 'out', merchantId: m.id }) }, inner) : h('div', { class: 'row' }, inner));
+    return h('li', null, m.id ? h('a', { class: 'row link', href: drill({ direction: 'out', merchantId: m.id, notSavings: '1' }) }, inner) : h('div', { class: 'row' }, inner));
   };
   const merchantsCard = a.merchants.length ? h('section', { class: 'panel pad stack s' }, h('b', { text: t('analysis.byMerchant') }), h('ul', { class: 'list' }, a.merchants.map(merchantRow))) : null;
 

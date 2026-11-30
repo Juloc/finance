@@ -30,7 +30,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "DELETE /api/depots/{accountId:guid}/trades/{id:guid}", "GET /api/depots/{accountId:guid}/proposals", "POST /api/depots/{accountId:guid}/proposals/accept", "POST /api/depots/{accountId:guid}/proposals/dismiss",
         "GET /api/depots/{accountId:guid}/performance?from&to&securityId", "GET /api/securities", "PUT /api/securities/{id:guid}", "DELETE /api/securities/{id:guid}", "POST /api/securities/{id:guid}/prices", "POST /api/depots/prices/refresh",
         "GET /api/wealth?currency", "GET /api/wealth/history?from&to&step&currency&parts", "GET /api/rates/status", "GET /api/rates?on&currencies", "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
-        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&notSavings&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
@@ -688,7 +688,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var benContract = (await ben.OkAsync(ben.Post("/api/contracts", new { name = "Bens Zukunft", amount = 3m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
 
         var labels = (await ben.OkAsync(ben.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => r.GetProperty("label").GetString()).Distinct().ToArray();
-        Assert.Equal(["Bens Zukunft"], labels);
+        Assert.Contains("Bens Zukunft", labels);      // his own rows are there, whatever else of his another test of this class made; none of hers
+        Assert.DoesNotContain(labels, l => l!.StartsWith("Annas"));
         await NotFound(ben.Get($"/api/bookings/ahead?accountId={annaAccount}"));
         await NotFound(ben.Get($"/api/bookings/ahead?contractId={annaContract}"));
         await NotFound(ben.Get($"/api/bookings/ahead?categoryIds={annaCategory}"));

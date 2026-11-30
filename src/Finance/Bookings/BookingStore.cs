@@ -37,9 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
+/// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts; <c>NotSavings</c>: with <c>Counted</c>, not the rows of the category tree <c>savings</c>, which a spending figure leaves out): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -90,11 +90,14 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
-    private const string With = "with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[]) union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1)";
+    private const string With = """
+        with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[]) union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1),
+          savings as (select id from categories where user_id = $1 and key = 'savings' union select c.id from categories c join savings s on c.parent_id = s.id where c.user_id = $1)
+        """;
 
     /// <summary>
     /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
-    /// <c>$19</c> to <c>$21</c> counted, uncategorised and several accounts, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
+    /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
     /// </summary>
     private const string Conditions =
         """
@@ -117,12 +120,13 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                                       where cr.user_id = $1 and cr.status = 'booked'
                                         and ($10::uuid[] is null or cr.category_id in (select id from wanted))
                                         and (not $20 or cr.category_id is null)
+                                        and (not $22 or cr.category_id is null or cr.category_id not in (select id from savings))
                                         and ($7::text is null or ($7 = 'in' and cr.amount > 0 and cr.original_account_id is null) or ($7 = 'out' and (cr.amount < 0 or cr.original_account_id is not null)))
                                         and ($21::uuid[] is null or (cr.account_id = any($21) and (cr.original_account_id is null or cr.original_account_id = any($21))))))
         """;
 
     private static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
-        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds];
+        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings];
 
     /// <summary>Most real rows of the future one answer holds.</summary>
     public const int AheadLimit = 2000;
@@ -167,8 +171,13 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     public Task<List<Coming>> ComingAsync(Guid userId, Guid[] accountIds, DateOnly today, CancellationToken ct = default) =>
         db.QueryAsync(
             """
-            select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, status = 'pending' from bookings
-            where user_id = $1 and account_id = any($2) and not is_ignored and (status = 'pending' or day > $3) order by day nulls first, id limit $4
+            select id, account_id, day, amount, currency, label, pending from (
+              (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
+               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'pending')
+              union all
+              (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
+               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'booked' and day > $3)) c
+            order by day nulls first, id limit $4
             """, r => new Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)), ct, userId, accountIds, today, AheadLimit);
 
     /// <summary>

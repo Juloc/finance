@@ -51,6 +51,7 @@ check "the fixed line after the rent" 600 "$(jq -r '.points[-1].fixed | tonumber
 check "the plan is not above the fixed line" true "$(jq -r '.points[-1] | (.plan | tonumber) <= (.fixed | tonumber)' <<<"$forecast")"
 check "without the rent" 1000 "$(jq -r '.points[-1].fixed | tonumber | floor' <<<"$scenario")"
 check "the plain forecast is unchanged afterwards" "$(jq -r '.points[-1].plan' <<<"$forecast")" "$(api GET "/api/forecast?to=$(ahead 20)" | jq -r '.points[-1].plan')"
+check "the first day with a move is today's (the budget's share), when no day is asked for" "$(date +%F)" "$(api GET "/api/forecast/day?to=$(ahead 20)" | jq -r '.day')"
 check "the move of the rent's day names its contract" "$rent" "$(api GET "/api/forecast/day?day=$(ahead 5)" | jq -r '.items[] | select(.source == "contract") | .refId')"
 
 echo "== the hints and the start page"

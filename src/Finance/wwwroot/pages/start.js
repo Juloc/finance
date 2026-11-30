@@ -40,10 +40,11 @@ export async function startPage(app) {
   async function allHints() {
     const all = await api('GET', '/api/hints?limit=200');
     const names = all.items.some((x) => x.code === 'hint.spending') ? await loadCategories() : null;
-    openDialog({ title: t('start.hints'), size: 's', body: h('ul', { class: 'list' }, all.items.map((x) => hintRow(x, names, { menu: true, onDismiss: dismiss }))), actions: [{ label: t('common.close'), kind: 'ghost' }] });
+    openDialog({ title: t('start.hints'), size: 's', body: h('div', { class: 'stack s' }, h('ul', { class: 'list' }, all.items.map((x) => hintRow(x, names, { menu: true, onDismiss: dismiss }))), all.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null), actions: [{ label: t('common.close'), kind: 'ghost' }] });
   }
   const hints = start.hints.items.length ? h('section', { class: 'panel pad stack s' }, h('b', { text: t('start.hints') }), h('ul', { class: 'list' }, start.hints.items.map((x) => hintRow(x, cats, { menu: true, onDismiss: dismiss }))),
-    start.hints.total > start.hints.items.length ? h('button', { class: 'btn ghost mini', type: 'button', onclick: allHints }, t('start.allHints', { n: start.hints.total })) : null) : null;
+    start.hints.total > start.hints.items.length ? h('button', { class: 'btn ghost mini', type: 'button', onclick: allHints }, t('start.allHints', { n: start.hints.total })) : null,
+    start.hints.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null) : start.hints.incomplete ? h('p', { class: 'wealth-sub', text: t('start.hintsIncomplete') }) : null;
   const waiting = unchecked.items.length ? h('section', { class: 'panel pad stack s' }, h('ul', { class: 'list' }, h('li', null, h('a', { class: 'row link', href: '#/bookings/review' }, h('span', { class: 'row-lead' }, avatar({ icon: 'tag', cat: 6 })),
     h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('start.check') }), h('span', { class: 'row-sub', text: t('start.checkSub') })), h('span', { class: 'row-end' }, icon('right')))))) : null;
 
@@ -92,5 +93,5 @@ export async function startPage(app) {
         h('span', { class: 'row-end' }, h('span', { class: 'money' + (Number(r.amount) > 0 ? ' income' : ''), text: fmtMoney(r.amount, r.currency, { sign: true }) }))));
     }))));
   } else if (start.budgets.length === 0 && start.thisMonth) tiles.push(h('p', { class: 'wealth-sub', text: t('start.budgetsFine') }));
-  return { title: '', body: h('div', { class: 'page stack l start-page' }, hints, waiting, h('div', { class: 'start-grid' }, tiles)) };
+  return { title: '', body: h('div', { class: 'page stack l start-page' }, hints, waiting, h('div', { class: 'start-grid' }, tiles), start.failed.length ? h('p', { class: 'wealth-sub', text: t('start.partsIncomplete') }) : null) };
 }

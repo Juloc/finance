@@ -76,11 +76,22 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Looking for transfers failed: {Kind}", e.GetType().Name); }
     }
 
+    /// <summary>The months an offer may reach back: the review card and the hint of the start page look at the same window, so the number in the hint is the number of rows on the page. Older unpaired bookings are linked by hand.</summary>
+    public const int OfferMonths = 6;
+
+    private async Task<List<TransferPair>> OfferedPairsAsync(Guid userId, CancellationToken ct)
+    {
+        var (_, pairs) = await DetectAsync(userId, null, false, ct, DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddMonths(-OfferMonths));
+        return [.. pairs.Where(p => p.Confidence != TransferPair.Auto)];
+    }
+
+    /// <summary>How many pairs are offered (the hint of the start page).</summary>
+    public async Task<int> OfferCountAsync(Guid userId, CancellationToken ct = default) => (await OfferedPairsAsync(userId, ct)).Count;
+
     /// <summary>The pairs that are offered but not linked, with both legs, for the review card; sure ones first.</summary>
     public async Task<List<TransferOffer>> OffersAsync(Guid userId, CancellationToken ct = default)
     {
-        var (_, pairs) = await DetectAsync(userId, null, false, ct);
-        var offers = pairs.Where(p => p.Confidence != TransferPair.Auto).ToList();
+        var offers = await OfferedPairsAsync(userId, ct);
         if (offers.Count == 0) return [];
         var ids = offers.SelectMany(p => new[] { p.First, p.Second }).ToArray();
         var legs = (await db.QueryAsync("select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and id = any($2)",

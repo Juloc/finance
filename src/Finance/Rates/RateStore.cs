@@ -45,11 +45,15 @@ public sealed class RateStore(NpgsqlDataSource db)
     public Task<List<string>> CoveredAsync(DateOnly day, CancellationToken ct) =>
         db.QueryAsync("select distinct currency from fx_rates where day between $1 and $2 order by 1", r => r.GetString(0), ct, day.AddDays(-RateBook.LookbackDays), day);
 
-    /// <summary>The currencies other than EUR the person holds or has booked: what they would miss when the table lacks it.</summary>
+    /// <summary>The currencies other than EUR the person holds or has booked: what they would miss when the table lacks it. The currencies of the bookings are found one at a time through the index (a step per currency, not a scan of every booking).</summary>
     public Task<List<string>> HeldAsync(Guid userId, CancellationToken ct) =>
         db.QueryAsync(
             """
-            select currency from (select currency from accounts where user_id = $1 union select currency from balances where user_id = $1 union select currency from bookings where user_id = $1) c
+            with recursive booked(currency) as (
+              (select currency from bookings where user_id = $1 order by currency limit 1)
+              union all
+              select (select b.currency from bookings b where b.user_id = $1 and b.currency > booked.currency order by b.currency limit 1) from booked where booked.currency is not null)
+            select currency from (select currency from accounts where user_id = $1 union select currency from balances where user_id = $1 union select currency from booked where currency is not null) c
             where currency <> 'EUR' order by 1
             """, r => r.GetString(0), ct, userId);
 }
