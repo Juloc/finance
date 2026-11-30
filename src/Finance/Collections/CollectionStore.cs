@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Bookings;
 using Finance.Categories;
 using Npgsql;
@@ -22,7 +23,7 @@ public sealed record CollectionFields(string Name, string Note, int? Color, stri
 /// </summary>
 public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
 {
-    public const int MaxMembers = 500;
+    public const int MaxMembers = 500, MaxCollections = 500;
     public static readonly string[] States = ["active", "completed", "archived"];
 
     private const string Rows =
@@ -71,10 +72,18 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
     {
         var id = Ids.New();
         var now = time.GetUtcNow();
-        var made = await db.ExecAsync(
-            "insert into collections (id, user_id, name, name_norm, note, color, icon, starts_on, ends_on, status, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) on conflict (user_id, name_norm) do nothing",
-            ct, id, userId, f.Name, Counterparty.Normalise(f.Name), f.Note, (short?)f.Color, f.Icon, f.StartsOn, f.EndsOn, f.Status, now);
-        return made == 0 ? Error.Conflict("collection.exists", "There is a collection of this name already.") : (await GetAsync(userId, id, ct))!;
+        // the person's lock: the cap is counted and the row written as one step
+        var made = await db.InTransactionAsync<Result>(async (conn, tx) =>
+        {
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
+            if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from collections where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxCollections)
+                return Error.Conflict("collection.too_many", "There are too many collections.");
+            return await conn.ExecAsync(tx,
+                "insert into collections (id, user_id, name, name_norm, note, color, icon, starts_on, ends_on, status, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) on conflict (user_id, name_norm) do nothing",
+                ct, id, userId, f.Name, Counterparty.Normalise(f.Name), f.Note, (short?)f.Color, f.Icon, f.StartsOn, f.EndsOn, f.Status, now) == 0
+                ? Error.Conflict("collection.exists", "There is a collection of this name already.") : Result.Success;
+        }, ct);
+        return made.Ok ? (await GetAsync(userId, id, ct))! : made.Error!;
     }
 
     public async Task<Result<CollectionRow>> UpdateAsync(Guid userId, Guid id, CollectionFields f, CancellationToken ct = default)
@@ -102,6 +111,8 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
     public async Task<Result<BulkOutcome>> ChangeMembersAsync(Guid userId, Guid id, Guid[] bookingIds, bool remove, CancellationToken ct = default) =>
         await db.InTransactionAsync<Result<BulkOutcome>>(async (conn, tx) =>
         {
+            // the updated_at below is a write to bookings: the lock of every account they are on, in the order of their ids (ARCHITECTURE 3.1)
+            await AccountLock.TakeForBookingsAsync(conn, tx, userId, bookingIds, ct);
             await using (var find = conn.Cmd(tx, "select 1 from collections where user_id = $1 and id = $2", userId, id))
                 if (await find.ExecuteScalarAsync(ct) is null) return Error.NotFound();
             var owned = Convert.ToInt32(await conn.Cmd(tx, "select count(*) from bookings where user_id = $1 and id = any($2)", userId, bookingIds).ExecuteScalarAsync(ct));
@@ -120,6 +131,7 @@ public sealed class CollectionStore(NpgsqlDataSource db, TimeProvider time)
         {
             return await db.InTransactionAsync<Result>(async (conn, tx) =>
             {
+                await AccountLock.TakeForBookingsAsync(conn, tx, userId, [bookingId], ct);
                 await using (var find = conn.Cmd(tx, "select 1 from bookings where user_id = $1 and id = $2", userId, bookingId))
                     if (await find.ExecuteScalarAsync(ct) is null) return Error.NotFound();
                 await conn.ExecAsync(tx, "delete from booking_collections where user_id = $1 and booking_id = $2 and collection_id <> all($3)", ct, userId, bookingId, ids);

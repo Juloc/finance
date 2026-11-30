@@ -146,3 +146,13 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | A booking's percentage for business use | His figure, never invented; the eligible amount is computed (half away from zero, once per candidate), not stored | |
 | What the base, JulOS, Belege and Gehalt must provide | The list at the end of ARCHITECTURE 19 (people picker, `HubAi`, `notify`, the capability store and the rule for the person, a fresh-use step-up, a menu badge, a side panel; JulOS's card and pair keys; Belege's `receipts.documents`; Gehalt's `compensation.salary`). Each has a marked stopgap in Finanzen until then | |
 
+## Decided without the owner, to look at (2026-11-30, review fixes of milestone 3)
+
+| Question | Decided | Change it if |
+|---|---|---|
+| Caps per person | 500 own rules (merchant rules count), 1 000 categories, 20 000 merchants, 500 collections; a file past the category cap leaves the rest uncategorised | he has more, or wants the import refused |
+| Paging | The category, merchant and collection lists stay unpaged at these sizes; **20 000 merchants in one list is heavy for a phone**: paging or a search-first merchant list is the next step if anyone gets near it | a list gets slow |
+| In-request scans | One preview or recategorising per person; the second gets 429 `rules.busy`; 30 s per statement | a rule check on a huge account needs longer |
+| Rollback and transfers | An import's rollback frees the partner of an auto-linked leg (it becomes an ordinary booking), or keeps the mark a file or the person gave it | he wants the pair kept and re-detected |
+| Manual link of a pending row | Refused (`transfer.pending`): a pair is two settled legs | he wants to pair pending rows |
+| Test addresses for SEC-06 | `PictureTests` use 8.8.8.8, 1.1.1.1 and 2606:4700:4700::1111 because the documentation ranges are refused by design. **Question for the base's chief:** may SEC-06 allow well-known public resolver literals in tests? | the base says no |

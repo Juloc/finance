@@ -83,11 +83,11 @@ internal static class CategoryEndpoints
         app.MapPost("/api/rules/preview", async (RuleRequest body, HttpContext ctx, RuleStore rules) =>
         {
             if (RuleFieldsOf(body, create: true, out var error, preview: true) is not { } fields) return error!.ToHttp();
-            return Results.Ok(await rules.PreviewAsync(ctx.Person().UserId, fields, ctx.RequestAborted));
+            return (await rules.PreviewAsync(ctx.Person().UserId, fields, ctx.RequestAborted)).ToHttp(v => Results.Ok(v));
         });
 
         app.MapPost("/api/rules/reapply", async (ReapplyRequest body, HttpContext ctx, RuleStore rules) =>
-            Results.Ok(await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted)));
+            (await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted)).ToHttp(v => Results.Ok(v)));
 
         app.MapPut("/api/bookings/{id:guid}/category", async (Guid id, SetCategoryRequest body, HttpContext ctx, BookingCategories assign, BookingStore bookings) =>
         {

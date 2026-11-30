@@ -323,7 +323,7 @@ source (file reader | from milestone 2: Enable Banking, FinTS)
 - **One writer per account at a time.** An import and a sync of the same account take the same advisory lock, as Caddy has one apply at a time. Apply plans again inside the lock. If the result differs from the plan the person saw, it refuses and shows the new plan.
 - **A file import is always a dry run first**, and it can be repeated: a second run of the same file changes nothing (`same`), and a newer, overlapping file only adds what is new.
 - **A bank sync (milestone 2) applies without asking**, because nothing a person set can be lost: owner fields are never in the `update` (section 0).
-- **A rollback** reads `import_effects`. It deletes what the run created and puts back what it enriched, unless a person changed that booking since; then that booking is kept and named.
+- **A rollback** reads `import_effects`. It deletes what the run created and puts back what it enriched, unless a person changed that booking since; then that booking is kept and named. Links made after the apply (transfers, refunds) are taken apart first (13.10).
 
 ### 3.2 Identity: the key
 
@@ -1268,7 +1268,17 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **Marking a transfer.** `PUT /bookings/{id}/transfer {mark, targetAccountId}` marks it `manual` and remembers the rule (a target account: the pair is searched at once; none: later bookings of the counterparty are marked by themselves, `rule`); `mark: false` forgets the rule. A linked booking is unlinked, not marked.
 - **Refunds.** The original must be outgoing, in the refund's currency, and not a refund itself; the refund positive and without lines; the original's collections are copied; unlinking is `{id: null}`. Scoring reasons are codes (`exact_amount`, `partial`, `same_merchant`, `days:n`, `refund_text`).
 - **Splits.** Lines on a booking that is a refund are refused (`split.refund`), at least two, none of 0, the amounts must be valid in the booking's currency; setting lines and changing collections count as the person's work on the booking (`updated_at`), like a note.
-- **A rollback of an import** deletes what it created; a transfer leg whose partner it deleted keeps its mark (a booking by hand, a bank's row or the person's `manual` mark would otherwise be lost silently); the person unlinks it.
+- **A rollback of an import** deletes what it created and puts back what it enriched (3.1). The links the app made after the apply are taken apart first, because an auto link leaves `updated_at` alone: a partner on another account becomes an ordinary booking again (or keeps the mark a file, a rule or the person gave it, never the one the app made), and a refund of a deleted original loses its link. It takes the lock of **every** account of the person, in the order of their ids. A category an enriched booking had before comes back only while it still exists (else none), and a merge rewrites `import_effects.before` along with the bookings.
+
+### 13.11 What the review of C1 to C3 changed (2026-11-30)
+
+- **`PersonLock`** (`pg_advisory_xact_lock` on `person:<id>`) guards what is shared by all of a person's accounts: the category tree (create, move, merge), the caps, the picture quota, the merchant merge, and a file import that may add categories. **The order is fixed: the person's lock first, then account locks in the order of their ids, never the other way round.** An import apply therefore takes it before its account's lock.
+- **Caps** (one sentence each in [DECISIONS.md](DECISIONS.md)): 500 own rules (a merchant's category rule counts), 1 000 categories, 20 000 merchants, 500 collections. A file that names more categories than the cap leaves the rest of its bookings without a category; the import is not refused.
+- **A collection's membership** stamps `updated_at` on bookings and so takes the locks of their accounts (`AccountLock.TakeForBookingsAsync`); a category merge takes all of them.
+- **In-request scans** (`/api/rules/preview`, `/api/rules/reapply`): one per person at a time (a session-level `pg_try_advisory_lock`; the second answers 429 `rules.busy` with `Retry-After`), each statement under `set local statement_timeout = '30s'` (`rules.too_slow`). The apply is still one transaction per account.
+- **Recursive category queries** are cycle-safe (`union`, `cycle ... set`), and the cycle check runs under the person's lock, so two moves cannot make a cycle.
+- **NAT64** (`64:ff9b::/96`) is judged by the IPv4 inside; `64:ff9b:1::/48` is refused. The logo fetch gives a person at most one of its slots, and its per-person history is pruned.
+- **Transfers.** A pending booking cannot be linked (`transfer.pending`); marking a booking reads its linked state under the account's lock.
 
 ## 14. Milestone 4: contracts and budgets, and the expected future
 

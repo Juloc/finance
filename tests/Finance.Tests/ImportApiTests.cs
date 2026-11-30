@@ -149,7 +149,7 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     /// <summary>
     /// Two dry runs of the same file on one account, applied at the same moment. The test holds the account's lock, so both applies are seen waiting
-    /// for it; then the first writes, and the second, planning again inside the lock, finds the rows there and refuses instead of writing them twice.
+    /// (one for the account's, one behind it for the person's); then the first writes, and the second, planning again inside the lock, finds the rows there and refuses instead of writing them twice.
     /// </summary>
     [Fact]
     public async Task Two_applies_on_one_account_are_serialised_by_the_lock()
@@ -171,12 +171,14 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
             for (var i = 0; i < 500 && waiting < 2; i++)
             {
                 await Task.Delay(20);
+                // one apply holds the person's lock and waits for the account's, the other waits for the person's (the order every writer keeps)
                 waiting = await app.Db.ScalarAsync<long>(
                     """
-                     select count(*) from pg_locks l, (select hashtextextended('account:' || $1::text, 0) as k) key
+                     select count(*) from pg_locks l, (select hashtextextended('account:' || $1::text, 0) as a, hashtextextended('person:' || $2::text, 0) as p) key
                      where l.locktype = 'advisory' and not l.granted and l.objsubid = 1
-                       and l.classid::bigint = ((key.k >> 32) & 4294967295) and l.objid::bigint = (key.k & 4294967295)
-                     """, None, account);
+                       and ((l.classid::bigint = ((key.a >> 32) & 4294967295) and l.objid::bigint = (key.a & 4294967295))
+                         or (l.classid::bigint = ((key.p >> 32) & 4294967295) and l.objid::bigint = (key.p & 4294967295)))
+                     """, None, account, anna.Id);
             }
             Assert.Equal(2, waiting);
             await tx.CommitAsync();

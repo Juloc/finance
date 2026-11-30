@@ -26,7 +26,7 @@ public sealed record MerchantFields(string Name, int? Color, string? Icon, Guid?
 /// </summary>
 public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAuditStore audit, TimeProvider time)
 {
-    public const int MaxSpellings = 50, MaxProposals = 10, CommonLimit = 50;
+    public const int MaxSpellings = 50, MaxProposals = 10, CommonLimit = 50, MaxMerchants = 20000;
 
     private const string Rows =
         """
@@ -80,14 +80,15 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
         {
             var norm = MerchantIndex.Spelling(f.Name);
             if (norm.Length == 0) return Invalid("name");
+            if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from merchants where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxMerchants)
+                return Error.Conflict("merchant.too_many", "There are too many merchants.");
             if (await conn.ExecAsync(tx, "insert into merchants (id, user_id, name, name_norm, color, icon, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7) on conflict (user_id, name_norm) do nothing", ct, id, userId, f.Name, norm, (short?)f.Color, f.Icon, now) == 0)
                 return Error.Conflict("merchant.exists", "There is a merchant of this name already.");
             var texts = new[] { norm }.Concat(f.Spellings.Select(MerchantIndex.Spelling)).Where(s => s.Length > 0).Distinct().ToArray();
             if (texts.Length > MaxSpellings) return Invalid("spellings");
             foreach (var text in texts)
                 if (await AddSpellingAsync(conn, tx, userId, id, text, now, ct) is { } taken) return taken;
-            if (f.CategoryId is { } category) await SetCategoryAsync(conn, tx, userId, id, category, now, ct);
-            return null;
+            return await SetCategoryAsync(conn, tx, userId, id, f.CategoryId, now, ct);
         }, ct);
     }
 
@@ -104,8 +105,7 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("merchant.exists", "There is a merchant of this name already."); }
             // a rename adds the new name as one more spelling; the old one stays, because the bank still writes it
             if (norm != current && await AddSpellingAsync(conn, tx, userId, id, norm, now, ct) is { } taken) return taken;
-            await SetCategoryAsync(conn, tx, userId, id, f.CategoryId, now, ct);
-            return null;
+            return await SetCategoryAsync(conn, tx, userId, id, f.CategoryId, now, ct);
         }, ct);
 
     /// <summary>
@@ -118,6 +118,8 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
         {
             return await db.InTransactionAsync<Result<MerchantDetail>>(async (conn, tx) =>
             {
+                // the person's lock first (the caps count), then every account's
+                await PersonLock.TakeAsync(conn, tx, userId, ct);
                 await AccountLock.TakeAllAsync(conn, tx, userId, ct);
                 // a refusal after something was written must not keep what was written: leaving the transaction by an exception rolls it back
                 if (await work(conn, tx, time.GetUtcNow()) is { } error) throw new Refused(error);
@@ -150,15 +152,19 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     }
 
     /// <summary>The merchant's category is a rule the person can see on the rules page (an own rule on the merchant, any direction): set, changed or removed.</summary>
-    private static async Task SetCategoryAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid merchantId, Guid? categoryId, DateTimeOffset now, CancellationToken ct)
+    private static async Task<Error?> SetCategoryAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid merchantId, Guid? categoryId, DateTimeOffset now, CancellationToken ct)
     {
         const string Mine = "user_id = $1 and merchant_id = $2 and origin = 'own' and match_field = 'merchant' and direction = 'any' and pattern = '' and min_amount is null and max_amount is null and mcc is null";
-        if (categoryId is null) { await conn.ExecAsync(tx, $"delete from category_rules where {Mine}", ct, userId, merchantId); return; }
-        if (await conn.ExecAsync(tx, $"update category_rules set category_id = $3, mark_transfer = false, updated_at = $4 where id = (select id from category_rules where {Mine} order by created_at, id limit 1)", ct, userId, merchantId, categoryId, now) > 0) return;
+        if (categoryId is null) { await conn.ExecAsync(tx, $"delete from category_rules where {Mine}", ct, userId, merchantId); return null; }
+        if (await conn.ExecAsync(tx, $"update category_rules set category_id = $3, mark_transfer = false, updated_at = $4 where id = (select id from category_rules where {Mine} order by created_at, id limit 1)", ct, userId, merchantId, categoryId, now) > 0) return null;
+        // the merchant's category is one of the person's own rules, so it counts against the same cap
+        if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from category_rules where user_id = $1 and origin = 'own'", userId).ExecuteScalarAsync(ct)) >= RuleStore.MaxOwnRules)
+            return Error.Conflict("rule.too_many", "There are too many rules.");
         var next = Convert.ToInt32(await conn.Cmd(tx, "select least(10000, coalesce(max(priority), 0) + 10) from category_rules where user_id = $1 and origin = 'own'", userId).ExecuteScalarAsync(ct));
         await conn.ExecAsync(tx,
             "insert into category_rules (id, user_id, origin, priority, match_field, match_mode, pattern, merchant_id, direction, category_id, stop, created_at, updated_at) values ($1, $2, 'own', $3, 'merchant', 'equals', '', $4, 'any', $5, true, $6, $6)",
             ct, Ids.New(), userId, next, merchantId, categoryId, now);
+        return null;
     }
 
     /// <summary>Decides again the bookings that have this merchant and those whose counterparty contains one of its spellings (as whole words).</summary>
@@ -249,6 +255,8 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
             if (source == target) return Error.Invalid("merchant.merge_self", "A merchant cannot be merged into itself.");
+            // the person's lock: a picture upload for the target must not meet the move of the source's picture
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
             await AccountLock.TakeAllAsync(conn, tx, userId, ct);
             await using (var find = conn.Cmd(tx, "select count(*) from merchants where user_id = $1 and id = any($2)", userId, new[] { source, target }))
                 if (Convert.ToInt64(await find.ExecuteScalarAsync(ct)) != 2) return Error.NotFound();

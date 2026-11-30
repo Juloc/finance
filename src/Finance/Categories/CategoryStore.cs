@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Audit;
 using Npgsql;
 
@@ -17,7 +18,7 @@ public sealed record CategoryFields(string Name, Guid? ParentId, int? Color, str
 /// </summary>
 public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
 {
-    public const int MaxDepth = 4;
+    public const int MaxDepth = 4, MaxCategories = 1000;
 
     /// <summary>The columns that point at a category, which <see cref="MergeAsync"/> moves; a test asks the database and fails when another one exists.</summary>
     public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id"];
@@ -98,6 +99,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         {
             return await db.InTransactionAsync<Result<Category>>(async (conn, tx) =>
             {
+                // the person's lock: the cap and the depth are checked and written as one step, and so are the moves of the tree
+                await PersonLock.TakeAsync(conn, tx, userId, ct);
+                if (await CountAsync(conn, tx, userId, ct) >= MaxCategories) return Error.Conflict("category.too_many", "There are too many categories.");
                 if (f.ParentId is { } parent)
                 {
                     if (await DepthAsync(conn, tx, userId, parent, ct) is not { } depth) return Error.NotFound();
@@ -112,6 +116,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
+
+    private static async Task<long> CountAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct) =>
+        Convert.ToInt64(await conn.Cmd(tx, "select count(*) from categories where user_id = $1", userId).ExecuteScalarAsync(ct));
 
     /// <summary>The level of a category (a root is 1), or null when it is not the person's.</summary>
     private static async Task<int?> DepthAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
@@ -135,7 +142,8 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
             """
             with recursive sub as (select id, 1 as level from categories where user_id = $1 and id = $2
                                    union all select c.id, s.level + 1 from categories c join sub s on c.parent_id = s.id where c.user_id = $1)
-            select coalesce(max(level), 1) from sub
+            cycle id set looped using path
+            select coalesce(max(level), 1) from sub where not looped
             """, userId, id).ExecuteScalarAsync(ct));
 
     private async Task<Category?> FindInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
@@ -152,13 +160,14 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         {
             return await db.InTransactionAsync<Result<Category>>(async (conn, tx) =>
             {
+                await PersonLock.TakeAsync(conn, tx, userId, ct);
                 if (await FindInAsync(conn, tx, userId, id, ct) is not { } current) return Error.NotFound();
                 if (f.ParentId != current.ParentId && f.ParentId is { } parent)
                 {
                     if (await DepthAsync(conn, tx, userId, parent, ct) is not { } depth) return Error.NotFound();
                     var below = Convert.ToInt64(await conn.Cmd(tx,
                         """
-                        with recursive up as (select id, parent_id from categories where user_id = $1 and id = $3 union all select c.id, c.parent_id from categories c join up u on c.id = u.parent_id where c.user_id = $1)
+                        with recursive up as (select id, parent_id from categories where user_id = $1 and id = $3 union select c.id, c.parent_id from categories c join up u on c.id = u.parent_id where c.user_id = $1)
                         select count(*) from up where id = $2
                         """, userId, id, parent).ExecuteScalarAsync(ct));
                     if (below > 0) return Error.Conflict("category.cycle", "A category cannot be moved under itself.");
@@ -221,10 +230,13 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
             if (source == target) return Error.Invalid("category.merge_self", "A category cannot be merged into itself.");
+            // the person's lock for the tree, then every account's: the merge writes bookings of all of them (ARCHITECTURE 3.1)
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
+            await AccountLock.TakeAllAsync(conn, tx, userId, ct);
             if (await FindInAsync(conn, tx, userId, source, ct) is not { } from || await FindInAsync(conn, tx, userId, target, ct) is null) return Error.NotFound();
             var inside = Convert.ToInt64(await conn.Cmd(tx,
                 """
-                with recursive up as (select id, parent_id from categories where user_id = $1 and id = $3 union all select c.id, c.parent_id from categories c join up u on c.id = u.parent_id where c.user_id = $1)
+                with recursive up as (select id, parent_id from categories where user_id = $1 and id = $3 union select c.id, c.parent_id from categories c join up u on c.id = u.parent_id where c.user_id = $1)
                 select count(*) from up where id = $2
                 """, userId, source, target).ExecuteScalarAsync(ct));
             if (inside > 0) return Error.Conflict("category.cycle", "A category cannot be merged into one of its own subcategories.");
@@ -241,6 +253,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
                 ["children"] = (await conn.ExecAsync(tx, "update categories set parent_id = $3 where user_id = $1 and parent_id = $2", ct, userId, source, target)).ToString(),
                 ["contracts"] = (await conn.ExecAsync(tx, "update contracts set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
             };
+            // what an import run recorded as a booking's category before it enriched it follows, so a rollback puts back the category the person still has
+            await conn.ExecAsync(tx,
+                "update import_effects set before = jsonb_set(before, '{category_id}', to_jsonb($3::text)) where user_id = $1 and before ->> 'category_id' = $2::text", ct, userId, source, target);
             if (archive) await conn.ExecAsync(tx, "update categories set archived_at = $3, updated_at = $3 where user_id = $1 and id = $2", ct, userId, source, time.GetUtcNow());
             else await conn.ExecAsync(tx, "delete from categories where user_id = $1 and id = $2", ct, userId, source);
             counts["key"] = from.Key;
@@ -261,13 +276,16 @@ public sealed class CategoryStore(NpgsqlDataSource db, AppAuditStore audit, Time
         foreach (var (name, id) in await QueryAsync(conn, tx, "select name, id from categories where user_id = $1 and archived_at is null order by is_default desc, sort, id", r => (r.GetString(0), r.GetGuid(1)), userId))
             known.TryAdd(name, id);
         var now = time.GetUtcNow();
+        // a file may name any number of categories: past the cap the rest stay unassigned rather than fill the tree (the import itself is never refused for it)
+        var room = MaxCategories - await CountAsync(conn, tx, userId, ct);
         foreach (var pair in pairs.Distinct())
         {
             var (main, sub) = pair;
             if (sub is not null && known.TryGetValue(sub, out var bySub)) { result[pair] = bySub; continue; }
             if (main is not null && known.TryGetValue(main, out var byMain)) { result[pair] = byMain; continue; }
             var name = sub ?? main;
-            if (name is null) continue;
+            if (name is null || room <= 0) continue;
+            room--;
             var id = Ids.New();
             await conn.ExecAsync(tx,
                 "insert into categories (id, user_id, key, name, sort, is_default, created_at, updated_at) values ($1, $2, $3, $4, (select coalesce(max(sort), 0) + 10 from categories where user_id = $2 and parent_id is null), false, $5, $5)",

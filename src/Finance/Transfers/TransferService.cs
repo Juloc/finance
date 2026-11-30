@@ -97,20 +97,22 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
     public Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            var legs = new List<(Guid Id, Guid Account, decimal Amount, string Currency, string Norm, bool Paired, bool Pending)>();
-            await using (var find = conn.Cmd(tx, "select id, account_id, amount, currency, counterparty_norm, transfer_id is not null, status = 'pending' from bookings where user_id = $1 and id = any($2)", userId, new[] { firstId, secondId }))
+            var legs = new List<(Guid Id, Guid Account, decimal Amount, string Currency, string Norm)>();
+            await using (var find = conn.Cmd(tx, "select id, account_id, amount, currency, counterparty_norm from bookings where user_id = $1 and id = any($2)", userId, new[] { firstId, secondId }))
             await using (var r = await find.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) legs.Add((r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6)));
+                while (await r.ReadAsync(ct)) legs.Add((r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)));
             if (firstId == secondId || legs.Count != 2) return Error.NotFound();
             // the locks, in the order of the ids: two writers that link overlapping pairs cannot wait for each other
             foreach (var account in legs.Select(l => l.Account).Distinct().OrderBy(a => a.ToString("N"), StringComparer.Ordinal)) await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
             var (a, b) = (legs[0], legs[1]);
             // read again inside the locks: nothing may have paired either leg since
-            var free = 0;
-            await using (var again = conn.Cmd(tx, "select id from bookings where user_id = $1 and id = any($2) and transfer_id is null for update", userId, new[] { firstId, secondId }))
+            var (free, pending) = (0, false);
+            await using (var again = conn.Cmd(tx, "select status = 'pending' from bookings where user_id = $1 and id = any($2) and transfer_id is null for update", userId, new[] { firstId, secondId }))
             await using (var r = await again.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) free++;
+                while (await r.ReadAsync(ct)) { free++; pending |= r.GetBoolean(0); }
             if (free != 2) return Error.Conflict("transfer.already_linked", "One of the bookings is part of a transfer already.");
+            // a pending row may still change or vanish when the bank books it, and a transfer is a pair of two settled legs
+            if (pending) return Error.Conflict("transfer.pending", "A pending booking cannot be part of a transfer yet.");
             if (a.Account == b.Account) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
             if (a.Amount != -b.Amount || !string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase)) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are equal and opposite, in one currency.");
             var now = time.GetUtcNow();
@@ -165,19 +167,21 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
     private Task<Result> MarkInAsync(Guid userId, Guid bookingId, bool mark, Guid? target, CancellationToken ct) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            Guid account;
+            // the account's lock first, then the state is read (and held) under it: a link made in between would otherwise be marked over
+            var found = await conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", userId, bookingId).ExecuteScalarAsync(ct);
+            if (found is not Guid account) return Error.NotFound();
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
             string norm;
             decimal amount;
             bool linked;
-            await using (var find = conn.Cmd(tx, "select account_id, counterparty_norm, amount, transfer_id is not null from bookings where user_id = $1 and id = $2", userId, bookingId))
+            await using (var find = conn.Cmd(tx, "select counterparty_norm, amount, transfer_id is not null from bookings where user_id = $1 and id = $2 for update", userId, bookingId))
             await using (var r = await find.ExecuteReaderAsync(ct))
             {
                 if (!await r.ReadAsync(ct)) return Error.NotFound();
-                (account, norm, amount, linked) = (r.GetGuid(0), r.GetString(1), r.GetDecimal(2), r.GetBoolean(3));
+                (norm, amount, linked) = (r.GetString(0), r.GetDecimal(1), r.GetBoolean(2));
             }
             if (linked) return Error.Conflict("transfer.already_linked", "The booking is part of a transfer; take the transfer apart first.");
             if (target == account) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
-            await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
             var now = time.GetUtcNow();
             if (mark)
             {

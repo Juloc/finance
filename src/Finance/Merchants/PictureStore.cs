@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Audit;
 using Npgsql;
 
@@ -28,6 +29,8 @@ public sealed class PictureStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     public Task<Result<StoredPicture>> SetAsync(Guid userId, Guid merchantId, byte[] bytes, PictureFacts facts, string source, string? host, CancellationToken ct = default) =>
         db.InTransactionAsync<Result<StoredPicture>>(async (conn, tx) =>
         {
+            // the person's lock: the quota is read and written as one step, and a merchant merge cannot move a picture into the slot being written
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
             await using (var find = conn.Cmd(tx, "select 1 from merchants where user_id = $1 and id = $2 for update", userId, merchantId))
                 if (await find.ExecuteScalarAsync(ct) is null) return Error.NotFound();
             var others = Convert.ToInt64(await conn.Cmd(tx, "select coalesce(sum(octet_length(bytes)), 0) from merchant_pictures where user_id = $1 and merchant_id <> $2", userId, merchantId).ExecuteScalarAsync(ct));

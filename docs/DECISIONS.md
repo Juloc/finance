@@ -43,3 +43,15 @@ Measured with `dev/measure.sh` (invented Finanzguru file of 100 000 rows, peak o
 The bank Finanzen speaks FinTS to is named in the code: its name, its bank code (BLZ), its BIC and the address of its FinTS service (`FinTsBanks.Default`). They are public facts about a company, not about a person, and the app has to know them to talk to the bank at all. The owner decided (owner question 3, 2026-11-28) that the bank's real name is shown in the app as the institution of the person's accounts. What SEC-06 still forbids stays forbidden: nothing of a person (a name, an IBAN, an account number, a login, an amount) in the repository, the docs, the tests or a screenshot; the documentation names the bank generically ("the FinTS bank") where it can. The `id` of the profile (`fints-bank`) is part of the identity of the person's accounts and is never changed; the display name may be.
 
 **2026-11-30 (milestone 3):** the import now also assigns categories, merchants and transfer marks, and its peak rose to 256 to 266 MB at the ceiling of 240 MB (three runs, the target is 256). The peak follows the ceiling (the heap fills up to it), so the ceiling went to **224 MB**: the same import then peaks at 240 MB and passes. The file's category texts are pooled in the reader (one string for each, not one per row). Not lower than 224: the rule of the first measurement (a file with split bookings or much more text per row needs more) still holds.
+
+## Caps per person, and what a file may add (milestone 3 review)
+
+At most 500 own rules (a merchant's category rule counts), 1 000 categories, 20 000 merchants and 500 collections per person: the lists are kept whole by the pages and a runaway client or file must not grow them without end. Past the cap a request is refused with `*.too_many`; a file that names more categories than the room left leaves the rest of its bookings without a category instead of failing the import.
+
+## Pictures tests use well-known public resolver addresses (SEC-06)
+
+`PictureTests` needs addresses that count as public, and the documentation ranges are refused by design, so the true cases are the public resolver literals 8.8.8.8, 1.1.1.1 and 2606:4700:4700::1111 (a site's own address is no longer used). Whether the base's SEC-06 wording should allow such literals in tests is asked in OWNER-QUESTIONS.
+
+## One scan per person, with an explicit statement timeout
+
+The in-request scans of the rules page (preview, recategorising) run one at a time per person and each statement under `set local statement_timeout = '30s'`, not under the driver's default, so the limit is the database's and stays when the driver's changes.

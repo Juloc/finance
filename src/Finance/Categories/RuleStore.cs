@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
 using Npgsql;
@@ -57,6 +58,8 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         {
             return await db.InTransactionAsync<Result<RuleRecord>>(async (conn, tx) =>
             {
+                // the person's lock: counting and inserting are one step, or two requests at 499 rules would both pass
+                await PersonLock.TakeAsync(conn, tx, userId, ct);
                 var own = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from category_rules where user_id = $1 and origin = 'own'", userId).ExecuteScalarAsync(ct));
                 if (own >= MaxOwnRules) return Error.Conflict("rule.too_many", "There are too many rules.");
                 var rule = Build(f);
@@ -137,23 +140,36 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
     /// "Passt auf n von m": the same <see cref="CategoryRule.Matches"/> the engine uses, over the person's bookings, with three examples. Streamed row by row; the
     /// rule is not stored.
     /// </summary>
-    public async Task<RulePreview> PreviewAsync(Guid userId, RuleFields f, CancellationToken ct = default)
+    public async Task<Result<RulePreview>> PreviewAsync(Guid userId, RuleFields f, CancellationToken ct = default)
     {
         var rule = Build(f);
+        await using var hold = await PersonLock.TryHoldScanAsync(db, userId, ct);
+        if (hold is null) return Busy;
         long total = 0, matches = 0;
         var examples = new List<PreviewExample>();
-        await using var cmd = db.Cmd("select counterparty, counterparty_norm, purpose, mcc, counter_iban_token, amount, merchant_id, day, currency from bookings where user_id = $1 order by id", userId);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
+        try
         {
-            total++;
-            var facts = new Facts(r.GetDecimal(5), r.GetString(0), r.GetString(1), r.GetString(2), r.TextOrNull(3), r.IsDBNull(4) ? null : r.GetFieldValue<byte[]>(4), r.IsDBNull(6) ? null : r.GetGuid(6));
-            if (!rule.Matches(facts)) continue;
-            matches++;
-            if (examples.Count < 3) examples.Add(new(r.IsDBNull(7) ? null : r.GetFieldValue<DateOnly>(7), facts.Counterparty, MoneyJson.Text(facts.Amount), r.GetString(8)));
+            await using var conn = await db.OpenConnectionAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(ct);
+            await PersonLock.LimitStatementsAsync(conn, tx, ct);
+            await using var cmd = conn.Cmd(tx, "select counterparty, counterparty_norm, purpose, mcc, counter_iban_token, amount, merchant_id, day, currency from bookings where user_id = $1 order by id", userId);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                total++;
+                var facts = new Facts(r.GetDecimal(5), r.GetString(0), r.GetString(1), r.GetString(2), r.TextOrNull(3), r.IsDBNull(4) ? null : r.GetFieldValue<byte[]>(4), r.IsDBNull(6) ? null : r.GetGuid(6));
+                if (!rule.Matches(facts)) continue;
+                matches++;
+                if (examples.Count < 3) examples.Add(new(r.IsDBNull(7) ? null : r.GetFieldValue<DateOnly>(7), facts.Counterparty, MoneyJson.Text(facts.Amount), r.GetString(8)));
+            }
         }
-        return new(matches, total, examples);
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.QueryCanceled) { return TooSlow; }
+        return new RulePreview(matches, total, examples);
     }
+
+    /// <summary>One scan of a person at a time (a rule preview or a recategorising), so a few requests cannot hold every connection and every CPU of a small machine.</summary>
+    private static readonly Error Busy = new(ErrorKind.TooMany, "rules.busy", "Another check of the rules is running; try again in a moment.", RetryAfter: 5);
+    private static readonly Error TooSlow = Error.Conflict("rules.too_slow", "The check took too long and was stopped.");
 
     /// <summary>
     /// Writes what a correction taught ("Immer so zuordnen"): a rule on the booking's merchant if it has one, else on its normalised counterparty, for its
@@ -181,7 +197,15 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
     /// "Erneut anwenden" (ARCHITECTURE 13.3): every booking that is not protected is decided again by <see cref="Categorizer"/>. A dry run only counts; the
     /// apply is one transaction per account under that account's lock. It is in the request, not in the runner: a miss of the measured target would move it.
     /// </summary>
-    public async Task<ReapplyOutcome> ReapplyAsync(Guid userId, bool dryRun, CancellationToken ct = default)
+    public async Task<Result<ReapplyOutcome>> ReapplyAsync(Guid userId, bool dryRun, CancellationToken ct = default)
+    {
+        await using var hold = await PersonLock.TryHoldScanAsync(db, userId, ct);
+        if (hold is null) return Busy;
+        try { return await ReapplyHeldAsync(userId, dryRun, ct); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.QueryCanceled) { return TooSlow; }
+    }
+
+    private async Task<ReapplyOutcome> ReapplyHeldAsync(Guid userId, bool dryRun, CancellationToken ct)
     {
         var context = await db.InTransactionAsync((conn, tx) => assigner.LoadAsync(conn, tx, userId, ct), ct);
         var accounts = await db.QueryAsync("select id from accounts where user_id = $1 order by id", r => r.GetGuid(0), ct, userId);
@@ -191,6 +215,7 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         {
             var result = await db.InTransactionAsync(async (conn, tx) =>
             {
+                await PersonLock.LimitStatementsAsync(conn, tx, ct);
                 if (!dryRun) await conn.ExecAsync(tx, Accounts.AccountLock.Sql, ct, account);
                 return await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(AccountId: account), dryRun, 20 - examples.Count, ct);
             }, ct);

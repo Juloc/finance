@@ -218,6 +218,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             sealedPlan = null;   // an async method keeps its locals until it ends, and this is 20 MB for a file of 100 000 rows
             var account = accountId ?? stored.Plan.AccountId;
 
+            // the person's lock first (a file may add categories, which the cap counts), then the account's: the order every writer keeps
+            await PersonLock.TakeAsync(conn, tx, userId, ct);
             await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
             var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct), Today);
             var current = Ingest.Digest(plan);
@@ -335,8 +337,9 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 if (r.GetString(1) != "applied") return Error.Conflict("import.not_applied", "Only an applied import can be rolled back.");
                 (accountId, madeAccount) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetBoolean(2));
             }
-            // without its account the run's bookings went with the account; there is nothing left to lock or to take back but the run's state
-            if (accountId is { } account) await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
+            // every account of the person, in the order of their ids: unlinking a transfer writes the partner's account, and locking it after the run's own could meet
+            // another writer's order the wrong way round (without its account the run's bookings went with it, and there is nothing left to take back but the run's state)
+            await AccountLock.TakeAllAsync(conn, tx, userId, ct);
 
             const string Effects =
                 """
@@ -344,6 +347,19 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 where e.user_id = $1 and e.run_id = $2 and b.user_id = $1 and b.id = e.booking_id
                 """;
             var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and b.updated_at <> r.applied_at) order by b.id", r => r.GetGuid(0), ct, userId, runId);
+            // What the run touches and still owns (nobody changed it since) loses its links first. A transfer the app linked by itself after the apply left the booking's
+            // updated_at alone, so the partner on the other account would keep a transfer_id with no leg left (and fall out of counted_rows), and an enriched leg could not go
+            // back to is_transfer = false while it is linked. The partner becomes an ordinary booking again, or keeps the mark a file or a rule gave it (never one the app
+            // made). A refund of a booking that is deleted loses its link, which the foreign key would drop without a word.
+            const string Touched = $"select b.id from bookings b where exists (select 1 {Effects} and b.updated_at = r.applied_at)";
+            var unlinked = await conn.ExecAsync(tx,
+                $"""
+                 update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
+                 where x.user_id = $1 and x.transfer_id in (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id is not null and t.id in ({Touched}))
+                 """, ct, userId, runId);
+            await conn.ExecAsync(tx,
+                $"update bookings set refund_of_id = null where user_id = $1 and refund_of_id in (select b.id from bookings b where exists (select 1 {Effects} and e.effect = 'created' and b.updated_at = r.applied_at))",
+                ct, userId, runId);
             // an id that existed is remembered as gone (ARCHITECTURE 3.2): another app may keep it as a link
             var deleted = await conn.ExecAsync(tx,
                 $"""
@@ -355,7 +371,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 ct, userId, runId);
             var restored = await conn.ExecAsync(tx,
                 $"""
-                 update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (e.before ->> 'category_id')::uuid, category_source = e.before ->> 'category_source',
+                 update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (select c.id from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid),
+                   category_source = case when exists (select 1 from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid) then e.before ->> 'category_source' end,
                    is_transfer = (e.before ->> 'is_transfer')::boolean, transfer_source = e.before ->> 'transfer_source'
                  {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at
                  """,
@@ -366,7 +383,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             await conn.ExecAsync(tx, "update import_runs set state = 'rolled_back' where user_id = $1 and id = $2", ct, userId, runId);
             await audit.AddAsync(conn, tx, userId, "import.rolled_back", runId, new Dictionary<string, string>
             {
-                ["deleted"] = Text(deleted), ["restored"] = Text(restored), ["kept"] = Text(kept.Count),
+                ["deleted"] = Text(deleted), ["restored"] = Text(restored), ["kept"] = Text(kept.Count), ["unlinked"] = Text(unlinked),
             }, ct);
             return new RolledBack(deleted, restored, kept, accountDeleted);
         }, ct);
