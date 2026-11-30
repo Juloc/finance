@@ -3,6 +3,8 @@ using Base.Core;
 using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
+using Finance.Categories;
+using Finance.Transfers;
 using Npgsql;
 
 namespace Finance.Bookings;
@@ -10,11 +12,15 @@ namespace Finance.Bookings;
 /// <summary>A booking as the browser sees it. The source row (<c>raw</c>) and the IBAN token never leave the server.</summary>
 public sealed record Booking(
     Guid Id, Guid AccountId, string Key, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, decimal Amount, string Currency,
-    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, DateTimeOffset? EndedAt)
+    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, DateTimeOffset? EndedAt,
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid[] CollectionIds, bool HasLines)
 {
     /// <summary>A booking made by hand has the key <c>manual:&lt;id&gt;</c> (ARCHITECTURE 3.2).</summary>
     public bool IsManual => Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal);
 }
+
+/// <summary>A booking that another one points at, as a dialog shows it: the other leg of a transfer, the booking a refund refunds, a refund of this booking.</summary>
+public sealed record LinkedBooking(Guid Id, Guid AccountId, DateOnly? Day, string Amount, string Currency, string Counterparty);
 
 /// <summary>What a booking is when somebody asks for its id (ARCHITECTURE 3.2): it is there, a booking replaced it, it is gone, or it never was.</summary>
 public abstract record BookingResolution
@@ -31,8 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included).</summary>
-public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null)
+/// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers.</summary>
+public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -42,20 +49,25 @@ public sealed record BookingFilter(string? Text = null, string? Direction = null
 /// composite keys, so it ends as "not found". Bookings by hand exist only on manual accounts: on an account a file or a bank fills, they would
 /// stand beside the real ones and count twice.
 /// </summary>
-public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
+public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
 {
     public const string ManualPrefix = "manual:";
     private const string DayFormat = "yyyy-MM-dd";
 
     private const string Columns =
-        "id, account_id, key, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, transfer_id, refund_of_id, ended_at";
+        """
+        id, account_id, key, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, transfer_id, refund_of_id, ended_at,
+        category_id, category_source, merchant_id, is_transfer, transfer_source,
+        array(select m.collection_id from booking_collections m where m.user_id = bookings.user_id and m.booking_id = bookings.id order by m.collection_id),
+        exists (select 1 from booking_lines l where l.user_id = bookings.user_id and l.booking_id = bookings.id)
+        """;
 
     /// <summary>
     /// The columns of a booking a person owns (ARCHITECTURE 0): a sync or an import never writes them. A later milestone's owner field (a category the
     /// person chose, a collection, a contract link) is added here <b>and</b> to <see cref="Untouched"/>; the test over the table's columns turns red
     /// until it is.
     /// </summary>
-    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id"];
+    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "is_transfer", "transfer_source"];
 
     /// <summary>
     /// The one definition of "untouched" (ARCHITECTURE 6.6) as a condition on the bookings table under <paramref name="a"/>: nothing a person added
@@ -64,14 +76,16 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     public static string Untouched(string a) =>
         $"""
          {a}.note = '' and not {a}.is_ignored and {a}.transfer_id is null and {a}.refund_of_id is null
+           and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import')
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
+           and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
            and not exists (select 1 from bookings o where o.user_id = {a}.user_id and o.refund_of_id = {a}.id)
          """;
 
     private static Booking Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),
         r.GetString(9), r.GetString(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetGuid(14),
-        r.IsDBNull(15) ? null : r.Time(15));
+        r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22));
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
@@ -90,16 +104,23 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         }
         var rows = await db.QueryAsync(
             $"""
+             with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[])
+                                       union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1)
              select {Columns} from bookings
              where user_id = $1 and ($2::uuid is null or account_id = $2)
                and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
                and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
                and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
+               and ($10::uuid[] is null or category_id in (select id from wanted))
+               and ($11::uuid is null or merchant_id = $11)
+               and (not $12 or category_source in ('rule', 'learned', 'catalog'))
+               and (not $13 or is_transfer)
+               and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
                and ($3::uuid is null
                     or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
-             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To);
+             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId);
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
 
@@ -116,46 +137,51 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
 
     /// <summary>
     /// A booking by hand on a manual account, booked on <paramref name="day"/>, under the account's lock: an import of the same account is not
-    /// reading its bookings while this one is written (<see cref="AccountLock"/>).
+    /// reading its bookings while this one is written (<see cref="AccountLock"/>). It is inserted by <see cref="BookingWriter"/> like every booking, so it has
+    /// its category and merchant at once.
     /// </summary>
-    public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? refundOfId, CancellationToken ct = default)
+    public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct = default)
     {
         var id = Ids.New();
-        var now = time.GetUtcNow();
-        try
+        var result = await db.InTransactionAsync<Result<Booking>>(async (conn, tx) =>
         {
-            return await db.InTransactionAsync<Result<Booking>>(async (conn, tx) =>
-            {
-                await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
-                // the select names the owner and the manual source: no row is written for an account that is somebody else's or not manual
-                await using var insert = conn.Cmd(tx,
-                    $"""
-                     insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, refund_of_id, first_seen_at, updated_at)
-                     select $1, $2, a.id, $4, 'booked', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13 from accounts a where a.user_id = $2 and a.id = $3 and a.source = 'manual'
-                     returning {Columns}
-                     """, id, userId, accountId, ManualPrefix + id, day, money.Amount, money.Currency, counterparty, Counterparty.Normalise(counterparty), purpose, note, refundOfId, now);
-                await using (var r = await insert.ExecuteReaderAsync(ct))
-                    if (await r.ReadAsync(ct)) return Read(r);
-                await using var exists = conn.Cmd(tx, "select true from accounts where user_id = $1 and id = $2", userId, accountId);
-                return await exists.ExecuteScalarAsync(ct) is true
-                    ? Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.")
-                    : Error.NotFound();
-            }, ct);
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+            await using (var find = conn.Cmd(tx, "select source from accounts where user_id = $1 and id = $2", userId, accountId))
+                switch (await find.ExecuteScalarAsync(ct))
+                {
+                    case null: return Error.NotFound();
+                    case not "manual": return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
+                }
+            await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+            var context = await assigner.LoadAsync(conn, tx, userId, ct);
+            await writer.InsertAsync(conn, tx, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
+            await conn.ExecAsync(tx, "update bookings set note = $3 where user_id = $1 and id = $2", ct, userId, id, note);
+            await using var read = conn.Cmd(tx, $"select {Columns} from bookings where user_id = $1 and id = $2", userId, id);
+            await using var r = await read.ExecuteReaderAsync(ct);
+            await r.ReadAsync(ct);
+            return Read(r);
+        }, ct);
+        if (result.Ok) await transfers.DetectAfterAsync(userId, [accountId]);
+        return result;
     }
 
-    /// <summary>The owner fields of any booking: the note, whether it is ignored, the booking it refunds. A sync or an import never writes these.</summary>
-    public async Task<Result<Booking>> UpdateAsync(Guid userId, Guid id, string note, bool isIgnored, Guid? refundOfId, CancellationToken ct = default)
+    public Task<Booking?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        db.FirstAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id);
+
+    /// <summary>The bookings a booking is tied to: the other leg of its transfer, the booking it refunds, and the refunds of it.</summary>
+    public async Task<(LinkedBooking? Partner, LinkedBooking? RefundOf, List<LinkedBooking> Refunds)> RelatedAsync(Guid userId, Booking b, CancellationToken ct = default)
     {
-        try
-        {
-            var booking = await db.FirstAsync(
-                $"update bookings set note = $3, is_ignored = $4, refund_of_id = $5, updated_at = $6 where user_id = $1 and id = $2 returning {Columns}",
-                Read, ct, userId, id, note, isIgnored, refundOfId, time.GetUtcNow());
-            return booking is null ? Error.NotFound() : booking;
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        static LinkedBooking Link(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
+        const string Select = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and ";
+        var partner = b.TransferId is { } t ? (await db.QueryAsync(Select + "transfer_id = $2 and id <> $3", Link, ct, userId, t, b.Id)).FirstOrDefault() : null;
+        var original = b.RefundOfId is { } o ? (await db.QueryAsync(Select + "id = $2", Link, ct, userId, o)).FirstOrDefault() : null;
+        return (partner, original, await db.QueryAsync(Select + "refund_of_id = $2 order by day, id", Link, ct, userId, b.Id));
+    }
+
+    /// <summary>The note and the ignore mark of any booking. A sync or an import never writes these.</summary>
+    public async Task<Result<Booking>> UpdateAsync(Guid userId, Guid id, string note, bool isIgnored, CancellationToken ct = default)
+    {
+        var booking = await db.FirstAsync($"update bookings set note = $3, is_ignored = $4, updated_at = $5 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, note, isIgnored, time.GetUtcNow());
+        return booking is null ? Error.NotFound() : booking;
     }
 
     /// <summary>

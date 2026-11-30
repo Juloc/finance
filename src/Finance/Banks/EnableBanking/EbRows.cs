@@ -6,7 +6,7 @@ using Finance.Imports;
 namespace Finance.Banks.EnableBanking;
 
 /// <summary>A transaction of the bank as the sync works with it: the candidate every source hands the ingest, and what only a bank gives.</summary>
-public sealed record BankRow(Candidate Row, string? EntryReference, string? Mcc, byte[]? CounterIbanToken);
+public sealed record BankRow(Candidate Row, string? EntryReference, string? Mcc, byte[]? CounterIbanToken, string? CounterIbanLast4 = null);
 
 /// <summary>The rows of one page that could be read, and the reasons of those that could not (counted, never guessed).</summary>
 public sealed record ParsedPage(IReadOnlyList<BankRow> Rows, IReadOnlyDictionary<string, int> Refused, string? ContinuationKey);
@@ -68,7 +68,7 @@ public static class EbRows
         var candidate = new Candidate(sourceAccount, null, Day(bookingDate ?? Text(t, "transaction_date") ?? valueDate), Day(valueDate), signed, counterparty,
             ImportFile.Clean(Purpose(t, counterparty), BookingLimits.Purpose), status, null, null, Encoding.UTF8.GetBytes(t.GetRawText()));
         return new(candidate, Text(t, "entry_reference") is { Length: > 0 and <= 200 } reference ? reference.Trim() : null,
-            Text(t, "merchant_category_code") is { Length: > 0 and <= 10 } mcc ? mcc : null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)));
+            Text(t, "merchant_category_code") is { Length: > 0 and <= 10 } mcc ? mcc : null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)), iban is { Length: >= 4 } ? IbanToken.Normalise(iban)[^4..] : null);
     }
 
     /// <summary>A date of a day or of a moment: the first ten characters when the eleventh is the <c>T</c>; any other format is not guessed (O-1).</summary>

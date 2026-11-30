@@ -2,11 +2,12 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Balances;
+using Finance.Transfers;
 
 namespace Finance.Accounts;
 
 public sealed record GroupRequest(string? Name);
-public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId);
+public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban);
 public sealed record BalanceRequest(decimal? Amount, string? Currency, DateOnly? AsOf, string? Note);
 
 public sealed record BalanceDto(Guid Id, string Amount, string Currency, string Type, string Meaning, DateOnly AsOf, DateTimeOffset CapturedAt);
@@ -66,13 +67,16 @@ internal static class AccountEndpoints
             return (await accounts.CreateManualAsync(userId, fields, currency, ctx.RequestAborted)).ToHttp(a => Results.Ok(a));
         });
 
-        app.MapPut("/api/accounts/{id:guid}", async (Guid id, AccountRequest body, HttpContext ctx, AccountStore accounts, AccountGroupStore groups) =>
+        app.MapPut("/api/accounts/{id:guid}", async (Guid id, AccountRequest body, HttpContext ctx, AccountStore accounts, AccountGroupStore groups, TransferService transfers) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
             if (body.CountsAsId == id) v.Fail("countsAsId", Validator.NotValid);
             if (Fields(v, body, body.GroupId ?? (await groups.DefaultAsync(userId, ctx.RequestAborted)).Id) is not { } fields) return v.Error!.ToHttp();
-            return (await accounts.UpdateAsync(userId, id, fields, ctx.RequestAborted)).ToHttp(a => Results.Ok(a));
+            var updated = await accounts.UpdateAsync(userId, id, fields, ctx.RequestAborted);
+            // an account that got its reference can now be found as the other leg of a transfer: look for the pairs it makes possible
+            if (updated.Ok && body.Iban is { Length: > 0 }) await transfers.DetectAfterAsync(userId, [id]);
+            return updated.ToHttp(a => Results.Ok(a));
         });
 
         app.MapPost("/api/accounts/{id:guid}/hide", async (Guid id, HttpContext ctx, AccountStore accounts) =>
@@ -103,7 +107,10 @@ internal static class AccountEndpoints
         var name = v.Text("name", body.Name, MaxName);
         var kind = v.OneOf("kind", body.Kind, AccountStore.Kinds);
         var institution = v.OptionalText("institution", body.Institution, MaxInstitution);
-        return v.Ok ? new AccountFields(name, kind, institution, groupId, body.InNetWorth ?? true, body.CountsAsId) : null;
+        // a reference is an IBAN or an account number: letters and digits, spaces ignored; it is turned into a token at once and never stored
+        var iban = body.Iban is null ? null : IbanToken.Normalise(body.Iban);
+        if (iban is { Length: > 0 } && (iban.Length is < 8 or > 34 || !iban.All(char.IsAsciiLetterOrDigit))) v.Fail("iban", Validator.NotValid);
+        return v.Ok ? new AccountFields(name, kind, institution, groupId, body.InNetWorth ?? true, body.CountsAsId, iban) : null;
     }
 
     private static AccountDto ToDto(Account a, CurrentBalances current) => new(

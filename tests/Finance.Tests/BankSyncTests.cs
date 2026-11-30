@@ -119,7 +119,7 @@ public class BankSyncTests(FinanceApp app) : IClassFixture<FinanceApp>
         var id = (await BookingsAsync(app, link.AccountId)).Single(b => b.Key == "er:ER-1").Id;
         var transfer = Guid.NewGuid();
         await link.Person.OkAsync(link.Person.Put($"/api/bookings/{id}", new { note = "für die Steuer", isIgnored = true }));
-        await app.Db.ExecAsync("update bookings set transfer_id = $2 where id = $1", None, id, transfer);
+        await app.Db.ExecAsync("update bookings set transfer_id = $2, is_transfer = true, transfer_source = 'manual' where id = $1", None, id, transfer);
 
         Rows(app, Tx("ER-1", "2026-11-20", -13.5m, "Kiosk Beispiel GmbH", purpose: "Zeitung und Heft"), Tx("ER-2", "2026-11-20", -4m, "Bäckerei Beispiel"));
         var summary = await SyncAsync(app, link);

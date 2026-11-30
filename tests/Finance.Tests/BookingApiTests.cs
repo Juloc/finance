@@ -98,21 +98,17 @@ public class BookingApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_owner_fields_of_a_booking_change_and_nothing_else()
+    public async Task The_note_and_the_ignore_mark_of_a_booking_change_and_nothing_else()
     {
         FinanceApp.SkipIfMissing();
         var anna = app.Anna;
         var account = await anna.AccountAsync();
         var purchase = await anna.BookingAsync(account, "2026-11-01", -30m);
-        var refund = await anna.BookingAsync(account, "2026-11-04", 30m);
 
-        var updated = await anna.OkAsync(anna.Put($"/api/bookings/{refund}", new { note = "Rückgabe", isIgnored = true, refundOfId = purchase }));
-        var self = await anna.Put($"/api/bookings/{refund}", new { refundOfId = refund });
+        var updated = await anna.OkAsync(anna.Put($"/api/bookings/{purchase}", new { note = "Rückgabe", isIgnored = true }));
 
         Assert.Equal("Rückgabe", updated.GetProperty("note").GetString());
         Assert.True(updated.GetProperty("isIgnored").GetBoolean());
-        Assert.Equal(purchase, updated.GetProperty("refundOfId").GetGuid());
-        Assert.Equal("30", updated.GetProperty("amount").GetString());
-        Assert.Equal("invalid", self.Body.GetProperty("fields").GetProperty("refundOfId").GetString());
+        Assert.Equal("-30", updated.GetProperty("amount").GetString());
     }
 }

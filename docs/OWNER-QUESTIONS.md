@@ -71,3 +71,9 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | The future in Buchungen | Computed, nothing stored; contracts that do not count as fixed costs are left out; a budget is one row per period on its last day, reduced by the contracts it covers; a year ahead, then one year more per request up to 10 | he wants the budget spread over days, or no limit |
 | Recategorising | Runs in the request after a dry run; `dev/measure.sh` has the target 100 000 bookings under 20 s, a miss moves it to the runner | he wants a progress bar now |
 | A request to the base's chief (not the owner) | A category picker as a base part, for Belege too; until then a marked stopgap in Finanzen | |
+| "Keine Kategorie" | Sets no category and no source, so a recategorising may give one again (a protected "none" would need a source without a category) | he wants "none" to stay |
+| A file's category text | The sub category is matched to his categories by name first, then the main one; a name none has makes one category of his own; they count as set by him | he wants unmatched ones left alone |
+| Reapply and transfers | A rule that only marks a transfer leaves the category to the learned rules and the catalogue; a recategorising also marks and unmarks transfers that a rule made | transfers should only be marked on arrival |
+| Own rules | At most 500 per person | he needs more |
+| Pictures | At most 64 MB of pictures per person; a fetched logo must be at least 64 px and at most 1.25 : 1; his own upload only the size and 1 024 px | he wants other limits |
+

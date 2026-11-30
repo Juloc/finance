@@ -1,3 +1,6 @@
+using Base.Data;
+using Npgsql;
+
 namespace Finance.Accounts;
 
 /// <summary>
@@ -7,4 +10,17 @@ namespace Finance.Accounts;
 public static class AccountLock
 {
     public const string Sql = "select pg_advisory_xact_lock(hashtextextended('account:' || $1::text, 0))";
+
+    /// <summary>
+    /// Takes the lock of every account of the person, in the order of their ids: for what changes bookings across accounts (a merchant, a learned rule). Two
+    /// writers that take several locks always take them in this order, so they can never wait for each other.
+    /// </summary>
+    public static async Task TakeAllAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct)
+    {
+        var accounts = new List<Guid>();
+        await using (var cmd = conn.Cmd(tx, "select id from accounts where user_id = $1 order by id", userId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) accounts.Add(r.GetGuid(0));
+        foreach (var account in accounts) await conn.ExecAsync(tx, Sql, ct, account);
+    }
 }

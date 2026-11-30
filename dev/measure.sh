@@ -3,7 +3,8 @@
 # and exits with the number of failures.
 #   1. idle CPU of the app below 0.1 % of one core      2. idle memory of the app, ANONYMOUS, below 80 MB      3. PostgreSQL, idle, below 100 MB
 #   4. an import of 100 000 Finanzguru rows (upload, dry run, apply) under 60 s, with the peak anonymous memory of the app at most 256 MB
-#   5. the first page of the booking list over those rows under 100 ms
+#   5. the first page of the booking list over those rows under 100 ms (with their categories and merchants)
+#   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
@@ -169,6 +170,15 @@ done
 items=$(jq '.items | length' "$work/page.json" 2>/dev/null || echo 0)
 median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
 verdict "first page of the booking list under 100 ms (median)" "$(python3 -c "print(int($median < 100 and $items == 50))")" "median $median ms of $LIST_CALLS calls (slowest $(python3 -c "print('%.1f' % (max(float(x) for x in '${times[*]}'.split()) * 1000))") ms), $items items, $total bookings"
+echo "== 6. recategorising $total bookings (the categories a file brought are the person's; here they are made the app's again, so the work is real)"
+if [ "${total:-0}" -gt 0 ]; then
+  "${compose[@]}" exec -T db psql -U postgres -c "update bookings set category_id = null, category_source = null" >/dev/null 2>&1
+  api POST /api/rules "{\"matchField\": \"counterparty\", \"pattern\": \"Laden 1\", \"categoryId\": $(api GET /api/categories | jq '.items[] | select(.key == "shopping") | .id')}" >/dev/null
+  r0=$(now_ms); dry=$(api POST /api/rules/reapply '{"dryRun": true}'); r1=$(now_ms)
+  applied=$(api POST /api/rules/reapply '{"dryRun": false}'); r2=$(now_ms)
+  changes=$(jq -r '.changes // 0' <<<"$applied")
+  verdict "recategorising $total bookings under 20 s (dry run, then apply)" "$(python3 -c "print(int($r2 - $r0 < 20000 and $changes > 0))")" "dry run $((r1 - r0)) ms ($(jq -r '.changes // "?"' <<<"$dry") would change), apply $((r2 - r1)) ms ($changes changed)"
+fi
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"

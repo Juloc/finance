@@ -47,7 +47,7 @@ public static partial class FinTsRows
             var candidate = new Candidate(sourceAccount, null, t.BookingDate, t.ValueDate, money.Value, counterparty, purpose, t.Pending ? Candidate.Pending : Candidate.Booked, null, null, Encoding.UTF8.GetBytes(t.RawSource));
             // ?31 holds an IBAN or an account number; only an IBAN is a token (the pairing of two own accounts looks for it)
             var iban = t.CounterpartyAccount is { } account && IbanShape().IsMatch(IbanToken.Normalise(account)) ? IbanToken.Normalise(account) : null;
-            var row = new BankRow(candidate, null, null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)));
+            var row = new BankRow(candidate, null, null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)), iban?[^4..]);
             rows.Add(new KeyedRow(row, $"{t.ExternalKey}#{counter.Next(t.ExternalKey)}", null));
         }
         return (rows, refused);

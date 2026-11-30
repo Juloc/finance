@@ -36,6 +36,8 @@ public sealed class FinanceApp : IAsyncLifetime
     public FakeBank Bank { get; } = new();
     /// <summary>The bank's side of FinTS: the app's HTTP transport to the one FinTS bank is this, so nothing real is ever called.</summary>
     public FakeFinTsBank FinTs { get; } = new();
+    /// <summary>The other side of "Logo holen": no call to a website ever leaves the machine.</summary>
+    public FakeLogoSite Logos { get; } = new();
     /// <summary>Every line the app logged during the test.</summary>
     public LogCapture Logs { get; } = new();
 
@@ -48,7 +50,7 @@ public sealed class FinanceApp : IAsyncLifetime
         // small, short-lived pools: many test classes side by side must not use up the connections of the test database
         var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         Db = NpgsqlDataSource.Create(connection);
-        _factory = new Factory(connection, Bank, FinTs, Logs);
+        _factory = new Factory(connection, Bank, FinTs, Logos, Logs);
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }
@@ -88,7 +90,7 @@ public sealed class FinanceApp : IAsyncLifetime
 
     private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
 
-    private sealed class Factory(string connection, FakeBank bank, FakeFinTsBank fints, LogCapture logs) : WebApplicationFactory<Program>
+    private sealed class Factory(string connection, FakeBank bank, FakeFinTsBank fints, FakeLogoSite logos, LogCapture logs) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -104,6 +106,7 @@ public sealed class FinanceApp : IAsyncLifetime
                 services.AddHttpClient<Finance.Banks.EnableBanking.EbClient>().ConfigurePrimaryHttpMessageHandler(() => bank);
                 services.AddSingleton(new Finance.Banks.EnableBanking.EbPace(TimeProvider.System, TimeSpan.Zero));
                 services.AddSingleton<Finance.Banks.FinTs.IFinTsTransport>(fints);
+                services.AddSingleton(logos.Http);
             });
         }
     }
@@ -143,6 +146,17 @@ public sealed class Person(HttpClient http, Guid id, string cookie)
         return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
     }
 
+    /// <summary>Raw bytes sent to a route that takes a body that is not JSON (a picture), as the page sends it. The answer as it is.</summary>
+    public Task<HttpResponseMessage> PutBytesAsync(string url, byte[] bytes, string type = "image/png")
+    {
+        var req = Request(HttpMethod.Put, url, null, Cookie);
+        req.Content = new ByteArrayContent(bytes) { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type) } };
+        return http.SendAsync(req);
+    }
+
+    /// <summary>A request as it is, with this person's cookie unless the request has one: for headers a test sets itself.</summary>
+    public Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request) => http.SendAsync(request);
+
     /// <summary>A plain GET as a browser sends it, with the cookie or without (the bank sends the browser back from another site, so none arrives).</summary>
     public Task<HttpResponseMessage> RawGetAsync(string url, bool withCookie) => http.SendAsync(Request(HttpMethod.Get, url, null, withCookie ? Cookie : null));
 
@@ -157,6 +171,13 @@ public sealed class Person(HttpClient http, Guid id, string cookie)
         var (status, body) = await call;
         Assert.True(status == HttpStatusCode.OK, $"expected 200, got {(int)status}: {body}");
         return body;
+    }
+
+    /// <summary>A call that must have succeeded without an answer (204): a change that has nothing to tell.</summary>
+    public async Task DoneAsync(Task<(HttpStatusCode Status, JsonElement Body)> call)
+    {
+        var (status, body) = await call;
+        Assert.True(status == HttpStatusCode.NoContent, $"expected 204, got {(int)status}: {body}");
     }
 
     /// <summary>A manual account, as the page makes it. Its id.</summary>

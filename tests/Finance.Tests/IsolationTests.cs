@@ -24,13 +24,24 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/groups?limit&cursor", "POST /api/groups", "PUT /api/groups/{id:guid}", "DELETE /api/groups/{id:guid}",
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
-        "GET /api/bookings?accountId&q&direction&from&to&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&unconfirmed&transfers&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
         "POST /api/bank/connect", "POST /api/bank/connect/finish", "GET /api/bank/connections?limit&cursor", "GET /api/bank/connections/{id:guid}",
         "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}", "GET /bank/callback",
         "POST /api/bank/connections/{id:guid}/sync", "GET /api/bank/connections/{id:guid}/runs?limit", "POST /api/accounts/{id:guid}/refresh",
+        "GET /api/categories", "POST /api/categories", "PUT /api/categories/{id:guid}", "DELETE /api/categories/{id:guid}", "POST /api/categories/{id:guid}/merge", "POST /api/categories/{id:guid}/move",
+        "GET /api/rules", "POST /api/rules", "PUT /api/rules/{id:guid}", "DELETE /api/rules/{id:guid}", "POST /api/rules/{id:guid}/move", "POST /api/rules/preview", "POST /api/rules/reapply",
+        "PUT /api/bookings/{id:guid}/category", "GET /api/bookings/{id:guid}/learn-preview?categoryId", "POST /api/bookings/bulk",
+        "GET /api/merchants?lite", "GET /api/merchants/proposals", "POST /api/merchants", "GET /api/merchants/{id:guid}", "PUT /api/merchants/{id:guid}", "DELETE /api/merchants/{id:guid}",
+        "POST /api/merchants/{id:guid}/merge", "POST /api/merchants/{id:guid}/spellings", "DELETE /api/merchants/{id:guid}/spellings?spelling", "POST /api/merchants/{id:guid}/proposals",
+        "GET /api/merchants/{id:guid}/picture?v", "PUT /api/merchants/{id:guid}/picture", "DELETE /api/merchants/{id:guid}/picture", "POST /api/merchants/{id:guid}/picture/fetch",
+        "GET /api/bookings/{id:guid}", "PUT /api/bookings/{id:guid}/lines", "PUT /api/bookings/{id:guid}/collections", "PUT /api/bookings/{id:guid}/transfer", "PUT /api/bookings/{id:guid}/refund-of",
+        "GET /api/bookings/{id:guid}/refund-candidates", "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
+        "GET /api/collections", "POST /api/collections", "GET /api/collections/{id:guid}", "PUT /api/collections/{id:guid}", "DELETE /api/collections/{id:guid}",
+        "POST /api/collections/{id:guid}/bookings", "POST /api/collections/{id:guid}/bookings/remove",
+        "GET /api/transfers/candidates", "POST /api/transfers/link", "POST /api/transfers/unlink", "POST /api/transfers/detect", "GET /api/transfers/rules", "DELETE /api/transfers/rules/{id:guid}",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];
@@ -127,8 +138,6 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Post("/api/accounts", new { name = "x", kind = "current", currency = "EUR", countsAsId = annaAccount }));
         await NotFound(ben.Put($"/api/accounts/{benAccount}", new { name = "x", kind = "current", groupId = annaGroup }));
         await NotFound(ben.Put($"/api/accounts/{benAccount}", new { name = "x", kind = "current", countsAsId = annaAccount }));
-        await NotFound(ben.Post("/api/bookings", new { accountId = benAccount, day = "2026-11-02", amount = 1m, currency = "EUR", refundOfId = annaBooking }));
-        await NotFound(ben.Put($"/api/bookings/{benBooking}", new { refundOfId = annaBooking }));
         await NotFound(ben.UploadAsync("konto.csv", File.ReadAllBytes(Path.Combine(Repository.Root, "dev", "fixtures", "bookings.csv")),
             ("roles", "booking_day,amount,currency,counterparty,purpose"), ("accountId", annaAccount.ToString())));
         await NotFound(ben.UploadAsync("auszug.sta", statement, ("accountId", annaAccount.ToString())));
@@ -267,6 +276,243 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotEqual(id, bens.GetProperty("id").GetGuid());
         await NotFound(anna.Post($"/api/bank/connections/{bens.GetProperty("id").GetGuid()}/cancel"));
         await app.Db.ExecAsync("delete from bank_connections where user_id = $1", CancellationToken.None, ben.Id);
+    }
+
+    /// <summary>
+    /// The categories, the rules and a person's act on a booking's category, from Ben's side: Anna's tree, rules and bookings are not his, also where he names them
+    /// from his own rows, and nothing of hers changes. His own tree is his: made apart, with other ids.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_categories_and_rules_and_cannot_name_them_from_his_own_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaTree = (await anna.OkAsync(anna.Get("/api/categories"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("key").GetString()!, c => c.GetProperty("id").GetGuid());
+        var benTree = (await ben.OkAsync(ben.Get("/api/categories"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("key").GetString()!, c => c.GetProperty("id").GetGuid());
+        var annaCustom = (await anna.OkAsync(anna.Post("/api/categories", new { name = "Annas eigene" }))).GetProperty("id").GetGuid();
+        var annaRule = (await anna.OkAsync(anna.Post("/api/rules", new { matchField = "counterparty", pattern = "Kiosk", categoryId = annaTree["leisure"] }))).GetProperty("id").GetGuid();
+        var annaAccount = await anna.AccountAsync("Annas Konto");
+        var annaBooking = await anna.BookingAsync(annaAccount, "2026-11-01", -12.34m, "Kiosk Ecke");
+        var benAccount = await ben.AccountAsync("Bens Konto");
+        var benBooking = await ben.BookingAsync(benAccount, "2026-11-01", -1m, "Kiosk Ecke");
+        var before = (await AssignmentSnapshotAsync(anna.Id), await AssignmentSnapshotAsync(ben.Id));
+
+        Assert.Empty(annaTree.Values.Intersect(benTree.Values));                          // his tree is made apart
+        Assert.DoesNotContain(annaCustom, (await ben.OkAsync(ben.Get("/api/categories"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/rules"))).GetProperty("items").EnumerateArray());
+        // her rows by their ids
+        await NotFound(ben.Put($"/api/categories/{annaCustom}", new { name = "taken" }));
+        await NotFound(ben.Delete($"/api/categories/{annaCustom}"));
+        await NotFound(ben.Post($"/api/categories/{annaCustom}/move", new { direction = "up" }));
+        await NotFound(ben.Post($"/api/categories/{annaCustom}/merge", new { targetId = benTree["leisure"] }));
+        await NotFound(ben.Put($"/api/rules/{annaRule}", new { matchField = "counterparty", pattern = "x", categoryId = benTree["leisure"] }));
+        await NotFound(ben.Delete($"/api/rules/{annaRule}"));
+        await NotFound(ben.Post($"/api/rules/{annaRule}/move", new { direction = "down" }));
+        await NotFound(ben.Put($"/api/bookings/{annaBooking}/category", new { categoryId = benTree["leisure"] }));
+        await NotFound(ben.Get($"/api/bookings/{annaBooking}/learn-preview?categoryId={benTree["leisure"]}"));
+        // her rows named from his own: the composite keys refuse them
+        await NotFound(ben.Post("/api/categories", new { name = "x", parentId = annaTree["food"] }));
+        await NotFound(ben.Put($"/api/categories/{benTree["food"]}", new { name = "x", parentId = annaTree["housing"] }));
+        await NotFound(ben.Post($"/api/categories/{benTree["leisure"]}/merge", new { targetId = annaCustom }));
+        await NotFound(ben.Post("/api/rules", new { matchField = "counterparty", pattern = "x", categoryId = annaTree["leisure"] }));
+        await NotFound(ben.Put($"/api/bookings/{benBooking}/category", new { categoryId = annaTree["leisure"] }));
+        await NotFound(ben.Get($"/api/bookings?categoryIds={annaTree["leisure"]}"));
+        await NotFound(ben.Get($"/api/bookings?merchantId={Guid.NewGuid()}"));
+        // a bulk call names ids that are not his: counted, never named, nothing changes
+        var bulk = await ben.OkAsync(ben.Post("/api/bookings/bulk", new { ids = new[] { annaBooking, benBooking }, action = "category", categoryId = benTree["leisure"] }));
+        await NotFound(ben.Post("/api/bookings/bulk", new { ids = new[] { benBooking }, action = "category", categoryId = annaTree["leisure"] }));
+        Assert.Equal((1, 0, 1), (bulk.GetProperty("changed").GetInt32(), bulk.GetProperty("unchanged").GetInt32(), bulk.GetProperty("notFound").GetInt32()));
+        // what he does for himself changes nothing of hers
+        await ben.OkAsync(ben.Post("/api/rules/reapply", new { dryRun = false }));
+
+        var (annaAfter, benAfter) = (await AssignmentSnapshotAsync(anna.Id), await AssignmentSnapshotAsync(ben.Id));
+        Assert.Equal(before.Item1, annaAfter);
+        Assert.NotEqual(before.Item2, benAfter);                                            // only his own booking took his category
+        Assert.Equal(benTree["leisure"], await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", CancellationToken.None, benBooking));
+    }
+
+    /// <summary>
+    /// The merchants and their pictures from Ben's side: Anna's merchant, its spellings, its picture and its proposals are not his, also where he names them from his
+    /// own rows (a rule, a merge, a filter), the picture is served to nobody but its owner, and the fetch for her merchant asks no website.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_merchants_and_pictures_and_cannot_name_them_from_his_own_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaMerchant = (await anna.OkAsync(anna.Post("/api/merchants", new { name = "Annas Kiosk" }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        var benMerchant = (await ben.OkAsync(ben.Post("/api/merchants", new { name = "Bens Kiosk" }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await anna.PutBytesAsync($"/api/merchants/{annaMerchant}/picture", Images.RealPng(64))).StatusCode);
+        var benTree = (await ben.OkAsync(ben.Get("/api/categories"))).GetProperty("items").EnumerateArray().Single(c => c.GetProperty("key").GetString() == "leisure").GetProperty("id").GetGuid();
+        var before = (await MerchantSnapshotAsync(anna.Id), await MerchantSnapshotAsync(ben.Id));
+        app.Logos.Reset();
+
+        var hers = (await ben.OkAsync(ben.Get("/api/merchants"))).GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetGuid()).ToArray();
+        await NotFound(ben.Get($"/api/merchants/{annaMerchant}"));
+        await NotFound(ben.Put($"/api/merchants/{annaMerchant}", new { name = "taken" }));
+        await NotFound(ben.Delete($"/api/merchants/{annaMerchant}"));
+        await NotFound(ben.Post($"/api/merchants/{annaMerchant}/spellings", new { text = "KIOSK" }));
+        await NotFound(ben.Delete($"/api/merchants/{annaMerchant}/spellings?spelling=ANNAS%20KIOSK"));
+        await NotFound(ben.Post($"/api/merchants/{annaMerchant}/proposals", new { spelling = "KIOSK", accept = true }));
+        await NotFound(ben.Post($"/api/merchants/{annaMerchant}/merge", new { targetId = benMerchant }));
+        await NotFound(ben.Post($"/api/merchants/{benMerchant}/merge", new { targetId = annaMerchant }));
+        await NotFound(ben.Get($"/api/merchants/{annaMerchant}/picture"));
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.PutBytesAsync($"/api/merchants/{annaMerchant}/picture", Images.RealPng(64))).StatusCode);
+        await NotFound(ben.Delete($"/api/merchants/{annaMerchant}/picture"));
+        await NotFound(ben.Post($"/api/merchants/{annaMerchant}/picture/fetch", new { domain = "annas-kiosk.example" }));
+        await NotFound(ben.Post("/api/rules", new { matchField = "merchant", merchantId = annaMerchant, categoryId = benTree }));
+        await NotFound(ben.Post("/api/merchants", new { name = "x", categoryId = Guid.NewGuid() }));
+        await NotFound(ben.Get($"/api/bookings?merchantId={annaMerchant}"));
+
+        Assert.DoesNotContain(annaMerchant, hers);
+        Assert.Contains(benMerchant, hers);
+        Assert.Empty(app.Logos.Asked);                                                              // the fetch for her merchant asked no website
+        Assert.Equal(before, (await MerchantSnapshotAsync(anna.Id), await MerchantSnapshotAsync(ben.Id)));
+        Assert.Equal(HttpStatusCode.OK, (await anna.RawGetAsync($"/api/merchants/{annaMerchant}/picture", withCookie: true)).StatusCode);        // hers, still
+    }
+
+    /// <summary>
+    /// Collections, transfers, refunds and split lines from Ben's side: Anna's collections, her transfer rules and legs, her bookings as originals or as legs, and her
+    /// accounts are not his, also where he names them from his own rows. Nothing of hers changes.
+    /// </summary>
+    [Fact]
+    public async Task Ben_gets_nothing_of_Annas_collections_transfers_refunds_and_lines_and_cannot_name_them_from_his_own_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var (annaA, annaB) = (await anna.AccountAsync("Annas Giro"), await anna.AccountAsync("Annas Sparen"));
+        var (annaOut, annaIn) = (await anna.BookingAsync(annaA, "2026-11-01", -40m, "Dauerauftrag"), await anna.BookingAsync(annaB, "2026-11-01", 40m, "Von Giro"));
+        var annaRefund = await anna.BookingAsync(annaA, "2026-11-03", 5m, "Rückgabe");
+        var annaSplit = await anna.BookingAsync(annaA, "2026-11-04", -10m, "Einkauf");
+        await anna.DoneAsync(anna.Post("/api/transfers/link", new { firstId = annaOut, secondId = annaIn }));
+        var annaCollection = (await anna.OkAsync(anna.Post("/api/collections", new { name = "Annas Reise " + Guid.NewGuid().ToString("N")[..6] }))).GetProperty("id").GetGuid();
+        await anna.OkAsync(anna.Post($"/api/collections/{annaCollection}/bookings", new { ids = new[] { annaSplit } }));
+        var annaRule = (await anna.OkAsync(anna.Get("/api/transfers/rules"))).GetProperty("items")[0].GetProperty("id").GetGuid();
+        var benAccount = await ben.AccountAsync("Bens Konto");
+        var (benOut, benIn) = (await ben.BookingAsync(benAccount, "2026-11-01", -40m, "Dauerauftrag"), await ben.BookingAsync(benAccount, "2026-11-02", 40m, "Rückgabe"));
+        var benCollection = (await ben.OkAsync(ben.Post("/api/collections", new { name = "Bens Reise" }))).GetProperty("id").GetGuid();
+        var before = (await AssignmentSnapshotAsync(anna.Id), await TransferSnapshotAsync(anna.Id), await TransferSnapshotAsync(ben.Id));
+
+        Assert.DoesNotContain(annaCollection, (await ben.OkAsync(ben.Get("/api/collections"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/transfers/rules"))).GetProperty("items").EnumerateArray());
+        Assert.Empty((await ben.OkAsync(ben.Get("/api/transfers/candidates"))).GetProperty("items").EnumerateArray());
+        // her rows by their ids
+        await NotFound(ben.Get($"/api/collections/{annaCollection}"));
+        await NotFound(ben.Put($"/api/collections/{annaCollection}", new { name = "taken" }));
+        await NotFound(ben.Delete($"/api/collections/{annaCollection}"));
+        await NotFound(ben.Post($"/api/collections/{annaCollection}/bookings", new { ids = new[] { benOut } }));
+        await NotFound(ben.Post($"/api/collections/{annaCollection}/bookings/remove", new { ids = new[] { annaSplit } }));
+        await NotFound(ben.Get($"/api/bookings?collectionId={annaCollection}"));
+        await NotFound(ben.Get($"/api/bookings/{annaOut}"));
+        await NotFound(ben.Put($"/api/bookings/{annaSplit}/lines", new { lines = new[] { new { amount = -4m, note = "" }, new { amount = -6m, note = "" } } }));
+        await NotFound(ben.Put($"/api/bookings/{annaSplit}/collections", new { ids = new[] { benCollection } }));
+        await NotFound(ben.Put($"/api/bookings/{annaOut}/transfer", new { mark = false }));
+        await NotFound(ben.Put($"/api/bookings/{annaRefund}/refund-of", new { id = annaSplit }));
+        await NotFound(ben.Get($"/api/bookings/{annaRefund}/refund-candidates"));
+        await NotFound(ben.Post($"/api/bookings/{annaRefund}/refund-candidates/dismiss", new { originalId = annaSplit }));
+        await NotFound(ben.Post("/api/transfers/unlink", new { id = annaOut }));
+        await NotFound(ben.Delete($"/api/transfers/rules/{annaRule}"));
+        // her rows named from his own: the composite keys refuse them
+        await NotFound(ben.Put($"/api/bookings/{benOut}/collections", new { ids = new[] { annaCollection } }));
+        await NotFound(ben.Post("/api/transfers/link", new { firstId = benOut, secondId = annaOut }));
+        await NotFound(ben.Post("/api/transfers/link", new { firstId = annaOut, secondId = annaIn }));
+        await NotFound(ben.Put($"/api/bookings/{benOut}/transfer", new { mark = true, targetAccountId = annaA }));
+        await NotFound(ben.Put($"/api/bookings/{benIn}/refund-of", new { id = annaSplit }));
+        await NotFound(ben.Post($"/api/bookings/{benIn}/refund-candidates/dismiss", new { originalId = annaSplit }));
+        await NotFound(ben.Put($"/api/bookings/{benOut}/lines", new { lines = new object[] { new { amount = -10m, categoryId = Guid.NewGuid() }, new { amount = -30m } } }));
+        var bulk = await ben.OkAsync(ben.Post("/api/bookings/bulk", new { ids = new[] { annaSplit, benOut }, action = "collection_add", collectionId = benCollection }));
+        await NotFound(ben.Post("/api/bookings/bulk", new { ids = new[] { benOut }, action = "collection_add", collectionId = annaCollection }));
+        Assert.Equal((1, 1), (bulk.GetProperty("changed").GetInt32(), bulk.GetProperty("notFound").GetInt32()));
+        // what he does for himself changes nothing of hers
+        await ben.OkAsync(ben.Post("/api/transfers/detect", new { apply = true }));
+
+        Assert.Equal(before.Item1, await AssignmentSnapshotAsync(anna.Id));
+        Assert.Equal(before.Item2, await TransferSnapshotAsync(anna.Id));
+        Assert.NotEqual(before.Item3, await TransferSnapshotAsync(ben.Id));              // only his own booking joined his collection
+    }
+
+    [Theory]
+    [InlineData("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, $3, $2, now() where $2::uuid is not null")]
+    [InlineData("insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, target_account_id, updated_at) select gen_random_uuid(), $1, (select id from accounts where user_id = $1 limit 1), 'X', 'in', $3, now() where $2::uuid is not null")]
+    [InlineData("insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, updated_at) select gen_random_uuid(), $1, $3, 'X', 'in', now() where $2::uuid is not null")]
+    [InlineData("insert into refund_dismissals (user_id, refund_id, original_id) values ($1, $2, $3)")]
+    [InlineData("update bookings set refund_of_id = $3 where user_id = $1 and id = $2")]
+    public async Task The_database_itself_refuses_a_collection_an_account_or_a_booking_of_somebody_else(string sql)
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaAccount = await anna.AccountAsync("Annas Konto");
+        var annaBooking = await anna.BookingAsync(annaAccount, "2026-11-01", -1m);
+        var annaCollection = (await anna.OkAsync(anna.Post("/api/collections", new { name = "Annas Liste " + Guid.NewGuid().ToString("N")[..6] }))).GetProperty("id").GetGuid();
+        var benAccount = await ben.AccountAsync("Bens Konto");
+        var benBooking = await ben.BookingAsync(benAccount, "2026-11-01", -1m);
+        var target = sql.Contains("collection_id") ? annaCollection : sql.Contains("target_account_id") || sql.Contains("$3, 'X'") ? annaAccount : annaBooking;
+
+        var e = await Assert.ThrowsAsync<PostgresException>(() => app.Db.ExecAsync(sql, CancellationToken.None, ben.Id, benBooking, target));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, e.SqlState);
+    }
+
+    private async Task<string> TransferSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "collections", "booking_collections", "transfer_rules", "refund_dismissals", "bookings", "booking_lines" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
+    }
+
+    [Theory]
+    [InlineData("insert into merchant_spellings (id, user_id, merchant_id, spelling_norm, created_at) values (gen_random_uuid(), $1, $3, 'X', now())")]
+    [InlineData("insert into merchant_pictures (merchant_id, user_id, content_type, bytes, sha256, width, height, source, created_at) select $3, $1, 'image/png', decode('00', 'hex'), decode('00', 'hex'), 1, 1, 'upload', now() where $2::uuid is not null")]
+    [InlineData("insert into merchant_dismissals (user_id, merchant_id, spelling_norm) values ($1, $3, 'X')")]
+    [InlineData("update bookings set merchant_id = $3 where user_id = $1 and id = $2")]
+    [InlineData("insert into category_rules (id, user_id, origin, match_field, merchant_id, category_id, created_at, updated_at) values (gen_random_uuid(), $1, 'own', 'merchant', $3, (select id from categories where user_id = $1 limit 1), now(), now())")]
+    public async Task The_database_itself_refuses_a_merchant_of_somebody_else(string sql)
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaMerchant = (await anna.OkAsync(anna.Post("/api/merchants", new { name = "Annas Laden " + Guid.NewGuid().ToString("N")[..6] }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        await ben.OkAsync(ben.Get("/api/categories"));
+        var benBooking = await ben.BookingAsync(await ben.AccountAsync("Bens Konto"), "2026-11-01", -1m);
+
+        var e = await Assert.ThrowsAsync<PostgresException>(() => app.Db.ExecAsync(sql, CancellationToken.None, ben.Id, benBooking, annaMerchant));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, e.SqlState);
+    }
+
+    private async Task<string> MerchantSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "merchants", "merchant_spellings", "merchant_dismissals", "category_rules", "bookings" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        rows.AddRange(await app.Db.QueryAsync("select merchant_id::text || sha256::text from merchant_pictures where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
+    }
+
+    [Theory]
+    [InlineData("update bookings set category_id = $3, category_source = 'manual' where user_id = $1 and id = $2")]
+    [InlineData("insert into category_rules (id, user_id, origin, match_field, category_id, created_at, updated_at) values (gen_random_uuid(), $1, 'own', 'any', $3, now(), now())")]
+    [InlineData("insert into booking_lines (id, user_id, booking_id, amount, category_id) values (gen_random_uuid(), $1, $2, 1, $3)")]
+    [InlineData("update categories set parent_id = $3 where user_id = $1 and id = (select id from categories where user_id = $1 limit 1)")]
+    public async Task The_database_itself_refuses_a_category_of_somebody_else(string sql)
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var annaFood = (await anna.OkAsync(anna.Get("/api/categories"))).GetProperty("items").EnumerateArray().Single(c => c.GetProperty("key").GetString() == "food").GetProperty("id").GetGuid();
+        await ben.OkAsync(ben.Get("/api/categories"));
+        var benBooking = await ben.BookingAsync(await ben.AccountAsync("Bens Konto"), "2026-11-01", -1m);
+
+        var e = await Assert.ThrowsAsync<PostgresException>(() => app.Db.ExecAsync(sql, CancellationToken.None, ben.Id, benBooking, annaFood));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, e.SqlState);
+    }
+
+    private async Task<string> AssignmentSnapshotAsync(Guid userId)
+    {
+        var rows = new List<string>();
+        foreach (var table in new[] { "categories", "category_rules", "bookings", "booking_lines" })
+            rows.AddRange(await app.Db.QueryAsync($"select row_to_json(t)::text from {table} t where user_id = $1 order by 1", r => r.GetString(0), CancellationToken.None, userId));
+        return string.Join("\n", rows);
     }
 
     private async Task<string> BankSnapshotAsync(Guid userId)

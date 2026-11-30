@@ -11,7 +11,11 @@ using Finance.Banks;
 using Finance.Banks.EnableBanking;
 using Finance.Banks.FinTs;
 using Finance.Bookings;
+using Finance.Categories;
+using Finance.Collections;
+using Finance.Transfers;
 using Finance.Imports;
+using Finance.Merchants;
 
 // The health check of the container: dotnet Finance.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
@@ -33,7 +37,7 @@ builder.AddBase(new BaseAppOptions("finance", "Finanzen", typeof(Program).Assemb
         new AppRole("member", new Localized("Member", "Mitglied")),
     ],
     // which groups of accounts the person folded (Konten remembers it on every device)
-    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), .. BankSettings.Rules(builder.Environment.IsDevelopment())],
+    Settings = [SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40), MerchantSettings.Rule, .. BankSettings.Rules(builder.Environment.IsDevelopment())],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
 });
 builder.Services.AddSingleton<AppAuditStore>();
@@ -41,6 +45,23 @@ builder.Services.AddSingleton<AccountGroupStore>();
 builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<BalanceStore>();
 builder.Services.AddSingleton<BookingStore>();
+// what a booking is assigned (ARCHITECTURE 13): the one writer, the categories and rules, the one place that decides again
+builder.Services.AddSingleton<BookingWriter>();
+builder.Services.AddSingleton<Assigner>();
+builder.Services.AddSingleton<CategoryStore>();
+builder.Services.AddSingleton<RuleStore>();
+builder.Services.AddSingleton<BookingCategories>();
+builder.Services.AddSingleton<MerchantStore>();
+builder.Services.AddSingleton<CollectionStore>();
+builder.Services.AddSingleton<TransferRuleStore>();
+builder.Services.AddSingleton<TransferService>();
+builder.Services.AddSingleton<RefundStore>();
+builder.Services.AddSingleton<SplitStore>();
+builder.Services.AddSingleton<PictureStore>();
+// the logo fetch (ARCHITECTURE 13.7): the name is resolved and checked where the connection is made, so only public addresses are ever connected to
+builder.Services.AddSingleton<IAddressResolver, DnsAddressResolver>();
+builder.Services.AddSingleton<PublicHttp>();
+builder.Services.AddSingleton<PictureFetcher>();
 builder.Services.AddSingleton<BalanceHistory>();
 builder.Services.AddSingleton<ImportStore>();
 builder.Services.AddSingleton<DryRunLists>();
@@ -85,6 +106,10 @@ app.MapBase();
 app.MapAccounts();
 app.MapBalances();
 app.MapBookings();
+app.MapCategories();
+app.MapMerchants();
+app.MapCollections();
+app.MapTransfers();
 app.MapImports();
 app.MapBank();
 app.Run();

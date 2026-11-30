@@ -2,15 +2,27 @@ using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
 using Finance.Accounts;
+using Finance.Categories;
+using Finance.Collections;
+using Finance.Merchants;
+using Finance.Transfers;
 
 namespace Finance.Bookings;
 
-public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amount, string? Currency, string? Counterparty, string? Purpose, string? Note, Guid? RefundOfId);
-public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored, Guid? RefundOfId);
+public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amount, string? Currency, string? Counterparty, string? Purpose, string? Note);
+public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored);
 
 public sealed record BookingDto(
     Guid Id, Guid AccountId, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, string Amount, string Currency,
-    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt);
+    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt,
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines);
+
+public sealed record LineRequest(decimal? Amount, Guid? CategoryId, string? Note);
+public sealed record LinesRequest(LineRequest[]? Lines);
+public sealed record CollectionsRequest(Guid[]? Ids);
+public sealed record TransferMarkRequest(bool? Mark, Guid? TargetAccountId);
+public sealed record RefundOfRequest(Guid? Id);
+public sealed record DismissRequest(Guid? OriginalId);
 
 /// <summary>The bookings: the timeline in pages, bookings by hand, and the owner fields of every booking. Same pattern as <see cref="AccountEndpoints"/>.</summary>
 internal static class BookingEndpoints
@@ -18,7 +30,8 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts) =>
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, bool? unconfirmed, bool? transfers,
+            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
@@ -26,7 +39,18 @@ internal static class BookingEndpoints
             if (direction is not null) v.OneOf("direction", direction, BookingFilter.Directions);
             if (v.Error is { } error) return error.ToHttp();
             if (accountId is { } account && await accounts.FindAsync(userId, account, ctx.RequestAborted) is null) return Error.NotFound().ToHttp();
-            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to);
+            // the categories (several, comma-separated, with their subcategories) and the merchant are the person's own or "not found", like the account
+            Guid[]? categoryIdList = null;
+            if (!string.IsNullOrEmpty(categoryIds))
+            {
+                var parsed = categoryIds.Split(',', 50).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct().ToArray();
+                if (parsed.Contains(Guid.Empty)) { v.Fail("categoryIds", Validator.NotValid); return v.Error!.ToHttp(); }
+                if (await categories.CountOwnedAsync(userId, parsed, ctx.RequestAborted) != parsed.Length) return Error.NotFound().ToHttp();
+                categoryIdList = parsed;
+            }
+            if (merchantId is { } merchant && !await merchants.ExistsAsync(userId, merchant, ctx.RequestAborted)) return Error.NotFound().ToHttp();
+            if (collectionId is { } collection && !await collections.ExistsAsync(userId, collection, ctx.RequestAborted)) return Error.NotFound().ToHttp();
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId);
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         });
@@ -44,7 +68,7 @@ internal static class BookingEndpoints
             var purpose = v.OptionalText("purpose", body.Purpose, BookingLimits.Purpose, multiline: true);
             var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
             if (v.Error is { } error) return error.ToHttp();
-            return (await bookings.AddManualAsync(ctx.Person().UserId, body.AccountId!.Value, body.Day!.Value, money!, counterparty, purpose, note, body.RefundOfId, ctx.RequestAborted))
+            return (await bookings.AddManualAsync(ctx.Person().UserId, body.AccountId!.Value, body.Day!.Value, money!, counterparty, purpose, note, ctx.RequestAborted))
                 .ToHttp(b => Results.Ok(ToDto(b)));
         });
 
@@ -52,16 +76,61 @@ internal static class BookingEndpoints
         {
             var v = new Validator();
             var note = v.OptionalText("note", body.Note, BookingLimits.Note, multiline: true);
-            if (body.RefundOfId == id) v.Fail("refundOfId", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
-            return (await bookings.UpdateAsync(ctx.Person().UserId, id, note, body.IsIgnored ?? false, body.RefundOfId, ctx.RequestAborted)).ToHttp(b => Results.Ok(ToDto(b)));
+            return (await bookings.UpdateAsync(ctx.Person().UserId, id, note, body.IsIgnored ?? false, ctx.RequestAborted)).ToHttp(b => Results.Ok(ToDto(b)));
         });
 
         app.MapDelete("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings) =>
             (await bookings.DeleteAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
+
+        // what the booking's dialog needs beyond the list: split lines, the other leg of its transfer, the booking it refunds, the refunds of it
+        app.MapGet("/api/bookings/{id:guid}", async (Guid id, HttpContext ctx, BookingStore bookings, SplitStore splits) =>
+        {
+            var userId = ctx.Person().UserId;
+            if (await bookings.FindAsync(userId, id, ctx.RequestAborted) is not { } booking) return Error.NotFound().ToHttp();
+            var (partner, refundOf, refunds) = await bookings.RelatedAsync(userId, booking, ctx.RequestAborted);
+            return Results.Ok(new { booking = ToDto(booking), lines = await splits.LinesAsync(userId, id, ctx.RequestAborted), transferPartner = partner, refundOf, refunds });
+        });
+
+        app.MapPut("/api/bookings/{id:guid}/lines", async (Guid id, LinesRequest body, HttpContext ctx, SplitStore splits) =>
+        {
+            var v = new Validator();
+            var lines = (body.Lines ?? []).Select((l, i) =>
+            {
+                if (l.Amount is null) v.Fail($"lines.{i}.amount", Validator.Required);
+                return new SplitLine(l.Amount ?? 0, l.CategoryId, v.OptionalText($"lines.{i}.note", l.Note, SplitStore.MaxNote, multiline: true));
+            }).ToArray();
+            if (lines.Length > SplitStore.MaxLines) v.Fail("lines", Validator.OutOfRange);
+            if (v.Error is { } error) return error.ToHttp();
+            return (await splits.SetAsync(ctx.Person().UserId, id, lines, ctx.RequestAborted)).ToHttp();
+        });
+
+        app.MapPut("/api/bookings/{id:guid}/collections", async (Guid id, CollectionsRequest body, HttpContext ctx, CollectionStore collections) =>
+        {
+            var v = new Validator();
+            if (body.Ids is not { } ids || ids.Length > 100) v.Fail("ids", body.Ids is null ? Validator.Required : Validator.OutOfRange);
+            if (v.Error is { } error) return error.ToHttp();
+            return (await collections.SetForBookingAsync(ctx.Person().UserId, id, [.. body.Ids!.Distinct()], ctx.RequestAborted)).ToHttp();
+        });
+
+        app.MapPut("/api/bookings/{id:guid}/transfer", async (Guid id, TransferMarkRequest body, HttpContext ctx, TransferService transfers) =>
+            (await transfers.MarkAsync(ctx.Person().UserId, id, body.Mark ?? true, body.TargetAccountId, ctx.RequestAborted)).ToHttp());
+
+        app.MapPut("/api/bookings/{id:guid}/refund-of", async (Guid id, RefundOfRequest body, HttpContext ctx, RefundStore refunds) =>
+            (await refunds.LinkAsync(ctx.Person().UserId, id, body.Id, ctx.RequestAborted)).ToHttp());
+
+        app.MapGet("/api/bookings/{id:guid}/refund-candidates", async (Guid id, HttpContext ctx, RefundStore refunds) =>
+            await refunds.CandidatesAsync(ctx.Person().UserId, id, ctx.RequestAborted) is { } found ? Results.Ok(new { items = found }) : Error.NotFound().ToHttp());
+
+        app.MapPost("/api/bookings/{id:guid}/refund-candidates/dismiss", async (Guid id, DismissRequest body, HttpContext ctx, RefundStore refunds) =>
+        {
+            if (body.OriginalId is not { } original) { var v = new Validator(); v.Fail("originalId", Validator.Required); return v.Error!.ToHttp(); }
+            return (await refunds.DismissAsync(ctx.Person().UserId, id, original, ctx.RequestAborted)).ToHttp();
+        });
     }
 
-    private static BookingDto ToDto(Booking b) => new(
+    public static BookingDto ToDto(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
-        b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt);
+        b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,
+        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines);
 }

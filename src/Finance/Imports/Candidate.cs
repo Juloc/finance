@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Finance.Imports;
 
 /// <summary>One split line of a candidate: a part of its amount, in its currency (inv. data 2.7). The lines of a candidate add up to its amount.</summary>
-public sealed record CandidateLine(decimal Amount, string Note);
+public sealed record CandidateLine(decimal Amount, string Note, string? MainCategory = null, string? SubCategory = null);
 
 /// <summary>A balance the source reports right after its row, true for <see cref="AsOf"/> (Finanzguru's <c>Kontostand</c>).</summary>
 public sealed record ReportedBalance(Money Money, DateOnly AsOf);
@@ -15,10 +15,12 @@ public sealed record ReportedBalance(Money Money, DateOnly AsOf);
 /// <param name="SourceAccount">The key of the account the row belongs to in its file (<see cref="SourceRows.Key"/>).</param>
 /// <param name="SourceId">The source's own id of the row, Finanzguru's <c>Buchungs-ID</c>; null for files that have none and are keyed by their content.</param>
 /// <param name="Status"><see cref="Booked"/> or <see cref="Pending"/>.</param>
+/// <param name="MainCategory">The category a file names (Finanzguru's main and sub category), which the apply matches to the person's own: it counts as set by the person (source <c>import</c>).</param>
+/// <param name="IsTransfer">The file says this row is a transfer between own accounts (Finanzguru's <c>Analyse-Umbuchung</c>).</param>
 /// <param name="Raw">The row as it stood in the file, kept encrypted for later repair (ARCHITECTURE 1.3) and never sent to a browser.</param>
 public sealed record Candidate(
     string SourceAccount, string? SourceId, DateOnly? BookingDay, DateOnly? ValueDay, Money Money, string Counterparty, string Purpose, string Status,
-    IReadOnlyList<CandidateLine>? Lines, ReportedBalance? Balance, byte[] Raw)
+    IReadOnlyList<CandidateLine>? Lines, ReportedBalance? Balance, byte[] Raw, string? MainCategory = null, string? SubCategory = null, bool IsTransfer = false)
 {
     public const string Booked = "booked", Pending = "pending";
 

@@ -8,6 +8,8 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
+using Finance.Categories;
+using Finance.Transfers;
 using Npgsql;
 
 namespace Finance.Imports;
@@ -55,7 +57,7 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// The import runs of a person (ARCHITECTURE 3.1): a dry run is kept encrypted in its row, an apply writes it in one transaction under the lock of
 /// the account, a rollback takes it back. Every statement names the owner (DATA-03); an account of somebody else is refused by the composite keys.
 /// </summary>
-public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, TimeProvider time)
+public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
@@ -197,7 +199,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default)
     {
         await ExpireAsync(userId, ct);
-        return await db.InTransactionAsync<Result<ApplyOutcome>>(async (conn, tx) =>
+        Guid? written = null;
+        var result = await db.InTransactionAsync<Result<ApplyOutcome>>(async (conn, tx) =>
         {
             await using var find = conn.Cmd(tx, "select account_id, state, plan, upload_id from import_runs where user_id = $1 and id = $2 for update", userId, runId);
             Guid? accountId, uploadId;
@@ -239,43 +242,51 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             {
                 var source = stored.Source;
                 await accounts.AddFromFileAsync(conn, tx, userId, account, (await groups.DefaultAsync(userId, ct)).Id, source.Name,
-                    source.Currency ?? source.Candidates[0].Money.Currency, source.IbanLast4, ct);
+                    source.Currency ?? source.Candidates[0].Money.Currency, source.IbanLast4, Reference(source), ct);
             }
-            var fresh = new List<(Guid Id, string Key, Candidate Candidate)>();
+            var context = await assigner.LoadAsync(conn, tx, userId, ct);
+            // the categories a file names (Finanzguru's main and sub category) are the person's own categories by name, or new ones of theirs (ARCHITECTURE 13.3)
+            var named = await categories.ResolveFileCategoriesAsync(conn, tx, userId, FileCategories(plan, stored.Source.Candidates, keep), ct);
+            Guid? Category(string? main, string? sub) => named.TryGetValue((Clamp(main), Clamp(sub)), out var id) ? id : null;
+            // a file that names its account's reference gives the account the token it is found by as the other leg of a transfer
+            if (!makeAccount && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
+            var fresh = new List<(Guid Id, Candidate Candidate, string Key)>();
             foreach (var row in plan.Rows)
             {
                 var c = stored.Source.Candidates[row.Row];
-                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row)) fresh.Add((Ids.New(), row.Key!, c));
+                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row)) fresh.Add((Ids.New(), c, row.Key!));
                 else if (row.Outcome == Ingest.Enriches)
                 {
-                    // the plan enriches only a booking without lines, so the state before is its moment of change and no lines
+                    // the plan enriches only a booking without lines: its split lines, and the file's category and transfer mark unless the person set one
                     var id = row.Matches[0];
                     await conn.ExecAsync(tx,
                         """
                         insert into import_effects (run_id, user_id, booking_id, effect, before)
-                        select $1, $2, id, 'enriched', jsonb_build_object('updated_at', updated_at, 'lines', '[]'::jsonb) from bookings where user_id = $2 and id = $3
+                        select $1, $2, id, 'enriched', jsonb_build_object('updated_at', updated_at, 'lines', '[]'::jsonb, 'category_id', category_id, 'category_source', category_source,
+                          'is_transfer', is_transfer, 'transfer_source', transfer_source) from bookings where user_id = $2 and id = $3
                         """, ct, runId, userId, id);
-                    await AddLinesAsync(conn, tx, userId, id, c, ct);
-                    await conn.ExecAsync(tx, "update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, id, now);
+                    await AddLinesAsync(conn, tx, userId, id, c, Category, ct);
+                    await conn.ExecAsync(tx,
+                        """
+                        update bookings set updated_at = $3,
+                          category_id = case when $4::uuid is not null and coalesce(category_source, '') not in ('manual', 'import') then $4 else category_id end,
+                          category_source = case when $4::uuid is not null and coalesce(category_source, '') not in ('manual', 'import') then 'import' else category_source end,
+                          is_transfer = is_transfer or ($5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import')),
+                          transfer_source = case when $5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import') then 'import' else transfer_source end
+                        where user_id = $1 and id = $2
+                        """, ct, userId, id, now, Category(c.MainCategory, c.SubCategory), c.IsTransfer);
                 }
             }
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
             foreach (var batch in fresh.Chunk(BatchRows))
             {
-                await conn.ExecAsync(tx,
-                    """
-                    insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, raw, first_seen_at, updated_at)
-                    select t.id, $2, $3, t.key, t.status, t.booking_day, t.value_day, t.amount, t.currency, t.counterparty, t.counterparty_norm, t.purpose, t.raw, $4, $4
-                    from unnest($1::uuid[], $5::text[], $6::text[], $7::date[], $8::date[], $9::numeric[], $10::char(3)[], $11::text[], $12::text[], $13::text[], $14::bytea[])
-                      as t(id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, raw)
-                    """, ct, batch.Select(f => f.Id).ToArray(), userId, account, now, batch.Select(f => f.Key).ToArray(),
-                    batch.Select(f => f.Candidate.Status).ToArray(), batch.Select(f => f.Candidate.BookingDay).ToArray(), batch.Select(f => f.Candidate.ValueDay).ToArray(),
-                    batch.Select(f => f.Candidate.Money.Amount).ToArray(), batch.Select(f => f.Candidate.Money.Currency).ToArray(),
-                    batch.Select(f => f.Candidate.Counterparty).ToArray(), batch.Select(f => Counterparty.Normalise(f.Candidate.Counterparty)).ToArray(),
-                    batch.Select(f => f.Candidate.Purpose).ToArray(), batch.Select(f => box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Candidate.Raw))).ToArray());
+                await writer.InsertAsync(conn, tx, userId, account, now,
+                    [.. batch.Select(f => new NewBooking(f.Id, f.Key, f.Candidate.Status, f.Candidate.BookingDay, f.Candidate.ValueDay, f.Candidate.Money.Amount, f.Candidate.Money.Currency,
+                        f.Candidate.Counterparty, f.Candidate.Purpose, null, null, null, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Candidate.Raw)),
+                        Category(f.Candidate.MainCategory, f.Candidate.SubCategory), f.Candidate.IsTransfer))], context, ct);
                 await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
                     runId, userId, batch.Select(f => f.Id).ToArray());
-                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, f.Candidate, ct);
+                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, f.Candidate, Category, ct);
             }
             if (plan.Balance is { Outcome: Ingest.New } anchor && stored.Source.Candidates[anchor.Row].Balance is { } balance)
                 await conn.ExecAsync(tx,
@@ -300,8 +311,12 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 ["account"] = (ended ?? account).ToString(), ["created"] = Text(counts.New + counts.Kept), ["enriched"] = Text(counts.Enriched), ["same"] = Text(counts.Same),
                 ["probably_same"] = Text(counts.ProbablySame), ["refused"] = Text(counts.Refused.Values.Sum()), ["balances"] = Text(counts.Balances),
             }, ct);
+            written = account;
             return new Applied(counts);
         }, ct);
+        // after the commit and outside the account's lock: pairs with the unpaired bookings of the other accounts are linked in a transaction of their own
+        if (written is { } touched) await transfers.DetectAfterAsync(userId, [touched]);
+        return result;
     }
 
     /// <summary>
@@ -339,7 +354,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at))",
                 ct, userId, runId);
             var restored = await conn.ExecAsync(tx,
-                $"update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at",
+                $"""
+                 update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (e.before ->> 'category_id')::uuid, category_source = e.before ->> 'category_source',
+                   is_transfer = (e.before ->> 'is_transfer')::boolean, transfer_source = e.before ->> 'transfer_source'
+                 {Effects} and e.effect = 'enriched' and b.updated_at = r.applied_at
+                 """,
                 ct, userId, runId);
             await conn.ExecAsync(tx, "delete from balances where user_id = $1 and import_run_id = $2", ct, userId, runId);
             // the account this run made goes with it, unless something else is on it now (a later import, a figure the person entered)
@@ -374,12 +393,25 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         return new(bookings, balances);
     }
 
-    private static async Task AddLinesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Candidate c, CancellationToken ct)
+    /// <summary>The token of the reference a source names (its key is the token when the source is an account reference, not a layout), or null.</summary>
+    private static byte[]? Reference(SourceRows source) =>
+        source.IbanLast4 is not null && source.Key.Length == 32 && source.Key.All(char.IsAsciiHexDigit) ? Convert.FromHexString(source.Key) : null;
+
+    private static async Task AddLinesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Candidate c, Func<string?, string?, Guid?> category, CancellationToken ct)
     {
         foreach (var (line, sort) in (c.Lines ?? []).Select((l, i) => (l, i)))
-            await conn.ExecAsync(tx, "insert into booking_lines (id, user_id, booking_id, amount, note, sort) values ($1, $2, $3, $4, $5, $6)", ct,
-                Ids.New(), userId, bookingId, line.Amount, line.Note, sort);
+            await conn.ExecAsync(tx, "insert into booking_lines (id, user_id, booking_id, amount, note, sort, category_id) values ($1, $2, $3, $4, $5, $6, $7)", ct,
+                Ids.New(), userId, bookingId, line.Amount, line.Note, sort, category(line.MainCategory, line.SubCategory));
     }
+
+    /// <summary>A category name of a file as long as a category's name may be; nothing for a blank one.</summary>
+    private static string? Clamp(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim().Length > 100 ? name.Trim()[..100] : name.Trim();
+
+    /// <summary>Every (main, sub) pair the rows this apply writes (and the lines they carry) bring, to be matched in one pass.</summary>
+    private static List<(string?, string?)> FileCategories(Plan plan, IReadOnlyList<Candidate> candidates, IReadOnlySet<int> keep) =>
+        [.. plan.Rows.Where(r => r.Outcome is Ingest.New or Ingest.Enriches || r.Outcome == Ingest.ProbablySame && keep.Contains(r.Row))
+            .SelectMany(r => (candidates[r.Row].Lines ?? []).Select(l => (Clamp(l.MainCategory), Clamp(l.SubCategory))).Append((Clamp(candidates[r.Row].MainCategory), Clamp(candidates[r.Row].SubCategory))))
+            .Where(p => p.Item1 is not null || p.Item2 is not null).Distinct()];
 
     /// <summary>
     /// The plan of a run as it is stored: its head (everything but the candidates and the plan's rows), then candidates and rows in pieces of

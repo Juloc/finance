@@ -5,7 +5,9 @@ using Finance.Accounts;
 using Finance.Audit;
 using Finance.Banks.EnableBanking;
 using Finance.Bookings;
+using Finance.Categories;
 using Finance.Imports;
+using Finance.Transfers;
 using Npgsql;
 
 namespace Finance.Banks;
@@ -32,30 +34,22 @@ public sealed record SyncRun(Guid Id, string Trigger, DateTimeOffset StartedAt, 
 /// field</b> (<see cref="BookingStore.OwnerColumns"/>): <see cref="UpdateSql"/> names the bank's fields only, and a test reads it. Every statement names
 /// the owner (DATA-03) except the runner's own questions, which have no person and learn whose row to work on (<see cref="DueAsync"/>).
 /// </summary>
-public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, TimeProvider time)
+public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
 {
     private const int KeptRuns = 50;
     private static readonly TimeSpan PendingKeyRemembered = TimeSpan.FromDays(90);
 
     /// <summary>Every column of <c>bookings</c> a statement of this store writes, and those that never change; with <see cref="BookingStore.OwnerColumns"/> they are all of them.</summary>
     public static readonly string[] WrittenColumns =
-        ["key", "status", "booking_day", "value_day", "amount", "currency", "counterparty", "counterparty_norm", "counter_iban_token", "purpose", "mcc", "raw", "updated_at", "ended_at", "ended_by_id"];
+        ["key", "status", "booking_day", "value_day", "amount", "currency", "counterparty", "counterparty_norm", "counter_iban_token", "counter_iban_last4", "purpose", "mcc", "raw", "updated_at", "ended_at", "ended_by_id"];
     public static readonly string[] FixedColumns = ["id", "user_id", "account_id", "first_seen_at", "day"];
 
-    /// <summary>The bank's fields of a booking it already knows; <c>$14</c> is its key (the new one, for a row that is re-keyed in place). Nothing of the person's is in it.</summary>
+    /// <summary>The bank's fields of a booking it already knows; <c>$14</c> is its key (the new one, for a row that is re-keyed in place). Nothing of the person's is in it: what a person owns, and what the app assigns (category, merchant, transfer mark), is written by <see cref="BookingWriter"/> and <see cref="Assigner"/>.</summary>
     public const string UpdateSql =
         """
         update bookings set status = $3, booking_day = $4, value_day = $5, amount = $6, currency = $7, counterparty = $8, counterparty_norm = $9, purpose = $10, mcc = $11,
-          counter_iban_token = $12, raw = $13, ended_at = case when ended_by_id is null then null else ended_at end, key = $14, updated_at = $15
+          counter_iban_token = $12, raw = $13, ended_at = case when ended_by_id is null then null else ended_at end, key = $14, updated_at = $15, counter_iban_last4 = $16
         where user_id = $1 and id = $2
-        """;
-
-    private const string InsertSql =
-        """
-        insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, raw, first_seen_at, updated_at)
-        select t.id, $2, $3, t.key, t.status, t.booking_day, t.value_day, t.amount, t.currency, t.counterparty, t.counterparty_norm, t.purpose, t.mcc, t.counter_iban_token, t.raw, $4, $4
-        from unnest($1::uuid[], $5::text[], $6::text[], $7::date[], $8::date[], $9::numeric[], $10::char(3)[], $11::text[], $12::text[], $13::text[], $14::text[], $15::bytea[], $16::bytea[])
-          as t(id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, raw)
         """;
 
     // ---- the connection
@@ -151,8 +145,9 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// statement, a row whose bank fields differ is updated, a row with its old <c>fp:</c> key is re-keyed in place, a second copy of a payment is merged
     /// away, and a row nothing differs in is not written at all. One page is one transaction; a later failure of the same read does not undo it.
     /// </summary>
-    public Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct) =>
-        db.InTransactionAsync(async (conn, tx) =>
+    public async Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct)
+    {
+        var page = await db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
             var now = time.GetUtcNow();
@@ -168,6 +163,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
 
             var plan = BankIngest.Plan(rows, stored, remembered, read);
             var fresh = new List<(Guid Id, KeyedRow Row)>();
+            var reassess = new List<Guid>();
             foreach (var item in plan)
             {
                 var keyed = rows[item.Row];
@@ -185,18 +181,26 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                 // a booking a person split keeps its amount: the lines are theirs and would no longer add up
                 var (amount, currency) = item.HeldBack ? (s.Amount, s.Currency) : (c.Money.Amount, c.Money.Currency);
                 await conn.ExecAsync(tx, UpdateSql, ct, userId, s.Id, c.Status, c.BookingDay, c.ValueDay, amount, currency, c.Counterparty, Counterparty.Normalise(c.Counterparty), c.Purpose,
-                    bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", s.Id, Convert.ToBase64String(c.Raw)), keyed.Key, now);
+                    bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", s.Id, Convert.ToBase64String(c.Raw)), keyed.Key, now, bank.CounterIbanLast4);
+                // what a booking is assigned is judged again only when the words or the amount it was judged by changed (ARCHITECTURE 13.3)
+                if (s.Counterparty != c.Counterparty || s.Purpose != c.Purpose || s.Amount != amount || s.Mcc != bank.Mcc) reassess.Add(s.Id);
                 if (item.Copy is { } copy) await MergeCopyAsync(conn, tx, userId, accountId, copy, s.Id, now, counts, ct);
             }
-            foreach (var batch in fresh.Chunk(2000))
-                await conn.ExecAsync(tx, InsertSql, ct, batch.Select(f => f.Id).ToArray(), userId, accountId, now, batch.Select(f => f.Row.Key).ToArray(),
-                    batch.Select(f => f.Row.Row.Row.Status).ToArray(), batch.Select(f => f.Row.Row.Row.BookingDay).ToArray(), batch.Select(f => f.Row.Row.Row.ValueDay).ToArray(),
-                    batch.Select(f => f.Row.Row.Row.Money.Amount).ToArray(), batch.Select(f => f.Row.Row.Row.Money.Currency).ToArray(), batch.Select(f => f.Row.Row.Row.Counterparty).ToArray(),
-                    batch.Select(f => Counterparty.Normalise(f.Row.Row.Row.Counterparty)).ToArray(), batch.Select(f => f.Row.Row.Row.Purpose).ToArray(),
-                    batch.Select(f => f.Row.Row.Mcc).ToArray(), batch.Select(f => f.Row.Row.CounterIbanToken).ToArray(),
-                    batch.Select(f => box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))).ToArray());
+            var context = fresh.Count + reassess.Count == 0 ? null : await assigner.LoadAsync(conn, tx, userId, ct);
+            if (context is not null)
+            {
+                await writer.InsertAsync(conn, tx, userId, accountId, now,
+                    [.. fresh.Select(f => new NewBooking(f.Id, f.Row.Key, f.Row.Row.Row.Status, f.Row.Row.Row.BookingDay, f.Row.Row.Row.ValueDay, f.Row.Row.Row.Money.Amount, f.Row.Row.Row.Money.Currency,
+                        f.Row.Row.Row.Counterparty, f.Row.Row.Row.Purpose, f.Row.Row.Mcc, f.Row.Row.CounterIbanToken, f.Row.Row.CounterIbanLast4, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))))],
+                    context, ct);
+                if (reassess.Count > 0) await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(Ids: [.. reassess]), false, 0, ct);
+            }
             return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max(), plan.Count(i => i.Outcome == BankIngest.Duplicate));
         }, ct);
+        // after the commit, outside the account's lock: the new rows are paired with the unpaired ones of the other accounts (ARCHITECTURE 13.3)
+        await transfers.DetectAfterAsync(userId, [accountId]);
+        return page;
+    }
 
     private static StoredBankRow ReadStored(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3),
         r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6), r.GetString(7), r.GetString(8), r.TextOrNull(9), r.IsDBNull(10) ? null : r.GetFieldValue<byte[]>(10),
@@ -273,6 +277,11 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                 else
                 {
                     await conn.ExecAsync(tx, "update bookings set ended_at = coalesce(ended_at, $3), ended_by_id = $4 where user_id = $1 and id = $2", ct, userId, pendingId, now, bookedId);
+                    // the person's work on the pending row stays with the booking that replaced it (ARCHITECTURE 13.3): a category they set, unless the booking has one of theirs
+                    await conn.ExecAsync(tx,
+                        "update bookings b set category_id = p.category_id, category_source = 'manual', updated_at = $4 from bookings p where p.user_id = $1 and p.id = $2 and b.user_id = $1 and b.id = $3 and p.category_source = 'manual' and coalesce(b.category_source, '') not in ('manual', 'import')",
+                        ct, userId, pendingId, bookedId, now);
+                    await conn.ExecAsync(tx, "insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, collection_id, $3, $4 from booking_collections where user_id = $1 and booking_id = $2 on conflict do nothing", ct, userId, pendingId, bookedId, now);
                     ended++;
                 }
             }

@@ -30,6 +30,18 @@ public class ErrorTextTests
         }
     }
 
+    /// <summary>The codes of the picture check and the logo fetch are made from constants, which the scan above does not see.</summary>
+    [Fact]
+    public void Every_code_of_the_picture_check_and_the_logo_fetch_has_a_text_in_both_languages()
+    {
+        foreach (var language in new[] { "de", "en" })
+        {
+            var keys = Keys(language);
+            var missing = Finance.Merchants.PictureCheck.Refusals.Concat(Finance.Merchants.PictureFetcher.Codes).Where(c => !keys.Contains("err." + c)).ToArray();
+            Assert.True(missing.Length == 0, $"picture codes without a text in {language}: {string.Join(", ", missing)}");
+        }
+    }
+
     /// <summary>A dry run shows why a row is refused or only probably already there: every reason code of the ingest and the readers has its text (I18N-01).</summary>
     [Fact]
     public void Every_reason_of_the_ingest_and_the_readers_has_a_text_in_both_languages()

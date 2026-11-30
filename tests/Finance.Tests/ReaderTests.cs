@@ -195,7 +195,7 @@ public class ReaderTests
 
         Assert.Equal((Tokens.Of(FinanzguruWorkbook.SampleIban), "Girokonto", "3000", "EUR"), (source.Key, source.Name, source.IbanLast4, source.Currency));
         Assert.Equal(["fg-0001", "fg-0002", "fg-0003", "fg-0004"], source.Candidates.Select(c => c.SourceId));
-        Assert.Equal([new CandidateLine(-50.80m, "Lifestyle / Shopping"), new CandidateLine(-25.00m, "Wohnen / Haushalt")], source.Candidates[2].Lines!);
+        Assert.Equal([new CandidateLine(-50.80m, "Lifestyle / Shopping", "Lifestyle", "Shopping"), new CandidateLine(-25.00m, "Wohnen / Haushalt", "Wohnen", "Haushalt")], source.Candidates[2].Lines!);
         Assert.Empty(source.Refused);
         var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, new([], []), Today);
         Assert.All(plan.Rows, r => Assert.Equal(Ingest.New, r.Outcome));

@@ -57,7 +57,7 @@ public static class FinanzguruReader
 /// <see cref="RawJson"/> alone, so that its cells are not held until the end of the file.
 /// </summary>
     private sealed record Booking(int Line, string Key, string Name, string? Last4, string? Id, DateOnly Day, Money Money, string Counterparty, string Purpose,
-        string Category, string? SplitType, string? OriginalId, ReportedBalance? Balance, Dictionary<string, string?>? Raw, byte[]? RawJson, string? Text);
+        string Category, string? SplitType, string? OriginalId, ReportedBalance? Balance, Dictionary<string, string?>? Raw, byte[]? RawJson, string? Text, string? Main, string? Sub, bool Transfer);
 
     /// <summary>A row refused, with the account it belongs to when it names one and the original it is a part of.</summary>
     private sealed record Refused(string? Key, string? OriginalId, RefusedRow Row);
@@ -91,6 +91,9 @@ public static class FinanzguruReader
         if (Required.FirstOrDefault(h => !headers.ContainsKey(h)) is { } missing) return Error.Invalid("import.columns_missing", $"The Finanzguru column '{missing}' is missing.");
 
         var bookings = new List<Booking>();
+        // a file names a handful of categories over and over: one string each, not one per row (a row's text is held until the apply, and a file has 100 000)
+        var pool = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? Pooled(string? text) => text is null ? null : pool.TryGetValue(text, out var one) ? one : pool[text] = text;
         var refused = new List<Refused>();
         var accounts = new List<string>();
         var known = new HashSet<string>(StringComparer.Ordinal);
@@ -123,9 +126,10 @@ public static class FinanzguruReader
                 if (IsPart(split) && Get("Referenz-Original-ID") is null) throw new ImportFile.Refusal(ImportFile.SplitNoOriginal);
                 bookings.Add(new(row.Line, key, name ?? (ImportFile.Last4(reference!) is { } l ? "…" + l : "Finanzguru"), reference is null ? null : ImportFile.Last4(reference),
                     Get("Buchungs-ID"), day, money, Get("Beguenstigter/Auftraggeber") ?? "", Get("Verwendungszweck") ?? "",
-                    string.Join(" / ", new[] { Get("Analyse-Hauptkategorie"), Get("Analyse-Unterkategorie") }.OfType<string>()),
+                    Pooled(string.Join(" / ", new[] { Get("Analyse-Hauptkategorie"), Get("Analyse-Unterkategorie") }.OfType<string>()))!,
                     split, Get("Referenz-Original-ID"), day <= today ? Balance(Get("Kontostand"), IsNumber("Kontostand"), money.Currency, day) : null,
-                    split is null ? null : raw, split is null ? RawJson(raw, []) : null, split is null ? null : Text()));
+                    split is null ? null : raw, split is null ? RawJson(raw, []) : null, split is null ? null : Text(),
+                    Pooled(Get("Analyse-Hauptkategorie")), Pooled(Get("Analyse-Unterkategorie")), string.Equals(Get("Analyse-Umbuchung"), "ja", StringComparison.OrdinalIgnoreCase)));
             }
             catch (ImportFile.Refusal r) { refused.Add(new(key, Get("Referenz-Original-ID"), new(row.Line, r.Reason, Text()))); }
         }
@@ -181,13 +185,13 @@ public static class FinanzguruReader
                     refused.Add(new(b.Key, null, new(b.Line, lost ? Ingest.SplitMismatch : ImportFile.SplitNoParts, b.Text!)));
                     continue;
                 }
-                lines = [.. own.Select(p => new CandidateLine(p.Money.Amount, ImportFile.Clean(p.Category.Length > 0 ? p.Category : p.Purpose, BookingLimits.Note)))];
+                lines = [.. own.Select(p => new CandidateLine(p.Money.Amount, ImportFile.Clean(p.Category.Length > 0 ? p.Category : p.Purpose, BookingLimits.Note), p.Main, p.Sub))];
                 rawParts.AddRange(own.Select(p => p.Raw!));
             }
             // a booking without a split was serialised where it was read, so that its cells are not all kept until the end of the file
             var raw = b.RawJson ?? RawJson(b.Raw!, rawParts);
             candidates.Add((b, new Candidate(b.Key, b.Id, b.Day, null, b.Money, ImportFile.Clean(b.Counterparty, BookingLimits.Counterparty), ImportFile.Clean(b.Purpose, BookingLimits.Purpose),
-                Candidate.Booked, lines, b.Balance, raw)));
+                Candidate.Booked, lines, b.Balance, raw, b.Main, b.Sub, b.Transfer)));
         }
         return candidates;
     }

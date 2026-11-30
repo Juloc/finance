@@ -1,0 +1,129 @@
+using Base.Data;
+using Finance.Merchants;
+using Npgsql;
+
+namespace Finance.Categories;
+
+/// <summary>
+/// What a person's own data decides for a new booking, loaded once per apply or per sync page (ARCHITECTURE 13.3): the categories and rules
+/// (<see cref="Categorizer"/>), the merchant spellings and the transfer rules that mark a booking by themselves. A page of 2 000 rows costs a few small
+/// queries, not 2 000.
+/// </summary>
+public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules)
+{
+    public Categorizer Categorizer { get; } = categorizer;
+    public MerchantIndex Merchants { get; } = merchants;
+
+    /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
+    public Assigned Assign(Guid accountId, Facts f)
+    {
+        var merchant = Merchants.Find(f.CounterpartyNorm);
+        var decision = Categorizer.Decide(f with { MerchantId = merchant });
+        // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair
+        var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
+        return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory);
+    }
+}
+
+public readonly record struct Assigned(Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool Transfer);
+
+/// <summary>Which bookings a re-assignment looks at: all of the person's, or those of one account, one merchant, one counterparty or direction, or the ones named.</summary>
+public sealed record AssignScope(Guid? AccountId = null, Guid[]? Ids = null, Guid? MerchantId = null, string? CounterpartyNorm = null, bool? Income = null);
+
+public sealed record AssignExample(Guid Id, DateOnly? Day, string Counterparty, string Amount, string Currency, Guid? Before, Guid? After);
+public sealed record AssignResult(long Changes, long Protected, long Merchants, IReadOnlyList<AssignExample> Examples);
+
+/// <summary>
+/// The one place that decides again for bookings that exist (ARCHITECTURE 13.3): after a rule, a merchant, a spelling or a correction, in a sync that
+/// changed a booking's words, and for "Erneut anwenden". It derives the merchant afresh, decides the category with <see cref="Categorizer"/> only where
+/// the gate lets it (a category a person set or a file brought stays) and marks a transfer by a rule. It never changes <c>updated_at</c>: that is the moment
+/// a person last changed a booking, and the rollback of an import trusts it.
+/// </summary>
+public sealed class Assigner(CategoryStore categories)
+{
+    private const int Chunk = 5000, Batch = 2000;
+
+    /// <summary>Loads what <see cref="AssignmentContext"/> needs; seeds the person's categories first if this is the first time.</summary>
+    public async Task<AssignmentContext> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct)
+    {
+        await categories.EnsureSeededAsync(conn, tx, userId, ct);
+        var active = await CategoryStore.ActiveByKeyAsync(conn, tx, userId, ct);
+        var rules = new List<CategoryRule>();
+        await using (var cmd = conn.Cmd(tx,
+            """
+            select id, origin, priority, match_field, match_mode, pattern, merchant_id, iban_token, direction, min_amount, max_amount, mcc, category_id, mark_transfer, stop
+            from category_rules where user_id = $1 and is_enabled order by priority, created_at, id
+            """, userId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) rules.Add(RuleStore.ReadRule(r));
+        var spellings = new List<(string, Guid, DateTimeOffset)>();
+        await using (var cmd = conn.Cmd(tx, "select spelling_norm, merchant_id, created_at from merchant_spellings where user_id = $1", userId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) spellings.Add((r.GetString(0), r.GetGuid(1), r.Time(2)));
+        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(conn, tx, userId, ct));
+    }
+
+    /// <summary>
+    /// Decides again for the bookings of <paramref name="scope"/> and, unless <paramref name="dryRun"/>, writes what changed in chunks of 2 000 rows. The caller
+    /// holds the account's lock for a write (the sync and the writer already do; a re-assignment of everything takes it account by account).
+    /// </summary>
+    public async Task<AssignResult> ReassignAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, AssignmentContext ctx, AssignScope scope, bool dryRun, int examples, CancellationToken ct)
+    {
+        long changes = 0, blocked = 0, merchantsOnly = 0;
+        var shown = new List<AssignExample>();
+        var after = Guid.Empty;
+        while (true)
+        {
+            var rows = new List<Row>(Chunk);
+            await using (var cmd = conn.Cmd(tx,
+                """
+                select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
+                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day
+                from bookings b
+                where b.user_id = $1 and b.id > $2 and ($3::uuid is null or b.account_id = $3) and ($4::uuid[] is null or b.id = any($4))
+                  and ($5::uuid is null or b.merchant_id = $5) and ($6::text is null or b.counterparty_norm = $6) and ($7::boolean is null or (b.amount > 0) = $7)
+                order by b.id limit $8
+                """, userId, after, scope.AccountId, scope.Ids, scope.MerchantId, scope.CounterpartyNorm, scope.Income, Chunk))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct))
+                    rows.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6), r.GetDecimal(7), r.GetString(8),
+                        r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15)));
+            if (rows.Count == 0) break;
+            after = rows[^1].Id;
+
+            var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource)>();
+            foreach (var row in rows)
+            {
+                var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
+                var (category, source) = (row.CategoryId, row.CategorySource);
+                if (Categorizer.IsProtected(source)) { if (a.CategoryId != category) blocked++; }
+                else (category, source) = (a.CategoryId, a.CategorySource);
+                // a transfer a person or a file marked, and a pair that is linked, are not ours to change; a mark of a rule follows the rules
+                var movable = !row.Linked && row.TransferSource is null or "rule";
+                var (transfer, transferSource) = movable ? (a.Transfer, a.Transfer ? "rule" : null) : (row.IsTransfer, row.TransferSource);
+                var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
+                if (!assigned && a.MerchantId == row.MerchantId) continue;
+                if (assigned)
+                {
+                    changes++;
+                    if (shown.Count < examples) shown.Add(new(row.Id, row.Day, row.Counterparty, MoneyJson.Text(row.Amount), row.Currency, row.CategoryId, category));
+                }
+                else merchantsOnly++;
+                write.Add((row, a, source, category, transfer, transferSource));
+            }
+            if (dryRun) continue;
+            foreach (var batch in write.Chunk(Batch))
+                await conn.ExecAsync(tx,
+                    """
+                    update bookings b set merchant_id = t.m, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts
+                    from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[]) as t(id, m, c, s, it, ts)
+                    where b.user_id = $1 and b.id = t.id
+                    """, ct, userId, batch.Select(w => w.Row.Id).ToArray(), batch.Select(w => w.Now.MerchantId).ToArray(), batch.Select(w => w.Category).ToArray(),
+                    batch.Select(w => w.CategorySource).ToArray(), batch.Select(w => w.Transfer).ToArray(), batch.Select(w => w.TransferSource).ToArray());
+        }
+        return new(changes, blocked, merchantsOnly, shown);
+    }
+
+    private sealed record Row(Guid Id, Guid AccountId, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency,
+        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day);
+}
