@@ -161,3 +161,7 @@
 .an-bucket .row-sub { white-space: normal; }
 .hint-link { text-decoration: none; color: inherit; }
 .hint-link .row-title { white-space: normal; }
+
+/* Einstellungen › Daten: the label of a number in the plan's table, shown where the rows have two lines (a phone) */
+.data-lab { display: none; }
+@media (max-width: 700px) { .data-lab { display: inline; color: var(--text-2); } }

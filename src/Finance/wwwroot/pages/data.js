@@ -45,7 +45,7 @@ export async function dataPage(app) {
   }
   function exportCard() {
     const counts = MAIN.filter((k) => info.counts[k] !== undefined).map((k) => t('data.count.' + k, { n: fmtNumber(info.counts[k]) }));
-    const button = h('button', { class: 'btn btn-primary', type: 'button', text: t('data.export'), onclick: () => exportAll(button) });
+    const button = h('button', { class: 'btn primary', type: 'button', text: t('data.export'), onclick: () => exportAll(button) });
     return h('section', { class: 'panel pad stack' }, h('h2', { class: 'section-title', text: t('data.exportTitle') }),
       h('p', { text: t('data.exportText') }),
       h('p', { class: 'muted', text: counts.join(' · ') }),
@@ -94,8 +94,9 @@ export async function dataPage(app) {
 
   function planTable(p) {
     const rows = p.kinds.filter((k) => k.new || k.same || k.differs || sum(k.refused) || sum(k.needsAction)).map((k) => ({ id: k.kind, name: t('data.kind.' + k.kind), new: fmtNumber(k.new), same: fmtNumber(k.same), differs: fmtNumber(k.differs), refused: fmtNumber(sum(k.refused)) }));
-    return table({ label: t('data.plan'), columns: [{ key: 'name', label: t('data.col.kind') }, { key: 'new', label: t('data.col.new'), align: 'end' }, { key: 'same', label: t('data.col.same'), align: 'end' },
-      { key: 'differs', label: t('data.col.differs'), align: 'end' }, { key: 'refused', label: t('data.col.refused'), align: 'end' }], rows,
+    // on a phone the numbers of a row stand in one line under its name, so each says what it is (data-lab is shown only there, app.css)
+    const num = (key) => ({ key, label: t('data.col.' + key), align: 'end', render: (r) => h('span', null, h('span', { class: 'data-lab', text: t('data.col.' + key) + ' ' }), r[key]) });
+    return table({ label: t('data.plan'), columns: [{ key: 'name', label: t('data.col.kind') }, num('new'), num('same'), num('differs'), num('refused')], rows,
       empty: { icon: 'inbox', title: t('data.nothing.title'), text: t('data.nothing.text') } }).el;
   }
 
@@ -151,7 +152,7 @@ export async function dataPage(app) {
     const nothing = !total(plan, 'new');
     return [h('p', { class: 'muted pad-x', text: t('data.fileOf', { when: fmtDate(plan.createdAt), version: plan.version }) }), strip, planTable(plan), reasons(plan), examples(plan), ...(comingList(plan) || []),
       h('div', { class: 'row-actions pad-x' }, h('button', { class: 'btn ghost', type: 'button', text: t('common.back'), onclick: reset }),
-        h('button', { class: 'btn btn-primary', type: 'button', disabled: nothing || busy, text: nothing ? t('data.nothingNew') : t('data.apply', { n: fmtNumber(total(plan, 'new')) }), onclick: restore }))];
+        h('button', { class: 'btn primary', type: 'button', disabled: nothing || busy, text: nothing ? t('data.nothingNew') : t('data.apply', { n: fmtNumber(total(plan, 'new')) }), onclick: restore }))];
   }
 
   function doneCard() {

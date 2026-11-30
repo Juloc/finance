@@ -36,6 +36,8 @@ uid=$(psql -c "select id from users where name = 'smoke'")
 psql -c "update bookings set raw = convert_to('CANARY-SMOKE-99', 'UTF8') where id = '$b1'"
 
 echo "== the export needs a fresh proof"
+# the first sign-in counts as a proof for a minute (the base): the export wants one of the last minute, so a minute has to pass first
+sleep 62
 check "no proof, no export" 403 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")"
 confirm
 check "the export answers the ZIP" 200 "$(export_to "$work/e1.zip")"
