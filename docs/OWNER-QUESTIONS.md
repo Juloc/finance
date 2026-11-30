@@ -76,4 +76,7 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | Reapply and transfers | A rule that only marks a transfer leaves the category to the learned rules and the catalogue; a recategorising also marks and unmarks transfers that a rule made | transfers should only be marked on arrival |
 | Own rules | At most 500 per person | he needs more |
 | Pictures | At most 64 MB of pictures per person; a fetched logo must be at least 64 px and at most 1.25 : 1; his own upload only the size and 1 024 px | he wants other limits |
+| Review of transfers | An offered pair has "Verknüpfen" only; no "Keine Umbuchung", since a "no" would need a table of its own | he wants offers to be dismissable |
+| Start | Lists what waits (categories to check, transfers offered) until the overview of milestone 6 | he wants it empty or different |
+| Menu highlight | Kategorien, Regeln, Händler and Sammlungen mark Einstellungen as the current place | they should have places of their own |
 

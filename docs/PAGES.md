@@ -313,6 +313,15 @@ All in the decided look; nothing is moved.
 - **The filter** gains Vertrag and "Zukunft ausblenden".
 - **The list loads the future in years:** scrolling up beyond the first year asks for the next one, quietly.
 
+### What milestone 3 built, and where it differs (2026-11-30)
+
+- The menu is Start, Konten (`#/accounts`), Buchungen, Einstellungen; Planung, Vermögen and Analyse appear with their milestones. Start is not an empty page: it lists what waits (categories to check, transfers offered) and leads to Konten and Buchungen. `#/bookings/review` and `#/bookings/transfers` are the two addresses it leads to.
+- The picker is a stopgap in `assign.js`; it is a dialog (a sheet on a phone), one for one choice and several.
+- The review of transfers has "Verknüpfen" only: the server keeps no "no" for an offered pair (an offer is computed again each time), so "Keine Umbuchung" would not last. Said in OWNER-QUESTIONS.
+- A rule's count ("passt auf n Buchungen") is asked per tile as it comes into view; an IBAN rule shows none (its preview needs the typed IBAN).
+- "Logo holen" stores the logo at once (the server keeps it when it is fetched); "Abbrechen" does not take it back, "Bild entfernen" does.
+- Collections: adding and taking out are two routes; the bookings of a collection are the list of bookings with its filter.
+
 ### What these pages need from the base (milestones 3 and 4)
 
 For the base's chief chat, by the rule "Komponenten immer in base":

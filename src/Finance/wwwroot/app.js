@@ -9,6 +9,11 @@ import { bookingsPage } from '/pages/bookings.js';
 import { importPage } from '/pages/import.js';
 import { settingsPage } from '/pages/settings.js';
 import { banksPage } from '/pages/banks.js';
+import { startPage } from '/pages/start.js';
+import { categoriesPage } from '/pages/categories.js';
+import { rulesPage } from '/pages/rules.js';
+import { merchantsPage } from '/pages/merchants.js';
+import { collectionsPage, collectionPage } from '/pages/collections.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -20,7 +25,8 @@ function run(me) {
   const frame = shell({
     app: { name: me.app.name, icon: 'wallet' },
     nav: [
-      { label: t('nav.accounts'), icon: 'wallet', href: '#/' },
+      { label: t('nav.start'), icon: 'home', href: '#/' },
+      { label: t('nav.accounts'), icon: 'wallet', href: '#/accounts' },
       { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
@@ -30,6 +36,13 @@ function run(me) {
     onSignOut: async () => { const r = await api('POST', '/api/auth/logout'); if (r && r.hubLogoutUrl) location.assign(r.hubLogoutUrl); else location.reload(); },
   });
   document.body.append(frame.el);
+  // Kategorien, Regeln, Händler and Sammlungen are reached from Einstellungen (PAGES.md); the shell marks the place whose address starts the path, which for them would be Start
+  const showInShell = frame.show;
+  frame.show = (view, path) => {
+    showInShell(view, path);
+    if (['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')))
+      for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === '#/settings') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  };
 
   // what every page gets: the bar at the bottom (a page makes it anew each time it is drawn, and it goes when the page changes), a way to draw the page again,
   // and the way into the import, which remembers where the person came from so "übernehmen" leads back there
@@ -42,9 +55,17 @@ function run(me) {
   };
   addEventListener('hashchange', () => { bar?.close(); bar = null; });
   const pages = router({
-    '/': () => accountsPage(app),
+    '/': () => startPage(app),
+    '/accounts': () => accountsPage(app),
     '/bookings': () => bookingsPage(app, {}),
+    '/bookings/review': () => bookingsPage(app, { review: true }),
+    '/bookings/transfers': () => bookingsPage(app, { offers: true }),
     '/bookings/:accountId': (p) => bookingsPage(app, p),
+    '/categories': () => categoriesPage(app),
+    '/rules': () => rulesPage(app),
+    '/merchants': () => merchantsPage(app),
+    '/collections': () => collectionsPage(app),
+    '/collections/:id': (p) => collectionPage(app, p),
     '/settings': () => settingsPage(app, me),
     '/settings/banks': () => banksPage(app),
     '/settings/banks/choose/:chooseId': (p) => banksPage(app, p),

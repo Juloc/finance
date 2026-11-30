@@ -32,7 +32,7 @@ Since slice 1b the isolation tests run the real app in memory with `Microsoft.As
 
 `ImportNumber` and `ImportDate` throw a `FormatException` that names the text, instead of returning a `Result`. They are ported from FullWorth with their behaviour and their tests unchanged (ARCHITECTURE 2), and each also has a `TryParse` that answers null for a blank cell. The readers of a file (slice 1d) catch the exception where they read a row and turn it into a refused row with a reason the browser translates (`ImportFile.Refusal`, thrown by the readers' cell parsers the same way), so no exception reaches an answer; a file that cannot be read as a whole is a `Result` with an `Error`. `Money.Of` returns a `Result` as CODE-04 asks; adding two currencies throws, because that is a bug in the caller, not an expected failure.
 
-## The heap ceiling is 240 MB, not 192 MB
+## The heap ceiling is 224 MB (it was 240 MB, and 192 MB before)
 
 The base image's `DOTNET_GCHeapHardLimit` of 192 MB (a ceiling, not a size: an idle Finanzen holds far less) made a file of 100 000 Finanzguru rows fail with an out-of-memory error, which ARCHITECTURE 5 and 9 name as a size the import must take. The dry run keeps every candidate in memory (about 95 MB for 100 000 rows, 40 MB of it the raw rows kept for later repair), and an apply plans again from them.
 
@@ -41,3 +41,5 @@ Measured with `dev/measure.sh` (invented Finanzguru file of 100 000 rows, peak o
 ## The bank's public identifiers are public facts and stay in code (SEC-06)
 
 The bank Finanzen speaks FinTS to is named in the code: its name, its bank code (BLZ), its BIC and the address of its FinTS service (`FinTsBanks.Default`). They are public facts about a company, not about a person, and the app has to know them to talk to the bank at all. The owner decided (owner question 3, 2026-11-28) that the bank's real name is shown in the app as the institution of the person's accounts. What SEC-06 still forbids stays forbidden: nothing of a person (a name, an IBAN, an account number, a login, an amount) in the repository, the docs, the tests or a screenshot; the documentation names the bank generically ("the FinTS bank") where it can. The `id` of the profile (`fints-bank`) is part of the identity of the person's accounts and is never changed; the display name may be.
+
+**2026-11-30 (milestone 3):** the import now also assigns categories, merchants and transfer marks, and its peak rose to 256 to 266 MB at the ceiling of 240 MB (three runs, the target is 256). The peak follows the ceiling (the heap fills up to it), so the ceiling went to **224 MB**: the same import then peaks at 240 MB and passes. The file's category texts are pooled in the reader (one string for each, not one per row). Not lower than 224: the rule of the first measurement (a file with split bookings or much more text per row needs more) still holds.

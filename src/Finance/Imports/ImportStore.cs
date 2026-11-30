@@ -407,11 +407,19 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// <summary>A category name of a file as long as a category's name may be; nothing for a blank one.</summary>
     private static string? Clamp(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim().Length > 100 ? name.Trim()[..100] : name.Trim();
 
-    /// <summary>Every (main, sub) pair the rows this apply writes (and the lines they carry) bring, to be matched in one pass.</summary>
-    private static List<(string?, string?)> FileCategories(Plan plan, IReadOnlyList<Candidate> candidates, IReadOnlySet<int> keep) =>
-        [.. plan.Rows.Where(r => r.Outcome is Ingest.New or Ingest.Enriches || r.Outcome == Ingest.ProbablySame && keep.Contains(r.Row))
-            .SelectMany(r => (candidates[r.Row].Lines ?? []).Select(l => (Clamp(l.MainCategory), Clamp(l.SubCategory))).Append((Clamp(candidates[r.Row].MainCategory), Clamp(candidates[r.Row].SubCategory))))
-            .Where(p => p.Item1 is not null || p.Item2 is not null).Distinct()];
+    /// <summary>Every (main, sub) pair the rows this apply writes (and the lines they carry) bring, to be matched in one pass. A set filled row by row: a list of every row's pair would hold a hundred thousand tuples at the peak of an import.</summary>
+    private static HashSet<(string?, string?)> FileCategories(Plan plan, IReadOnlyList<Candidate> candidates, IReadOnlySet<int> keep)
+    {
+        var pairs = new HashSet<(string?, string?)>();
+        foreach (var r in plan.Rows)
+        {
+            if (!(r.Outcome is Ingest.New or Ingest.Enriches || r.Outcome == Ingest.ProbablySame && keep.Contains(r.Row))) continue;
+            var c = candidates[r.Row];
+            if (Clamp(c.MainCategory) is not null || Clamp(c.SubCategory) is not null) pairs.Add((Clamp(c.MainCategory), Clamp(c.SubCategory)));
+            foreach (var l in c.Lines ?? []) if (Clamp(l.MainCategory) is not null || Clamp(l.SubCategory) is not null) pairs.Add((Clamp(l.MainCategory), Clamp(l.SubCategory)));
+        }
+        return pairs;
+    }
 
     /// <summary>
     /// The plan of a run as it is stored: its head (everything but the candidates and the plan's rows), then candidates and rows in pieces of

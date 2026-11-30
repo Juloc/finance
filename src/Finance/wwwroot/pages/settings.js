@@ -12,6 +12,11 @@ export function settingsPage(app, me) {
   return {
     title: t('settings.title'),
     body: h('div', { class: 'page narrow stack l' },
+      h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('settings.sort') }),
+        h('div', { class: 'card flush' }, h('ul', { class: 'list' }, [['tag', 'categories'], ['sliders', 'rules'], ['bag', 'merchants'], ['folder', 'collections']].map(([symbol, key]) =>
+          h('li', null, h('a', { class: 'row link', href: '#/' + key }, h('span', { class: 'row-lead' }, icon(symbol)),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: t('settings.' + key) }), h('span', { class: 'row-sub', text: t('settings.' + key + 'Sub') })),
+            h('span', { class: 'row-end' }, icon('right')))))))),
       h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('settings.finance') }),
         h('div', { class: 'card flush' }, h('ul', { class: 'list' },
           h('li', null, h('a', { class: 'row link', href: '#/settings/import', onclick: () => { app.importFrom = '#/settings'; } }, h('span', { class: 'row-lead' }, icon('download')),

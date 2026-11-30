@@ -420,3 +420,28 @@ public class AssignApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         return Task.CompletedTask;
     }
 }
+
+/// <summary>The cost of looking for transfers over a person's whole history: it runs after every apply and every page of a sync, so it must not grow with the history.</summary>
+public class TransferCostTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    [Fact]
+    public async Task Looking_for_transfers_over_a_hundred_thousand_bookings_on_two_accounts_takes_seconds_not_minutes()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("z" + Guid.NewGuid().ToString("N")[..8]);
+        var (a, b) = (await p.AccountAsync("A"), await p.AccountAsync("B"));
+        await app.Db.ExecAsync(
+            """
+            insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, first_seen_at, updated_at)
+            select gen_random_uuid(), $1, case when n % 2 = 0 then $2 else $3 end, 'k' || n, 'booked', date '2016-01-01' + (n % 3650),
+                   (case when n % 10 = 0 then 1 else -1 end) * (100 + (n * 7919) % 30000) / 100.0, 'EUR', 'Laden ' || (n % 300), 'LADEN ' || (n % 300), now(), now()
+            from generate_series(1, 100000) n
+            """, CancellationToken.None, p.Id, a, b);
+        var transfers = app.Services.GetRequiredService<TransferService>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var (summary, _) = await transfers.DetectAsync(p.Id, [a], apply: false);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed} for {summary.Evaluated} candidates");
+    }
+}

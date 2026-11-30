@@ -26,7 +26,7 @@ ENV ASPNETCORE_HTTP_PORTS=8080 BASE_DATA=/data
 # Little memory (0.4, measured on caddy: an idle app around 50-65 MB of its own memory): the workstation collector without a background thread,
 # conserve memory, a hard heap ceiling of 240 MB (192 MB in the base; raised here for an import of 100 000 rows, see docs/DECISIONS.md), a small first generation,
 # no dynamic profile-guided optimisation (it keeps extra code and counters for a CPU gain an admin app does not need).
-ENV DOTNET_gcServer=0 DOTNET_gcConcurrent=0 DOTNET_GCConserveMemory=7 DOTNET_GCHeapHardLimit=0x0F000000 DOTNET_GCgen0size=0x400000 DOTNET_TieredPGO=0
+ENV DOTNET_gcServer=0 DOTNET_gcConcurrent=0 DOTNET_GCConserveMemory=7 DOTNET_GCHeapHardLimit=0x0E000000 DOTNET_GCgen0size=0x400000 DOTNET_TieredPGO=0
 # What the Compose file does not say lives here (OPS-02): the user, the owner of the data folder, the health check, the start command.
 RUN mkdir /data && chown $APP_UID /data
 USER $APP_UID

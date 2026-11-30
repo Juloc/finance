@@ -134,7 +134,7 @@ public static class FinanzguruReader
             catch (ImportFile.Refusal r) { refused.Add(new(key, Get("Referenz-Original-ID"), new(row.Line, r.Reason, Text()))); }
         }
 
-        var candidates = Splits(bookings, refused);
+        var candidates = Splits(bookings, refused, Pooled);
         // the accounts in the order the file names them; a row that names none is shown with the first one, since it belongs to no other
         if (accounts.Count == 0) return Error.Invalid("import.empty", "The workbook holds no booking.");
         var candidatesOf = candidates.GroupBy(c => c.Booking.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -157,7 +157,7 @@ public static class FinanzguruReader
     /// bookings of their own, and the ingest refuses the original when they do not add up to it. A part without its original, of another account
     /// or currency, is refused; an original is refused when it has no parts or one of them was refused, because its lines would be incomplete.
     /// </summary>
-    private static List<(Booking Booking, Candidate Candidate)> Splits(List<Booking> bookings, List<Refused> refused)
+    private static List<(Booking Booking, Candidate Candidate)> Splits(List<Booking> bookings, List<Refused> refused, Func<string?, string?> pooled)
     {
         var originals = bookings.Where(b => b.SplitType == Original && b.Id is not null).GroupBy(b => b.Id!, StringComparer.Ordinal)
             .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
@@ -190,7 +190,7 @@ public static class FinanzguruReader
             }
             // a booking without a split was serialised where it was read, so that its cells are not all kept until the end of the file
             var raw = b.RawJson ?? RawJson(b.Raw!, rawParts);
-            candidates.Add((b, new Candidate(b.Key, b.Id, b.Day, null, b.Money, ImportFile.Clean(b.Counterparty, BookingLimits.Counterparty), ImportFile.Clean(b.Purpose, BookingLimits.Purpose),
+            candidates.Add((b, new Candidate(b.Key, b.Id, b.Day, null, b.Money, pooled(ImportFile.Clean(b.Counterparty, BookingLimits.Counterparty))!, pooled(ImportFile.Clean(b.Purpose, BookingLimits.Purpose))!,
                 Candidate.Booked, lines, b.Balance, raw, b.Main, b.Sub, b.Transfer)));
         }
         return candidates;

@@ -1,23 +1,30 @@
 /* Buchungen (PAGES.md): one endless list by day, opening at the newest day and loading older ones as one scrolls; every day's band shows the balance at the end of that day.
- * The bar with the search stays at the top; an account is a filter chip (#/bookings/<accountId>); choosing several only after "Auswählen". */
-import { t, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, badge, notice, toast, errorText, ApiError } from '/base/base.js';
-import { dayList, dayLabelOf, avatar, toolbar } from '/base/parts.js';
+ * The bar with the search stays at the top; an account is a filter chip (#/bookings/<accountId>); choosing several only after "Auswählen". Milestone 3 adds the category (the
+ * mark, and a chip on a wide screen), the merchant's picture, the marks Umbuchung, Aufgeteilt, Erstattung and In Sammlung, and in the filter category, collection, merchant,
+ * "Kategorie prüfen" and "Nur Umbuchungen" (booking-ui.js has the row and the dialog). */
+import { t, tp, fmtDay } from '/base/i18n.js';
+import { h, icon, api, openDialog, field, switchField, formValues, toast, errorText, ApiError } from '/base/base.js';
+import { dayList, dayLabelOf, toolbar } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, refreshNow } from '/bank/state.js';
 import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll } from '/lib.js';
+import { pickCategory, loadCategories } from '/assign.js';
+import { bookingUi, loadAssignData } from '/booking-ui.js';
 
 const NO_DAY = '0001-01-01';          // the key of the bookings a file brought without any day; they come last
 // what narrows the list; kept while the person moves around, so a search is still there after a booking was saved
-const kept = { q: '', direction: '', from: '', to: '' };
+const kept = { q: '', direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', unconfirmed: false, transfers: false };
 
-export async function bookingsPage(app, { accountId }) {
-  const [groups, accounts, connections] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections()]);
+/** `review` opens with "Kategorie prüfen" on; `offers` opens the review of the transfers that are offered (both come from the start page). */
+export async function bookingsPage(app, { accountId, review, offers }) {
+  const [groups, accounts, connections, data, pairs] = await Promise.all([loadAll('/api/groups'), loadAll('/api/accounts'), loadConnections(), loadAssignData(), api('GET', '/api/transfers/candidates')]);
+  if (review) kept.unconfirmed = true;
   const banks = bankOfAccounts(connections);   // accounts a bank fills, by the account's id
   const account = accountId ? accounts.find((a) => a.id === accountId) : null;
   if (accountId && !account) throw new ApiError(404, { error: 'not_found' });
   const ctx = { groups, accounts, refresh: app.refresh, openImport: app.openImport, bankOf: (a) => banks.get(a.id), bankRefresh: (a) => refreshNow(a, app.refresh) };
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const manual = accounts.filter((a) => a.source === 'manual' && a.isActive);
+  const ui = bookingUi({ data, names, banks, accounts, showAccount: !account, changed: (b) => list.update(b), reload: () => list.reload() });
 
   // without an account the balance is the sum of the accounts in the currency most accounts are in (no rates before milestone 5)
   const counts = new Map();
@@ -46,27 +53,45 @@ export async function bookingsPage(app, { accountId }) {
   // STOPGAP until the base's toolbar has a slot that costs no height of its own (asked of the base: SendMessage to main, 2026-11-30)
   const todayChip = h('button', { class: 'chip bk-today off', type: 'button', tabindex: '-1', 'aria-hidden': 'true', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
   const showToday = (on) => { todayChip.classList.toggle('off', !on); todayChip.tabIndex = on ? 0 : -1; todayChip.setAttribute('aria-hidden', String(!on)); };
+  const collectionName = (id) => (data.collections.find((c) => c.id === id) || { name: '?' }).name;
   const chipsOf = () => [
     account ? { label: account.name, onRemove: () => { location.hash = '#/bookings'; } } : null,
     kept.direction ? { label: t('filter.' + kept.direction), onRemove: () => change({ direction: '' }) } : null,
     kept.from || kept.to ? { label: `${kept.from ? fmtDay(kept.from) : '…'} – ${kept.to ? fmtDay(kept.to) : '…'}`, onRemove: () => change({ from: '', to: '' }) } : null,
+    ...kept.categoryIds.map((id) => ({ label: data.cats.name(id) || '?', onRemove: () => change({ categoryIds: kept.categoryIds.filter((x) => x !== id) }) })),
+    kept.collectionId ? { label: collectionName(kept.collectionId), onRemove: () => change({ collectionId: '' }) } : null,
+    kept.merchantId ? { label: (data.merchants.get(kept.merchantId) || { name: '?' }).name, onRemove: () => change({ merchantId: '' }) } : null,
+    kept.unconfirmed ? { label: t('filter.review'), onRemove: () => change({ unconfirmed: false }) } : null,
+    kept.transfers ? { label: t('filter.transfers'), onRemove: () => change({ transfers: false }) } : null,
   ].filter(Boolean);
-  const paintActive = () => { bar.setChips(chipsOf()); bar.setCount(0, chipsOf().length); };
+  const paintActive = () => { bar.setChips(chipsOf()); bar.setCount(0, chipsOf().length - (account ? 1 : 0)); };
   function change(next) { Object.assign(kept, next); paintActive(); list.reload(); }
   function filterDialog() {
+    let categoryIds = [...kept.categoryIds];
+    const categoryRow = h('div', { class: 'field' }, h('span', { class: 'label', text: t('filter.category') }), h('div', { class: 'chips' }));
+    const paintCategories = () => categoryRow.lastChild.replaceChildren(...categoryIds.map((id) => h('span', { class: 'chip on list-bar-chip' }, h('span', { text: data.cats.name(id) }),
+      h('button', { class: 'chip-x', type: 'button', 'aria-label': t('toolbar.remove', { name: data.cats.name(id) }), onclick: () => { categoryIds = categoryIds.filter((x) => x !== id); paintCategories(); } }, icon('x')))),
+      h('button', { class: 'chip', type: 'button', onclick: async () => { const chosen = await pickCategory({ cats: data.cats, multiple: true, selected: categoryIds, title: t('filter.category'), reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { categoryIds = chosen; paintCategories(); } } }, icon('plus'), t('filter.pickCategories')));
+    paintCategories();
+    const merchantOptions = [['', t('filter.anyMerchant')], ...[...data.merchants.values()].sort((a, b) => a.name.localeCompare(b.name)).map((m) => [m.id, m.name])];
     const form = h('form', { class: 'form' },
       field({ label: t('booking.account'), name: 'accountId', type: 'select', value: account ? account.id : '', options: [['', t('filter.allAccounts')], ...accounts.map((a) => [a.id, a.name])] }),
       field({ label: t('filter.direction'), name: 'direction', type: 'select', value: kept.direction, options: [['', t('filter.anyDirection')], ['in', t('filter.in')], ['out', t('filter.out')]], search: false }),
       field({ label: t('filter.from'), name: 'from', type: 'date', value: kept.from }),
-      field({ label: t('filter.to'), name: 'to', type: 'date', value: kept.to }));
+      field({ label: t('filter.to'), name: 'to', type: 'date', value: kept.to }),
+      categoryRow,
+      field({ label: t('filter.collection'), name: 'collectionId', type: 'select', value: kept.collectionId, options: [['', t('filter.anyCollection')], ...data.collections.map((c) => [c.id, c.name])], search: data.collections.length > 10 }),
+      merchantOptions.length > 1 ? field({ label: t('filter.merchant'), name: 'merchantId', type: 'select', value: kept.merchantId, options: merchantOptions, search: true }) : null,
+      switchField({ label: t('filter.review'), hint: t('filter.reviewHint'), name: 'unconfirmed', checked: kept.unconfirmed }),
+      switchField({ label: t('filter.transfers'), name: 'transfers', checked: kept.transfers }));
     openDialog({
       title: t('filter.title'), body: form, size: 's',
       actions: [
-        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '' }); if (account) location.hash = '#/bookings'; else change({}); } },
+        { label: t('filter.reset'), kind: 'ghost', side: 'start', run: () => { Object.assign(kept, { direction: '', from: '', to: '', categoryIds: [], collectionId: '', merchantId: '', unconfirmed: false, transfers: false }); if (account) location.hash = '#/bookings'; else change({}); } },
         { label: t('common.cancel'), kind: 'ghost' },
         { label: t('filter.apply'), kind: 'primary', run: () => {
           const v = formValues(form);
-          Object.assign(kept, { direction: v.direction, from: v.from, to: v.to });
+          Object.assign(kept, { direction: v.direction, from: v.from, to: v.to, categoryIds, collectionId: v.collectionId || '', merchantId: v.merchantId || '', unconfirmed: v.unconfirmed, transfers: v.transfers });
           if ((v.accountId || '') !== (account ? account.id : '')) location.hash = '#/bookings' + (v.accountId ? '/' + v.accountId : '');
           else change({});
         } },
@@ -78,7 +103,7 @@ export async function bookingsPage(app, { accountId }) {
     search: { label: t('common.search'), placeholder: t('bookings.search'), value: kept.q, onInput: (v) => { kept.q = v.trim(); list.reload(); } },
     filters: [{ label: t('filter.title'), icon: 'filter', run: filterDialog }],
     menu: () => (account ? accountMenu(account, ctx)
-      : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/' }]),
+      : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/accounts' }]),
     menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
   });
   bar.setExtra(todayChip);
@@ -90,17 +115,31 @@ export async function bookingsPage(app, { accountId }) {
     if (dir === 'newer') return { items: [], next: null };
     const q = new URLSearchParams({ limit });
     if (account) q.set('accountId', account.id);
-    for (const [k, v] of Object.entries(kept)) if (v) q.set(k, v);
+    for (const key of ['q', 'direction', 'from', 'to', 'collectionId', 'merchantId']) if (kept[key]) q.set(key, kept[key]);
+    if (kept.categoryIds.length) q.set('categoryIds', kept.categoryIds.join(','));
+    if (kept.unconfirmed) q.set('unconfirmed', 'true');
+    if (kept.transfers) q.set('transfers', 'true');
     if (cursor) q.set('cursor', cursor);
     const page = await api('GET', '/api/bookings?' + q);
     await fetchEnds(page.items);
     return page;
   }
-  const marks = (b) => [
-    b.status === 'pending' ? (b.endedAt ? badge(t('booking.gone'), 'warn') : badge(t('booking.pending'))) : null,
-    b.isIgnored ? badge(t('booking.ignored')) : null,
-    b.isManual ? badge(t('booking.byHand')) : null,
-  ].filter(Boolean);
+
+  /** Several bookings changed by one action: the server counts, the list is read again (a rule may have changed more than the ones that were chosen). */
+  async function bulk(picked, l, body, text) {
+    try {
+      const r = await api('POST', '/api/bookings/bulk', { ids: picked.map((b) => b.id), ...body });
+      toast(text ? text(r) : t('booking.updated'), { kind: 'ok' });
+      l.clearSelection(); l.reload();
+    } catch (e) { toast(errorText(e), { kind: 'danger' }); }
+  }
+  const chooseCollection = () => new Promise((resolve) => {
+    let picked;
+    const dlg = openDialog({ title: t('bulk.toCollection'), size: 's', onClose: () => resolve(picked),
+      body: data.collections.filter((c) => c.status !== 'archived').length
+        ? h('ul', { class: 'list' }, data.collections.filter((c) => c.status !== 'archived').map((c) => h('li', null, h('button', { class: 'row row-button', type: 'button', onclick: () => { picked = c.id; dlg.close(); } }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.name }))))))
+        : h('p', { class: 'muted', text: t('bulk.noCollections') }) });
+  });
   const list = dayList({
     label: t('bookings.label'),
     load,
@@ -108,18 +147,15 @@ export async function bookingsPage(app, { accountId }) {
     dayLabel: (key) => (key === NO_DAY ? t('bookings.noDay') : dayLabelOf(key)),
     onChoose: paintBar,
     dayValue,
-    row: (b) => ({
-      lead: avatar({ name: b.counterparty || b.purpose || '?' }),
-      title: b.counterparty || b.purpose || t('booking.noName'),
-      sub: h('span', { class: 'bk-sub' }, h('span', { class: 'bk-sub-text', text: [b.counterparty && b.purpose ? b.purpose : null, account ? null : names.get(b.accountId)].filter(Boolean).join(' · ') }), marks(b)),
-      value: moneyNode(b.amount, b.currency),
-      quiet: b.isIgnored,
-    }),
+    row: ui.row,
     rowKey: (b) => b.id,
-    onRowClick: (b) => bookingDialog(b),
+    onRowClick: (b) => ui.open(b),
     selection: { button: false, actions: [
-      { label: t('booking.ignore'), icon: 'eye-off', run: (picked, l) => setIgnored(picked, true, l) },
-      { label: t('booking.unignore'), icon: 'eye', run: (picked, l) => setIgnored(picked, false, l) },
+      { label: t('bulk.category'), icon: 'tag', run: async (picked, l) => { const id = await pickCategory({ cats: data.cats, title: t('bulk.category'), reload: async () => (data.cats = await loadCategories()) }); if (id !== undefined) await bulk(picked, l, { action: 'category', categoryId: id }); } },
+      { label: t('bulk.toCollection'), icon: 'folder', run: async (picked, l) => { const id = await chooseCollection(); if (id) await bulk(picked, l, { action: 'collection_add', collectionId: id }); } },
+      { label: t('bulk.confirm'), icon: 'check-circle', run: (picked, l) => bulk(picked, l, { action: 'confirm_category' }, (r) => tp('bulk.confirmed', r.changed)) },
+      { label: t('booking.ignore'), icon: 'eye-off', run: (picked, l) => bulk(picked, l, { action: 'ignore' }) },
+      { label: t('booking.unignore'), icon: 'eye', run: (picked, l) => bulk(picked, l, { action: 'unignore' }) },
     ] },
     // a day's band sticks right under the bar: where the bar itself sticks (under the shell's head on a phone, a little off the window's edge on a wide screen) plus its height
     top: () => (parseFloat(getComputedStyle(bar.el).top) || 0) + bar.height(),
@@ -127,47 +163,18 @@ export async function bookingsPage(app, { accountId }) {
     empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
   });
 
-  async function setIgnored(picked, ignored, l) {
-    try {
-      for (const b of picked) l.update(await api('PUT', '/api/bookings/' + b.id, { note: b.note, isIgnored: ignored, refundOfId: b.refundOfId }));
-      toast(t('booking.updated'), { kind: 'ok' });
-    } catch (e) { toast(errorText(e), { kind: 'danger' }); }
-    l.clearSelection();
+  /* ---------- the transfers that are offered ---------- */
+  function offersDialog() {
+    const leg = (l) => h('div', { class: 'row bk-leg' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: names.get(l.accountId) || '' }), h('span', { class: 'row-sub', text: [l.day ? fmtDay(l.day) : null, l.counterparty].filter(Boolean).join(' · ') })), h('span', { class: 'row-end' }, moneyNode(l.amount, l.currency)));
+    const body = h('div', { class: 'stack' });
+    const paint = (items) => body.replaceChildren(...(items.length ? items.map((o) => h('div', { class: 'stack s offer' }, leg(o.first), leg(o.second),
+      h('div', { class: 'bk-actions' }, h('span', { class: 'muted', text: t('booking.sure.' + o.confidence) }),
+        h('button', { class: 'btn mini primary', type: 'button', onclick: async () => { try { await api('POST', '/api/transfers/link', { firstId: o.first.id, secondId: o.second.id }); toast(t('booking.linked'), { kind: 'ok' }); const fresh = await api('GET', '/api/transfers/candidates'); paint(fresh.items); list.reload(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } } }, t('booking.link'))))) : [h('p', { class: 'muted', text: t('offers.none') })]));
+    paint(pairs.items);
+    openDialog({ title: t('offers.title'), body, size: 'm', actions: [{ label: t('common.close'), kind: 'ghost' }] });
   }
-
-  /* ---------- one booking ---------- */
-  // a pending row the bank no longer reports was neither booked nor replaced; the person may delete it (the server allows nothing else of a bank's rows)
-  const gone = (b) => b.status === 'pending' && !!b.endedAt;
-  function bookingDialog(b) {
-    const form = h('form', { class: 'form' },
-      gone(b) ? notice(t('booking.goneHint'), 'warn') : null,
-      h('dl', { class: 'facts' }, ...[
-        [t('booking.amount'), moneyNode(b.amount, b.currency)],
-        [t('booking.account'), names.get(b.accountId)],
-        [t('booking.day'), b.day ? fmtDay(b.day) : t('bookings.noDay')],
-        b.valueDay ? [t('booking.valueDay'), fmtDay(b.valueDay)] : null,
-        b.counterparty ? [t('booking.counterparty'), b.counterparty] : null,
-        b.purpose ? [t('booking.purpose'), h('span', { class: 'pre', text: b.purpose })] : null,
-        [t('booking.status'), t(b.status === 'pending' ? 'booking.pending' : 'booking.booked') + ' · ' + t(b.isManual ? 'booking.byHand' : banks.has(b.accountId) ? 'booking.fromBank' : 'booking.fromFile')],
-      ].filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', null, v)])),
-      field({ label: t('booking.note'), name: 'note', type: 'textarea', value: b.note, rows: 3, maxlength: 2000 }),
-      switchField({ label: t('booking.ignore'), hint: t('booking.ignoreHint'), name: 'isIgnored', checked: b.isIgnored }));
-    const save = async () => {
-      const v = formValues(form);
-      list.update(await api('PUT', '/api/bookings/' + b.id, { note: v.note, isIgnored: v.isIgnored, refundOfId: b.refundOfId }));
-      toast(t('booking.updated'), { kind: 'ok' });
-    };
-    const remove = async () => {
-      if (!await confirmDialog({ title: t('booking.deleteTitle'), text: t(gone(b) ? 'booking.deleteGoneText' : 'booking.deleteText'), confirmLabel: t('common.delete'), danger: true })) return false;
-      await api('DELETE', '/api/bookings/' + b.id);
-      app.refresh();
-    };
-    openDialog({
-      title: b.counterparty || b.purpose || t('booking.noName'), body: form,
-      actions: [...(b.isManual || gone(b) ? [{ label: t('common.delete'), icon: 'trash', kind: 'ghost', side: 'start', run: remove }] : []),
-        { label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }],
-    });
-  }
+  const reviewCard = pairs.items.length ? h('button', { class: 'panel pad bk-review', type: 'button', onclick: offersDialog }, icon('arrows'), h('span', { text: tp('offers.card', pairs.items.length) }), icon('right')) : null;
+  if (offers && pairs.items.length) setTimeout(offersDialog, 0);
 
   // the button reads "Auswählen" until choosing starts and "Fertig" while it runs (dayList's onChoose)
   function paintBar(choosing) {
@@ -177,5 +184,5 @@ export async function bookingsPage(app, { accountId }) {
     ]);
   }
   paintBar(false);
-  return { title: '', body: h('div', { class: 'page bk-page' }, bar.el, list.el) };
+  return { title: '', body: h('div', { class: 'page bk-page' }, bar.el, reviewCard, list.el) };
 }

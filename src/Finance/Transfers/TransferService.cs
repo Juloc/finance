@@ -19,28 +19,29 @@ public sealed record DetectSummary(int Evaluated, int Linked, bool Applied);
 /// </summary>
 public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time, ILogger<TransferService> log)
 {
-    /// <summary>How far apart in days two legs may be at most, for the SQL that finds candidates: the confirmed window of <see cref="TransferDetection"/>.</summary>
-    private const int Near = TransferDetection.ConfirmedWindow;
-
-    private const string Candidates =
+    /// <summary>
+    /// The unpaired booked bookings that could be a leg: those whose currency and amount occur with both signs on more than one account, and (for a scope) on one of
+    /// the touched accounts. The rest (the days, the evidence, "exactly one") is the pure <see cref="TransferDetection"/>'s, which sees every counterpart of an
+    /// amount, so what it judges unique is unique in the whole history. A window function and not a self-join: right after an import a table has no statistics, a
+    /// planner then expects one row and nests two loops of a hundred thousand (found by <c>TransferCostTests</c>).
+    /// </summary>
+    private const string CandidatesSql =
         """
-        with base as (
-          select b.id, b.account_id, b.amount, b.currency, b.day, b.counterparty_norm, b.counter_iban_token, b.counter_iban_last4, a.iban_token, a.iban_last4
+        select id, account_id, amount, currency, day, counterparty_norm, counter_iban_token, counter_iban_last4, iban_token, iban_last4 from (
+          select b.id, b.account_id, b.amount, b.currency, b.day, b.counterparty_norm, b.counter_iban_token, b.counter_iban_last4, a.iban_token, a.iban_last4,
+            bool_or(b.amount < 0) over w as outgoing, bool_or(b.amount > 0) over w as incoming,
+            min(b.account_id::text) over w <> max(b.account_id::text) over w as several,
+            ($2::uuid[] is null or bool_or(b.account_id = any($2)) over w) as touched
           from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
-          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') <> 'rule'),
-        pairs as (
-          select x.id as xid, y.id as yid, x.account_id as xa, y.account_id as ya from base x join base y
-            on y.account_id <> x.account_id and y.currency = x.currency and y.amount = -x.amount and y.day between x.day - $3 and x.day + $3 and x.id < y.id),
-        seed as (select xid as id from pairs where $2::uuid[] is null or xa = any($2) or ya = any($2) union select yid from pairs where $2::uuid[] is null or xa = any($2) or ya = any($2)),
-        wide as (select xid as id from pairs where xid in (select id from seed) or yid in (select id from seed) union select yid from pairs where xid in (select id from seed) or yid in (select id from seed))
-        select base.id, base.account_id, base.amount, base.currency, base.day, base.counterparty_norm, base.counter_iban_token, base.counter_iban_last4, base.iban_token, base.iban_last4
-        from base join wide on wide.id = base.id
+          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') <> 'rule'
+          window w as (partition by b.currency, abs(b.amount))
+        ) legs where outgoing and incoming and several and touched
         """;
 
     private static async Task<List<TransferCandidate>> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid[]? accounts, CancellationToken ct)
     {
         var list = new List<TransferCandidate>();
-        await using var cmd = conn.Cmd(tx, Candidates, userId, accounts, Near);
+        await using var cmd = conn.Cmd(tx, CandidatesSql, userId, accounts);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
             list.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6),

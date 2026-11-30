@@ -68,12 +68,15 @@ export function accountDialog({ account, groups, onDone }) {
     field({ label: t('account.name'), name: 'name', value: account ? account.name : '', maxlength: 100, required: true, autocomplete: 'off' }),
     field({ label: t('account.kind'), name: 'kind', type: 'select', value: account ? account.kind : 'current', options: KINDS.map((k) => [k, t('kind.' + k)]), search: false, disabled: !manual }),
     field({ label: t('account.institution'), name: 'institution', value: account ? account.institution : '', maxlength: 100, autocomplete: 'off', disabled: !manual }),
+    // a bank's account has its reference from the bank; the others may be given one, so a transfer between two of them is found (the server keeps only a token and the last four characters)
+    !account || account.source === 'manual' || account.source === 'file' ? field({ label: t('account.iban'), name: 'iban', value: '', autocomplete: 'off', placeholder: account && account.ibanLast4 ? t('account.ibanKept', { last4: account.ibanLast4 }) : '', hint: t('account.ibanHint') }) : null,
     account ? null : field({ label: t('account.currency'), name: 'currency', value: 'EUR', maxlength: 3, autocomplete: 'off', hint: t('account.currencyHint') }),
     groups.length ? field({ label: t('account.group'), name: 'groupId', type: 'select', value: account && account.groupId ? account.groupId : (groups.find((g) => g.isDefault) || groups[0]).id, options: groups.map((g) => [g.id, groupName(g)]) }) : null,
     switchField({ label: t('account.inNetWorth'), hint: t('account.inNetWorthHint'), name: 'inNetWorth', checked: account ? account.inNetWorth : true }));
   const save = async () => {
     const v = formValues(form);
     const body = { name: v.name, kind: v.kind, institution: v.institution, groupId: v.groupId || null, inNetWorth: v.inNetWorth };
+    if (v.iban) body.iban = v.iban;
     if (!account) body.currency = (v.currency || '').toUpperCase();
     if (!await send(form, () => (account ? api('PUT', '/api/accounts/' + account.id, body) : api('POST', '/api/accounts', body)))) return false;
     toast(account ? t('account.saved') : t('account.added'), { kind: 'ok' });
