@@ -5,7 +5,7 @@ import { t, tp, fmtDay } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, segmented, switchField, formValues, emptyState, badge, toast, errorText, ApiError } from '/base/base.js';
 import { toolbar, chips, numberBox, numberStrip, foldCard, avatar, spark } from '/base/parts.js';
 import { fmtMoney, moneyNode, readAmount, today, loadAll, send } from '/lib.js';
-import { pickCategory, loadCategories, categoryChip, loadMerchants } from '/assign.js';
+import { askCategory, loadCategories, categoryChip, loadMerchants } from '/assign.js';
 import { attempt, loadInto } from '/feedback.js';
 import { planCapsule, contractMark, cycleText, CYCLES } from '/plan.js';
 import { sharedPlanCard } from '/share-ui.js';
@@ -30,7 +30,7 @@ export async function contractDialog({ contract, data, accounts, onDone, prefill
   const state = { categoryId: c.categoryId || null, direction: c.direction };
   const categoryRow = h('div', { class: 'bk-field' });
   const paintCategory = () => categoryRow.replaceChildren(h('span', { class: 'label', text: t('contract.category') }), h('div', { class: 'bk-field-body' },
-    categoryChip(data.cats, state.categoryId, { onClick: async () => { const id = await pickCategory({ cats: data.cats, value: state.categoryId, reload: async () => (data.cats = await loadCategories()) }); if (id !== undefined) { state.categoryId = id; paintCategory(); } } })));
+    categoryChip(data.cats, state.categoryId, { onClick: async () => { const chosen = await askCategory({ cats: data.cats, value: state.categoryId, reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { state.categoryId = chosen.value; paintCategory(); } } })));
   paintCategory();
   const cancelDay = c.cancelBy ? h('p', { class: 'field-hint', text: t('contract.cancelByLine', { day: fmtDay(c.cancelBy) }) }) : null;
   const form = h('form', { class: 'form' },

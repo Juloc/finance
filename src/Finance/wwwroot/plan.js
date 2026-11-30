@@ -12,8 +12,7 @@ export const planCapsule = (current) => capsule({ label: t('plan.title'), items:
 ] });
 
 /**
- * Whether the tax assistant is on and the years it has rules for (GET /api/tax/settings, read when the app starts and after the switch is changed). STOPGAP (PAGES.md "What these pages need from the base"): until the base's capsule()
- * can hide an entry by itself, Analyse's capsule is built with or without "Steuern" from here.
+ * Whether the tax assistant is on and the years it has rules for (GET /api/tax/settings, read when the app starts and after the switch is changed). It decides whether Analyse's capsule has "Steuern".
  */
 export const taxState = { enabled: false, years: [] };
 
@@ -21,7 +20,7 @@ export const taxState = { enabled: false, years: [] };
 export const analysisCapsule = (current) => capsule({ label: t('analysis.title'), items: [
   { label: t('analysis.tab'), href: '#/analysis', current: current === 'analysis' },
   { label: t('collections.title'), href: '#/collections', current: current === 'collections' },
-  ...(taxState.enabled ? [{ label: t('tax.title'), href: '#/tax', current: current === 'tax' }] : []),
+  { label: t('tax.title'), href: '#/tax', current: current === 'tax', when: taxState.enabled },
 ] });
 
 export const CYCLES = ['weekly', 'monthly', 'quarterly', 'yearly'];

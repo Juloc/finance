@@ -4,7 +4,7 @@ import { t, tp } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, emptyState, prefs, toast, errorText, ApiError } from '/base/base.js';
 import { openActions } from '/feedback.js';
 import { foldCard, toolbar } from '/base/parts.js';
-import { buildCategories, categoryMark, categoryDialog, pickCategory } from '/assign.js';
+import { buildCategories, categoryMark, categoryDialog, askCategory } from '/assign.js';
 
 export async function categoriesPage(app) {
   const cats = buildCategories((await api('GET', '/api/categories')).items);
@@ -35,7 +35,8 @@ export async function categoriesPage(app) {
     try { await api('DELETE', '/api/categories/' + c.id); toast(t('category.deleted'), { kind: 'ok' }); app.refresh(); } catch (e) { fail(e); }
   };
   async function mergeDialog(c) {
-    const chosen = await pickCategory({ cats, allowNone: false, title: t('category.mergeInto', { name: c.name }) });
+    const picked = await askCategory({ cats, allowNone: false, allowNew: false, title: t('category.mergeInto', { name: c.name }) });
+    const chosen = picked && picked.value;
     if (!chosen || chosen === c.id) return;
     const target = cats.get(chosen);
     if (!await confirmDialog({ title: t('category.mergeTitle'), text: t('category.mergeText', { from: c.name, to: target.name, bookings: c.bookings, rules: c.rules }), confirmLabel: t('category.merge') })) return;

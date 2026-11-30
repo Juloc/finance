@@ -99,7 +99,7 @@ internal static class ExportEndpoints
     private static async Task<IResult> RestoreAsync(HttpContext ctx, ExportRestore restore, ExportLimits limits, ExportLimiter limiter, NpgsqlDataSource db, string? digest, bool apply)
     {
         var who = ctx.Person();
-        if (apply && string.IsNullOrEmpty(digest)) return new Error(ErrorKind.Invalid, "validation", "The digest of the plan is needed.", new Dictionary<string, string> { ["digest"] = "required" }).ToHttp();
+        if (apply && string.IsNullOrEmpty(digest)) return new Error(ErrorKind.Invalid, "invalid", "The digest of the plan is needed.", new Dictionary<string, string> { ["digest"] = "required" }).ToHttp();
         await using var hold = await PersonLock.TryHoldScanAsync(db, who.UserId, ctx.RequestAborted, "export");
         if (hold is null) return Error.Conflict("export.running", "An export or a restore of yours is running.").ToHttp();
         using var job = ctx.Job();

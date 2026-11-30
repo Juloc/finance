@@ -2,15 +2,19 @@
  * The one script of the look (CODE-06: plain JavaScript modules, no build step, no framework).
  * What it gives an app:
  *   h, replace, icon, svg   build DOM without innerHTML (SEC-05); replace() swaps children with the rules of h()
+ *   brand                   a brand logo, only in a link to that service (KIT-01)
  *   api, ApiError, errorText talk to the own server (adds the header the guard asks for, turns error codes into text)
+ *   saveFile                a large answer saved as a file, streamed where the browser can (0.5.1)
  *   theme, prefs            light or dark, and the person's settings on the server
  *   toast                   a short message that goes away by itself
- *   openDialog, confirmDialog, closeDialogs  a big window that does not block the page, one at a time; a sheet on a phone; closes when the page changes (DIALOG-01);
+ *   openDialog, confirmDialog, closeDialogs  a big window, one at a time; a sheet on a phone; closes when the page changes (DIALOG-01). Two kinds (0.5.1):
+ *                           by default the page stays usable; blocking: true dims and locks the page until it is closed;
  *                           actions: [{ label, icon?, kind?, side?, enter?, run(dialog), more?: [{ label, icon?, danger?, run(dialog) }] }]
  *   openMenu                a small menu at a button
  *   splitButton             a main action with an arrow that opens a menu of alternatives (also as a dialog action with more: [...])
  *   field, passwordField, submit, showErrors   forms with errors at the fields (FORM-01, FORM-02)
- *   dropdown, switchField, segmented, choiceTiles   the choosing controls of the family
+ *   dropdown, switchField, segmented, choiceTiles, colorPicker   the choosing controls of the family
+ *   accentColor             the person's own colour (0.5.1): get, set, apply
  *   actionBar, selectionBar, floatBar   the bars above the content; navBadge  a dot or a count on a place of the menu
  *   swipeFade               the soft edge of a row you swipe sideways
  *   emptyState, loading, skeleton, notice, badge
@@ -19,7 +23,7 @@
  * The catalogue (/base/catalog.html) shows each of them with the code.
  * ===================================================================== */
 import { t, hasKey, getPref as getLangPref, setPref as setLangPref } from './i18n.js';
-import { glyph } from './icons.js';
+import { glyph, brandGlyph } from './icons.js';
 
 /* ---------- DOM ---------- */
 
@@ -64,8 +68,18 @@ export function svg(markup) {
   return tpl.content.firstElementChild;
 }
 
-/** An icon of the family as a node. cls: "l" (larger), "duo" (areas tinted). */
+/** An icon of the family as a node, in the pack of the page (<html data-icons="filled">, KIT-01). cls: "l" (larger), "duo" (areas tinted in the outline pack). */
 export const icon = (name, cls) => svg(glyph(name, cls));
+
+/**
+ * A brand logo (0.5.1, KIT-01): only inside a link to that service ("WhatsApp", "Instagram", "GitHub"), never as decoration.
+ * Without label it is decoration beside the service's name; with label it is an image with that name (a link that shows only the logo).
+ */
+export function brand(name, label) {
+  const el = svg(brandGlyph(name));
+  if (label) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', label); el.removeAttribute('aria-hidden'); }
+  return el;
+}
 
 /** Replaces every <span data-icon="name"> below root by its icon (for markup written by hand, as in the catalogue). */
 export function hydrateIcons(root = document) {
@@ -109,6 +123,44 @@ export async function api(method, url, body) {
   if (error.code === 'auth.none' && signedIn) { signedIn = false; location.reload(); }
   throw error;
 }
+
+/**
+ * Saves a large answer of the own server as a file (0.5.1, finance's export) without holding it in memory where the browser can:
+ * it asks for the place first (the browser's save dialog, which needs the click that called this), then streams the answer into the file.
+ * Where the browser has no such dialog (Safari, Firefox) the answer becomes a Blob and is downloaded; fine for a person's data.
+ *   saveFile({ url, method = 'POST', body, filename, type })   filename: the default name (else the server's Content-Disposition)
+ * Resolves to true when saved, false when the person cancelled the dialog; throws ApiError as api() does.
+ */
+export async function saveFile({ url, method = 'POST', body, filename = 'download', type = 'application/octet-stream' }) {
+  let handle = null;
+  if (typeof window.showSaveFilePicker === 'function') {
+    try { handle = await window.showSaveFilePicker({ suggestedName: filename }); }
+    catch (e) { if (e && e.name === 'AbortError') return false; handle = null; }      // cancelled, or not allowed here: the Blob below
+  }
+  const init = { method, headers: {}, credentials: 'same-origin' };
+  if (method !== 'GET') init.headers['X-Base'] = '1';
+  if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+  let res;
+  try { res = await fetch(url, init); }
+  catch { setOffline(true); throw new ApiError(0, { error: 'network', message: 'The server cannot be reached.' }); }
+  setOffline(false);
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch { /* an answer without JSON */ }
+    throw new ApiError(res.status, data || { error: STATUS_CODES[res.status] || 'failed' });
+  }
+  if (handle && res.body) { await res.body.pipeTo(await handle.createWritable()); return true; }
+  const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') || '');
+  const blob = await res.blob();
+  const href = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type }));
+  const a = h('a', { href, download: named ? decodeURIComponent(named[1]) : filename, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  return true;
+}
+
 let signedIn = false;
 /** Tells the script that a person is signed in: from now on a lost session reloads the page (which shows the sign-in). */
 export function markSignedIn() { signedIn = true; }
@@ -144,6 +196,30 @@ export const theme = {
   isDark: () => (theme.get() === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : theme.get() === 'dark'),
 };
 
+/* ---------- the person's own colour (0.5.1, COLOR-01) ---------- */
+
+const ACCENT_KEY = 'base.accent';
+const HEX = /^#[0-9a-f]{6}$/;
+/**
+ * The accent colour a person chose for themself ('#rrggbb'), or '' for the app's colour (--accent-color of app.css). It is set on the page as
+ * --accent-person, which wins over the app's colour; every other colour derives from it as from the app's (tokens.css). Kept on the server
+ * (the setting 'accent', so it follows the person) and on the device (boot.js applies it before the first paint).
+ */
+export const accentColor = {
+  get() { try { const v = localStorage.getItem(ACCENT_KEY) || ''; return HEX.test(v) ? v : ''; } catch { return ''; } },
+  set(value) {
+    const v = HEX.test(String(value || '').toLowerCase()) ? String(value).toLowerCase() : '';
+    try { v ? localStorage.setItem(ACCENT_KEY, v) : localStorage.removeItem(ACCENT_KEY); } catch { /* no storage */ }
+    accentColor.apply();
+    return v;
+  },
+  apply() {
+    const v = accentColor.get(), style = document.documentElement.style;
+    if (v) style.setProperty('--accent-person', v); else style.removeProperty('--accent-person');
+    theme.apply();                                              // the browser's bar follows the page
+  },
+};
+
 /* ---------- the person's settings on the server (they follow to every device) ---------- */
 
 let settings = {};
@@ -152,11 +228,14 @@ export const prefs = {
   async load() {
     settings = (await api('GET', '/api/settings')).settings || {};
     if (settings.scheme && settings.scheme !== theme.get()) theme.set(settings.scheme);
+    if ((settings.accent || '') !== accentColor.get()) accentColor.set(settings.accent || '');
     if (settings.lang && settings.lang !== getLangPref()) { setLangPref(settings.lang); return true; }
     return false;
   },
   get: (key, fallback) => (settings[key] === undefined ? fallback : settings[key]),
   async set(key, value) { await api('PUT', '/api/settings/' + encodeURIComponent(key), { value }); settings[key] = value; },
+  /** Takes a setting back to its default (0.5.1). */
+  async remove(key) { await api('DELETE', '/api/settings/' + encodeURIComponent(key)); delete settings[key]; },
 };
 
 /* ---------- toast ---------- */
@@ -167,7 +246,8 @@ let toastRegion;
  * For something the person must not miss, use a notice in the page instead.
  */
 export function toast(text, { kind = 'info', action, timeout } = {}) {
-  if (!toastRegion) { toastRegion = h('div', { class: 'toasts', role: 'region', 'aria-live': 'polite', 'aria-label': t('toast.region') }); document.body.append(toastRegion); }
+  if (!toastRegion) toastRegion = h('div', { class: 'toasts', role: 'region', 'aria-live': 'polite', 'aria-label': t('toast.region') });
+  if (toastRegion.parentNode !== layer()) layer().append(toastRegion);       // above a blocking dialog, else it would stand under its dim
   const close = () => { clearTimeout(timer); el.remove(); };
   const el = h('div', { class: `toast ${kind}`, role: kind === 'danger' ? 'alert' : 'status' },
     kind === 'ok' ? icon('check-circle') : kind === 'danger' ? icon('alert') : null,
@@ -192,6 +272,15 @@ let lastPress = null;
 addEventListener('pointerdown', (e) => { lastPress = e.target; }, true);
 addEventListener('keydown', (e) => { lastPress = e.target; }, true);
 
+/**
+ * Where something that floats (a menu, a dropdown's list, the toasts) is put: into the topmost blocking dialog while one is open, because
+ * everything outside it is locked (inert) then; else the page.
+ */
+function layer() {
+  const top = [...openDialogs].reverse().find((d) => d.blocking);
+  return top ? top.el : document.body;
+}
+
 /** Closes every open dialog and dropdown list. The router does it when the page changes; an app may call it before it navigates by other means. */
 export function closeDialogs() {
   for (const d of [...openDialogs]) d.close();
@@ -199,8 +288,11 @@ export function closeDialogs() {
 }
 
 /**
- * Opens a dialog: big and centred on a wide screen (it can be moved by its title and does not block the page behind it), a sheet from below on a phone.
+ * Opens a dialog: big and centred on a wide screen (it can be moved by its title), a sheet from below on a phone.
  * Solid, with a faint scrim; it closes by itself when the page changes (the router calls closeDialogs()).
+ * Two kinds (DIALOG-01, the owner's choice of 2026-11-30): by default the page behind stays usable (look something up, copy a value);
+ * blocking: true dims the page more and locks it (no click, no scrolling, no focus behind it) until the dialog is closed, for a step that must be
+ * finished or cancelled first. A dialog opened while a blocking one is open blocks too.
  *  title    the heading
  *  body     a node, or a function (dialog) => node. Two columns: a .dialog-cols with a .dialog-col in each column.
  *  actions  buttons at the bottom, fixed there on a phone: { label, kind: 'primary' | 'danger' | 'ghost', side: 'start' | 'end', run(dialog) }.
@@ -214,7 +306,7 @@ export function closeDialogs() {
  * an open dialog (the question before deleting), it stands above that one.
  * Returns { el, body, close() }.
  */
-export function openDialog({ title, body, actions = [], onClose, wide = false, size }) {
+export function openDialog({ title, body, actions = [], onClose, wide = false, size, blocking = false }) {
   const opener = document.activeElement;
   const trigger = pressed(opener && opener !== document.body ? opener : lastPress);
   const fromDialog = !!trigger && [...openDialogs].some((d) => d.el.contains(trigger));
@@ -229,7 +321,8 @@ export function openDialog({ title, body, actions = [], onClose, wide = false, s
     for (const d of [...openDialogs]) d.close();
   }
   const titleId = nextId('dlg');
-  const dialog = { el: null, body: null, close, trigger };
+  const modal = blocking || [...openDialogs].some((d) => d.blocking);
+  const dialog = { el: null, body: null, close, trigger, blocking: modal };
   const bodyEl = h('div', { class: 'dialog-body' });
   const head = h('div', { class: 'dialog-head' },
     h('h2', { class: 'dialog-title', id: titleId, text: title }),
@@ -254,8 +347,8 @@ export function openDialog({ title, body, actions = [], onClose, wide = false, s
     actions.some((a) => a.side === 'start') ? h('div', { class: 'dialog-foot-start' }, actions.filter((a) => a.side === 'start').map(button)) : null,
     h('div', { class: 'dialog-foot-end' }, actions.filter((a) => a.side !== 'start').map(button))) : null;
   const sizeClass = { s: ' size-s', l: ' size-l' }[size || (wide ? 'l' : 'm')] || '';
-  const el = h('dialog', { class: 'dialog' + sizeClass, 'aria-labelledby': titleId }, head, bodyEl, foot);
-  const scrim = h('div', { class: 'dialog-scrim' });
+  const el = h('dialog', { class: 'dialog' + sizeClass + (modal ? ' blocking' : ''), 'aria-labelledby': titleId, 'aria-modal': modal ? 'true' : null }, head, bodyEl, foot);
+  const scrim = modal ? null : h('div', { class: 'dialog-scrim' });
   dialog.el = el; dialog.body = bodyEl;
   bodyEl.append(typeof body === 'function' ? body(dialog) : body);
 
@@ -264,11 +357,12 @@ export function openDialog({ title, body, actions = [], onClose, wide = false, s
     if (closed) return;
     closed = true;
     openDialogs.delete(dialog);
-    el.close(); el.remove(); scrim.remove();
+    el.close(); el.remove(); if (scrim) scrim.remove();
     if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
     if (onClose) onClose();
   }
   el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  el.addEventListener('cancel', (e) => { e.preventDefault(); close(); });      // the browser's own Escape of a blocking dialog: closed our way, with onClose
   // Enter in a field runs the action marked enter (or the one with a menu): one key for the usual way out
   bodyEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !enterButton || e.isComposing || e.defaultPrevented || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -278,8 +372,9 @@ export function openDialog({ title, body, actions = [], onClose, wide = false, s
   });
   makeMovable(el, head);
   openDialogs.add(dialog);
-  document.body.append(scrim, el);
-  el.show();                                   // show(), not showModal(): the page behind stays usable
+  document.body.append(...(scrim ? [scrim] : []), el);
+  // show(): the page behind stays usable; showModal() (only here, DIALOG-01): the browser locks the page and dims it with the backdrop
+  if (modal) el.showModal(); else el.show();
   // into the first field; a dialog without fields starts on its first button (the harmless one), not on the close button
   const first = bodyEl.querySelector(FOCUSABLE) || (foot && foot.querySelector(FOCUSABLE)) || el.querySelector(FOCUSABLE);
   if (first) first.focus();
@@ -352,7 +447,7 @@ export function openMenu(anchor, items) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
     else if (e.key === 'Tab') close();
   });
-  document.body.append(menu);
+  layer().append(menu);
   // place it at the anchor, inside the window
   const a = anchor.getBoundingClientRect(), m = menu.getBoundingClientRect();
   const below = a.bottom + 6 + m.height <= innerHeight - 8;
@@ -590,7 +685,7 @@ export function dropdown({ name, value = '', options, id = nextId('dd'), label, 
     ui = { list, scrim, search: searchEl, none, off };
     if (searchEl) { searchEl.addEventListener('keydown', onKey); searchEl.addEventListener('input', filter); }
     openLists.add(closeNow);
-    document.body.append(...(scrim ? [scrim] : []), list);
+    layer().append(...(scrim ? [scrim] : []), list);
     dd.classList.add('open'); button.setAttribute('aria-expanded', 'true');
     place();
     if (searchEl) { searchEl.focus(); if (first) { searchEl.value = first; } }
@@ -642,6 +737,43 @@ export function segmented({ name, label, value, options, onchange }) {
   }));
 }
 
+/** The colours offered beside the app's own and a free choice (0.5.1): calm, far apart on the wheel, each readable with its derived text. */
+export const ACCENT_PRESETS = ['#1e6fd9', '#00897b', '#2e7d32', '#f9a825', '#ef6c00', '#d32f2f', '#c2185b', '#7b1fa2', '#546e7a'];
+
+/**
+ * A colour picker (0.5.1, COLOR-01): round swatches in a radio group, the first one the app's own colour (value ''), then presets, last a free
+ * choice through the device's colour picker. onchange(value) with '#rrggbb' or ''. Returns the field; .value() reads it.
+ */
+export function colorPicker({ name = 'accent', label, value = '', presets = ACCENT_PRESETS, onchange, appLabel = t('color.app'), customLabel = t('color.custom') }) {
+  let current = HEX.test(value) ? value : '';
+  const radios = [];
+  const pick = (v) => { current = v; paint(); if (onchange) onchange(v); };
+  const swatch = (v, text) => {
+    const input = h('input', { type: 'radio', name, value: v, 'aria-label': text, onchange: () => pick(v) });
+    radios.push(input);
+    const dot = h('span', { class: 'swatch-dot' + (v ? '' : ' app') });
+    if (v) dot.style.background = v;
+    return h('label', { class: 'swatch-pick', title: text }, input, dot);
+  };
+  const free = h('input', { type: 'color', class: 'swatch-free', 'aria-label': customLabel, value: current || '#888888' });
+  const freeDot = h('span', { class: 'swatch-dot free' }, icon('plus'));
+  free.addEventListener('input', () => pick(free.value.toLowerCase()));
+  const freeEl = h('label', { class: 'swatch-pick', title: customLabel }, free, freeDot);
+  function paint() {
+    const preset = current === '' || presets.includes(current);
+    for (const r of radios) r.checked = preset && r.value === current;
+    freeEl.classList.toggle('on', !preset);
+    freeDot.classList.toggle('chosen', !preset);
+    if (preset) freeDot.style.removeProperty('background'); else { freeDot.style.background = current; free.value = current; }
+    freeDot.replaceChildren(icon(preset ? 'plus' : 'edit'));
+  }
+  const group = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': label }, swatch('', appLabel), presets.map((v) => swatch(v, v)), freeEl);
+  paint();
+  const el = h('div', { class: 'field' }, label ? h('span', { class: 'field-label', 'aria-hidden': 'true', text: label }) : null, group);
+  el.value = () => current;
+  return el;
+}
+
 /**
  * Two to four tiles with a title and a line, one chosen (a bigger choice than a segmented(): each option needs a sentence).
  * options: [[value, title, line], ...]. Radio buttons inside a radiogroup, so the arrow keys and screen readers work. onchange(value).
@@ -667,10 +799,11 @@ export function swipeFade(el) {
 }
 /**
  * A group of places in a capsule, for the head of a page or above a list: links, the current one a filled pill inside the capsule.
- * items: [{ label, href, icon?, current? }]. Choices that are not places are a segmented() (the same look).
+ * items: [{ label, href, icon?, current?, when? }]. Choices that are not places are a segmented() (the same look).
+ * when: false leaves an entry out (0.5.1, finance: "Steuern" only while the tax assistant is on); null entries are left out too.
  */
 export function capsule({ label, items }) {
-  return swipeFade(h('nav', { class: 'capsule swipe', 'aria-label': label }, items.map((i) =>
+  return swipeFade(h('nav', { class: 'capsule swipe', 'aria-label': label }, items.filter((i) => i && i.when !== false).map((i) =>
     h('a', { class: 'capsule-item', href: i.href, 'aria-current': i.current ? 'page' : null }, i.icon ? icon(i.icon) : null, i.label))));
 }
 
@@ -839,7 +972,8 @@ export function navBadge(path, value) {
  * The frame of the app (SHELL-01): on a phone a head on top and a floating pill at the bottom that holds all places and is swiped sideways; on a wide screen the menu on the left.
  * The person menu (settings, light or dark, sign out) is the same in every app.
  *   app      { name, icon }
- *   nav      [{ label, icon, href }]   href is a hash route such as '#/items'
+ *   nav      [{ label, icon, href, also? }]   href is a hash route such as '#/items'; also (0.5.1): more paths that count as this place
+ *            (Planung at '#/contracts' with also: ['/budgets', '/forecast'], so the pages of its capsule mark it too)
  *   person   { name }
  *   menu     extra entries of the person menu, in front of "sign out"
  *   onSignOut
@@ -920,9 +1054,11 @@ export function shell({ app, nav, person, menu = [], onSignOut }) {
       view.actions && view.actions.length ? h('div', { class: 'page-actions' }, view.actions) : null);
     replace(main, pageHead, view.body);
     // the place in the menu that contains this page is marked (the longest matching start wins)
-    const current = nav.map((n) => n.href.replace(/^#/, '')).filter((p) => path === p || path.startsWith(p.replace(/\/$/, '') + '/') || p === path + '/').sort((a, b) => b.length - a.length)[0];
+    // also: a place may name more paths that count as it (0.5.1); the longest matching path decides which place it is
+    const fits = (p) => path === p || path.startsWith(p.replace(/\/$/, '') + '/') || p === path + '/';
+    const best = nav.flatMap((n) => [n.href, ...(n.also || [])].map((p) => ({ href: n.href, p: p.replace(/^#/, '') }))).filter((x) => fits(x.p)).sort((a, b) => b.p.length - a.p.length)[0];
     for (const a of el.querySelectorAll('[data-nav]')) {
-      if (a.dataset.nav === '#' + current) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (best && a.dataset.nav === best.href) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
     requestAnimationFrame(centre);       // after the page is in the document and the pill has its width
   }

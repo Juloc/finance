@@ -42,10 +42,11 @@ async function run(me) {
       { label: t('nav.start'), icon: 'home', href: '#/' },
       { label: t('nav.accounts'), icon: 'wallet', href: '#/accounts' },
       { label: t('nav.bookings'), icon: 'list', href: '#/bookings' },
-      { label: t('nav.plan'), icon: 'chart', href: '#/contracts' },
+      { label: t('nav.plan'), icon: 'chart', href: '#/contracts', also: ['/budgets', '/forecast'] },
       { label: t('nav.wealth'), icon: 'coins', href: '#/wealth' },
-      { label: t('nav.analysis'), icon: 'activity', href: '#/analysis' },
-      { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
+      { label: t('nav.analysis'), icon: 'activity', href: '#/analysis', also: ['/tax'] },
+      // Kategorien, Regeln, Händler and Sammlungen are reached from Einstellungen (PAGES.md)
+      { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true, also: ['/categories', '/rules', '/merchants', '/collections'] },
     ],
     person: { name: me.user },
     menu: [{ label: t('shell.settings'), icon: 'sliders', href: '#/settings' }],
@@ -53,15 +54,6 @@ async function run(me) {
     onSignOut: async () => { const r = await api('POST', '/api/auth/logout'); if (r && r.hubLogoutUrl) location.assign(r.hubLogoutUrl); else location.reload(); },
   });
   document.body.append(frame.el);
-  // Kategorien, Regeln, Händler and Sammlungen are reached from Einstellungen (PAGES.md); the shell marks the place whose address starts the path, which for them would be Start
-  const showInShell = frame.show;
-  frame.show = (view, path) => {
-    showInShell(view, path);
-    // the pages of Planung are one place whose address is the first of them
-    const place = ['/categories', '/rules', '/merchants', '/collections'].some((p) => path === p || path.startsWith(p + '/')) ? '#/settings' : path === '/budgets' || path.startsWith('/budgets/') || path === '/forecast' || path.startsWith('/forecast/') ? '#/contracts' : path === '/tax' || path.startsWith('/tax/') ? '#/analysis' : null;
-    if (place) for (const a of frame.el.querySelectorAll('[data-nav]')) { if (a.dataset.nav === place) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
-  };
-
   // what every page gets: the bar at the bottom (a page makes it anew each time it is drawn, and it goes when the page changes), a way to draw the page again,
   // and the way into the import, which remembers where the person came from so "übernehmen" leads back there
   let bar = null;

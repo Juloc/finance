@@ -2,7 +2,7 @@
 import { t, fmtNumber } from '/base/i18n.js';
 import { h, icon, api, openDialog, field, switchField, segmented, formValues, showErrors, toast, errorText, ApiError } from '/base/base.js';
 import { fmtMoney } from '/lib.js';
-import { categoryChip, pickCategory, loadCategories } from '/assign.js';
+import { categoryChip, askCategory, loadCategories } from '/assign.js';
 
 export const FIELDS = ['counterparty', 'purpose', 'any', 'merchant', 'iban', 'mcc'];
 export const MODES = ['contains', 'equals', 'starts_with', 'ends_with'];
@@ -78,8 +78,8 @@ export async function ruleDialog({ rule, cats, merchants, onDone }) {
   function paintTarget() {
     targetBox.replaceChildren(h('span', { class: 'label', text: t('rule.target') }), h('div', { class: 'bk-field-body stack s' },
       categoryChip(allCats, state.categoryId, { label: t('rule.noCategory'), onClick: async () => {
-        const chosen = await pickCategory({ cats: allCats, value: state.categoryId, reload: async () => (allCats = await loadCategories()) });
-        if (chosen !== undefined) { state.categoryId = chosen; paintTarget(); }
+        const chosen = await askCategory({ cats: allCats, value: state.categoryId, reload: async () => (allCats = await loadCategories()) });
+        if (chosen !== undefined) { state.categoryId = chosen.value; paintTarget(); }
       } })));
   }
 

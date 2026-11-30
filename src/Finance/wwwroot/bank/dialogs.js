@@ -4,7 +4,7 @@
 import { t } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, passwordField, segmented, notice, emptyState, loading, skeleton, formValues, clearErrors, showErrors, copyText, toast, errorText, ApiError } from '/base/base.js';
 import { withStepUp } from '/base/account.js';
-import { avatar } from '/base/parts.js';
+import { avatar, textSteps } from '/base/parts.js';
 import { send } from '/lib.js';
 import { failure, progress } from '/feedback.js';
 
@@ -33,7 +33,7 @@ export function profileDialog({ profile, onDone }) {
     onchange: async (e) => { const f = e.target.files[0]; if (f) key.querySelector('textarea').value = await f.text(); e.target.value = ''; } });
   const form = h('form', { class: 'form', autocomplete: 'off' },
     h('div', { class: 'stack s' }, h('h3', { class: 'section-title', text: t('banks.app.stepsTitle') }),
-      h('ol', { class: 'steps-text' }, h('li', { text: t('banks.app.step1') }), h('li', null, t('banks.app.step2'), redirectBox(profile.redirectUrl)), h('li', { text: t('banks.app.step3') }))),
+      textSteps([t('banks.app.step1'), [t('banks.app.step2'), redirectBox(profile.redirectUrl)], t('banks.app.step3')])),
     field({ label: t('banks.app.id'), name: 'appId', value: profile.appId || '', maxlength: 100, required: true, autocomplete: 'off', spellcheck: 'false' }),
     key,
     h('div', null, file, h('button', { class: 'btn outline', type: 'button', onclick: () => file.click() }, icon('upload'), t('banks.app.keyFile'))),

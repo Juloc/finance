@@ -1,10 +1,11 @@
 /* The script of the catalogue page: shows the code of every example (read from the example itself), runs the examples that are
  * JavaScript, and lets one try light, dark and any accent hue. English only: the page is for people who build apps. */
-import { h, icon, hydrateIcons, toast, openDialog, confirmDialog, openMenu, splitButton, floatBar, actionBar, selectionBar, navBadge, dropdown, choiceTiles, switchField, field, passwordField, submit, segmented, theme, badge, ApiError } from './base.js';
-import { table, tabs, chips, numberBox, numberStrip, chart, liveFeed, timeline, ring, foldCard, flash, avatar, dayList, dayKey, dayLabelOf, toolbar, flowSteps, fileDrop, spark, meter } from './parts.js';
+import { h, icon, brand, svg, hydrateIcons, colorPicker, saveFile, toast, openDialog, confirmDialog, openMenu, splitButton, floatBar, actionBar, selectionBar, navBadge, dropdown, choiceTiles, switchField, field, passwordField, submit, segmented, theme, badge, ApiError } from './base.js';
+import { table, tabs, chips, numberBox, numberStrip, tickButton, textSteps, periodStepper, pickCategory, sidePanel, chart, liveFeed, timeline, ring, foldCard, flash, avatar, dayList, dayKey, dayLabelOf, toolbar, flowSteps, fileDrop, spark, meter } from './parts.js';
 import { authCard, stateCard } from './gate.js';
-import { confirmIdentity } from './account.js';
-import { GLYPHS } from './icons.js';
+import { confirmIdentity, aiCard } from './account.js';
+import { connectionsCard } from './hub.js';
+import { GLYPHS, glyph } from './icons.js';
 import { fmtNumber, fmtTime, fmtDayLabel, fmtDate, t } from './i18n.js';
 
 /* ---------- the examples that are JavaScript: the source shown is the function itself ---------- */
@@ -52,6 +53,27 @@ const demos = {
           more: [{ label: 'Only save', icon: 'download', run: () => { toast('Route saved, not applied yet'); } }, { label: 'Save as draft', icon: 'edit', run: () => { toast('Draft kept'); } }] },
       ],
     });
+  },
+  dialogBlocking() {
+    openDialog({
+      title: 'Restore the backup?',
+      blocking: true,
+      size: 's',
+      body: h('div', { class: 'stack s' },
+        h('p', { class: 'muted', text: 'The page stays locked until you restore or cancel.' }),
+        field({ label: 'Backup', name: 'backup', type: 'select', value: 'today', options: [['today', 'Today, 03:00'], ['yesterday', 'Yesterday, 03:00']] })),
+      actions: [
+        { label: 'Cancel', kind: 'ghost' },
+        { label: 'Restore', icon: 'refresh', kind: 'primary', run: async () => (await confirmDialog({ title: 'Restore now?', text: 'Changes since the backup are lost.', confirmLabel: 'Restore', danger: true })) || false },
+      ],
+    });
+  },
+  brands() {
+    // in an app the href is the service's address (a profile, a chat, a repository); here they lead nowhere
+    return h('div', { class: 'cluster' },
+      h('a', { class: 'btn', href: '#brands', rel: 'noopener' }, brand('whatsapp'), h('span', { text: 'WhatsApp' })),
+      h('a', { class: 'btn', href: '#brands', rel: 'noopener' }, brand('instagram'), h('span', { text: 'Instagram' })),
+      h('a', { class: 'btn ghost icon-only', href: '#brands', rel: 'noopener', 'aria-label': 'GitHub' }, brand('github')));
   },
   split() {
     return h('div', { class: 'cluster' },
@@ -107,6 +129,9 @@ const demos = {
   dropdownSearch() {
     const hosts = ['example.com', 'www.example.com', 'api.example.com', 'blog.example.org', 'cdn.example.net', 'mail.example.com', 'files.example.org', 'git.example.com', 'wiki.example.net', 'status.example.com', 'vpn.example.org', 'docs.example.com'];
     return field({ label: 'Host', name: 'host', type: 'select', value: 'example.com', options: hosts.map((x, i) => [x, x, String(100 - i * 7)]), onchange: (v) => toast(v) });
+  },
+  colourPicker() {
+    return colorPicker({ name: 'cat-accent', label: 'Colour', value: '', onchange: (v) => toast(v ? 'Chosen: ' + v : 'The app\'s colour') });
   },
   choiceTiles() {
     return choiceTiles({ name: 'when', label: 'When', value: 'now', options: [['now', 'Right away', 'The change goes live at once.'], ['later', 'At night', 'Applied at 03:00.'], ['ask', 'Ask me', 'You confirm each change.']], onchange: (v) => toast(v) });
@@ -253,9 +278,54 @@ const demos = {
         numberBox({ icon: 'activity', value: 18420, label: 'Requests', change: { text: '12 %', dir: 'up', tone: 'ok' } }),
         numberBox({ icon: 'shield', value: 37, label: 'Blocked', change: { text: '5 %', dir: 'down' } }),
         numberBox({ icon: 'alert', value: 4, label: 'Errors', change: { text: '2', dir: 'up', tone: 'danger' } }),
-        numberBox({ icon: 'clock', value: '48 ms', label: 'Median time' }),
+        numberBox({ icon: 'clock', value: '48 ms', label: 'Median time', note: 'without the 3 slowest' }),
       ], 'Today'),
+      numberStrip(['Income', 'Spending', 'Set aside', 'Saving rate', 'Transfers', 'Refunds'].map((label, i) => numberBox({ icon: ['coins', 'cart', 'piggy', 'chart', 'arrows', 'refund'][i], value: [3200, 2140, 600, '19 %', 4, 2][i], label, note: i === 0 ? 'until 14 Dec' : null })), 'This month'),
       h('div', { class: 'cluster' }, ring(21, 30, '', { label: '21 of 30 days left' }), ring(9, 30, 'warn'), ring(2, 30, 'danger'), ring(30, 30, 'ok', { text: 'OK', label: 'valid' })));
+  },
+  textSteps() {
+    return textSteps(['Open the online banking of your bank.', 'Go to Settings › Access and choose “New access for apps”.', h('span', null, 'Paste the code here and press ', h('b', { text: 'Connect' }), '.')]);
+  },
+  period() {
+    const out = h('span', { class: 'muted' });
+    const show = (p) => { out.textContent = `${p.from} to ${p.to}`; };
+    const stepper = periodStepper({ label: 'Period of the report', kind: 'month', max: new Date().toISOString().slice(0, 10), onchange: show });
+    show(stepper.value());
+    return h('div', { class: 'cluster' }, stepper.el, out);
+  },
+  async categoryOne() {
+    const items = [
+      { id: 'food', name: 'Food', colour: 2, icon: 'cart' }, { id: 'bakery', name: 'Bakery', parentId: 'food', colour: 2, icon: 'coffee' }, { id: 'market', name: 'Market', parentId: 'food', colour: 2, icon: 'bag' },
+      { id: 'move', name: 'Getting around', colour: 0, icon: 'car' }, { id: 'fuel', name: 'Fuel', parentId: 'move', colour: 0, icon: 'fuel' }, { id: 'bus', name: 'Bus and train', parentId: 'move', colour: 0, icon: 'bus' },
+      { id: 'home', name: 'Home', colour: 5, icon: 'home' }, { id: 'power', name: 'Power', parentId: 'home', colour: 5, icon: 'plug' },
+      { id: 'pay', name: 'Income', colour: 7, icon: 'coins' },
+    ];
+    const chosen = await pickCategory({ items, value: 'bakery', always: 'Always like this', onNew: async (name) => ({ id: 'n' + Date.now(), name: name || 'New', colour: 3, icon: 'tag' }) });
+    toast(chosen === undefined ? 'Closed' : `Chosen: ${chosen.value}${chosen.always ? ', always' : ''}`);
+  },
+  async categoryMany() {
+    const items = [
+      { id: 'food', name: 'Food', colour: 2, icon: 'cart' }, { id: 'bakery', name: 'Bakery', parentId: 'food', colour: 2, icon: 'coffee' }, { id: 'market', name: 'Market', parentId: 'food', colour: 2, icon: 'bag' },
+      { id: 'move', name: 'Getting around', colour: 0, icon: 'car' }, { id: 'fuel', name: 'Fuel', parentId: 'move', colour: 0, icon: 'fuel' },
+      { id: 'home', name: 'Home', colour: 5, icon: 'home' },
+    ];
+    const chosen = await pickCategory({ items, multiple: true, selected: ['fuel'], title: 'Categories of the budget' });
+    toast(chosen === undefined ? 'Closed' : `Chosen: ${chosen.value.join(', ') || 'none'}`);
+  },
+  sidePanel() {
+    const question = h('input', { class: 'input', type: 'text', placeholder: 'Ask about your numbers', 'aria-label': 'Question' });
+    const log = h('div', { class: 'stack s' }, h('p', { class: 'muted', text: 'The conversation is not kept.' }));
+    const send = () => { if (question.value.trim()) { log.append(h('div', { class: 'notice', text: question.value.trim() })); question.value = ''; } };
+    question.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    sidePanel({ label: 'Coach', body: log, foot: h('div', { class: 'input-group' }, question, h('button', { class: 'btn primary', type: 'button', text: 'Send', onclick: send })) });
+  },
+  async saveFile() {
+    const saved = await saveFile({ url: '/api/about', method: 'GET', filename: 'about.json', type: 'application/json' });
+    toast(saved ? 'Saved' : 'Cancelled');
+  },
+  tick() {
+    const row = (title, done) => h('li', null, h('div', { class: 'row' }, tickButton({ label: 'Done: ' + title, done, run: (on) => new Promise((r) => setTimeout(r, 300)).then(() => toast(on ? title + ' done' : title + ' open again')) }), h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: title }))));
+    return h('ul', { class: 'list card flush' }, row('Take out the bins', false), row('Water the plants', true), row('Call the plumber', false));
   },
   checks() {
     const some = h('input', { type: 'checkbox', 'aria-label': 'All rows' });
@@ -354,9 +424,12 @@ const demos = {
       menu: [{ label: 'Import a file', icon: 'upload', run: () => toast('Import') }, { label: 'Export', icon: 'download', run: () => toast('Export') }],
       menuLabel: 'More for this list',
       chips: chipsOf(),
+      // a chip in the bar's own row that costs no height: here it shows after a search, in an app while today is out of sight (0.5.1)
+      slot: h('button', { class: 'chip', type: 'button', onclick: () => { toast('Back to today'); bar.showSlot(false); } }, icon('clock'), h('span', { text: 'Today' })),
     });
     bar.setCount(0, 1);
-    return bar.el;
+    const show = h('button', { class: 'btn mini', type: 'button', text: 'Today is out of sight', onclick: () => bar.showSlot(true) });
+    return h('div', { class: 'stack s' }, bar.el, h('div', { class: 'cluster' }, show));
   },
   flowSteps() {
     const items = [{ key: 'file', label: 'Datei' }, { key: 'columns', label: 'Spalten und Konto' }, { key: 'dry', label: 'Probelauf' }];
@@ -413,6 +486,17 @@ const demos = {
   flash() {
     const box = h('div', { class: 'panel stack' }, h('p', { class: 'muted', text: 'Something happened here.' }));
     return h('div', { class: 'stack' }, h('button', { class: 'btn', type: 'button', text: 'Light it up', onclick: () => flash(box) }), box);
+  },
+  connections() {
+    // a centre is connected; "Check connection" shows two made-up models, saving only says so
+    return connectionsCard({ state: { url: 'http://localhost:8090', keySet: true, host: 'localhost' } });
+  },
+  aiCardOn() {
+    return aiCard({ state: { configured: true, enabled: true, usedToday: 3, limit: 20 } });
+  },
+  aiCardOff() {
+    // no centre: the card says the AI is not available, nothing else
+    return aiCard({ state: { configured: false } });
   },
   authCard() {
     return authCard({ icon: 'shield', title: 'Sign in', line: 'Proxy for example.com',
@@ -502,7 +586,10 @@ for (const r of ['r-xs', 'r-s', 'r-m', 'r-row', 'r-btn', 'r-l', 'r-xl', 'r-full'
   box.style.borderRadius = `var(--${r})`;
   scale.append(h('div', { class: 'scale-row' }, h('code', { class: 'mono', text: '--' + r }), box));
 }
-document.getElementById('cat-icons').append(...Object.keys(GLYPHS).map((name) => h('div', { class: 'icon-cell' }, icon(name), name)));
+// both packs, only here: an app draws in the one pack its page names (KIT-01)
+const drawIcons = (pack) => document.getElementById('cat-icons').replaceChildren(...Object.keys(GLYPHS).map((name) => h('div', { class: 'icon-cell' }, svg(glyph(name, '', pack)), name)));
+document.getElementById('cat-pack').append(segmented({ name: 'pack', label: 'Pack', value: 'outline', onchange: drawIcons, options: [['outline', 'Outline'], ['filled', 'Filled']] }));
+drawIcons('outline');
 
 /* ---------- the menu of the page, the scheme, the hue ---------- */
 document.getElementById('cat-nav').append(...[...document.querySelectorAll('.cat-item')].map((s) => h('a', { class: 'nav-item', href: '#' + s.id, text: s.querySelector('h2').textContent })));

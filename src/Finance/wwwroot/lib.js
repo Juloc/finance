@@ -30,20 +30,6 @@ export function readAmount(text) {
 }
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-/**
- * A POST whose answer is a file (the tax export): the browser saves it under the name the server gave it. STOPGAP (PAGES.md: a save-file helper of the base): the answer is held as a Blob, which is fine for the size of a person's year.
- * The same headers as api() (SEC-04); an error answer is an ApiError with the server's code.
- */
-export async function saveFile(url, body) {
-  let res;
-  try { res = await fetch(url, { method: 'POST', headers: { 'X-Base': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }); }
-  catch { throw new ApiError(0, { error: 'network' }); }
-  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
-  const link = h('a', { href: URL.createObjectURL(await res.blob()), download: (res.headers.get('Content-Disposition') || '').match(/filename[^;=\n]*=\s*"?([^";\n]+)"?/)?.[1] || 'steuern' });
-  document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-}
-
 /* ---------- the kinds of account and their marks ---------- */
 
 export const KINDS = ['current', 'savings', 'credit_card', 'wallet', 'cash', 'depot', 'loan', 'other'];

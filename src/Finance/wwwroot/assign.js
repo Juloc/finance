@@ -1,9 +1,9 @@
 /* What Buchungen, Kategorien, Regeln, Händler and Sammlungen share (PAGES.md "Milestones 3 and 4"): the person's categories in memory (one call), the round marks
  * (the merchant's picture, else the category's symbol on its colour, else the initial), the category chip, and the dialogs that choose or make a category.
- * The category picker is a STOPGAP until the base has its own category picker (asked of the base: SendMessage to main, 2026-11-30); replace it then (CODE-07). */
+ */
 import { t } from '/base/i18n.js';
 import { h, icon, api, openDialog, field, formValues, toast } from '/base/base.js';
-import { avatar } from '/base/parts.js';
+import { avatar, pickCategory } from '/base/parts.js';
 import { send } from '/lib.js';
 
 /** The symbols a category, a merchant or a collection may carry: the same list as the server's (CategoryDefaults.Symbols); a test compares the two. */
@@ -104,7 +104,7 @@ export function symbolChoice({ name = 'icon', value, label }) {
 /* ---------- the category dialog (also the picker's "Neue Kategorie …") ---------- */
 
 /** Make or change a category. `onDone(category)` gets the saved one. A child shows its parent's colour while it has none of its own. */
-export function categoryDialog({ cats, category, name = '', parentId = null, onDone }) {
+export function categoryDialog({ cats, category, name = '', parentId = null, onDone, onClose }) {
   const options = [['', t('category.root')], ...cats.flat().filter((c) => !category || !cats.subtree(category.id).includes(c.id)).map((c) => [c.id, ' '.repeat(c.depth) + c.name])];
   const color = colorChoice({ value: category ? category.color : null });
   const symbol = symbolChoice({ value: category ? category.icon : null });
@@ -123,78 +123,23 @@ export function categoryDialog({ cats, category, name = '', parentId = null, onD
     toast(t(category ? 'category.saved' : 'category.added'), { kind: 'ok' });
     onDone(saved);
   };
-  const dialog = openDialog({ title: category ? t('category.edit') : t('category.new'), body: form, actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }] });
+  const dialog = openDialog({ title: category ? t('category.edit') : t('category.new'), body: form, actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }], onClose });
   form.addEventListener('submit', (e) => { e.preventDefault(); dialog.el.querySelector('.dialog-foot .btn.primary').click(); });
   return dialog;
 }
 
-/* ---------- the category picker (stopgap, see the head of this file) ---------- */
+/* ---------- the category picker (the base's, with this app's categories) ---------- */
 
-const RECENT = 'finance.recentCategories';
-const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; } };
-const remember = (id) => { try { localStorage.setItem(RECENT, JSON.stringify([id, ...recent().filter((x) => x !== id)].slice(0, 6))); } catch { /* a private window: the six latest are a convenience */ } };
+const pickerItem = (cats, c) => ({ id: c.id, name: c.name, parentId: c.parentId, colour: cats.color(c.id), icon: cats.icon(c.id), archived: !!c.archivedAt });
 
 /**
- * Choose a category (PAGES "The category picker"): a search field, the six latest used, the tree (a root folds). One choice: a tap chooses and closes, the first row
- * is "Keine Kategorie" when `allowNone`. Several (`multiple`): every row has a round tick, a root's tick ticks its subtree, "Fertig" ends. "Neue Kategorie …" makes one
- * with the typed text as its name and returns it as the choice. Resolves to the id (null: none), an array of ids, or undefined when it was closed.
+ * The base's pickCategory over this person's categories: resolves to `{ value, always }` (value: an id, null for none, or the ids when `multiple`) or to undefined when closed.
+ * "Neue Kategorie …" opens the category dialog (`allowNew: false` for a tree of somebody else); `reload` gives the tree back after a new one was made. The latest used stay on this device (`finance.recentCategories`).
  */
-/** `allowNew: false` (a tree of somebody else, which a guest only chooses from) leaves out "Neue Kategorie". */
-export function pickCategory({ cats, value = null, selected = [], multiple = false, allowNone = true, allowNew = true, title, reload }) {
-  return new Promise((resolve) => {
-    let answer, done = false;
-    const picked = new Set(selected);
-    const open = new Set(value ? [cats.get(value) && cats.get(value).parentId].filter(Boolean) : []);
-    const finish = (v) => { answer = v; done = true; dialog.close(); };
-    const search = h('input', { class: 'input', type: 'search', placeholder: t('picker.search'), 'aria-label': t('picker.search'), autocomplete: 'off' });
-    const list = h('div', { class: 'picker-list', role: multiple ? 'group' : 'listbox' });
-    const row = (c, depth, text) => {
-      const on = multiple ? picked.has(c.id) : c.id === value;
-      const tick = multiple ? h('span', { class: 'tick', 'aria-hidden': 'true' }) : null;
-      const body = [tick, categoryMark(cats, c.id, 's'), h('span', { class: 'picker-name' }, h('span', { text: c.name }), text ? h('span', { class: 'muted', text }) : null)];
-      const kids = cats.children(c.id).filter((k) => !k.archivedAt);
-      const fold = !search.value && !depth && kids.length ? h('button', { class: 'btn ghost icon-only picker-fold', type: 'button', 'aria-label': t(open.has(c.id) ? 'picker.fold' : 'picker.unfold', { name: c.name }), 'aria-expanded': String(open.has(c.id)),
-        onclick: () => { if (open.has(c.id)) open.delete(c.id); else open.add(c.id); paint(); } }, icon(open.has(c.id) ? 'down' : 'right')) : null;
-      return h('div', { class: `picker-row${on ? ' on' : ''}${depth ? ' child' : ' root'}` },
-        h('button', { class: 'picker-choose', type: 'button', role: multiple ? 'checkbox' : 'option', 'aria-checked': multiple ? String(on) : null, 'aria-selected': multiple ? null : String(on),
-          onclick: () => {
-            if (!multiple) { remember(c.id); finish(c.id); return; }
-            const ids = cats.subtree(c.id);
-            if (picked.has(c.id)) ids.forEach((x) => picked.delete(x)); else ids.forEach((x) => picked.add(x));
-            paint();
-          } }, body),
-        fold);
-    };
-    function paint() {
-      const q = search.value.trim().toLowerCase();
-      const rows = [];
-      if (!q && !multiple) {
-        if (allowNone) rows.push(h('button', { class: 'picker-row picker-none', type: 'button', onclick: () => finish(null) }, icon('x'), h('span', { text: t('category.none') })));
-        const latest = recent().map((id) => cats.get(id)).filter((c) => c && !c.archivedAt);
-        if (latest.length) rows.push(h('div', { class: 'picker-recent' }, h('span', { class: 'muted', text: t('picker.recent') }), h('div', { class: 'chips' }, latest.map((c) => categoryChip(cats, c.id, { onClick: () => { remember(c.id); finish(c.id); } })))));
-      }
-      if (q) {
-        const hits = cats.items.filter((c) => !c.archivedAt && cats.path(c.id).toLowerCase().includes(q));
-        for (const c of hits.slice(0, 60)) rows.push(row(c, c.parentId ? 1 : 0, c.parentId ? cats.path(c.parentId) : ''));
-        if (!hits.length) rows.push(h('p', { class: 'muted pad', text: t('picker.nothing') }));
-      } else {
-        for (const r of cats.roots) {
-          if (r.archivedAt) continue;
-          rows.push(row(r, 0));
-          if (open.has(r.id)) for (const k of cats.children(r.id)) if (!k.archivedAt) rows.push(row(k, 1));
-        }
-      }
-      if (allowNew) rows.push(h('button', { class: 'picker-row picker-new', type: 'button', onclick: () => {
-        categoryDialog({ cats, name: search.value.trim(), onDone: async (made) => { if (reload) cats = await reload(); if (multiple) { picked.add(made.id); paint(); } else { remember(made.id); finish(made.id); } } });
-      } }, icon('plus'), h('span', { text: t('picker.new') })));
-      list.replaceChildren(...rows);
-    }
-    search.addEventListener('input', paint);
-    const dialog = openDialog({
-      title: title || t('picker.title'), size: 's', body: h('div', { class: 'stack s' }, h('div', { class: 'search' }, icon('search'), search), list),
-      actions: multiple ? [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('picker.done'), kind: 'primary', run: () => { finish([...picked]); } }] : [],
-      onClose: () => resolve(done ? answer : undefined),
-    });
-    paint();
-  });
+export function askCategory({ cats, reload, allowNew = true, ...options }) {
+  const onNew = allowNew ? (name) => new Promise((resolve) => {
+    let saved = false;
+    categoryDialog({ cats, name, onDone: async (made) => { saved = true; if (reload) cats = await reload(); resolve(pickerItem(cats, cats.get(made.id) || made)); }, onClose: () => { if (!saved) resolve(null); } });
+  }) : undefined;
+  return pickCategory({ items: cats.items.map((c) => pickerItem(cats, c)), onNew, recentKey: 'finance.recentCategories', ...options });
 }

@@ -3,7 +3,7 @@
 import { t, tp, fmtDay, fmtNumber, hasKey } from '/base/i18n.js';
 import { h, icon, api, prefs, emptyState, toast, errorText, confirmDialog, skeleton } from '/base/base.js';
 import { openActions, attempt, failure, progress, withJob, openAfterLoad } from '/feedback.js';
-import { tabs, chips, numberBox, numberStrip, foldCard, avatar, meter, table } from '/base/parts.js';
+import { chips, numberBox, numberStrip, foldCard, avatar, meter, table } from '/base/parts.js';
 import { fmtMoney, totalNote, missingWords, loadAll } from '/lib.js';
 import { lineChart } from '/wealth-chart.js';
 import { assetDialog, loanDialog, figureDialog, tradeDialog, priceDialog, ratesDialog, KIND_MARKS } from '/wealth-dialogs.js';
@@ -65,7 +65,8 @@ export async function wealthPage(app) {
     wealth.holdings.length > 1 || (wealth.holdings.length === 1 && wealth.holdings[0].currency !== currency)
       ? h('details', null, h('summary', { text: t('wealth.holdings') }), h('ul', { class: 'list' }, wealth.holdings.map((x) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtMoney(x.amount, x.currency) }))))))) : null);
   const historyCard = h('section', { class: 'panel pad stack s' }, h('b', { text: t('wealth.history') }),
-    tabs({ label: t('wealth.rangeLabel'), size: 's', value: range, items: RANGES.map(([k]) => ({ value: k, label: t('wealth.range.' + k) })), onchange: (v) => { range = v; prefs.set('wealth.range', v).catch(() => {}); loadHistory(); } }),
+    // chips, not tabs: in the narrow half of the two columns the tabs were a row to swipe with its last ones cut; chips wrap
+    chips({ label: t('wealth.rangeLabel'), value: range, items: RANGES.map(([k]) => ({ value: k, label: t('wealth.range.' + k) })), onchange: (v) => { range = v; prefs.set('wealth.range', v).catch(() => {}); loadHistory(); } }),
     slot, gap);
   slot.append(chart.el);
   loadHistory();

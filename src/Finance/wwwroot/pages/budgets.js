@@ -6,7 +6,7 @@ import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues
 import { openActions, attempt, loadInto, openAfterLoad } from '/feedback.js';
 import { toolbar, meter, spark, avatar } from '/base/parts.js';
 import { fmtMoney, moneyNode, readAmount, loadAll, send } from '/lib.js';
-import { pickCategory, loadCategories, loadMerchants, categoryMark } from '/assign.js';
+import { askCategory, loadCategories, loadMerchants, categoryMark } from '/assign.js';
 import { planCapsule } from '/plan.js';
 import { sharedPlanCard } from '/share-ui.js';
 
@@ -48,7 +48,7 @@ export async function budgetDialog({ budget, data, accounts, collections, onDone
     scopeBox.replaceChildren(...Object.entries(kinds).map(([kind, k]) => {
       const free = k.options().filter(([id]) => !scope[kind].includes(id));
       const add = kind === 'categories'
-        ? async () => { const chosen = await pickCategory({ cats: data.cats, multiple: true, selected: scope.categories, title: k.label, reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { scope.categories = chosen; paintScope(); } }
+        ? async () => { const chosen = await askCategory({ cats: data.cats, multiple: true, selected: scope.categories, title: k.label, reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { scope.categories = chosen.value; paintScope(); } }
         : (e) => openActions(e.currentTarget, free.map(([id, label]) => ({ label, run: () => { scope[kind].push(id); paintScope(); } })));
       return h('div', { class: 'bk-field' }, h('span', { class: 'label', text: k.label }), h('div', { class: 'chips bk-field-body' },
         scope[kind].map((id) => h('span', { class: 'chip on list-bar-chip' }, h('span', { text: k.name(id) }),

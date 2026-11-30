@@ -2,7 +2,8 @@
  * The pieces of pages (0.4, steps 4 and 5): what an app builds its pages from once it has the shell and the controls of base.js.
  *   table           a white table that turns into two-line rows on a phone: one action column, rows that fold open, a tree of groups, selection
  *   tabs, chips     a bar of tabs and a row of filter chips; on a phone one row you swipe sideways (periods are tabs({ size: 's' }))
- *   numberBox, numberStrip   a tonal icon, a big number, a label, an optional change; the strip is a row you swipe on a phone
+ *   numberBox, numberStrip   a tonal icon, a big number, a label, an optional change and quiet line; up to four boxes a 2×2 grid on a phone, more a strip you swipe
+ *   tickButton      a round button that ticks a row off in one tap (0.5.1)
  *   chart           a stacked area chart in SVG, a legend that hides a series, a dark box with every value on hover and on tap
  *   liveFeed        rows that arrive at the top without anything being rebuilt; pause and resume
  *   timeline        day headings and cards on a line with a round state node (a short history)
@@ -16,10 +17,14 @@
  *   flowSteps       named steps of a flow: done ones with a check, the current one marked (0.4.8)
  *   fileDrop        a field to drop files on or choose them, with the list of what was chosen (0.4.8)
  *   spark, meter    a small line of values; a value of a total as a bar with its label (0.4.8)
+ *   textSteps       numbered steps in a text, e.g. in a dialog (0.5.1)
+ *   sidePanel       a panel docked at the right on a wide screen, a full sheet on a phone (0.5.1, the coach)
+ *   periodStepper   ‹ Nov. 2026 › with month, quarter or year; periodOf, periodLabel (0.5.1)
+ *   pickCategory    choose one or several categories from a tree: search, the latest, new (0.5.1)
  * Everything is built with h() (SEC-05) and styled by base.css (CODE-06); colours of a chart are given by the app.
  * The catalogue (/base/catalog.html) shows each of them with the code.
  * ===================================================================== */
-import { h, icon, swipeFade, openMenu, selectionBar, emptyState, loading, toast, errorText, ApiError, dropdown } from './base.js';
+import { h, icon, swipeFade, openMenu, openDialog, selectionBar, emptyState, loading, toast, errorText, ApiError, dropdown } from './base.js';
 import { t, fmtNumber, locale } from './i18n.js';
 
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -141,18 +146,47 @@ export function avatar({ name = '', image, icon: symbol, cat, size = 'row', shap
 
 /**
  * A number box (0.4): a tonal icon square, a big number, a small label, an optional change.
- * { icon, value (number or text), label, change?: { text, dir: 'up' | 'down' | 'flat', tone?: 'ok' | 'danger' }, href? }. With href the box is a link.
+ * { icon, value (number or text), label, change?: { text, dir: 'up' | 'down' | 'flat', tone?: 'ok' | 'danger' }, note?, href? }. With href the box is a link.
+ * note (0.5.1, finance): a second, quiet line under the label ("bis zum 14. Dez.", "ohne 3 vorgemerkte"); it never pushes the number.
  * The change has an arrow and a text, so colour is never the only signal.
  */
-export function numberBox({ icon: name, value, label, change, href }) {
+export function numberBox({ icon: name, value, label, change, note, href }) {
   return h(href ? 'a' : 'div', { class: 'number-box', href }, name ? h('span', { class: 'number-icon' }, icon(name)) : null,
     h('span', { class: 'number-text' },
       h('b', { class: 'number-value' }, typeof value === 'number' ? fmtNumber(value) : value, change ? h('span', { class: `number-change ${change.dir || 'flat'} ${change.tone || ''}`.trim() }, change.dir === 'up' ? icon('up') : change.dir === 'down' ? icon('down') : null, change.text) : null),
-      h('span', { class: 'number-label', text: label })));
+      h('span', { class: 'number-label', text: label }),
+      note ? h('span', { class: 'number-note' }, content(note)) : null));
 }
-/** Number boxes in a row: a grid on a wide screen, a strip you swipe on a phone. boxes: nodes from numberBox(). */
+/**
+ * Number boxes in a row: a grid on a wide screen. On a phone (0.5.1, todo) up to four boxes stand as a grid of two columns, so none is hidden;
+ * more are a strip you swipe, the next box peeking in and the edge fading as the cue that there is more. A grid never gets the fade mask:
+ * a mask cuts the boxes' corners and shadows (docs/LESSONS.md). boxes: nodes from numberBox().
+ */
 export function numberStrip(boxes, label) {
-  return swipeFade(h('div', { class: 'number-strip swipe', role: label ? 'group' : null, 'aria-label': label }, boxes));
+  const list = (Array.isArray(boxes) ? boxes : [boxes]).filter(Boolean);
+  const props = { role: label ? 'group' : null, 'aria-label': label };
+  if (list.length <= 4) return h('div', { ...props, class: 'number-strip grid' }, list);
+  return swipeFade(h('div', { ...props, class: 'number-strip swipe' }, list));
+}
+
+/**
+ * A round button that ticks a row off in one tap (0.5.1, todo): 44 px to press, a 26 px ring in the ink of the accent; hovered it shows the tick,
+ * pressed it fills at once while run() works, and goes back with a toast when run() fails. { label (what it does, for a screen reader), run, done? }.
+ * A click does not reach the row around it. Returns the button; .set(done) shows a state the app learnt otherwise.
+ */
+export function tickButton({ label, run, done = false }) {
+  const b = h('button', { class: 'tick-button' + (done ? ' done' : ''), type: 'button', 'aria-label': label, 'aria-pressed': String(done) }, icon('check'));
+  const set = (on) => { b.classList.toggle('done', on); b.setAttribute('aria-pressed', String(on)); };
+  b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (b.disabled || !run) return;
+    const was = b.classList.contains('done');
+    b.disabled = true; set(!was);
+    try { await run(!was); } catch (err) { set(was); toast(err instanceof ApiError ? errorText(err) : t('err.failed'), { kind: 'danger' }); if (!(err instanceof ApiError)) console.error(err); }
+    finally { b.disabled = false; }
+  });
+  b.set = set;
+  return b;
 }
 
 /**
@@ -255,7 +289,8 @@ export function dayLabelOf(key) {
  *              the tick takes the place of the lead, a tap toggles a row, the selection bar shows; Esc, "Done", the × of the bar or unticking the last row end it
  *   shape      'round' (default) | 'square'   of every mark in the list (avatars and the tick); one list never mixes them
  *   empty      { icon?, title, text?, action? }   when both directions are at their end without a row
- *   limit      the size of a page (default 50);  top  px or () => px where the band sticks (default: under the shell's top bar, 0 when it has none)
+ *   limit      the size of a page (default 50);  top  px or () => px where the band sticks (default, 0.5.1: under a toolbar() standing before the list,
+ *              read from where it really sticks; else under the shell's top bar, 0 when it has none)
  *   onTopDay   (day) => void   when the day whose band is at the top changes (e.g. to show "Today" when today is out of sight)
  *   onChoose   (on) => void   when choosing several starts or ends, however (0.4.7): an app with its own button (selection.button: false) turns "Auswählen" into "Fertig"
  * Returns { el, reload(), update(item), remove(key), flash(key), scrollToDay(day), selected(), clearSelection(), choose(on), choosing(), destroy() }.
@@ -277,9 +312,24 @@ export function dayList(options) {
     selectBtn ? h('div', { class: 'day-tools' }, selectBtn) : null, edge.newer, daysEl, edge.older, emptyEl);
 
   /* ---- where the band sticks ---- */
+  // without top: under the toolbar (toolbar()) that stands before the list in the same page, read from where it really sticks (its computed top,
+  // 12 px on a wide screen, under the head on a phone) plus its height (0.5.1, finance); without a toolbar under the shell's top bar
+  const listBar = () => {
+    for (let node = el.previousElementSibling; node; node = node.previousElementSibling) {
+      if (node.classList.contains('list-bar')) return node;
+      const inner = node.querySelector && node.querySelector(':scope > .list-bar');
+      if (inner) return inner;
+    }
+    return null;
+  };
   const topPx = () => {
     if (typeof top === 'number') return top;
     if (typeof top === 'function') return top();
+    const lb = listBar();
+    if (lb) {
+      const st = getComputedStyle(lb);
+      if (st.position === 'sticky' && st.display !== 'none') return Math.round((parseFloat(st.top) || 0) + lb.getBoundingClientRect().height);
+    }
     const bar = document.querySelector('.shell-head');
     return bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().height : 0;
   };
@@ -660,13 +710,35 @@ export function chart({ title, series, data, format = (n) => fmtNumber(n), actio
       layer.style.fill = s.color;
       svgEl.append(layer);
     }
-    const labelCount = Math.min(n, 6);
-    for (let k = 0; k < labelCount; k++) {
-      const i = labelCount === 1 ? 0 : Math.round((k * (n - 1)) / (labelCount - 1));
-      const span = h('span', { class: k === 0 ? 'first' : k === labelCount - 1 ? 'last' : '', text: points[i].label });
-      span.style.left = xs[i] + '%';
-      axis.append(span);
+    fit();
+  }
+  /* On a narrow card (a phone, a year of months) the labels must fit (0.5.1): the y numbers never wrap and the room left of the plot is as wide as
+   * the widest of them; the x labels are thinned out (first and last always stay) until no two run into each other. Runs again when the card's width changes. */
+  function fit() {
+    const n = points.length;
+    if (!n || !plot.isConnected) return;
+    const wide = Math.max(0, ...[...yLabels.children].map((x) => x.getBoundingClientRect().width));
+    if (wide) el.style.setProperty('--ch-y-w', Math.ceil(wide) + 'px');
+    for (let count = Math.min(n, 6); count >= 1; count--) {
+      axis.replaceChildren();
+      const spans = [];
+      for (let k = 0; k < count; k++) {
+        const i = count === 1 ? 0 : Math.round((k * (n - 1)) / (count - 1));
+        const span = h('span', { class: k === 0 ? 'first' : k === count - 1 ? 'last' : '', text: points[i].label });
+        span.style.left = (n === 1 ? 50 : (i / (n - 1)) * 100) + '%';
+        axis.append(span);
+        spans.push(span);
+      }
+      const boxes = spans.map((x) => x.getBoundingClientRect());
+      if (count <= 2 || boxes.every((b, k) => k === 0 || b.left >= boxes[k - 1].right + 8)) {
+        if (count === 2 && boxes[1].left < boxes[0].right + 8) spans[1].remove();         // two that still collide: the first one is enough
+        return;
+      }
     }
+  }
+  if (typeof ResizeObserver === 'function') {
+    let last = -1;
+    new ResizeObserver(() => { const w = Math.round(plot.getBoundingClientRect().width); if (w !== last) { last = w; fit(); } }).observe(plot);
   }
   function showTip(i) {
     if (!points.length) return;
@@ -964,11 +1036,13 @@ export function table(options) {
  *   search   { label, placeholder, value, onInput(value) }   the big search field; onInput waits until typing pauses (250 ms)
  *   filters  [{ label, icon, run(button), count? }]   buttons beside the search ("Filter"); count shows a small number on it
  *   menu     [items of openMenu()] or () => items   the ⋯ at the right, with label menuLabel
- *   chips    [{ label, onRemove }]   the active filters; each is a chip with ×; extra: a node at the end of the chip row ("Heute")
- * Returns { el, setChips(chips), setExtra(node), setCount(index, n), value(), setValue(v), focus(), height() }.
+ *   chips    [{ label, onRemove }]   the active filters; each is a chip with ×; extra: a node at the end of the chip row
+ *   slot     a node in the bar's own row, after the buttons, that costs no height (0.5.1, finance: the chip "Heute" that shows only while today is
+ *            out of sight); hidden until showSlot(true), so the bar and the list under it never jump
+ * Returns { el, setChips(chips), setExtra(node), setCount(index, n), showSlot(on), value(), setValue(v), focus(), height() }.
  * height() is what a list under it adds to its own top (dayList: top: () => shellHead + bar.height()).
  */
-export function toolbar({ label, search, filters = [], menu, menuLabel, chips = [], extra } = {}) {
+export function toolbar({ label, search, filters = [], menu, menuLabel, chips = [], extra, slot } = {}) {
   let wait = 0;
   const input = search ? h('input', { class: 'input', type: 'search', placeholder: search.placeholder || '', 'aria-label': search.label || search.placeholder || t('common.search'), enterkeyhint: 'search', autocomplete: 'off' }) : null;
   if (input) {
@@ -981,9 +1055,10 @@ export function toolbar({ label, search, filters = [], menu, menuLabel, chips = 
   const more = menu ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': menuLabel || t('common.moreChoices'), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     onclick: (e) => openMenu(e.currentTarget, typeof menu === 'function' ? menu() : menu) }, icon('more')) : null;
   const chipRow = h('div', { class: 'list-bar-chips', role: 'list', 'aria-label': t('toolbar.active') });
+  const slotEl = slot ? h('span', { class: 'list-bar-slot', hidden: true }, slot) : null;
   let extraEl = null;
   const el = h('div', { class: 'list-bar', role: 'search', 'aria-label': label },
-    h('div', { class: 'list-bar-row' }, input ? h('div', { class: 'search list-bar-search' }, icon('search'), input) : h('span', { class: 'grow' }), buttons, more),
+    h('div', { class: 'list-bar-row' }, input ? h('div', { class: 'search list-bar-search' }, icon('search'), input) : h('span', { class: 'grow' }), buttons, slotEl, more),
     chipRow);
   function paint(list) {
     chipRow.replaceChildren(...list.map((c) => h('span', { class: 'chip on list-bar-chip', role: 'listitem' },
@@ -999,6 +1074,7 @@ export function toolbar({ label, search, filters = [], menu, menuLabel, chips = 
     setChips(list) { chips = list; paint(list); },
     setExtra(node) { extraEl = node || null; paint(chips); },
     setCount(i, n) { const c = counts[i]; if (c) { c.hidden = !n; c.textContent = n ? String(n) : ''; } },
+    showSlot(on) { if (slotEl) slotEl.hidden = !on; },
     value: () => (input ? input.value : ''),
     setValue(v) { if (input) input.value = v; },
     focus() { if (input) input.focus(); },
@@ -1150,4 +1226,213 @@ export function meter({ value = 0, max = 100, label, text, cat, tone, bare = fal
   }
   set(value, max, text);
   return { el, set };
+}
+
+/* ---------- numbered steps in a text (0.5.1, finance) ---------- */
+
+/**
+ * Numbered steps for a text in a dialog or a card ("1 Open your bank's site, 2 …"): a list whose numbers stand in small round marks, each
+ * step a sentence or a node. textSteps(items, { label? }). Not flowSteps(), which is where a flow stands.
+ */
+export function textSteps(items, { label } = {}) {
+  return h('ol', { class: 'text-steps', 'aria-label': label || null }, items.filter((x) => x !== null && x !== undefined && x !== false).map((x, i) =>
+    h('li', { class: 'text-step' }, h('span', { class: 'text-step-n', 'aria-hidden': 'true', text: String(i + 1) }), h('span', { class: 'text-step-body' }, content(x)))));
+}
+
+/* ---------- side panel (0.5.1, finance: the coach) ---------- */
+
+let openPanel = null;
+/**
+ * A panel at the side (0.5.1): on a wide screen docked at the right, the page narrows beside it and stays usable; on a phone a full sheet with
+ * a back arrow. One at a time; it closes when the page changes (unless stay: true), by Escape, and by its close button.
+ *   sidePanel({ title?, label?, body (a node or (panel) => node), foot? (a node at the bottom: a field and a send button), stay?, onClose? })
+ * title may be empty (the coach has none); label then names it for a screen reader. Returns { el, body, foot, close(), setTitle(text) }.
+ */
+export function sidePanel({ title = '', label, body, foot, stay = false, onClose } = {}) {
+  if (openPanel) openPanel.close();
+  const titleEl = h('h2', { class: 'side-panel-title', text: title });
+  const bodyEl = h('div', { class: 'side-panel-body' });
+  const footEl = foot ? h('div', { class: 'side-panel-foot' }, foot) : null;
+  const panel = { el: null, body: bodyEl, foot: footEl, close, setTitle: (text) => { titleEl.textContent = text || ''; } };
+  const el = h('aside', { class: 'side-panel', role: 'complementary', 'aria-label': label || title || null, tabindex: '-1' },
+    h('div', { class: 'side-panel-head' },
+      h('button', { class: 'btn ghost icon-only side-panel-back', type: 'button', 'aria-label': t('common.back'), onclick: () => close() }, icon('left')),
+      titleEl,
+      h('button', { class: 'btn ghost icon-only side-panel-x', type: 'button', 'aria-label': t('common.close'), onclick: () => close() }, icon('x'))),
+    bodyEl, footEl);
+  panel.el = el;
+  bodyEl.append(typeof body === 'function' ? body(panel) : body || '');
+  const opener = document.activeElement;
+  const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.dialog[open]')) close(); };
+  const onPage = () => { if (!stay) close(); };
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (openPanel === panel) openPanel = null;
+    el.remove();
+    document.body.classList.remove('has-side-panel');
+    document.removeEventListener('keydown', onKey);
+    removeEventListener('hashchange', onPage);
+    if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+    if (onClose) onClose();
+  }
+  document.body.append(el);
+  document.body.classList.add('has-side-panel');
+  document.addEventListener('keydown', onKey);
+  addEventListener('hashchange', onPage);
+  openPanel = panel;
+  (el.querySelector('.side-panel-foot input, .side-panel-foot textarea') || el).focus();
+  return panel;
+}
+
+/* ---------- period stepper (0.5.1, finance) ---------- */
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+/**
+ * The period of a kind that contains a day: { kind, from, to } (days 'YYYY-MM-DD', both inside). kind: 'month' | 'quarter' | 'year'.
+ * step moves it by whole periods (-1 the one before).
+ */
+export function periodOf(kind, day = dayKey(), step = 0) {
+  const [y, m] = day.split('-').map(Number);
+  const months = kind === 'year' ? 12 : kind === 'quarter' ? 3 : 1;
+  const first = kind === 'year' ? 0 : kind === 'quarter' ? Math.floor((m - 1) / 3) * 3 : m - 1;
+  const start = new Date(Date.UTC(y, first + step * months, 1));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, 0));
+  return { kind, from: ymd(start), to: ymd(end) };
+}
+/** The name of a period in words: "Nov. 2026", "Q4 2026", "2026". */
+export function periodLabel({ kind, from }) {
+  const d = new Date(from + 'T12:00:00Z');
+  if (kind === 'year') return String(d.getUTCFullYear());
+  if (kind === 'quarter') return t('period.quarterShort', { q: Math.floor(d.getUTCMonth() / 3) + 1, year: d.getUTCFullYear() });
+  return d.toLocaleDateString(locale(), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+/**
+ * ‹ Nov. 2026 › (0.5.1, finance): a period you step through, its kind (month, quarter, year) chosen in a small menu on its name.
+ *   periodStepper({ label, kind = 'month', day = today, kinds = ['month', 'quarter', 'year'], max?, onchange({ kind, from, to }) })
+ *   max: a day; a period that starts after it cannot be reached (the future of a report). The arrows are 44 px.
+ * Returns { el, value(), set(kind, day) }.
+ */
+export function periodStepper({ label, kind = 'month', day = dayKey(), kinds = ['month', 'quarter', 'year'], max, onchange } = {}) {
+  let value = periodOf(kind, day);
+  const name = h('button', { class: 'period-name', type: 'button', 'aria-haspopup': kinds.length > 1 ? 'menu' : null, 'aria-expanded': 'false', disabled: kinds.length < 2 },
+    h('span', { class: 'period-text' }), kinds.length > 1 ? icon('down') : null);
+  const prev = h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('period.previous') }, icon('left'));
+  const next = h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('period.next') }, icon('right'));
+  const el = h('div', { class: 'period', role: 'group', 'aria-label': label || t('period.label') }, prev, name, next);
+  const paint = () => {
+    name.firstChild.textContent = periodLabel(value);
+    name.setAttribute('aria-label', t('period.of', { kind: t('period.' + value.kind), name: periodLabel(value) }));
+    next.disabled = !!max && periodOf(value.kind, value.from, 1).from > max;
+  };
+  const go = (v) => { value = v; paint(); if (onchange) onchange(value); };
+  prev.addEventListener('click', () => go(periodOf(value.kind, value.from, -1)));
+  next.addEventListener('click', () => { if (!next.disabled) go(periodOf(value.kind, value.from, 1)); });
+  name.addEventListener('click', () => openMenu(name, kinds.map((k) => ({ label: t('period.' + k), checked: k === value.kind, run: () => {
+    // the new kind keeps the day in view: the period of that kind that holds the first day of the old one (and not past max)
+    let v = periodOf(k, value.from);
+    if (max && v.from > max) v = periodOf(k, max);
+    go(v);
+  } }))));
+  paint();
+  return { el, value: () => ({ ...value }), set(k, d) { value = periodOf(k, d); paint(); } };
+}
+
+/* ---------- category picker (0.5.1, finance; its pickCategory was the model) ---------- */
+
+/**
+ * Choose a category from a tree (a dialog, a sheet on a phone): a search field first (it narrows the tree and shows a match with its parent in
+ * grey, "Lebensmittel › Bäckerei"), the six latest used as chips, then the tree (a root folds; every row has its round mark: the category's
+ * symbol on its --cat-n colour), "new category" last.
+ *   items     [{ id, name, parentId?, colour? (0 to 9, the --cat-n), icon? (a name of icons.js), archived? }]   the app's categories, flat
+ *   value     the chosen id (one choice); selected: [ids] (several)
+ *   multiple  several: each row has a round tick, a root's tick ticks its whole subtree, "Done (3)" ends
+ *   allowNone one choice starts with "No category" (default true)
+ *   onNew     async (name) => item | null   offers "New category …" with the typed text; the new one becomes the choice
+ *   always    a label ("Always like this"): a check box above the tree, its state comes back with the choice
+ *   title, recentKey (where the latest are kept on this device; default 'base.recentCategories')
+ * Resolves to { value, always } (value: an id or null, or an array of ids) or to undefined when it was closed without a choice.
+ */
+export function pickCategory({ items = [], value = null, selected = [], multiple = false, allowNone = true, onNew, always, title, recentKey = 'base.recentCategories' } = {}) {
+  return new Promise((resolve) => {
+    let list = items.filter((c) => !c.archived);
+    const byId = () => new Map(list.map((c) => [c.id, c]));
+    let index = byId();
+    const kids = (id) => list.filter((c) => c.parentId === id);
+    const roots = () => list.filter((c) => !c.parentId || !index.has(c.parentId));
+    const subtree = (id) => [id, ...kids(id).flatMap((k) => subtree(k.id))];
+    const path = (c) => { const names = []; for (let x = c, n = 0; x && n < 8; x = index.get(x.parentId), n++) names.unshift(x.name); return names.join(' › '); };
+    const recent = () => { try { return JSON.parse(localStorage.getItem(recentKey) || '[]').filter((id) => index.has(id)); } catch { return []; } };
+    const remember = (ids) => { try { localStorage.setItem(recentKey, JSON.stringify([...ids, ...recent().filter((x) => !ids.includes(x))].slice(0, 6))); } catch { /* a private window */ } };
+    const picked = new Set(selected);
+    const open = new Set();
+    for (const id of multiple ? selected : [value]) { const c = index.get(id); if (c && c.parentId) open.add(c.parentId); }
+    let answer, done = false;
+    const alwaysBox = always ? h('input', { type: 'checkbox', name: 'always' }) : null;
+    const finish = (v) => { answer = { value: v, always: !!(alwaysBox && alwaysBox.checked) }; done = true; remember(v === null ? [] : [].concat(v).slice(0, 6)); dialog.close(); };
+    const mark = (c) => avatar({ name: c.name, icon: c.icon, cat: c.colour, size: 's' });
+    const search = h('input', { class: 'input', type: 'search', placeholder: t('picker.search'), 'aria-label': t('picker.search'), autocomplete: 'off', enterkeyhint: 'search' });
+    const listEl = h('div', { class: 'cp-list', role: multiple ? 'group' : 'listbox', 'aria-label': title || t('picker.title') });
+    function row(c, depth, note) {
+      const on = multiple ? picked.has(c.id) : c.id === value;
+      const children = kids(c.id);
+      const fold = !search.value.trim() && !depth && children.length ? h('button', { class: 'btn ghost icon-only cp-fold', type: 'button', dataset: { focus: 'fold:' + c.id },
+        'aria-label': t(open.has(c.id) ? 'picker.fold' : 'picker.unfold', { name: c.name }), 'aria-expanded': String(open.has(c.id)),
+        onclick: () => { if (open.has(c.id)) open.delete(c.id); else open.add(c.id); paint(); } }, icon(open.has(c.id) ? 'down' : 'right')) : null;
+      const choose = h('button', { class: 'cp-choose', type: 'button', dataset: { focus: 'row:' + c.id }, role: multiple ? 'checkbox' : 'option', 'aria-checked': multiple ? String(on) : null, 'aria-selected': multiple ? null : String(on),
+        onclick: () => {
+          if (!multiple) { finish(c.id); return; }
+          const ids = subtree(c.id);                                   // a root ticks its whole subtree
+          if (picked.has(c.id)) ids.forEach((x) => picked.delete(x)); else ids.forEach((x) => picked.add(x));
+          paint();
+        } },
+        multiple ? h('span', { class: 'cp-tick', 'aria-hidden': 'true' }, icon('check')) : null, mark(c),
+        h('span', { class: 'cp-name' }, h('span', { text: c.name }), note ? h('span', { class: 'cp-path', text: note }) : null));
+      return h('div', { class: `cp-row${on ? ' on' : ''}${depth ? ' child' : ' root'}` }, choose, fold);
+    }
+    function paint() {
+      const q = search.value.trim().toLowerCase();
+      const rows = [];
+      // the list is drawn anew: the row or fold button that had the focus gets it back, so the keys (and Escape) keep working
+      const had = document.activeElement && listEl.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+      if (!q && !multiple && allowNone) rows.push(h('button', { class: 'cp-row cp-plain' + (value === null ? ' on' : ''), type: 'button', role: 'option', 'aria-selected': String(value === null), onclick: () => finish(null) }, h('span', { class: 'cp-none' }, icon('x')), h('span', { text: t('picker.none') })));
+      if (!q) {
+        const latest = recent().map((id) => index.get(id)).filter(Boolean);
+        if (latest.length) rows.push(h('div', { class: 'cp-recent' }, h('span', { class: 'cp-head', text: t('picker.recent') }),
+          h('div', { class: 'chips' }, latest.map((c) => h('button', { class: 'chip' + ((multiple ? picked.has(c.id) : c.id === value) ? ' on' : ''), type: 'button', 'aria-pressed': multiple ? String(picked.has(c.id)) : null,
+            onclick: () => { if (!multiple) { finish(c.id); return; } if (picked.has(c.id)) picked.delete(c.id); else picked.add(c.id); paint(); } }, mark(c), h('span', { text: c.name }))))));
+        for (const r of roots()) {
+          rows.push(row(r, 0));
+          if (open.has(r.id)) for (const k of kids(r.id)) rows.push(row(k, 1));
+        }
+      } else {
+        const hits = list.filter((c) => path(c).toLowerCase().includes(q));
+        for (const c of hits.slice(0, 60)) rows.push(row(c, c.parentId && index.has(c.parentId) ? 1 : 0, c.parentId && index.has(c.parentId) ? path(index.get(c.parentId)) : ''));
+        if (!hits.length) rows.push(h('p', { class: 'cp-nothing', text: t('picker.nothing') }));
+      }
+      if (onNew) rows.push(h('button', { class: 'cp-row cp-plain cp-new', type: 'button', onclick: async () => {
+        let made = null;
+        try { made = await onNew(search.value.trim()); } catch (e) { if (e instanceof ApiError) toast(errorText(e), { kind: 'danger' }); else throw e; }
+        if (!made) return;
+        list = [...list.filter((c) => c.id !== made.id), made]; index = byId();
+        if (multiple) { picked.add(made.id); search.value = ''; paint(); } else finish(made.id);
+      } }, h('span', { class: 'cp-none' }, icon('plus')), h('span', { text: search.value.trim() ? t('picker.newNamed', { name: search.value.trim() }) : t('picker.new') })));
+      listEl.replaceChildren(...rows);
+      if (had) { const again = [...listEl.querySelectorAll('[data-focus]')].find((x) => x.dataset.focus === had); if (again) again.focus(); else search.focus(); }
+      if (doneLabel) doneLabel.textContent = picked.size ? t('picker.doneCount', { n: picked.size }) : t('picker.done');
+    }
+    search.addEventListener('input', paint);
+    let doneLabel = null;
+    const dialog = openDialog({
+      title: title || t('picker.title'), size: 's',
+      body: h('div', { class: 'cp' }, h('div', { class: 'search' }, icon('search'), search),
+        alwaysBox ? h('label', { class: 'check cp-always' }, alwaysBox, h('span', { text: always === true ? t('picker.always') : always })) : null, listEl),
+      actions: multiple ? [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('picker.done'), kind: 'primary', run: () => { finish([...picked]); } }] : [],
+      onClose: () => resolve(done ? answer : undefined),
+    });
+    if (multiple) doneLabel = dialog.el.querySelector('.dialog-foot .btn.primary span');
+    paint();
+  });
 }

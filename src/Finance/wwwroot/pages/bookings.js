@@ -8,7 +8,7 @@ import { dayList, dayLabelOf, toolbar, avatar } from '/base/parts.js';
 import { loadConnections, bankOfAccounts, refreshNow } from '/bank/state.js';
 import { fmtMoney, moneyNode, accountMenu, manualBookingDialog, loadAll, loadAccounts, today } from '/lib.js';
 import { shareDialog, loadSharedAssignData, modeWords } from '/share-ui.js';
-import { pickCategory, loadCategories } from '/assign.js';
+import { askCategory, loadCategories } from '/assign.js';
 import { bookingUi, loadAssignData } from '/booking-ui.js';
 import { attempt, wrapActions } from '/feedback.js';
 
@@ -64,10 +64,6 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
   };
 
   /* ---------- the bar at the top: search, Filter, ⋯, and the active filters below ---------- */
-  // "Heute" has its place in the bar from the start and is only made visible: a chip that came and went would change the bar's height and push the list.
-  // STOPGAP until the base's toolbar has a slot that costs no height of its own (asked of the base: SendMessage to main, 2026-11-30)
-  const todayChip = h('button', { class: 'chip bk-today off', type: 'button', tabindex: '-1', 'aria-hidden': 'true', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today'));
-  const showToday = (on) => { todayChip.classList.toggle('off', !on); todayChip.tabIndex = on ? 0 : -1; todayChip.setAttribute('aria-hidden', String(!on)); };
   const collectionName = (id) => (data.collections.find((c) => c.id === id) || { name: '?' }).name;
   const chipsOf = () => [
     account ? { label: account.name, onRemove: () => { location.hash = '#/bookings'; } } : null,
@@ -90,7 +86,7 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     const categoryRow = h('div', { class: 'field' }, h('span', { class: 'label', text: t('filter.category') }), h('div', { class: 'chips' }));
     const paintCategories = () => categoryRow.lastChild.replaceChildren(...categoryIds.map((id) => h('span', { class: 'chip on list-bar-chip' }, h('span', { text: data.cats.name(id) }),
       h('button', { class: 'chip-x', type: 'button', 'aria-label': t('toolbar.remove', { name: data.cats.name(id) }), onclick: () => { categoryIds = categoryIds.filter((x) => x !== id); paintCategories(); } }, icon('x')))),
-      h('button', { class: 'chip', type: 'button', onclick: async () => { const chosen = await pickCategory({ cats: data.cats, multiple: true, selected: categoryIds, title: t('filter.category'), reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { categoryIds = chosen; paintCategories(); } } }, icon('plus'), t('filter.pickCategories')));
+      h('button', { class: 'chip', type: 'button', onclick: async () => { const chosen = await askCategory({ cats: data.cats, multiple: true, selected: categoryIds, title: t('filter.category'), reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) { categoryIds = chosen.value; paintCategories(); } } }, icon('plus'), t('filter.pickCategories')));
     paintCategories();
     const merchantOptions = [['', t('filter.anyMerchant')], ...[...data.merchants.values()].sort((a, b) => a.name.localeCompare(b.name)).map((m) => [m.id, m.name])];
     const form = h('form', { class: 'form' },
@@ -126,8 +122,9 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     menu: shared ? undefined : () => wrapActions(account ? accountMenu(account, ctx)
       : [{ label: t('menu.import'), icon: 'download', run: () => app.openImport() }, { label: t('menu.accounts'), icon: 'wallet', href: '#/accounts' }]),
     menuLabel: t('accounts.more', { name: account ? account.name : t('bookings.label') }),
+    // "Heute": in the bar's own row from the start, shown only while today is out of sight, so the bar never changes its height
+    slot: h('button', { class: 'chip', type: 'button', onclick: () => scrollTo({ top: 0, behavior: 'smooth' }) }, icon('clock'), t('day.today')),
   });
-  bar.setExtra(todayChip);
   paintActive();
 
   /* ---------- the list ---------- */
@@ -242,15 +239,13 @@ export async function bookingsPage(app, { accountId, review, offers, filter }) {
     rowKey: (b) => b.key || b.id,
     onRowClick: (b) => (b.expected ? (location.hash = (b.source === 'contract' ? '#/contracts/' : '#/budgets/') + b.refId) : ui.open(b)),
     selection: shared ? undefined : { button: false, actions: [
-      { label: t('bulk.category'), icon: 'tag', run: async (picked, l) => { const id = await pickCategory({ cats: data.cats, title: t('bulk.category'), reload: async () => (data.cats = await loadCategories()) }); if (id !== undefined) await bulk(picked, l, { action: 'category', categoryId: id }); } },
+      { label: t('bulk.category'), icon: 'tag', run: async (picked, l) => { const chosen = await askCategory({ cats: data.cats, title: t('bulk.category'), reload: async () => (data.cats = await loadCategories()) }); if (chosen !== undefined) await bulk(picked, l, { action: 'category', categoryId: chosen.value }); } },
       { label: t('bulk.toCollection'), icon: 'folder', run: async (picked, l) => { const id = await chooseCollection(); if (id) await bulk(picked, l, { action: 'collection_add', collectionId: id }); } },
       { label: t('bulk.confirm'), icon: 'check-circle', run: (picked, l) => bulk(picked, l, { action: 'confirm_category' }, (r) => tp('bulk.confirmed', r.changed)) },
       { label: t('booking.ignore'), icon: 'eye-off', run: (picked, l) => bulk(picked, l, { action: 'ignore' }) },
       { label: t('booking.unignore'), icon: 'eye', run: (picked, l) => bulk(picked, l, { action: 'unignore' }) },
     ] },
-    // a day's band sticks right under the bar: where the bar itself sticks (under the shell's head on a phone, a little off the window's edge on a wide screen) plus its height
-    top: () => (parseFloat(getComputedStyle(bar.el).top) || 0) + bar.height(),
-    onTopDay: (day) => { const first = list.el.querySelector('.day'); showToday(day ? !!first && first.dataset.day !== day : scrollY > 200); },
+    onTopDay: (day) => { const first = list.el.querySelector('.day'); bar.showSlot(day ? !!first && first.dataset.day !== day : scrollY > 200); },
     empty: { icon: 'list', title: t('bookings.empty.title'), text: t('bookings.empty.text'), action: shared ? undefined : { label: t('accounts.import'), icon: 'download', run: () => app.openImport(account && account.id) } },
   });
 

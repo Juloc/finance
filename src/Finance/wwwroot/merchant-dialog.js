@@ -4,7 +4,7 @@
 import { t, tp } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, formValues, busy, skeleton, toast, errorText, ApiError } from '/base/base.js';
 import { openActions, failure, waiting } from '/feedback.js';
-import { fill, merchantMark, categoryChip, pickCategory, colorChoice, symbolChoice, loadCategories } from '/assign.js';
+import { fill, merchantMark, categoryChip, askCategory, colorChoice, symbolChoice, loadCategories } from '/assign.js';
 import { send } from '/lib.js';
 
 /** A picture the person chose goes to the server as it is (the api() of the base sends JSON). Its answer carries the new version of the picture's address. */
@@ -106,9 +106,9 @@ function merchantForm({ cats, detail: first, spelling, categoryId, onDone, dialo
   const categoryRow = h('div', { class: 'bk-field' });
   const paintCategory = () => fill(categoryRow, h('span', { class: 'label', text: t('merchant.category') }),
     h('div', { class: 'bk-field-body' }, categoryChip(allCats, current, { onClick: async () => {
-      const chosen = await pickCategory({ cats: allCats, value: current, reload: async () => (allCats = await loadCategories()) });
+      const chosen = await askCategory({ cats: allCats, value: current, reload: async () => (allCats = await loadCategories()) });
       if (chosen === undefined) return;
-      current = chosen; paintCategory(); paintMark();
+      current = chosen.value; paintCategory(); paintMark();
     } }), h('p', { class: 'field-hint', text: t('merchant.categoryHint') })));
 
   /* ---- the spellings and what may belong to them ---- */

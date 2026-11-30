@@ -2,11 +2,11 @@
  * the year as a stepper, one quiet line that says what this is not. Every figure opens its list and a list's sum is its figure. Nothing is ever confirmed by itself: "Bestätigen" and "Nicht relevant" are
  * the person's, and what a decision teaches ("Immer so zuordnen") is a checkbox with how many other cases it would touch. Wording is "möglicherweise steuerlich relevant", never "absetzbar". */
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
-import { h, icon, api, openDialog, field, switchField, formValues, showErrors, clearErrors, emptyState, toast, errorText, badge, ApiError } from '/base/base.js';
+import { h, icon, api, openDialog, field, switchField, formValues, showErrors, clearErrors, emptyState, toast, errorText, badge, saveFile, ApiError } from '/base/base.js';
 import { openActions, attempt, progress, withJob } from '/feedback.js';
 import { withStepUp } from '/base/account.js';
-import { chips, numberBox, numberStrip, meter, avatar, dayList, dayLabelOf, foldCard } from '/base/parts.js';
-import { fmtMoney, totalNote, moneyNode, saveFile, send } from '/lib.js';
+import { chips, numberBox, numberStrip, meter, avatar, dayList, dayLabelOf, foldCard, periodStepper } from '/base/parts.js';
+import { fmtMoney, totalNote, moneyNode, send } from '/lib.js';
 import { analysisCapsule, taxState } from '/plan.js';
 
 const NO_DAY = '0001-01-01';
@@ -143,7 +143,7 @@ function exportDialog(year) {
   const form = h('form', { class: 'form' },
     chips({ label: t('tax.export.format'), value: format, items: [{ value: 'csv', label: t('tax.export.csv') }, { value: 'json', label: t('tax.export.json') }], onchange: (v) => { format = v; } }), withSuggestions);
   openDialog({ title: t('tax.export.title'), body: form, size: 's', actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('tax.export.go'), icon: 'download', kind: 'primary', run: async () => {
-    const done = await withStepUp(() => saveFile(`/api/tax/years/${year}/export`, { format, withSuggestions: !!formValues(form).withSuggestions }).then(() => true), { purpose: 'tax.export', text: t('tax.export.text') });
+    const done = await withStepUp(() => saveFile({ url: `/api/tax/years/${year}/export`, body: { format, withSuggestions: !!formValues(form).withSuggestions }, filename: `steuern-${year}.${format}` }), { purpose: 'tax.export', text: t('tax.export.text') });
     if (done) toast(t('tax.export.done'), { kind: 'ok' }); else return false;
   } }] });
 }
@@ -159,9 +159,10 @@ export async function taxPage(app, params) {
 
   // ---- the year, and what this is not
   const years = [...taxState.years].sort();
-  const arrow = (name, label, to, disabled) => h('button', { class: 'btn ghost icon-btn', type: 'button', 'aria-label': label, disabled, onclick: () => go(to) }, icon(name));
-  const stepper = h('div', { class: 'an-bar' }, h('div', { class: 'an-bar-row' }, h('div', { class: 'an-stepper', 'aria-label': t('tax.year') },
-    arrow('left', t('tax.previous'), year - 1, !years.includes(year - 1)), h('b', { class: 'an-period', text: String(year) }), arrow('right', t('tax.next'), year + 1, !years.includes(year + 1)))));
+  // the years that have rules are the only ones to step to: the base's stepper knows a latest day (max) but no earliest, so a step to another year goes back
+  const yearStepper = periodStepper({ label: t('tax.year'), kind: 'year', day: `${year}-01-01`, kinds: ['year'], max: `${years[years.length - 1] || year}-12-31`,
+    onchange: (p) => { const y = Number(p.from.slice(0, 4)); if (years.includes(y)) go(y); else yearStepper.set('year', `${year}-01-01`); } });
+  const stepper = h('div', { class: 'an-bar' }, h('div', { class: 'an-bar-row' }, h('div', { class: 'an-stepper' }, yearStepper.el)));
   const disclaimer = h('p', { class: 'wealth-sub', text: t('tax.disclaimer') });
 
   // ---- the numbers: Bestätigt and Vorgeschlagen apart, never added; an incomplete one says what it leaves out

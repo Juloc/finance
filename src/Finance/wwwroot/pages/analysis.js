@@ -3,8 +3,8 @@
  * Buchungen with exactly the filter that makes it. No figure is coloured good or bad: a change is an arrow and a number. */
 import { t, tp, locale, fmtDay, fmtNumber } from '/base/i18n.js';
 import { h, icon, api, openDialog, field, formValues, emptyState } from '/base/base.js';
-import { chips, numberBox, numberStrip, meter, avatar } from '/base/parts.js';
-import { fmtMoney, totalNote, missingWords, loadAll } from '/lib.js';
+import { chips, numberBox, numberStrip, meter, avatar, periodStepper } from '/base/parts.js';
+import { fmtMoney, totalNote, missingWords, loadAll, today } from '/lib.js';
 import { loadCategories, loadMerchants, categoryMark, merchantMark } from '/assign.js';
 import { analysisCapsule } from '/plan.js';
 
@@ -17,14 +17,8 @@ const link = (state, patch) => {
   return '#/analysis/' + q;
 };
 
-/** "Dezember 2026", "4. Quartal 2026", "2026", else the days; a period that has not ended says so. */
-function periodWords(p) {
-  const from = new Date(p.from + 'T00:00:00');
-  if (p.kind === 'month') return from.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) + (p.partial ? ' ' + t('analysis.untilToday') : '');
-  if (p.kind === 'quarter') return t('budget.quarter', { q: Math.floor(from.getMonth() / 3) + 1, year: from.getFullYear() }) + (p.partial ? ' ' + t('analysis.untilToday') : '');
-  if (p.kind === 'year') return String(from.getFullYear()) + (p.partial ? ' ' + t('analysis.untilToday') : '');
-  return `${fmtDay(p.from)} – ${fmtDay(p.through)}` + (p.partial ? ' ' + t('analysis.untilToday') : '');
-}
+/** A pay cycle or a custom period in days; a period that has not ended says so. (A month, a quarter and a year are the base's periodStepper.) */
+const periodWords = (p) => `${fmtDay(p.from)} – ${fmtDay(p.through)}` + (p.partial ? ' ' + t('analysis.untilToday') : '');
 
 export async function analysisPage(app, params) {
   app.bar([]);
@@ -49,11 +43,14 @@ export async function analysisPage(app, params) {
   // ---- the period: chips, the arrows with the period in words, and the filter
   const items = PERIODS.filter((p) => p !== 'pay_cycle' || income.items.length).map((p) => ({ value: p, label: t('analysis.period.' + p) }));
   const periodChips = chips({ label: t('analysis.periodLabel'), items, value: state.period, onchange: (v) => { if (v === 'custom') customDialog(); else go({ period: v, at: '', from: '', to: '' }); } });
+  // a calendar period is the base's periodStepper (its kind is the chip above, so its menu is off); a pay cycle is the server's, so it keeps its own two arrows
+  const calendar = ['month', 'quarter', 'year'].includes(state.period);
   const day = (iso, delta) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + delta); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const steps = ['month', 'quarter', 'year', 'pay_cycle'].includes(state.period);
   const arrow = (name, label, at, disabled) => h('button', { class: 'btn ghost icon-btn', type: 'button', 'aria-label': label, disabled, onclick: () => go({ at }) }, icon(name));
-  const stepper = h('div', { class: 'an-stepper' }, steps ? arrow('left', t('analysis.previous'), day(a.period.from, -1)) : null, h('b', { class: 'an-period', text: periodWords(a.period) }),
-    steps ? arrow('right', t('analysis.next'), day(a.period.to, 1), a.period.partial) : null);
+  const stepper = h('div', { class: 'an-stepper' }, calendar
+    ? periodStepper({ label: t('analysis.periodLabel'), kind: state.period, day: a.period.from, kinds: [state.period], max: today(), onchange: (p) => go({ at: p.from }) }).el
+    : state.period === 'pay_cycle' ? [arrow('left', t('analysis.previous'), day(a.period.from, -1)), h('b', { class: 'an-period', text: periodWords(a.period) }), arrow('right', t('analysis.next'), day(a.period.to, 1), a.period.partial)]
+      : h('b', { class: 'an-period', text: periodWords(a.period) }));
   const filterOn = [state.acc ? tp('analysis.accounts', state.acc.split(',').length) : null, state.col ? (collections.items.find((c) => c.id === state.col) || { name: '?' }).name : null].filter(Boolean);
   const filterButton = h('button', { class: 'chip' + (filterOn.length ? ' on' : ''), type: 'button', onclick: filterDialog }, icon('filter'), t('filter.title'), ...filterOn.map((x) => h('span', { class: 'an-filter-on', text: ' · ' + x })));
   function customDialog() {

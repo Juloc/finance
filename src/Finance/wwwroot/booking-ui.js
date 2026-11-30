@@ -5,7 +5,7 @@ import { t, tp, fmtDay, locale } from '/base/i18n.js';
 import { h, icon, api, openDialog, confirmDialog, field, switchField, formValues, badge, notice, toast, errorText, busy, skeleton, ApiError } from '/base/base.js';
 import { openActions, failure } from '/feedback.js';
 import { fmtMoney, moneyNode, readAmount } from '/lib.js';
-import { fill, bookingMark, categoryChip, categoryMark, pickCategory, loadCategories, loadMerchants } from '/assign.js';
+import { fill, bookingMark, categoryChip, categoryMark, askCategory, loadCategories, loadMerchants } from '/assign.js';
 import { merchantDialog } from '/merchant-dialog.js';
 
 /** What the rows and dialogs of bookings need besides the bookings: the categories, the merchants, the collections and the contracts (four small calls). */
@@ -101,24 +101,24 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
     } }, icon('edit'), t(merchant ? 'merchant.editRecipient' : 'merchant.makeRecipient'));
 
     /* ---- Kategorie ---- */
-    const learnRow = h('div', { class: 'stack s' });
+    // "Immer so zuordnen" is the picker's own tick; what it would change is said under the chip
+    const canLearn = !shared && b.amount !== '0' && (b.merchantId || b.counterparty);
+    const learnRow = h('p', { class: 'field-hint' });
     const learnFor = async () => {
-      learnRow.replaceChildren();
-      if (!state.categoryChanged || !state.categoryId || b.amount === '0') return;
+      learnRow.textContent = '';
+      if (!state.learn) return;
       let n = 0;
       try { n = (await api('GET', `/api/bookings/${b.id}/learn-preview?categoryId=${state.categoryId}`)).count; } catch { return; }
-      if (!b.merchantId && !b.counterparty) return;
-      const sw = switchField({ label: t('booking.learn'), hint: n ? tp('booking.learnMore', n) : t('booking.learnNone'), name: 'learn', checked: state.learn, onchange: (e) => { state.learn = e.target.checked; } });
-      learnRow.append(sw);
+      learnRow.textContent = n ? tp('booking.learnMore', n) : t('booking.learnNone');
     };
     const categoryRow = h('div', { class: 'bk-field' });
     const paintCategory = () => {
       fill(categoryRow, h('span', { class: 'label', text: t('booking.category') }),
         h('div', { class: 'bk-field-body' },
           categoryChip(data.cats, state.categoryId, { confirmed: !state.categoryChanged && confirmed(b), onClick: !canChange ? undefined : async () => {
-            const chosen = await pickCategory({ cats: data.cats, value: state.categoryId, allowNew: !shared, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) });
+            const chosen = await askCategory({ cats: data.cats, value: state.categoryId, allowNew: !shared, always: canLearn ? t('booking.learn') : undefined, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) });
             if (chosen === undefined) return;
-            state.categoryId = chosen; state.categoryChanged = chosen !== (b.categoryId || null); state.learn = false;
+            state.categoryId = chosen.value; state.categoryChanged = chosen.value !== (b.categoryId || null); state.learn = !!chosen.always && state.categoryChanged && !!chosen.value;
             paintCategory(); learnFor();
           } }),
           !shared && !state.categoryChanged && b.categoryId && !confirmed(b) ? h('button', { class: 'btn mini', type: 'button', onclick: (e) => act(e.currentTarget, () => api('PUT', `/api/bookings/${b.id}/category`, { categoryId: b.categoryId }), t('booking.confirmed')) }, t('booking.confirmCategory')) : null),
@@ -218,7 +218,7 @@ export function bookingUi({ data, names, banks, accounts, changed, reload, showA
         const refreshRest = () => { const r = rest(); left.textContent = t('booking.splitRest', { amount: fmtMoney(r, b.currency) }); save.disabled = r !== 0 || lines.length < 2 || lines.some((l) => !readAmount(l.amount)); };
         body.append(...lines.map((l, i) => h('div', { class: 'bk-line' },
           h('input', { class: 'input', inputmode: 'decimal', value: l.amount, placeholder: t('booking.splitAmount'), 'aria-label': t('booking.splitAmount'), oninput: (e) => { l.amount = e.target.value; refreshRest(); } }),
-          categoryChip(data.cats, l.categoryId, { onClick: async (e) => { const chosen = await pickCategory({ cats: data.cats, value: l.categoryId, allowNew: !shared, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) }); if (chosen === undefined) return; l.categoryId = chosen; paint(); } }),
+          categoryChip(data.cats, l.categoryId, { onClick: async (e) => { const chosen = await askCategory({ cats: data.cats, value: l.categoryId, allowNew: !shared, reload: async () => (shared ? data.cats : (data.cats = await loadCategories())) }); if (chosen === undefined) return; l.categoryId = chosen.value; paint(); } }),
           h('input', { class: 'input', value: l.note, maxlength: 200, placeholder: t('booking.splitNote'), 'aria-label': t('booking.splitNote'), oninput: (e) => { l.note = e.target.value; } }),
           lines.length > 2 ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('common.delete'), onclick: () => { lines.splice(i, 1); paint(); } }, icon('x')) : null)),
           h('div', { class: 'bk-actions' }, left, h('button', { class: 'btn mini', type: 'button', onclick: () => { const r = rest(); lines.push({ amount: r !== 0 ? String(r) : '', categoryId: null, note: '' }); paint(); } }, icon('plus'), t('booking.splitAdd')), save));

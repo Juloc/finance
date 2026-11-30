@@ -2,7 +2,7 @@
  * the ZIP and the page saves it. "Wiederherstellen" has the three named steps of an import (file, dry run, done): the plan is the server's, nothing is written before "Wiederherstellen", and the page
  * sends the same file again with the digest of the plan. A restore adds what is missing and never changes what is there. */
 import { t, fmtDate, fmtNumber } from '/base/i18n.js';
-import { h, icon, api, toast, errorText, badge, busy as working, ApiError } from '/base/base.js';
+import { h, icon, api, toast, errorText, badge, busy as working, saveFile, ApiError } from '/base/base.js';
 import { progress, progressPanel, withJob } from '/feedback.js';
 import { confirmIdentity, withStepUp } from '/base/account.js';
 import { table, flowSteps, fileDrop, numberBox, numberStrip, dayList, dayLabelOf, avatar, foldCard } from '/base/parts.js';
@@ -38,11 +38,9 @@ export async function dataPage(app) {
       if (!await confirmIdentity({ purpose: 'export', text: t('data.exportConfirm'), state: { ...way, fresh: false } })) return;
       exportSlot.classList.add('on');
       exportBar.set({ step: 'working' });
-      const res = await working(button, withJob((job) => post('/api/export?job=' + job, '{}', 'application/json'), exportBar));
-      const blob = await res.blob();
-      const link = h('a', { href: URL.createObjectURL(blob), download: (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'finanzen-export.zip' });
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      // the base streams the ZIP into the file where the browser has a save dialog (this click is what that needs); false: the person closed the dialog
+      const saved = await working(button, withJob((job) => saveFile({ url: '/api/export?job=' + job, body: {}, filename: 'finanzen-export.zip', type: 'application/zip' }), exportBar));
+      if (!saved) return;
       toast(t('data.exported'), { kind: 'ok' });
       info.lastExport = new Date().toISOString();
       paint();

@@ -48,6 +48,7 @@ public static class BaseApp
         services.AddHostedService<IdleTrim>();   // memory back after work, once the app is quiet (0.4)
         services.AddSingleton<RateLimit>();
         services.AddBaseHub();
+        services.AddBaseAi();
         services.AddSingleton(new SettingRules([.. SettingRules.OfTheBase, .. options.Settings]));
         services.AddSingleton<SettingsStore>();
         services.AddSingleton<ProxyTrust>();
@@ -141,6 +142,7 @@ public static class BaseApp
         app.MapPwa(info, options, app.Services.GetRequiredService<UiFiles>());
         app.MapBasePeople();
         app.MapBaseHub();
+        app.MapBaseAi();
         app.MapBaseAuth();
         app.MapBaseStepUp();
         app.MapBaseSettings();

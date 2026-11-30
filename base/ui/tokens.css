@@ -4,7 +4,7 @@
  * The look is that of JulOS (Material 3 Expressive, see the section "The look and where it comes from" in the catalogue): tonal surfaces,
  * soft glass over a gradient, large radii, filled and tonal controls. The roles of Material 3 have the names of this kit (the mapping is in the catalogue).
  *
- * ONE variable gives an app its own colour (COLOR-01), in its own app.css, nothing else:
+ * ONE variable gives an app its own colour (COLOR-01), in its own app.css, nothing else (a person may choose their own on the settings page, --accent-person, 0.5.1):
  *   :root { --accent-color: #00e5ff; }     any CSS colour: the accent itself (since 0.4.0)
  *   :root { --accent-hue: 152; }           or only an angle on the colour wheel (0 to 360): the look of 0.3
  * Every colour token derives from it with relative colour syntax, oklch(from var(--accent-base) L C h): the tints of the surfaces from its hue, the fill (--accent) is
@@ -21,9 +21,10 @@
 :root {
   color-scheme: light dark;
   --accent-hue: 299;
-  /* the colour of the app: --accent-color (any CSS colour) when the app names one, else the old look from --accent-hue; every token below derives from --accent-base */
+  /* the colour of the app: --accent-color (any CSS colour) when the app names one, else the old look from --accent-hue; every token below derives from --accent-base.
+   * A person may choose their own (0.5.1): --accent-person, set on the page by base.js and boot.js from the setting 'accent', wins over the app's; without one the app's colour stays. */
   --accent-from-hue: light-dark(oklch(0.483 0.15 var(--accent-hue)), oklch(0.828 0.105 var(--accent-hue)));
-  --accent-base: var(--accent-color, var(--accent-from-hue));
+  --accent-base: var(--accent-person, var(--accent-color, var(--accent-from-hue)));
 
   /* ---- surfaces: the tonal containers of Material 3, from the page (bg) over the lowest (surface, cards) to the highest (surface-4, filled fields); tinted by the hue of the accent ---- */
   --bg: light-dark(oklch(from var(--accent-base) 0.983 min(c, 0.008) h), oklch(from var(--accent-base) 0.165 min(c, 0.02) h));
@@ -93,6 +94,7 @@
   --blur: blur(16px) saturate(1.4);
   --blur-bar: blur(20px) saturate(1.4);
   --scrim: oklch(0 0 0 / 0.32);
+  --scrim-block: oklch(0 0 0 / 0.5);       /* behind a blocking dialog (0.5.1): the page is locked, so it is dimmed more */
   --page-bg:
     radial-gradient(120% 52% at 6% -6%, light-dark(var(--accent-soft), color-mix(in oklab, var(--accent-soft) 60%, transparent)), transparent 74%),
     radial-gradient(90% 44% at 106% 16%, light-dark(color-mix(in oklab, var(--tertiary-soft) 75%, transparent), color-mix(in oklab, var(--tertiary-soft) 40%, transparent)), transparent 74%),
