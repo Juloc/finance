@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Base.Accounts;
 using Base.Core;
 using Base.Data;
@@ -70,7 +71,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// remember, and whether the account is to be made (the plan was then made for <see cref="Plan.AccountId"/>, which nobody has yet).
     /// <see cref="Count"/> is the number of candidates, written by <see cref="Seal"/> and checked by <see cref="Open"/>.
     /// </summary>
-    private sealed record StoredPlan(SourceRows Source, Plan Plan, IReadOnlyList<string>? Roles, bool NewAccount, int Count = 0);
+    /// <param name="RawPieces">The sealed pieces of the raw rows (<c>plan.w0</c>, ...) as <see cref="Open"/> found them, never stored in the head: the apply reads one at a time, and a plan sealed again keeps them.</param>
+    private sealed record StoredPlan(SourceRows Source, Plan Plan, IReadOnlyList<string>? Roles, bool NewAccount, int Count = 0, [property: JsonIgnore] IReadOnlyList<byte[]>? RawPieces = null);
 
     /// <summary>
     /// Clears the plans of the person that are older than 24 hours (ARCHITECTURE 3.1): the candidates hold the whole file, which is kept only as long
@@ -257,11 +259,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             Guid? Category(string? main, string? sub) => named.TryGetValue((Clamp(main), Clamp(sub)), out var id) ? id : null;
             // a file that names its account's reference gives the account the token it is found by as the other leg of a transfer
             if (!makeAccount && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
-            var fresh = new List<(Guid Id, Candidate Candidate, string Key)>();
+            var fresh = new List<(Guid Id, int Row, string Key)>();
             foreach (var row in plan.Rows)
             {
                 var c = stored.Source.Candidates[row.Row];
-                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row)) fresh.Add((Ids.New(), c, row.Key!));
+                if (row.Outcome == Ingest.New || row.Outcome == Ingest.ProbablySame && keep.Contains(row.Row)) fresh.Add((Ids.New(), row.Row, row.Key!));
                 else if (row.Outcome == Ingest.Enriches)
                 {
                     // the plan enriches only a booking without lines: its split lines, and the file's category and transfer mark unless the person set one
@@ -286,17 +288,29 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             }
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
             var writtenRows = 0;
+            // the raw rows are opened one chunk at a time (the last one stays until a row of another is written), never all
+            (int Chunk, byte[][] Raws) openRaws = (-1, []);
+            byte[] RawOf(int row, Candidate c)
+            {
+                if (stored.RawPieces is not { Count: > 0 } pieces) return c.Raw;
+                if (openRaws.Chunk != row / PlanChunkRows)
+                    openRaws = (row / PlanChunkRows, Unpack<byte[][]>(box.Open("import_runs", $"plan.w{row / PlanChunkRows}", runId, pieces[row / PlanChunkRows]) ?? throw new InvalidDataException("A piece of the plan does not open.")));
+                return openRaws.Raws[row % PlanChunkRows];
+            }
             foreach (var batch in fresh.Chunk(BatchRows))
             {
                 progress?.Step("writing", writtenRows, fresh.Count);
                 writtenRows += batch.Length;
                 await writer.InsertAsync(conn, tx, userId, account, now,
-                    [.. batch.Select(f => new NewBooking(f.Id, f.Key, f.Candidate.Status, f.Candidate.BookingDay, f.Candidate.ValueDay, f.Candidate.Money.Amount, f.Candidate.Money.Currency,
-                        f.Candidate.Counterparty, f.Candidate.Purpose, null, null, null, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Candidate.Raw)),
-                        Category(f.Candidate.MainCategory, f.Candidate.SubCategory), f.Candidate.IsTransfer))], context, ct);
+                    [.. batch.Select(f =>
+                    {
+                        var c = stored.Source.Candidates[f.Row];
+                        return new NewBooking(f.Id, f.Key, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty, c.Purpose, null, null, null,
+                            box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(RawOf(f.Row, c))), Category(c.MainCategory, c.SubCategory), c.IsTransfer);
+                    })], context, ct);
                 await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
                     runId, userId, batch.Select(f => f.Id).ToArray());
-                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, f.Candidate, Category, ct);
+                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, stored.Source.Candidates[f.Row], Category, ct);
             }
             if (plan.Balance is { Outcome: Ingest.New } anchor && stored.Source.Candidates[anchor.Row].Balance is { } balance)
                 await conn.ExecAsync(tx,
@@ -454,15 +468,18 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
 
     /// <summary>
     /// The plan of a run as it is stored: its head (everything but the candidates and the plan's rows), then candidates and rows in pieces of
-    /// <see cref="PlanChunkRows"/>, a piece of candidates and the piece of the rows that belong to them, each sealed on its own and written as its
+    /// <see cref="PlanChunkRows"/>, a piece of candidates, the piece of the rows and the piece of the raw rows that belong to them (<c>w</c>: the candidates in a stored plan carry none, only an insert needs them), each sealed on its own and written as its
     /// length (4 bytes), its kind and its ciphertext. Sealed as one text, a file of 100 000 rows needed about a gigabyte of heap for a plan of 150 MB
-    /// (the text twice over, its bytes, the ciphertext). A piece is bound to its kind and its place (<c>plan.h</c>, <c>plan.c0</c>, <c>plan.r0</c>, ...),
+    /// (the text twice over, its bytes, the ciphertext). A piece is bound to its kind and its place (<c>plan.h</c>, <c>plan.c0</c>, <c>plan.r0</c>, <c>plan.w0</c>, ...),
     /// so pieces cannot be swapped without the open failing, and the head says how many candidates there are, so none can be dropped. The rows stand
     /// apart because an apply plans again from the candidates and must not hold the old plan beside the new one, and a page of a list reads them piece
     /// by piece, never all at once.
     /// </summary>
     private byte[] Seal(Guid runId, StoredPlan stored)
     {
+        // a plan sealed again from one that was opened has candidates without their raw rows: it keeps the raw pieces it was opened with, byte for byte
+        // (their kind and place are the same). A plan from before the raw rows stood apart has none, and its candidates still carry theirs: they move to pieces now.
+        var kept = stored.RawPieces ?? [];
         var candidates = stored.Source.Candidates;
         var parts = new List<(char Kind, byte[] Sealed)>
         {
@@ -470,8 +487,9 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         };
         foreach (var (chunk, i) in candidates.Chunk(PlanChunkRows).Select((c, i) => (c, i)))
         {
-            parts.Add(('c', box.Seal("import_runs", $"plan.c{i}", runId, Pack(chunk))));
+            parts.Add(('c', box.Seal("import_runs", $"plan.c{i}", runId, Pack(chunk.Select(c => c with { Raw = [] })))));
             parts.Add(('r', box.Seal("import_runs", $"plan.r{i}", runId, Pack(stored.Plan.Rows.Skip(i * PlanChunkRows).Take(PlanChunkRows)))));
+            parts.Add(('w', kept.Count > i ? kept[i] : box.Seal("import_runs", $"plan.w{i}", runId, Pack(chunk.Select(c => c.Raw)))));
         }
         var all = new byte[parts.Sum(p => 5 + p.Sealed.Length)];
         var at = 0;
@@ -499,22 +517,34 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         return JsonSerializer.Deserialize<T>(brotli, Ingest.Json) ?? throw new InvalidDataException("A piece of a plan is empty.");
     }
 
-    /// <summary>
-    /// The pieces of a sealed plan, opened one at a time: the head first, then candidates and rows. Throws <see cref="InvalidDataException"/> for a piece
-    /// that is not where it belongs, or does not open in this row. The pieces of rows are skipped, not opened, without <paramref name="rows"/>.
-    /// </summary>
-    private IEnumerable<(char Kind, int Index, string Json)> Pieces(Guid runId, byte[] sealedPlan, bool rows)
+    /// <summary>The pieces of a sealed plan as they are written: their kind and their ciphertext. Throws <see cref="InvalidDataException"/> for a plan that is cut off.</summary>
+    private static IEnumerable<(char Kind, byte[] Piece)> Frames(byte[] sealedPlan)
     {
-        int at = 0, candidates = 0, planRows = 0;
-        for (var first = true; at < sealedPlan.Length; first = false)
+        for (var at = 0; at < sealedPlan.Length;)
         {
             if (sealedPlan.Length - at < 5 || BinaryPrimitives.ReadInt32LittleEndian(sealedPlan.AsSpan(at)) is not (>= 0 and var length) || length > sealedPlan.Length - at - 5)
                 throw new InvalidDataException("The plan is cut off.");
-            var (kind, piece) = ((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + length)]);
+            yield return ((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + length)]);
             at += 5 + length;
-            if (kind == 'r' && !rows) { planRows++; continue; }
-            var index = kind switch { 'h' => 0, 'c' => candidates++, 'r' => planRows++, _ => -1 };
-            if (index < 0 || (kind == 'h') != first) throw new InvalidDataException("A piece of the plan is out of place.");
+        }
+    }
+
+    /// <summary>
+    /// The pieces of a sealed plan of the <paramref name="kinds"/> asked for, opened one at a time: <c>h</c> the head (always first), <c>c</c> candidates,
+    /// <c>r</c> the plan's rows, <c>w</c> the raw rows. Throws <see cref="InvalidDataException"/> for a piece that is not where it belongs, or does not
+    /// open in this row. The pieces of the other kinds are skipped, not opened.
+    /// </summary>
+    private IEnumerable<(char Kind, int Index, string Json)> Pieces(Guid runId, byte[] sealedPlan, string kinds)
+    {
+        var seen = new Dictionary<char, int>();
+        var first = true;
+        foreach (var (kind, piece) in Frames(sealedPlan))
+        {
+            if (kind is not ('h' or 'c' or 'r' or 'w') || (kind == 'h') != first) throw new InvalidDataException("A piece of the plan is out of place.");
+            first = false;
+            var index = seen[kind] = seen.GetValueOrDefault(kind) + 1;
+            if (!kinds.Contains(kind)) continue;
+            index--;
             yield return (kind, index, box.Open("import_runs", $"plan.{kind}{(kind == 'h' ? "" : index)}", runId, piece) ?? throw new InvalidDataException("A piece of the plan does not open."));
         }
     }
@@ -526,12 +556,16 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         var candidates = new List<Candidate>();
         try
         {
-            foreach (var (kind, _, json) in Pieces(runId, sealedPlan, rows: false))
+            foreach (var (kind, _, json) in Pieces(runId, sealedPlan, "hc"))
                 if (kind == 'h') stored = Unpack<StoredPlan>(json);
                 else candidates.AddRange(Unpack<List<Candidate>>(json));
+            if (stored is null || candidates.Count != stored.Count) return null;
+            // the raw rows are all there or none are (a plan from before they stood apart, whose candidates carry them): a dropped piece must not make a booking without its raw
+            var raws = Frames(sealedPlan).Where(f => f.Kind == 'w').Select(f => f.Piece).ToList();
+            if (raws.Count == 0 ? candidates.Any(c => c.Raw.Length == 0) : raws.Count != (candidates.Count + PlanChunkRows - 1) / PlanChunkRows) return null;
+            return stored with { Source = stored.Source with { Candidates = candidates }, RawPieces = raws };
         }
         catch (InvalidDataException) { return null; }
-        return stored is null || candidates.Count != stored.Count ? null : stored with { Source = stored.Source with { Candidates = candidates } };
     }
 
     /// <summary>
@@ -556,7 +590,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             var candidates = new List<Candidate>();
             try
             {
-                foreach (var (kind, index, json) in Pieces(run.Id, run.Plan!, rows: true))
+                foreach (var (kind, index, json) in Pieces(run.Id, run.Plan!, "hcr"))
                     switch (kind)
                     {
                         case 'h':
@@ -567,7 +601,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                             candidates = Unpack<List<Candidate>>(json);
                             if (head!.Plan.Balance is { } b && b.Row / PlanChunkRows == index) figure = candidates[b.Row % PlanChunkRows].Balance;
                             break;
-                        default:
+                        default:   // 'r'
                             builder.Add(run.Id, index * PlanChunkRows, candidates, Unpack<List<PlanRow>>(json));
                             break;
                     }

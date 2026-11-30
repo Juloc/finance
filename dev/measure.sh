@@ -13,6 +13,9 @@
 #  14. the tax run over one year of those bookings (POST /api/tax/years/2026/analyse, ARCHITECTURE 20.10): under 30 s with a sixth of them matching the rules, the peak anonymous memory of the app
 #      at most 256 MB, and a second run that changes nothing
 # ONLY_EXPORT=1 leaves out the idle samples (1-3) and targets 5 to 12, which is the way to measure target 13 alone (the import of target 4 stays: it makes the data).
+# HEAP_LIMIT=0x0A000000 starts the app with that DOTNET_GCHeapHardLimit instead of the image's, and ONLY_IMPORT=1 stops after target 4: together they are the margin
+# run the full script ends with (the import of target 4 at 160 MB, which must read, plan and apply all rows with no OutOfMemoryException in the app's log; the
+# peak line above stays judged at the image's ceiling of 224 MB). Neither is set in the first run.
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
@@ -39,6 +42,7 @@ services:
     ports: !override
       - "127.0.0.1:$port:8080"
 EOF
+if [ -n "${HEAP_LIMIT:-}" ]; then printf '    environment:\n      DOTNET_GCHeapHardLimit: "%s"\n' "$HEAP_LIMIT" >> "$work/override.yml"; fi
 cleanup() { "${compose[@]}" down -v --rmi local >/dev/null 2>&1 || true; rm -rf "$work"; }
 trap cleanup EXIT
 
@@ -90,7 +94,7 @@ api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" 
 api PUT /api/instance-settings/rates.enabled '{"value": false}' >/dev/null
 api PUT /api/instance-settings/depot.price_source '{"value": "none"}' >/dev/null
 
-if [ -z "${ONLY_EXPORT:-}" ]; then
+if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_IMPORT:-}" ]; then
 echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
 sleep "$SETTLE"
 c0=$(cpu); t0=$(now_ms); sleep "$IDLE"; c1=$(cpu); t1=$(now_ms)
@@ -157,11 +161,13 @@ if [ -z "$run" ]; then
 else
   # the lists of the dry run page by page: the second page at once (kept for a minute), and again after that minute, when it is made again from the stored plan
   upload=$(jq -r .id <<<"$dry"); next=$(jq -r .coming.next <<<"$dry")
+  if [ -z "${ONLY_IMPORT:-}" ]; then
   p0=$(now_ms); page2=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p1=$(now_ms)
   sleep 65
   p2=$(now_ms); page3=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p3=$(now_ms)
   [ "$(jq '.items | length' <<<"$page2")" = 50 ] && [ "$(jq -c .items <<<"$page2")" = "$(jq -c .items <<<"$page3")" ]; pages=$?
   verdict "second page of the dry run's list, kept and made again from the stored plan (under 10 s)" "$(python3 -c "print(int($pages == 0 and $p3 - $p2 < 10000))")" "$((p1 - p0)) ms kept, $((p3 - p2)) ms made again"
+  fi
   a0=$(now_ms)
   applied=$(api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}")
   t2=$(now_ms)
@@ -172,11 +178,17 @@ else
   inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
   peak=$(sort -n "$work/peak" | tail -1)
   total_ms=$((t1 - t0 + t2 - a0))
+  oom=$("${compose[@]}" logs app 2>/dev/null | grep -c 'OutOfMemory')
+  if [ -n "${HEAP_LIMIT:-}" ]; then
+    verdict "import of $ROWS Finanzguru rows at a heap ceiling of $((HEAP_LIMIT / 1048576)) MB: all rows, no OutOfMemoryException in the app's log" "$(python3 -c "print(int('$new' == '$ROWS' and $oom == 0))")" "$new new rows, $oom OutOfMemory lines, peak anonymous $(mb "${peak:-0}") MB"
+  else
   ok=$(python3 -c "print(int($total_ms < 60000 and '$new' == '$ROWS' and ${peak:-0} <= 256 * 1048576))")
   verdict "import of $ROWS Finanzguru rows under 60 s, peak memory at most 256 MB" "$ok" "$((total_ms / 1000)).$((total_ms % 1000 / 100)) s in all (upload and dry run $((t1 - t0)) ms, apply $((t2 - a0)) ms), $new new rows; peak anonymous $(mb "${peak:-0}") MB ($(wc -l <"$work/peak") samples, the pages of the list included)"
+  fi
 fi
 [ -z "$run" ] && { inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null; }
 
+if [ -n "${ONLY_IMPORT:-}" ]; then exit "$fails"; fi
 if [ -z "${ONLY_EXPORT:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
 total=$(jq -r '.counts.new // 0' <<<"$dry")
@@ -375,6 +387,13 @@ echo "== afterwards, with ${total:-the bookings above} in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"
 echo "      app right after the import (not judged, the burst is over but IdleTrim runs only after a quiet minute): anonymous $(mb "$(anon)") MB, RSS $(mb "$(rss)") MB"
+
+# the margin: the same import on a second app with a ceiling of 160 MB (this stack goes first: one app at a time)
+if [ -z "${HEAP_LIMIT:-}${ONLY_IMPORT:-}${ONLY_EXPORT:-}" ]; then
+  echo "== 4b. the same import at a heap ceiling of 160 MB (a second app)"
+  cleanup
+  HEAP_LIMIT=0x0A000000 ONLY_IMPORT=1 bash "$0"; fails=$((fails + $?))
+fi
 
 echo "== done: $fails target(s) failed; removing the stack and its volumes"
 exit "$fails"

@@ -17,7 +17,7 @@ public sealed record ReportedBalance(Money Money, DateOnly AsOf);
 /// <param name="Status"><see cref="Booked"/> or <see cref="Pending"/>.</param>
 /// <param name="MainCategory">The category a file names (Finanzguru's main and sub category), which the apply matches to the person's own: it counts as set by the person (source <c>import</c>).</param>
 /// <param name="IsTransfer">The file says this row is a transfer between own accounts (Finanzguru's <c>Analyse-Umbuchung</c>).</param>
-/// <param name="Raw">The row as it stood in the file, kept encrypted for later repair (ARCHITECTURE 1.3) and never sent to a browser.</param>
+/// <param name="Raw">The row as it stood in the file, kept encrypted for later repair (ARCHITECTURE 1.3) and never sent to a browser. Only a reader's candidates carry it: a stored plan keeps it in pieces of its own (ARCHITECTURE 3.1) and opens candidates with an empty one.</param>
 public sealed record Candidate(
     string SourceAccount, string? SourceId, DateOnly? BookingDay, DateOnly? ValueDay, Money Money, string Counterparty, string Purpose, string Status,
     IReadOnlyList<CandidateLine>? Lines, ReportedBalance? Balance, byte[] Raw, string? MainCategory = null, string? SubCategory = null, bool IsTransfer = false)

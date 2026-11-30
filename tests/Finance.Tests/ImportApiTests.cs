@@ -191,6 +191,63 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and account_id = $2", None, anna.Id, account));
     }
 
+    /// <summary>A plan sealed before the raw rows stood apart (its candidates carry them, it has no <c>w</c> pieces) still applies, with the raw row of the file.</summary>
+    [Fact]
+    public async Task A_plan_without_raw_pieces_still_applies_with_the_raw_row_of_the_file()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var box = app.Services.GetRequiredService<SecretBox>();
+        var account = await anna.AccountAsync("Altplan");
+        var run = await PlanAsync(anna, account, "csv", Row("2026-10-06", -7m, "Altladen Beispiel", "Zweck Alt"));
+        var sealedPlan = (await app.Db.ScalarAsync<byte[]>("select plan from import_runs where user_id = $1 and id = $2", None, anna.Id, run.Id))!;
+        var pieces = new List<(char Kind, byte[] Sealed)>();
+        for (var at = 0; at < sealedPlan.Length; at += 5 + pieces[^1].Sealed.Length)
+            pieces.Add(((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + BinaryPrimitives.ReadInt32LittleEndian(sealedPlan.AsSpan(at)))]));
+        static string Unpacked(string text) { using var z = new BrotliStream(new MemoryStream(Convert.FromBase64String(text)), CompressionMode.Decompress); return new StreamReader(z).ReadToEnd(); }
+        static string Packed(string json)
+        {
+            var packed = new MemoryStream();
+            using (var z = new BrotliStream(packed, CompressionLevel.Fastest, leaveOpen: true)) z.Write(Encoding.UTF8.GetBytes(json));
+            return Convert.ToBase64String(packed.ToArray());
+        }
+        var expected = Encoding.UTF8.GetBytes("2026-10-06;-7;Altladen Beispiel;Zweck Alt");
+        var old = Unpacked(box.Open("import_runs", "plan.c0", run.Id, pieces[1].Sealed)!).Replace("\"raw\":\"\"", $"\"raw\":\"{Convert.ToBase64String(expected)}\"");
+        Assert.Contains(Convert.ToBase64String(expected), old);
+        var oldPieces = new[] { pieces[0], ('c', box.Seal("import_runs", "plan.c0", run.Id, Packed(old))), pieces[2] };
+        var oldPlan = new byte[oldPieces.Sum(p => 5 + p.Item2.Length)];
+        var pos = 0;
+        foreach (var (kind, piece) in oldPieces)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(oldPlan.AsSpan(pos), piece.Length);
+            oldPlan[pos + 4] = (byte)kind;
+            piece.CopyTo(oldPlan, pos + 5);
+            pos += 5 + piece.Length;
+        }
+        await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, oldPlan);
+
+        await ApplyAsync(anna, run);
+        var (bookingId, raw) = (await app.Db.QueryAsync("select id, raw from bookings where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetFieldValue<byte[]>(1)), None, anna.Id, account)).Single();
+        Assert.Equal(expected, Convert.FromBase64String(box.Open("bookings", "raw", bookingId, raw)!));
+    }
+
+    /// <summary>A plan planned again for another account is sealed again from the opened plan, whose candidates have no raw rows: the booking still gets the row of the file.</summary>
+    [Fact]
+    public async Task A_plan_mapped_to_another_account_keeps_the_raw_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var box = app.Services.GetRequiredService<SecretBox>();
+        var (first, second) = (await anna.AccountAsync("Erst"), await anna.AccountAsync("Zweit"));
+        var upload = new ImportUpload(Guid.CreateVersion7(), "csv", "konto.csv", SHA256.HashData("map"u8), null);
+        var planned = (await Imports.PlanAsync(anna.Id, upload, Source(Row("2026-10-07", -8m, "Mapladen Beispiel", "Zweck Map")), first, None)).Value;
+        var mapped = (await Imports.MapAsync(anna.Id, upload.Id, new Dictionary<string, Guid?> { [planned.Source.Key] = second }, None)).Value.Single();
+
+        await ApplyAsync(anna, mapped);
+        var (bookingId, raw) = (await app.Db.QueryAsync("select id, raw from bookings where user_id = $1 and account_id = $2", r => (r.GetGuid(0), r.GetFieldValue<byte[]>(1)), None, anna.Id, second)).Single();
+        Assert.Equal("2026-10-07;-8;Mapladen Beispiel;Zweck Map", Encoding.UTF8.GetString(Convert.FromBase64String(box.Open("bookings", "raw", bookingId, raw)!)));
+    }
+
     [Fact]
     public async Task The_stored_plan_and_the_raw_row_are_encrypted_and_open_only_in_their_own_row()
     {
@@ -209,9 +266,14 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var pieces = new List<(char Kind, byte[] Sealed)>();
         for (var at = 0; at < sealedPlan!.Length; at += 5 + pieces[^1].Sealed.Length)
             pieces.Add(((char)sealedPlan[at + 4], sealedPlan[(at + 5)..(at + 5 + BinaryPrimitives.ReadInt32LittleEndian(sealedPlan.AsSpan(at)))]));
-        Assert.Equal("hcr", string.Concat(pieces.Select(p => p.Kind)));
+        Assert.Equal("hcrw", string.Concat(pieces.Select(p => p.Kind)));
         string Unpacked(string? text) { using var z = new BrotliStream(new MemoryStream(Convert.FromBase64String(text!)), CompressionMode.Decompress); return new StreamReader(z).ReadToEnd(); }
         Assert.Contains("Geheimladen", Unpacked(box.Open("import_runs", "plan.c0", run.Id, pieces[1].Sealed)));
+        // the candidates carry no raw row: it stands in a piece of its own, which opens in its own place only
+        var rawText = Convert.ToBase64String(Encoding.UTF8.GetBytes("2026-10-04;-2;Geheimladen Beispiel;Zweck Beispiel"));
+        Assert.DoesNotContain(rawText, Unpacked(box.Open("import_runs", "plan.c0", run.Id, pieces[1].Sealed)));
+        Assert.Contains(rawText, Unpacked(box.Open("import_runs", "plan.w0", run.Id, pieces[3].Sealed)));
+        Assert.Null(box.Open("import_runs", "plan.c0", run.Id, pieces[3].Sealed));
         Assert.Null(box.Open("import_runs", "plan.c0", other.Id, pieces[1].Sealed));
         Assert.Null(box.Open("import_runs", "plan.h", run.Id, pieces[1].Sealed));    // a piece does not open in another place of the same plan
         Assert.Null(box.Open("import_runs", "plan.r0", run.Id, pieces[1].Sealed));   // nor as another kind of piece
@@ -224,6 +286,10 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         // a plan cut off after its head has lost its candidates, which the head counts: it does not open either
         await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, sealedPlan[..(5 + pieces[0].Sealed.Length)]);
+        (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest });
+        Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
+        // a plan whose raw piece was dropped would make bookings without their raw row: it does not open
+        await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, sealedPlan[..^(5 + pieces[3].Sealed.Length)]);
         (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest });
         Assert.Equal((HttpStatusCode.Conflict, "import.not_open"), (status, body.GetProperty("error").GetString()));
         await app.Db.ExecAsync("update import_runs set plan = $3 where user_id = $1 and id = $2", None, anna.Id, run.Id, sealedPlan);
