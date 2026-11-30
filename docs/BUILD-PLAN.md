@@ -51,6 +51,17 @@ The owner: "continue the whole finance plan, every feature, commit to main in fe
 
 Every phase: design → build in chunks (one commit each) → the independent review → fixes → push.
 
+### The base's version plan for Finanzen's wishes (the base chief, 2026-11-30)
+
+Every marked stopgap stays until its version is tagged; the base chief says when.
+
+- **0.5.0:** HubAi and the key store (`base/docs/AI-CLIENT.md`). Phase I's AI waits for it.
+- **0.5.1 (the look):** the category picker (from `assign.js`' `pickCategory`), a "Heute" slot in `toolbar()` that costs no height, `dayList` reading the toolbar's sticky offset, numbered steps in dialogs, a menu item current for other paths, a menu badge, a side panel (the coach), a conditional `capsule()` entry, a period switcher.
+- **0.5.2:** `chart()` with lines, grouped and stacked bars (negative too), gaps for null, a dashed future part, a band, a zero line and a tooltip with an own format; then `wealth-chart.js` goes.
+- **0.6.0 (server):** a person directory for the share dialog, a step-up for one fresh operation (export), `ctx.HubSub` and finding a person by `sub`.
+- **Waiting for JulOS:** notify with an outbox; the capabilities store (pair keys, `base/docs/capabilities/`, hub state fields).
+- **Capabilities rule (relayed as the owner's, 2026-11-30):** a pair key opens all data of the two linked apps; no per-person header and no per-person consent. This replaces 19.2's `X-Person` + `capability_consents`. How a call names *whose* data it wants is asked of the base chief and goes into CONTRACT 4; phase I builds the capabilities **last**, on that answer, and keeps "never a share's data". Asked of the owner too (OWNER-QUESTIONS, phase I), because it came through another chat (C-04/C-05).
+
 ## Phase A: finish milestone 1
 
 | Step | What | Done when |

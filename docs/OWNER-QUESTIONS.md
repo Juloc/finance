@@ -5,6 +5,7 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 | # | Phase | Question | Proposal (used until answered) |
 |---|---|---|---|
 | 2 | F | The forecast's seven open questions in FullWorth #223 | Decided in the design of milestone 6 (below); #223 had no proposal of its own, so they are this design's |
+| 3 | I | The base chief relayed as yours (2026-11-30): a pair key between two family apps opens **all** data of both, with no per-person consent. The design had a yes per person and per app (Einstellungen › Apps). Is that your rule? | Follow the base's CONTRACT 4 once it is written, and keep two limits in Finanzen: a capability never answers a share's data, and the fields stay the narrow lists of ARCHITECTURE 19.2 (no notes, no IBANs) |
 
 ## Answered (2026-11-28, by form; to be moved into ARCHITECTURE 6 and the phases' designs)
 
