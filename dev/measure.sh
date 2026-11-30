@@ -164,7 +164,9 @@ else
   applied=$(api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}")
   t2=$(now_ms)
   new=$(jq -r '.new // "none"' <<<"$applied")
-  [ "$new" = "$ROWS" ] || echo "      the apply answered: $(jq -c . <<<"$applied" | cut -c1-300)"
+
+  # a failed apply is never put down to the machine's load before its log has been read (a quiet rerun that passes is what makes it load)
+  [ "$new" = "$ROWS" ] || { echo "      the app's log, last 25 lines:"; "${compose[@]}" logs app 2>/dev/null | tail -25 | cut -c1-400; }
   inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
   peak=$(sort -n "$work/peak" | tail -1)
   total_ms=$((t1 - t0 + t2 - a0))
@@ -277,9 +279,23 @@ if [ "${total:-0}" -gt 0 ]; then
 fi
 fi
 echo "== 13. the export of all data, its dry run and its restore ($ROWS bookings and what the sections above made)"
-confirm() { api POST /api/auth/step-up "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" >/dev/null; }
+confirm() { # the answer of the step-up is looked at: a refusal is printed with its body, never thrown away
+  local code
+  code=$(curl -s -o "$work/confirm.out" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' \
+    -d "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" "$base/api/auth/step-up")
+  case "$code" in 2*) ;; *) echo "      the step-up answered $code: $(cut -c1-300 "$work/confirm.out")";; esac
+}
 rm -f "$work/peak13"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak13" 2>/dev/null &
 sampler=$!
+# the data of target 13 must not depend on the import above: when it left fewer than ROWS bookings, an account is made and filled up to ROWS by SQL (invented texts, a key of its own)
+uid=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select id from users where name = 'measure'" | tr -d '\r')
+have=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select count(*) from bookings where user_id = '$uid'" | tr -d '\r')
+if [ "${have:-0}" -lt "$ROWS" ]; then
+  seed=$(api POST /api/accounts '{"name": "Messkonto Beispiel", "kind": "current", "currency": "EUR"}' | jq -r .id)
+  "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+    select gen_random_uuid(), '$uid', '$seed', 'file:seed#' || g, 'booked', date '2016-01-01' + (g % 3650), -((g % 9000) + 100) / 100.0, 'EUR', 'Laden ' || (g % 300) || ' Beispielstadt', 'LADEN ' || (g % 300) || ' BEISPIELSTADT',
+           'Einkauf ' || (g % 10), now(), now() from generate_series(1, $ROWS) g" >/dev/null
+fi
 confirm
 e0=$(now_ms)
 code1=$(curl -s -o "$work/export1.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
@@ -287,7 +303,6 @@ e1=$(now_ms)
 bookings1=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sum(1 for _ in z.open('data/bookings.ndjson')))" "$work/export1.zip" 2>/dev/null || echo 0)
 verdict "export of all data under 30 s" "$(python3 -c "print(int('$code1' == '200' and $e1 - $e0 < 30000 and $bookings1 >= $ROWS))")" "$((e1 - e0)) ms, HTTP $code1, $(du -h "$work/export1.zip" | cut -f1), $bookings1 bookings"
 # the person's rows are erased, as the base's deletion of the data of one person would do (the pointers that restrict go first)
-uid=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select id from users where name = 'measure'" | tr -d '\r')
 for t in budgets accounts securities contracts loans assets category_rules categories merchants collections account_groups category_seeds transfer_rules net_worth_parts import_runs contract_dismissals user_settings app_audit; do
   "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "delete from $t where user_id = '$uid'" >/dev/null
 done
@@ -316,7 +331,7 @@ print(int(sorted(names) == sorted(n for n in b.namelist() if n.startswith(("data
 PY
 )
 verdict "the second export is the first (data, pictures, csv)" "$same" "round trip"
-echo "== afterwards, with $total bookings in the database"
+echo "== afterwards, with ${total:-the bookings above} in the database"
 read -r db dbn <<<"$(dbmem)"
 echo "      PostgreSQL after the import (not judged, its cache holds what it read): $(mb "$db") MB | plain sum of RSS $(mb "$dbn") MB"
 echo "      app right after the import (not judged, the burst is over but IdleTrim runs only after a quiet minute): anonymous $(mb "$(anon)") MB, RSS $(mb "$(rss)") MB"

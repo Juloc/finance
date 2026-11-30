@@ -196,6 +196,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// split lines, a recomputing balance becomes an anchor, and every effect is recorded for the rollback. An account the file named and nobody had
     /// is made first, unless nothing would be written on it; the account a source ended on is remembered for the next file of that source.
     /// </summary>
+    /// <summary>The upload a run belongs to (null: it belongs to none, or is not the person's).</summary>
+    public Task<Guid?> UploadOfAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
+        db.ScalarAsync<Guid?>("select upload_id from import_runs where user_id = $1 and id = $2", ct, userId, runId);
+
     public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default)
     {
         await ExpireAsync(userId, ct);

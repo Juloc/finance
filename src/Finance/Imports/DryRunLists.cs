@@ -155,6 +155,17 @@ public sealed class DryRunLists(TimeProvider time)
         return view;
     }
 
+    /// <summary>
+    /// Lets go of the lists of an upload: an apply or a rollback makes them stale, and they hold the text of every row of the file, which the apply of 100 000 rows needs the room of (the heap ceiling).
+    /// </summary>
+    public void Forget(Guid userId, Guid uploadId)
+    {
+        lock (_kept)
+        {
+            if (_kept.Remove((userId, uploadId))) Arm();
+        }
+    }
+
     /// <summary>The kept lists of the upload when they were cut from the plans with this digest.</summary>
     public DryRunView? Find(Guid userId, Guid uploadId, string digest)
     {

@@ -29,3 +29,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 ## Review
 
 - **Own review finds what the builder cannot see** (phases A and B). Both independent reviews found real faults (bounded answers, read keys, the step-up for the bank key, the provider's address). *Prevents it:* an independent review at the end of every phase, its findings in a table in STATE.md, fixed before the push.
+
+## An intermittent "failed" of the 100k apply was the heap ceiling, not the load (2026-11-30)
+- **What happened:** the apply of 100 000 rows answered `{"error":"failed"}` now and then and was put down to the machine's load. It was an `OutOfMemoryException`: the kept dry-run view of the file (every row, kept for a minute) and the apply together reached the 224 MB heap ceiling.
+- **Why:** nobody read the app's log; a failure that came and went was taken for a slow machine.
+- **What prevents it now:** the apply lets go of the kept view first (`DryRunLists.Forget`, a test), `dev/measure.sh` prints the app's log after a failed apply, and a failure counts as load only after a quiet rerun passes.

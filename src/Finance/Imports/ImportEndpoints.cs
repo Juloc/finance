@@ -159,6 +159,8 @@ internal static partial class ImportEndpoints
             else digest = Convert.FromHexString(body.Digest);
             if (v.Error is { } error) return error.ToHttp();
             var userId = ctx.Person().UserId;
+            // the kept view of the file is stale after an apply, and it holds every row of it while the apply needs the room: let go of it first
+            if (await imports.UploadOfAsync(userId, id, ctx.RequestAborted) is { } uploadId) lists.Forget(userId, uploadId);
             var applied = await imports.ApplyAsync(userId, id, digest, (body.Keep ?? []).ToHashSet(), ctx.RequestAborted);
             // a plan that changed is answered with the new dry run of its file, as an upload is: the person looks at it and applies again with its digest
             if (applied is { Ok: true, Value: Changed changed })
@@ -171,8 +173,12 @@ internal static partial class ImportEndpoints
             return applied.ToHttp(outcome => Results.Ok(((Applied)outcome).Counts));
         });
 
-        app.MapPost("/api/imports/{id:guid}/rollback", async (Guid id, HttpContext ctx, ImportStore imports) =>
-            (await imports.RollbackAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp(rolledBack => Results.Ok(rolledBack)));
+        app.MapPost("/api/imports/{id:guid}/rollback", async (Guid id, HttpContext ctx, ImportStore imports, DryRunLists lists) =>
+        {
+            var userId = ctx.Person().UserId;
+            if (await imports.UploadOfAsync(userId, id, ctx.RequestAborted) is { } uploadId) lists.Forget(userId, uploadId);
+            return (await imports.RollbackAsync(userId, id, ctx.RequestAborted)).ToHttp(rolledBack => Results.Ok(rolledBack));
+        });
     }
 
     /// <summary>One role per column, a known one, exactly one amount, at least one day, and every role but the purpose and "not used" once.</summary>

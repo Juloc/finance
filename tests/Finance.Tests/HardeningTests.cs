@@ -278,6 +278,21 @@ public class HardeningTests
         Assert.Null(lists.Find(user, upload, view.Digest));
     }
 
+    [Fact]
+    public void An_upload_that_is_forgotten_is_gone_and_the_others_stay()
+    {
+        var lists = new DryRunLists(new ManualTime(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero)));
+        var (user, first, second) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var run = new PlannedRun(Guid.NewGuid(), Account, Ingest.Plan(Account, "csv", Source(Row("2026-10-01", -1m)), new([], []), Today), Source(Row("2026-10-01", -1m)), "ab");
+        var (a, b) = (lists.Keep(user, first, DryRunView.Of([run])), lists.Keep(user, second, DryRunView.Of([run])));
+
+        lists.Forget(user, first);
+        lists.Forget(Guid.NewGuid(), second);          // another person's call lets go of nothing of his
+
+        Assert.Null(lists.Find(user, first, a.Digest));
+        Assert.Same(b, lists.Find(user, second, b.Digest));
+    }
+
     // --- 13. nothing of the machine in the repository
 
     [Fact]

@@ -279,4 +279,24 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("applied", listed.GetProperty("state").GetString());
         Assert.False(listed.TryGetProperty("plan", out _));
     }
+
+    /// <summary>The kept view of a file holds every row of it; an apply needs the room, so it lets go of it first (the heap ceiling, 100 000 rows).</summary>
+    [Fact]
+    public async Task An_apply_after_a_dry_run_leaves_no_kept_view_of_the_file()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("kept-" + Guid.NewGuid().ToString("N")[..6]);
+        var statement = File.ReadAllBytes(Path.Combine(Repository.Root, "dev", "fixtures", "statement.mt940"));
+        var dry = await p.OkAsync(p.UploadAsync("auszug.sta", statement));
+        var upload = dry.GetProperty("id").GetGuid();
+        var run = dry.GetProperty("accounts")[0];
+        var lists = app.Services.GetRequiredService<Finance.Imports.DryRunLists>();
+        var digestOf = async () => Finance.Imports.DryRunView.DigestOf((await app.Services.GetRequiredService<Finance.Imports.ImportStore>().OpenDigestsAsync(p.Id, upload, CancellationToken.None)).Value);
+        var before = await digestOf();
+        Assert.NotNull(lists.Find(p.Id, upload, before));
+
+        await p.OkAsync(p.Post($"/api/imports/{run.GetProperty("runId").GetGuid()}/apply", new { digest = run.GetProperty("digest").GetString() }));
+
+        Assert.Null(lists.Find(p.Id, upload, before));
+    }
 }
