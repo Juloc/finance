@@ -32,8 +32,8 @@ internal static class BookingEndpoints
     public static void MapBookings(this IEndpointRouteBuilder app)
     {
         // the account filter names an account of the person or nothing: another person's account is "not found", not an empty list
-        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers,
-            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts) =>
+        app.MapGet("/api/bookings", async (Guid? accountId, string? q, string? direction, DateOnly? from, DateOnly? to, string? categoryIds, Guid? merchantId, Guid? collectionId, Guid? contractId, bool? unconfirmed, bool? transfers, bool? past,
+            int? limit, string? cursor, HttpContext ctx, BookingStore bookings, AccountStore accounts, CategoryStore categories, MerchantStore merchants, CollectionStore collections, ContractStore contracts, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();
@@ -53,7 +53,7 @@ internal static class BookingEndpoints
             if (merchantId is { } merchant && !await merchants.ExistsAsync(userId, merchant, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (collectionId is { } collection && !await collections.ExistsAsync(userId, collection, ctx.RequestAborted)) return Error.NotFound().ToHttp();
             if (contractId is { } contract && !await contracts.ExistsAsync(userId, contract, ctx.RequestAborted)) return Error.NotFound().ToHttp();
-            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId);
+            var filter = new BookingFilter(text.Length == 0 ? null : text, direction, from, to, categoryIdList, merchantId, unconfirmed ?? false, transfers ?? false, collectionId, contractId, null, past == true ? "past" : null, past == true ? DateOnly.FromDateTime(time.GetLocalNow().DateTime) : null);
             var page = await bookings.ListAsync(userId, accountId, filter, PageRequest.From(limit, cursor), ctx.RequestAborted);
             return Results.Ok(new Page<BookingDto>([.. page.Items.Select(ToDto)], page.Next));
         });

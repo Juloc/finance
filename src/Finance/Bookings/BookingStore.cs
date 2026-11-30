@@ -39,7 +39,7 @@ public static class BookingLimits
 
 /// <summary>What narrows the timeline: words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -91,6 +91,37 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
+    private const string With = "with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[]) union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1)";
+
+    /// <summary>
+    /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
+    /// <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
+    /// </summary>
+    private const string Conditions =
+        """
+        user_id = $1 and ($2::uuid is null or account_id = $2)
+               and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
+               and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
+               and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
+               and ($10::uuid[] is null or category_id in (select id from wanted))
+               and ($11::uuid is null or merchant_id = $11)
+               and (not $12 or category_source in ('rule', 'learned', 'catalog'))
+               and (not $13 or is_transfer)
+               and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
+               and ($15::uuid is null or contract_id = $15)
+               and ($16::uuid[] is null or id = any($16))
+               and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked')))
+                    or ($17 = 'ahead' and day >= $18 and (status = 'pending' or day > $18)))
+        """;
+
+    private static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
+        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today];
+
+    /// <summary>The pending rows and those dated after today, from <paramref name="today"/> to <paramref name="to"/>, oldest day first (at most 2 000): the real rows of the future (ARCHITECTURE 14.4).</summary>
+    public Task<List<Booking>> AheadAsync(Guid userId, Guid? accountId, BookingFilter filter, DateOnly today, DateOnly to, CancellationToken ct = default) =>
+        db.QueryAsync($"{With} select {Columns} from bookings where {Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", Read, ct,
+            Arguments(userId, accountId, null, null, 2000, filter with { To = to, Part = "ahead", Today = today }));
+
     /// <summary>
     /// The timeline, newest day first, then newest id; bookings without a day come last (LIST-01). The cursor is the (day, id) of the last row,
     /// and the condition below is exactly "comes after it" in that order, so the index <c>bookings_timeline_idx</c> reads straight on.
@@ -106,25 +137,13 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
         }
         var rows = await db.QueryAsync(
             $"""
-             with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[])
-                                       union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1)
-             select {Columns} from bookings
-             where user_id = $1 and ($2::uuid is null or account_id = $2)
-               and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
-               and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
-               and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
-               and ($10::uuid[] is null or category_id in (select id from wanted))
-               and ($11::uuid is null or merchant_id = $11)
-               and (not $12 or category_source in ('rule', 'learned', 'catalog'))
-               and (not $13 or is_transfer)
-               and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
-               and ($15::uuid is null or contract_id = $15)
-               and ($16::uuid[] is null or id = any($16))
+             {With} select {Columns} from bookings
+             where {Conditions}
                and ($3::uuid is null
                     or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
                     or ($4::date is null and day is null and id < $3))
              order by day desc nulls last, id desc limit $5
-             """, Read, ct, userId, accountId, afterId, afterDay, page.Limit + 1, filter.Text, filter.Direction, filter.From, filter.To, filter.CategoryIds, filter.MerchantId, filter.Unconfirmed, filter.OnlyTransfers, filter.CollectionId, filter.ContractId, filter.Ids);
+             """, Read, ct, Arguments(userId, accountId, afterId, afterDay, page.Limit + 1, filter));
         return Page<Booking>.From(rows, page.Limit, b => Cursor.Encode(b.Day?.ToString(DayFormat, CultureInfo.InvariantCulture) ?? "", b.Id.ToString("N")));
     }
 

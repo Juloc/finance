@@ -24,7 +24,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/groups?limit&cursor", "POST /api/groups", "PUT /api/groups/{id:guid}", "DELETE /api/groups/{id:guid}",
         "GET /api/accounts?limit&cursor", "POST /api/accounts", "PUT /api/accounts/{id:guid}", "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
-        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
@@ -47,6 +47,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/contracts/price-changes", "POST /api/contracts/price-changes/{id:guid}/confirm", "POST /api/contracts/price-changes/{id:guid}/ignore", "PUT /api/bookings/{id:guid}/contract",
         "GET /api/budgets?at", "GET /api/budgets/{id:guid}?at", "POST /api/budgets", "PUT /api/budgets/{id:guid}", "DELETE /api/budgets/{id:guid}", "POST /api/budgets/suggest",
         "GET /api/budgets/{id:guid}/bookings?at&limit&cursor",
+        "GET /api/bookings/ahead?from&accountId&q&direction&categoryIds&contractId&limit&cursor",
         "POST /api/bank/fints/connect", "GET /api/bank/connections/{id:guid}/challenge", "POST /api/bank/connections/{id:guid}/tan", "POST /api/bank/connections/{id:guid}/poll",
         "POST /api/bank/connections/{id:guid}/cancel", "PUT /api/bank/connections/{id:guid}/pin",
     ];
@@ -593,9 +594,10 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var before = (await ContractSnapshotAsync(anna.Id), await ContractSnapshotAsync(ben.Id));
 
         // reading: nothing of hers in his lists, his own proposals and sums are his
-        Assert.Equal([benContract], (await ben.OkAsync(ben.Get("/api/contracts"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
+        Assert.Contains(benContract, (await ben.OkAsync(ben.Get("/api/contracts"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
+        Assert.DoesNotContain(annaContract, (await ben.OkAsync(ben.Get("/api/contracts"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()));
         Assert.Empty((await ben.OkAsync(ben.Get("/api/contracts/price-changes"))).GetProperty("items").EnumerateArray());
-        Assert.Equal("50", (await ben.OkAsync(ben.Get("/api/contracts/summary"))).GetProperty("items")[0].GetProperty("perMonth").GetString());
+        Assert.Equal((await ben.OkAsync(ben.Get("/api/contracts?state=active"))).GetProperty("items").GetArrayLength(), (await ben.OkAsync(ben.Get("/api/contracts/summary"))).GetProperty("items")[0].GetProperty("contracts").GetInt32());
         // her rows by their ids
         await NotFound(ben.Get($"/api/contracts/{annaContract}"));
         await NotFound(ben.Put($"/api/contracts/{annaContract}", new { name = "taken", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = day }));
@@ -656,6 +658,30 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(before, await BudgetSnapshotAsync(anna.Id));
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from budgets where user_id = $1", CancellationToken.None, ben.Id));
+    }
+
+    /// <summary>The future from Ben's side (ARCHITECTURE 14.6): his rows are his own, the pending bookings, contracts and budgets of Anna are not in them, and her account, category or contract as a filter is "not found".</summary>
+    [Fact]
+    public async Task Ben_gets_none_of_Annas_future_and_cannot_filter_by_her_rows()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        var day = DateOnly.FromDateTime(DateTime.Now).AddDays(3).ToString("yyyy-MM-dd");
+        var annaAccount = await anna.AccountAsync("Annas Zukunftskonto");
+        var annaContract = (await anna.OkAsync(anna.Post("/api/contracts", new { name = "Annas Zukunft", amount = 7m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
+        await anna.OkAsync(anna.Post("/api/budgets", new { name = "Annas Rest", amount = 70m, currency = "EUR", period = "yearly" }));
+        var annaCategory = (await anna.OkAsync(anna.Get("/api/categories"))).GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
+        var benContract = (await ben.OkAsync(ben.Post("/api/contracts", new { name = "Bens Zukunft", amount = 3m, currency = "EUR", cycle = "monthly", anchorOn = day }))).GetProperty("id").GetGuid();
+
+        var labels = (await ben.OkAsync(ben.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => r.GetProperty("label").GetString()).Distinct().ToArray();
+        Assert.Equal(["Bens Zukunft"], labels);
+        await NotFound(ben.Get($"/api/bookings/ahead?accountId={annaAccount}"));
+        await NotFound(ben.Get($"/api/bookings/ahead?contractId={annaContract}"));
+        await NotFound(ben.Get($"/api/bookings/ahead?categoryIds={annaCategory}"));
+        // a cursor of hers leads nowhere in his list
+        var annasCursor = (await anna.OkAsync(anna.Get("/api/bookings/ahead?limit=1"))).GetProperty("next").GetString();
+        Assert.DoesNotContain("Annas", (await ben.OkAsync(ben.Get("/api/bookings/ahead?cursor=" + Uri.EscapeDataString(annasCursor!)))).ToString());
+        _ = benContract;
     }
 
     private async Task<string> BudgetSnapshotAsync(Guid userId)

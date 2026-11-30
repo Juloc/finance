@@ -5,6 +5,8 @@
 #   4. an import of 100 000 Finanzguru rows (upload, dry run, apply) under 60 s, with the peak anonymous memory of the app at most 256 MB
 #   5. the first page of the booking list over those rows under 100 ms (with their categories and merchants)
 #   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
+#   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
+#   8. the status of those 20 budgets (GET /api/budgets) under 200 ms
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
@@ -178,6 +180,26 @@ if [ "${total:-0}" -gt 0 ]; then
   applied=$(api POST /api/rules/reapply '{"dryRun": false}'); r2=$(now_ms)
   changes=$(jq -r '.changes // 0' <<<"$applied")
   verdict "recategorising $total bookings under 20 s (dry run, then apply)" "$(python3 -c "print(int($r2 - $r0 < 20000 and $changes > 0))")" "dry run $((r1 - r0)) ms ($(jq -r '.changes // "?"' <<<"$dry") would change), apply $((r2 - r1)) ms ($changes changed)"
+fi
+echo "== 7 and 8. 40 contracts and 20 budgets over the $total bookings: the first page of the future, and the status of the budgets"
+if [ "${total:-0}" -gt 0 ]; then
+  cats=$(api GET /api/categories | jq -r '[.items[] | select(.parent_id == null or .parentId == null)] | map(.id) | .[0:6] | join(" ")')
+  for i in $(seq 1 40); do
+    api POST /api/contracts "$(jq -n --arg n "Laden $i Beispielstadt" --argjson a "$((i + 5)).99" --arg d "$(date -d "+$((i % 25)) days" +%F)" '{name: $n, amount: $a, currency: "EUR", cycle: (if ($a | floor) % 3 == 0 then "weekly" else "monthly" end), anchorOn: $d}')" >/dev/null
+  done
+  n=0
+  for c in $cats $cats $cats $cats; do
+    n=$((n + 1)); [ "$n" -gt 20 ] && break
+    api POST /api/budgets "$(jq -n --arg n "Budget $n" --arg c "$c" '{name: $n, amount: 500, currency: "EUR", period: "monthly", carry: "full", carryStart: "from_date", carryFrom: "2025-01-01", categories: [{id: $c, includeChildren: true}]}')" >/dev/null
+  done
+  contracts=$(api GET /api/contracts | jq '.items | length'); budgets=$(api GET /api/budgets | jq '.items | length')
+  for what in "/api/bookings/ahead?limit=100" "/api/budgets"; do
+    times=()
+    for _ in $(seq 1 10); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
+    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+    if [ "$what" = "/api/budgets" ]; then limit=200; label="the status of $budgets budgets under 200 ms (median)"; else limit=100; label="the first page of the future under 100 ms (median)"; fi
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
+  done
 fi
 echo "== afterwards, with $total bookings in the database"
 read -r db dbn <<<"$(dbmem)"

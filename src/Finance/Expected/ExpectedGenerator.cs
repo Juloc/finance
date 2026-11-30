@@ -1,0 +1,63 @@
+using Finance.Budgets;
+using Finance.Contracts;
+
+namespace Finance.Expected;
+
+/// <summary>One row of the expected future that is not a booking: computed, never stored (ARCHITECTURE 14.4). The amount is signed.</summary>
+public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decimal Amount, string Currency, Guid? AccountId, Guid? CategoryId, string Label, bool Late);
+
+/// <summary>An active contract that counts as a fixed cost, as the generator needs it; <see cref="Payments"/> are the bookings linked to it in the last weeks and in the future.</summary>
+public sealed record ExpectedContract(Guid Id, string Name, string Direction, decimal Amount, string Currency, string Cycle, int Interval, DateOnly Anchor, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
+    DateOnly MadeOn, IReadOnlyList<Payment> Payments);
+
+/// <summary>
+/// What is coming, as rows (ARCHITECTURE 14.4). Pure: the same answer for the same inputs, with no clock and no database. A contract gives its occurrences minus the
+/// ones a booking met and minus those after its end; a late one (unmet, within its window of the past) stays, dated its own day. A budget gives <b>one row per period on the
+/// period's last day</b>: what is left of it after what was spent and after the contracts' rows inside its scope, so a budget and the contracts it covers are never counted
+/// twice. A booking that arrives is linked or counted, so the row that stood for it is simply not generated any more: there is nothing to clean up.
+/// </summary>
+public static class ExpectedGenerator
+{
+    public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending";
+
+    /// <summary>The rows of the contracts from the first late day to <paramref name="to"/>. Nothing before today minus the longest window is asked for.</summary>
+    public static List<ExpectedItem> Contracts(IEnumerable<ExpectedContract> contracts, DateOnly today, DateOnly to)
+    {
+        var rows = new List<ExpectedItem>();
+        foreach (var c in contracts)
+        {
+            var window = ContractSchedule.Window(c.Cycle, c.Interval);
+            var start = new[] { today.AddDays(-window), c.Anchor, c.MadeOn }.Max();
+            var end = c.EndsOn is { } e && e < to ? e : to;
+            var occurrences = ContractCycle.Between(c.Anchor, c.Cycle, c.Interval, new[] { c.Anchor, today.AddDays(-2 * window) }.Max(), to).Select(o => o.Day).ToList();
+            var met = ContractSchedule.Meet(occurrences, c.Payments, window);
+            var sign = c.Direction == "income" ? 1m : -1m;
+            rows.AddRange(occurrences.Where(d => d >= start && d <= end && !met.ContainsKey(d))
+                .Select(d => new ExpectedItem(ContractSource, c.Id, d, sign * c.Amount, c.Currency, c.AccountId, c.CategoryId, c.Name, d < today)));
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// The rows of the budgets up to <paramref name="to"/>. The current period uses its real figures (<paramref name="plans"/> carry its effective amount and what is spent,
+    /// pending rows included); a later one uses the budget's amount alone, because what will be carried in is not known yet.
+    /// </summary>
+    public static List<ExpectedItem> Budgets(IEnumerable<(BudgetPlan Plan, BudgetPeriod Current, decimal Effective, decimal Spent)> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly to)
+    {
+        var rows = new List<ExpectedItem>();
+        foreach (var (plan, current, effective, spent) in plans)
+            for (var period = current; period.Start <= to && (plan.EndsOn is not { } end || period.Start <= end); period = plan.Cycle.Current(period.EndExclusive))
+            {
+                var day = plan.EndsOn is { } last && last < period.End ? last : period.End;
+                if (plan.StartsOn is { } begin && day < begin) continue;
+                // the expected payments of contracts inside this period and this scope are already a row of their own
+                var covered = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0 && r.Currency == plan.Currency && r.Day >= period.Start && r.Day <= period.End && plan.Scope.ClaimsContract(r.CategoryId, r.AccountId)).Sum(r => -r.Amount);
+                var left = (period.Start == current.Start ? effective - spent : plan.Amount) - covered;
+                if (left > 0 && day <= to) rows.Add(new ExpectedItem(BudgetSource, plan.Id, day, -left, plan.Currency, plan.SingleAccount, plan.SingleCategory, plan.Name, false));
+            }
+        return rows;
+    }
+
+    /// <summary>The order of a day: pending bookings first, then contracts, then budgets, then by their id (the cursor of a page is this place).</summary>
+    public static int Rank(string source) => source switch { PendingSource => 0, ContractSource => 1, _ => 2 };
+}

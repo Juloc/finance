@@ -14,6 +14,7 @@ using Finance.Bookings;
 using Finance.Categories;
 using Finance.Budgets;
 using Finance.Collections;
+using Finance.Expected;
 using Finance.Contracts;
 using Finance.Transfers;
 using Finance.Imports;
@@ -63,6 +64,7 @@ builder.Services.AddSingleton<PictureStore>();
 // contracts and budgets (ARCHITECTURE 14): read the bookings, write only the link
 builder.Services.AddSingleton<ContractStore>();
 builder.Services.AddSingleton<BudgetStore>();
+builder.Services.AddSingleton<ExpectedStore>();
 // the logo fetch (ARCHITECTURE 13.7): the name is resolved and checked where the connection is made, so only public addresses are ever connected to
 builder.Services.AddSingleton<IAddressResolver, DnsAddressResolver>();
 builder.Services.AddSingleton<PublicHttp>();
@@ -117,6 +119,7 @@ app.MapMerchants();
 app.MapCollections();
 app.MapContracts();
 app.MapBudgets();
+app.MapExpected();
 app.MapTransfers();
 app.MapImports();
 app.MapBank();
