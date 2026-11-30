@@ -59,3 +59,7 @@ The in-request scans of the rules page (preview, recategorising) run one at a ti
 ## Caps on contracts and budgets
 
 A person has at most 500 contracts and 200 budgets (`contract.too_many`, `budget.too_many`), counted under the person's lock like the other caps; a contract write that judges bookings' links again also takes the locks of all their accounts, in the order of their ids, after the person's.
+
+## The price is the plain close, with the splits taken back
+
+Prices come from the source's plain `close` (split-adjusted, not dividend-adjusted) and a day before a split is multiplied back by its ratio, so a past value stays what it was on its day and dividends stay trades; the adjusted close moved every past price with each dividend (ARCHITECTURE 15.4, 15.11).
