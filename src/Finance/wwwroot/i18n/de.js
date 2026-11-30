@@ -218,6 +218,7 @@ export default {
   'err.booking.account_not_manual': 'Buchungen von Hand gibt es nur auf manuellen Konten.',
   'err.booking.not_manual': 'Nur eine Buchung von Hand kann gelöscht werden. Diese kannst du ignorieren.',
   'err.analysis.no_pay_day': 'Ohne Gehaltseingang gibt es keinen Gehaltszyklus.',
+  'err.hint.too_many': 'Es sind zu viele Hinweise ausgeblendet.',
   'err.booking.zero': 'Eine Buchung über 0 bewegt kein Geld.',
   'err.booking.future': 'Eine Buchung von Hand kann nicht in der Zukunft liegen.',
   'err.import.changed': 'Das Konto hat sich seit der Vorschau geändert. Sieh dir die neue Vorschau an.',

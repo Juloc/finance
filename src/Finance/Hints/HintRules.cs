@@ -1,0 +1,41 @@
+namespace Finance.Hints;
+
+/// <summary>
+/// One thing to look at (ARCHITECTURE 16.4): a stable <see cref="Key"/> (what <c>hint_dismissals</c> hides), a <see cref="Code"/> that has a text in both languages, its <see cref="Args"/> for that text and the
+/// <see cref="Link"/> to where it is handled. <see cref="Rank"/> orders the list: a bank that needs the person first, then over, near, deadlines, forecast, data.
+/// </summary>
+public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary<string, string> Args, string Link);
+
+/// <summary>The rules that need a number, pure and tested on both sides of it. Everything else in <see cref="HintService"/> only reads a state that already exists.</summary>
+public static class HintRules
+{
+    public const int Bank = 0, Over = 1, Near = 2, Deadline = 3, Transfers = 4, Forecast = 5, Spending = 6, Data = 7;
+    public const decimal SpendingFactor = 1.5m, SpendingMinimum = 50m;
+    public const int MinHistory = 3, DeadlineDays = 60, ValuationMonths = 12, ForecastDays = 90, UsualPeriods = 6;
+
+    public static Dictionary<string, string> Args(params (string Name, string Value)[] args) => args.ToDictionary(a => a.Name, a => a.Value);
+
+    public static decimal Median(IReadOnlyList<decimal> values)
+    {
+        if (values.Count == 0) return 0;
+        var sorted = values.Order().ToArray();
+        return sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
+    }
+
+    /// <summary>
+    /// A category's spending this period is <b>above 150 % of the median of its last six closed periods and at least 50 above it</b>, in the report currency (FullWorth's "spending shift", with new numbers and no
+    /// statistics beyond a median). <b>It needs history:</b> at least <see cref="MinHistory"/> of the closed periods with any spending, so a category the person has just begun to use is not "unusual".
+    /// </summary>
+    public static bool SpendingAboveUsual(decimal current, IReadOnlyList<decimal> closed)
+    {
+        if (closed.Count(c => c > 0) < MinHistory) return false;
+        var median = Median(closed);
+        return current > median * SpendingFactor && current - median >= SpendingMinimum;
+    }
+
+    /// <summary>A deadline within <see cref="DeadlineDays"/> days that has not passed.</summary>
+    public static bool DeadlineSoon(DateOnly deadline, DateOnly today) => deadline >= today && deadline.DayNumber - today.DayNumber <= DeadlineDays;
+
+    /// <summary>A valuation older than <see cref="ValuationMonths"/> months.</summary>
+    public static bool ValuationOld(DateOnly valuedOn, DateOnly today) => valuedOn < today.AddMonths(-ValuationMonths);
+}

@@ -12,7 +12,7 @@ public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label,
 public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available);
 
 public sealed record SeriesPoint(DateOnly Day, decimal Plan, decimal Fixed);
-public sealed record SeriesResult(IReadOnlyList<SeriesPoint> Points, SeriesPoint Lowest, SeriesPoint? FirstNegative, IReadOnlyCollection<string> Missing);
+public sealed record SeriesResult(decimal Start, IReadOnlyList<SeriesPoint> Points, SeriesPoint Lowest, SeriesPoint? FirstNegative, IReadOnlyCollection<string> Missing);
 
 /// <summary>
 /// The forecast as a day series (ARCHITECTURE 16.3), pure: the starting balances, the moves and the rates come in. Every figure converts at <b>today's</b> rate and a currency with no rate leaves its moves out and is named
@@ -59,7 +59,7 @@ public static class ForecastSeries
         var (running, upper) = (start, start);
         for (var i = 0; i < count; i++) { running += plan[i]; upper += fixedLine[i]; series.Add(new(today.AddDays(i), running, upper)); }
         var lowest = series.MinBy(p => p.Plan)!;
-        return new([.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
+        return new(start, [.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
     }
 
     /// <summary>What happens on one day, each move with the amount it has that day (a budget's even share): every move names where it comes from (16.3).</summary>

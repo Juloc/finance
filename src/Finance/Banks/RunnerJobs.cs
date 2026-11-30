@@ -1,5 +1,6 @@
 using Base.Web;
 using Finance.Contracts;
+using Finance.Hints;
 using Finance.Imports;
 using Finance.Depot;
 using Finance.Rates;
@@ -82,4 +83,7 @@ public static class RunnerJobs
     });
 
     public const string FailingSignal = "bank.failing";
+
+    /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>
+    public static RunnerJob Hints(HintStore hints) => new("hints", TimeSpan.FromDays(1), async ct => await hints.PurgeAsync(ct));
 }

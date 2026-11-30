@@ -218,6 +218,7 @@ export default {
   'err.booking.account_not_manual': 'Bookings by hand exist only on manual accounts.',
   'err.booking.not_manual': 'Only a booking made by hand can be deleted. You can ignore this one.',
   'err.analysis.no_pay_day': 'Without a salary contract there is no pay cycle.',
+  'err.hint.too_many': 'Too many hints are hidden.',
   'err.booking.zero': 'A booking of 0 moves no money.',
   'err.booking.future': 'A booking by hand cannot lie in the future.',
   'err.import.changed': 'The account changed since the preview. Look at the new preview.',

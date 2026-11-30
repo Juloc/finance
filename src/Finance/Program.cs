@@ -7,6 +7,8 @@ using Finance;
 using Finance.Accounts;
 using Finance.Analysis;
 using Finance.Forecast;
+using Finance.Hints;
+using Finance.Start;
 using Finance.Audit;
 using Finance.Balances;
 using Finance.Banks;
@@ -108,6 +110,9 @@ builder.Services.AddSingleton<AccountTotals>();
 builder.Services.AddSingleton<AnalysisStore>();
 builder.Services.AddSingleton<AnalysisService>();
 builder.Services.AddSingleton<ForecastService>();
+builder.Services.AddSingleton<HintStore>();
+builder.Services.AddSingleton<HintService>();
+builder.Services.AddSingleton<StartService>();
 builder.Services.AddSingleton(sp => RunnerJobs.Rates(sp.GetRequiredService<RateService>()));
 builder.Services.AddSingleton(sp => RunnerJobs.ImportPlans(sp.GetRequiredService<ImportStore>()));
 builder.Services.AddSingleton(sp => RunnerJobs.BankCallbacks(sp.GetRequiredService<BankStore>()));
@@ -119,6 +124,7 @@ builder.Services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredServ
 builder.Services.AddSingleton(sp => RunnerJobs.Prices(sp.GetRequiredService<PriceService>()));
 // last in the order: it measures after everything of the same tick (ARCHITECTURE 15.6)
 builder.Services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
+builder.Services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
 builder.Services.AddHostedService<BankRunner>();
 // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
 builder.Services.AddSingleton(sp => new BankConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
@@ -160,6 +166,8 @@ app.MapBudgets();
 app.MapExpected();
 app.MapAnalysis();
 app.MapForecast();
+app.MapHints();
+app.MapStart();
 app.MapTransfers();
 app.MapImports();
 app.MapBank();

@@ -14,7 +14,7 @@ public sealed record StartDto(Guid AccountId, string Amount, string Currency, st
 public sealed record PointDto(DateOnly Day, string Plan, string Fixed);
 public sealed record LowestDto(DateOnly Day, string Plan);
 public sealed record AssumptionDto(string Code, string? Ref);
-public sealed record ForecastAnswer(string Currency, DateOnly From, DateOnly To, string Step, IReadOnlyList<StartDto> Start, IReadOnlyList<PointDto> Points, LowestDto Lowest, LowestDto? FirstNegative,
+public sealed record ForecastAnswer(string Currency, string StartTotal, DateOnly From, DateOnly To, string Step, IReadOnlyList<StartDto> Start, IReadOnlyList<PointDto> Points, LowestDto Lowest, LowestDto? FirstNegative,
     IReadOnlyList<string> Missing, IReadOnlyList<AssumptionDto> Assumptions);
 public sealed record DayMove(string Source, Guid RefId, string Label, string Amount, string Currency, bool Late, bool Spread, bool InPlan, bool InFixed, Guid? AccountId);
 
@@ -94,7 +94,7 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
         var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, step);
         string Text(decimal v) => MoneyJson.Text(new Derived(v, plan.Currency).Rounded);
         var start = plan.Starts.Select(s => new StartDto(s.AccountId, MoneyJson.Text(s.Amount), s.Currency, s.Available ? "available" : "booked")).ToList();
-        return new(plan.Currency, plan.Today, plan.To, step, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
+        return new(plan.Currency, Text(result.Start), plan.Today, plan.To, step, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
             result.FirstNegative is { } n ? new(n.Day, Text(n.Plan)) : null, [.. result.Missing], plan.Assumptions);
     }
 
