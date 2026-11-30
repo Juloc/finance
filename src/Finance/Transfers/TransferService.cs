@@ -33,15 +33,15 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
             min(b.account_id::text) over w <> max(b.account_id::text) over w as several,
             ($2::uuid[] is null or bool_or(b.account_id = any($2)) over w) as touched
           from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
-          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') <> 'rule'
+          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') <> 'rule' and ($3::date is null or b.day >= $3)
           window w as (partition by b.currency, abs(b.amount))
         ) legs where outgoing and incoming and several and touched
         """;
 
-    private static async Task<List<TransferCandidate>> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid[]? accounts, CancellationToken ct)
+    private static async Task<List<TransferCandidate>> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid[]? accounts, DateOnly? since, CancellationToken ct)
     {
         var list = new List<TransferCandidate>();
-        await using var cmd = conn.Cmd(tx, CandidatesSql, userId, accounts);
+        await using var cmd = conn.Cmd(tx, CandidatesSql, userId, accounts, since);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
             list.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6),
@@ -49,14 +49,14 @@ public sealed class TransferService(NpgsqlDataSource db, AppAuditStore audit, Ti
         return list;
     }
 
-    /// <summary>The pairs among the unpaired bookings of the person (those touching <paramref name="accounts"/>, or all), and, with <paramref name="apply"/>, the ones that link by themselves linked.</summary>
-    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default)
+    /// <summary>The pairs among the unpaired bookings of the person (those touching <paramref name="accounts"/>, or all; from <paramref name="since"/> on when given: the hint of the start page looks at the recent months only, the review card at everything), and, with <paramref name="apply"/>, the ones that link by themselves linked.</summary>
+    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default, DateOnly? since = null)
     {
         var (candidates, rules) = await db.InTransactionAsync<(List<TransferCandidate>, Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>)>(async (conn, tx) =>
         {
             var rules = await TransferRuleStore.LoadMemoryAsync(conn, tx, userId, ct);
             // a booking whose rule says "to an account that is not kept here" has no partner to find
-            return ([.. (await LoadAsync(conn, tx, userId, accounts, ct)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null))], rules);
+            return ([.. (await LoadAsync(conn, tx, userId, accounts, since, ct)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null))], rules);
         }, ct);
         var pairs = TransferDetection.Find(candidates, rules);
         var linked = 0;

@@ -46,8 +46,11 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
         var chosenIds = chosen.Select(a => a.Id).ToArray();
         var assumptions = new List<AssumptionDto>();
 
-        var anchors = (await balances.BookedAnchorsAsync(userId, chosenIds, ct)).ToLookup(b => (b.AccountId, b.Currency));
-        var sums = (await bookings.DailySumsAllAsync(userId, chosenIds, ct)).ToLookup(s => (s.AccountId, s.Currency));
+        var anchorList = await balances.BookedAnchorsAsync(userId, chosenIds, ct);
+        var anchors = anchorList.ToLookup(b => (b.AccountId, b.Currency));
+        // a balance of today needs the booked rows only from the oldest of the newest figures on: the walk's differences cancel everything before
+        var since = anchorList.Count == 0 ? (DateOnly?)null : anchorList.GroupBy(b => (b.AccountId, b.Currency)).Min(g => g.Max(b => b.AsOf));
+        var sums = (await bookings.DailySumsAllAsync(userId, chosenIds, ct, since)).ToLookup(s => (s.AccountId, s.Currency));
         var latest = (await balances.LatestDayAsync(userId, chosenIds, ct)).ToLookup(b => b.AccountId);
         var (starts, availableOnly) = (new List<StartFigure>(), new HashSet<Guid>());
         foreach (var a in chosen)

@@ -70,7 +70,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
 
     private async Task TransfersAsync(Guid userId, List<Hint> hints, CancellationToken ct)
     {
-        var (_, pairs) = await transfers.DetectAsync(userId, null, false, ct);
+        var (_, pairs) = await transfers.DetectAsync(userId, null, false, ct, Today.AddMonths(-6));
         if (pairs.Count(p => p.Confidence != TransferPair.Auto) is > 0 and var n)
             hints.Add(new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "#/bookings/transfers"));
     }

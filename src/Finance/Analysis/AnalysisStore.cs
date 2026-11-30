@@ -9,14 +9,12 @@ public sealed record AnalysisFilter(Guid[]? Accounts, Guid? CollectionId);
 /// <summary>The one reader of <c>counted_rows</c> for the analysis (ARCHITECTURE 16.1): booked rows only, grouped by what the page asks, a foreign currency kept by day so each day converts at its own rate. Every statement names the owner (DATA-03).</summary>
 public sealed class AnalysisStore(NpgsqlDataSource db)
 {
-    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategory = "category", ByMerchant = "merchant", ByCategoryMonth = "category_month";
+    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month";
 
     private static string Key(string by) => by switch
     {
         ByBucketMonth => "to_char(date_trunc('month', day), 'YYYY-MM-DD')",
         ByBucketDay => "to_char(day, 'YYYY-MM-DD')",
-        ByCategory => "category_id::text",
-        ByMerchant => "merchant_id::text",
         ByCategoryMonth => "coalesce(category_id::text, '') || '|' || to_char(date_trunc('month', day), 'YYYY-MM-DD')",      // the spending hint reads six closed months and this one in a single pass
         _ => throw new ArgumentOutOfRangeException(nameof(by)),
     };
@@ -40,6 +38,28 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
              group by 1, 2, 3
              """, r => new Cell(r.IsDBNull(0) ? null : r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetInt64(6)),
             ct, userId, from, to, filter.Accounts, filter.CollectionId, currency, savings);
+
+    /// <summary>
+    /// The cells of the buckets, the categories and the merchants in <b>one scan</b> of <c>counted_rows</c> (grouping sets): the view is the cost, so the three groupings share it.
+    /// <paramref name="byBucket"/> is <see cref="ByBucketMonth"/> or <see cref="ByBucketDay"/>.
+    /// </summary>
+    public async Task<(List<Cell> Buckets, List<Cell> Categories, List<Cell> Merchants)> CellsAllAsync(Guid userId, string byBucket, DateOnly from, DateOnly to, AnalysisFilter filter, string currency, Guid[] savings, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(
+            $"""
+             select bucket, category_id::text, merchant_id::text, currency, rate_day,
+                    coalesce(sum(amount) filter (where out and not sv), 0), coalesce(sum(amount) filter (where out and sv), 0), coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*),
+                    grouping(bucket, category_id, merchant_id)
+             from (select {Key(byBucket)} as bucket, category_id, merchant_id, currency, case when currency = $6 then null else day end as rate_day, amount, original_account_id,
+                          (amount < 0 or original_account_id is not null) as out, coalesce(category_id = any($7), false) as sv
+                   from counted_rows where status = 'booked' and {Where}) q
+             group by grouping sets ((bucket, currency, rate_day), (category_id, currency, rate_day), (merchant_id, currency, rate_day))
+             """, r => (Cell: new Cell(null, r.GetString(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetDecimal(6), r.GetDecimal(7), r.GetInt64(8)), Bucket: r.IsDBNull(0) ? null : r.GetString(0),
+                Category: r.IsDBNull(1) ? null : r.GetString(1), Merchant: r.IsDBNull(2) ? null : r.GetString(2), Set: r.GetInt32(9)),
+            ct, userId, from, to, filter.Accounts, filter.CollectionId, currency, savings);
+        // grouping(...) is 3 for the bucket rows, 5 for the category rows and 6 for the merchant rows
+        return ([.. rows.Where(x => x.Set == 3).Select(x => x.Cell with { Key = x.Bucket })], [.. rows.Where(x => x.Set == 5).Select(x => x.Cell with { Key = x.Category })], [.. rows.Where(x => x.Set == 6).Select(x => x.Cell with { Key = x.Merchant })]);
+    }
 
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>
     public Task<long> PendingAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, CancellationToken ct) =>

@@ -50,9 +50,7 @@ public sealed class AnalysisService(AnalysisStore store, CategoryStore categorie
         var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
         var savingsIds = savings.ToArray();
 
-        var buckets = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savingsIds, ct);
-        var byCategory = await store.CellsAsync(userId, AnalysisStore.ByCategory, range.From, range.Through, filter, currency, savingsIds, ct);
-        var byMerchant = await store.CellsAsync(userId, AnalysisStore.ByMerchant, range.From, range.Through, filter, currency, savingsIds, ct);
+        var (buckets, byCategory, byMerchant) = await store.CellsAllAsync(userId, unit, range.From, range.Through, filter, currency, savingsIds, ct);
         List<Cell>? before = q.Compare && range.PreviousFrom is { } pf && range.PreviousThrough is { } pt ? await store.CellsAsync(userId, unit, pf, pt, filter, currency, savingsIds, ct) : null;
         var pending = await store.PendingAsync(userId, range.From, range.Through, filter, ct);
 
