@@ -8,6 +8,16 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 
 ## Answered (2026-11-30, in chat)
 
+- **Sharing rights:** called **Lesen** and **Schreiben** (en Read, Write).
+- **Contract detection:** one proposal per amount (two plans of one provider are two proposals), as built.
+- **Menu:** seven places as built; Kategorien, Regeln and Händler stay under Einstellungen › Ordnen.
+- **Start page:** a **full editor** (arrange, hide, add, configure widgets), designed in ARCHITECTURE 16.11.
+- **Colours:** no red or green for good or bad; a change is an arrow and a number, as built.
+- **Transfer offers:** get "Keine Umbuchung", which hides the pair for good (16.11).
+- **UI feedback (the owner's rule):** every load shows a skeleton or progress, long jobs show live progress (n of m, the step), every action ends with a visible result; showing nothing is wrong.
+- **A test copy** with the owner's own Finanzguru export on this machine comes after phase I, before the first release.
+- **The ~150 choices decided without the owner** are asked later, all of them, in forms; until then they stand.
+
 - **Where Finanzen's work goes (agent rules 1.2, C-04):** every phase is pushed to `dev`, with a dev pre-release (`v0.1.0-dev.N`) after each finished and reviewed phase; `main` gets the first real release only after phase K, with the owner's yes in this chat. This replaces "commit to main" of the mandate.
 - **Capabilities between family apps (I):** yes, the owner's rule. The admin binds two apps once; a pair key then opens the data of all people of both apps, with no yes per person. **What makes it safe, in the owner's words: every person automatically sees their own linked data and no other.** So the protection is the consumer's: a consumer asks with `person=<hub sub>` of the signed-in person and shows a row only when its `person` is that person; a row with another person or none is dropped. Finanzen as provider marks every row with its `person`, never answers a share's data, and keeps the narrow field lists of ARCHITECTURE 19.2; Finanzen as consumer (Belege, Gehalt) filters as above, with a test that person B never sees a row of A even when the provider sends it.
 

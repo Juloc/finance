@@ -2104,6 +2104,40 @@ The independent review (F4) found thirteen things and a start page that was too 
 
 **Measured after** (`dev/measure.sh`, the same data: 100 000 bookings, 40 contracts, 20 budgets): see STATE.md. **The two targets are back at the design's numbers** (the lead's answer, OWNER-QUESTIONS): the forecast of three months **under 100 ms** and the start page **under 300 ms**.
 
+### 16.11 The start page editor and "Keine Umbuchung" (the owner, 2026-11-30)
+
+The owner chose a **full editor** for the start page (FullWorth's "customizable widget overview" comes back) and a **"Keine Umbuchung"** on a transfer offer. Designed by the lead; built as step F5 after the page-feedback work.
+
+**The start page as widgets.** The page is a list of widgets the person arranges. A widget is one kind from a fixed catalogue, each read by the function that already owns its figure (one function per number, as in 16.4, so a widget equals its page):
+
+| Kind | Shows | Settings | Opens |
+|---|---|---|---|
+| `networth` | net worth, change, sparkline, assets/debts | period of the change (30 d, 1 y) | Vermögen |
+| `available` | the "Verfügbar" tile | accounts (default: liquid) | Konten |
+| `month` | income and spending of the period | period (month, quarter, year, pay cycle) | Analyse |
+| `budgets` | near/over first, then the rest | rows (3–10) | Budgets |
+| `upcoming` | "Als Nächstes" (contracts and expected rows) | rows (3–10), days ahead (7, 30) | Buchungen' future |
+| `hints` | the card of hints | rows (3–10) | the hint's place |
+| `accounts` | accounts by group with balances | groups shown | Konten |
+| `recent` | the newest bookings | rows (5–15) | Buchungen |
+| `cashflow` | income vs spending bars | period (6 or 12 months), bars or line | Analyse |
+| `categories` | top spending categories | period, rows (3–10) | Analyse › Kategorien |
+| `forecast` | a small forecast line with its band | horizon (30 d, 3 m) | Prognose |
+| `depot` | depot value and performance | window (1 m, 1 y, all) | Vermögen › Depot |
+| `tax` | the year's state of the tax sorter | year (this, last) | Analyse › Steuern |
+
+A widget kind of another app (Gehalt's expected salary) comes with phase I through its capability and says "nicht verfügbar" without it.
+
+**The layout** is a person setting `start.layout` (in `user_settings`, so the export carries it): an ordered list of at most 20 `{id, kind, width, title?, settings}`; `width` is `1` or `2` columns on a wide screen (a phone is one column, always). The server checks it against the catalogue on every write (unknown kind, unknown setting key, a value outside its list, a title over 60 characters, more than 20: `start.layout_invalid` naming the field) and a restore does the same. **No layout stored means the default:** today's five tiles and the hints, in today's order. "Zurücksetzen" deletes the setting.
+
+**Reading.** `GET /api/start` reads the stored layout and answers **only the active widgets**, each one isolated as in 16.10 (a failing widget answers `{error}` and the others are drawn). Each widget renders a skeleton of its final size first (the owner's feedback rule), then its figure; an error shows in the widget with "Erneut versuchen". Targets: the default layout under 300 ms (as now), all thirteen kinds under 500 ms (`dev/measure.sh`).
+
+**Editing.** "Anpassen" in the floating action bar (no button on top, PAGES) switches the page into edit mode: each widget gets a handle and a ⋯ (Einstellungen: a dialog with its title, width and its settings; Entfernen). Reordering: drag with the pointer on a wide screen (also with the keyboard: Space to pick up, arrows, Space to drop, announced), "Nach oben / Nach unten" in the ⋯ on a phone. The bar in edit mode: "Widget hinzufügen" (a sheet with the catalogue, each with a one-line description; a kind may appear more than once with other settings), "Zurücksetzen" (confirm), "Fertig". Every change saves at once (`PUT /api/start/layout`, the whole list, step-up not needed), optimistic with a visible revert and a toast on failure. A drag-to-reorder list and a widget grid are **base parts** (requested at the base's chief; a marked stopgap until then).
+
+**"Keine Umbuchung".** A transfer offer (13, the pairs of `TransferService.OffersAsync`) gets a second action "Keine Umbuchung": the pair goes into `transfer_dismissals (user_id, a_booking_id, b_booking_id, dismissed_at)` (composite keys to the bookings, `on delete cascade`, the smaller id first, at most 5 000 per person counted under the person lock), and is never offered or counted by the hint again; linking by hand still works. Exported and restored with the bookings; a guest's bookings (17.10) are never offered to the owner as a pair with a dismissal of the guest.
+
+**Tests and step F5:** the layout check (each invalid case), default and reset, the isolation of a widget, the order of drawing, every route in the isolation list and the share probe, the export round trip of `start.layout` and `transfer_dismissals`, the two measure targets; the page looked at in the browser at 375 px and wide, light and dark, in view and edit mode.
+
 ## 17. Milestone 8: sharing
 
 Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.
