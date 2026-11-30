@@ -9,7 +9,7 @@ public sealed record AnalysisFilter(Guid[]? Accounts, Guid? CollectionId);
 /// <summary>The one reader of <c>counted_rows</c> for the analysis (ARCHITECTURE 16.1): booked rows only, grouped by what the page asks, a foreign currency kept by day so each day converts at its own rate. Every statement names the owner (DATA-03).</summary>
 public sealed class AnalysisStore(NpgsqlDataSource db)
 {
-    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategory = "category", ByMerchant = "merchant";
+    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategory = "category", ByMerchant = "merchant", ByCategoryMonth = "category_month";
 
     private static string Key(string by) => by switch
     {
@@ -17,6 +17,7 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
         ByBucketDay => "to_char(day, 'YYYY-MM-DD')",
         ByCategory => "category_id::text",
         ByMerchant => "merchant_id::text",
+        ByCategoryMonth => "coalesce(category_id::text, '') || '|' || to_char(date_trunc('month', day), 'YYYY-MM-DD')",      // the spending hint reads six closed months and this one in a single pass
         _ => throw new ArgumentOutOfRangeException(nameof(by)),
     };
 

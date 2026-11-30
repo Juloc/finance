@@ -159,6 +159,7 @@ else
   applied=$(api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}")
   t2=$(now_ms)
   new=$(jq -r '.new // "none"' <<<"$applied")
+  [ "$new" = "$ROWS" ] || echo "      the apply answered: $(jq -c . <<<"$applied" | cut -c1-300)"
   inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
   peak=$(sort -n "$work/peak" | tail -1)
   total_ms=$((t1 - t0 + t2 - a0))
@@ -263,6 +264,9 @@ if [ "${total:-0}" -gt 0 ]; then
   times=()
   for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/start")"); done
   median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+  for part in /api/hints "/api/analysis?period=month" /api/wealth; do
+    t=$(curl -s -o /dev/null -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$part"); echo "      for the start page's parts: $part $(python3 -c "print('%.0f' % ($t * 1000))") ms"
+  done
   verdict "the start page (five tiles and the hints, one call) under 500 ms (median)" "$(python3 -c "print(int($median < 500 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
 echo "== afterwards, with $total bookings in the database"

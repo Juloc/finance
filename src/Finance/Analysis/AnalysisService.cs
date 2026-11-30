@@ -15,6 +15,9 @@ public sealed record IncompleteDto(IReadOnlyList<string> Missing);
 public sealed record AnalysisAnswer(PeriodDto Period, PeriodDto? PreviousPeriod, string Currency, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, string BucketUnit, IReadOnlyList<BucketDto> ByMonth,
     IReadOnlyList<CategoryNode> Categories, IReadOnlyList<MerchantNode> Merchants, long PendingNotCounted, IncompleteDto Incomplete);
 
+/// <summary>The figures of a period without its tables: what the start page needs (two reads of the cells, none of the categories, merchants or pending rows).</summary>
+public sealed record PeriodFigures(PeriodDto Period, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, IncompleteDto Incomplete);
+
 public sealed class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, TimeProvider time)
 {
     public const int DayBucketsUpTo = 62;
@@ -63,5 +66,21 @@ public sealed class AnalysisService(AnalysisStore store, CategoryStore categorie
             AnalysisMath.Dto(now), previous is null ? null : AnalysisMath.Dto(previous), previous is null ? null : AnalysisMath.Change(now, previous), unit,
             AnalysisMath.Buckets(buckets, book, currency, range.Through), AnalysisMath.Categories(byCategory, all, savings, book, currency, range.Through, now.Spending),
             AnalysisMath.Merchants(byMerchant, book, currency, range.Through), pending, new(missing));
+    }
+
+    /// <summary>The figures of the month that holds today against the same days of the one before: the same <see cref="AnalysisMath"/> as <see cref="AnalyzeAsync"/> over the same cells, so the two agree to the cent.</summary>
+    public async Task<PeriodFigures> MonthFiguresAsync(Guid userId, CancellationToken ct)
+    {
+        var range = Periods.Resolve("month", null, Today(time))!;
+        var currency = await report.ResolveAsync(userId, null, ct);
+        var savings = SavingsTree(await categories.ListAsync(userId, ct)).ToArray();
+        var filter = new AnalysisFilter(null, null);
+        var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
+        var now = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savings, ct);
+        var before = await store.CellsAsync(userId, unit, range.PreviousFrom!.Value, range.PreviousThrough!.Value, filter, currency, savings, ct);
+        var book = await rates.LoadAsync(now.Concat(before).Select(c => c.Currency).Append(currency), range.PreviousFrom!.Value, range.Through, ct);
+        var (a, b) = (AnalysisMath.Totals(now, book, currency, range.Through), AnalysisMath.Totals(before, book, currency, range.PreviousThrough!.Value));
+        var missing = a.Income.Missing.Keys.Concat(a.Spending.Missing.Keys).Concat(a.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
+        return new(new(range.Kind, range.From, range.To, range.Through, range.Partial), AnalysisMath.Dto(a), AnalysisMath.Dto(b), AnalysisMath.Change(a, b), new(missing));
     }
 }

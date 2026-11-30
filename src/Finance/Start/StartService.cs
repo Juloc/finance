@@ -47,8 +47,8 @@ public sealed class StartService(AccountStore accounts, WealthService wealth, Fo
         var f = await forecast.ForecastAsync(userId, new(monthEnd, null, null, null, "day", null), ct);
         var available = f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.Count > 0 ? f.Points[^1].Plan : null, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
 
-        var month = await analysis.AnalyzeAsync(userId, new("month", null, null, null, null, null, true, null), ct);
-        var monthTile = month is not null && (month.Figures.Income.Amount != "0" || month.Figures.Spending.Amount != "0" || month.Previous is { } p && (p.Income.Amount != "0" || p.Spending.Amount != "0"))
+        var month = await analysis.MonthFiguresAsync(userId, ct);
+        var monthTile = (month.Figures.Income.Amount != "0" || month.Figures.Spending.Amount != "0" || month.Previous is { } p && (p.Income.Amount != "0" || p.Spending.Amount != "0"))
             ? new MonthTile(month.Period, month.Figures, month.Previous, month.Change, month.Incomplete) : null;
 
         var budgetTiles = (await budgets.ListAsync(userId, null, ct)).Where(b => b.IsActive && b.State is "near" or "over").OrderBy(b => b.State == "over" ? 0 : 1).ThenByDescending(b => b.Percent).Take(ShownBudgets)

@@ -90,18 +90,24 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var savings = AnalysisService.SavingsTree(all).ToArray();
         var first = new DateOnly(today.Year, today.Month, 1);
         var months = Enumerable.Range(0, HintRules.UsualPeriods + 1).Select(i => first.AddMonths(-i)).ToList();      // this month first, then the closed ones
-        var cells = new List<(int Month, List<Cell> Cells)>();
-        foreach (var (start, i) in months.Select((m, i) => (m, i)))
-            cells.Add((i, await analysis.CellsAsync(userId, AnalysisStore.ByCategory, start, i == 0 ? today : start.AddMonths(1).AddDays(-1), new(null, null), currency, savings, ct)));
-        var book = await rates.LoadAsync(cells.SelectMany(c => c.Cells).Select(c => c.Currency).Append(currency), months[^1], today, ct);
+        // one pass over the seven months, split by month here
+        var all7 = await analysis.CellsAsync(userId, AnalysisStore.ByCategoryMonth, months[^1], today, new(null, null), currency, savings, ct);
+        var monthIndex = months.Select((m, i) => (m.ToString("yyyy-MM-dd"), i)).ToDictionary(x => x.Item1, x => x.i);
+        var cells = Enumerable.Range(0, months.Count).Select(_ => new List<Cell>()).ToList();
+        foreach (var c in all7)
+        {
+            var bar = c.Key!.IndexOf('|');
+            if (monthIndex.TryGetValue(c.Key[(bar + 1)..], out var i)) cells[i].Add(c with { Key = bar == 0 ? null : c.Key[..bar] });
+        }
+        var book = await rates.LoadAsync(all7.Select(c => c.Currency).Append(currency), months[^1], today, ct);
         // each category's spending per month in the report currency; a month with a missing rate is not trusted and the category is left out of the comparison
         decimal? Spent(int month, string key)
         {
             var sum = new Sum(currency);
-            foreach (var c in cells[month].Cells.Where(c => c.Key == key && c.Spend != 0)) sum.Add(book.Convert(-c.Spend, c.Currency, currency, c.RateDay ?? today));
+            foreach (var c in cells[month].Where(c => c.Key == key && c.Spend != 0)) sum.Add(book.Convert(-c.Spend, c.Currency, currency, c.RateDay ?? today));
             return sum.Total() is { Complete: true } t ? Math.Max(0, t.Amount) : null;
         }
-        foreach (var key in cells[0].Cells.Where(c => c.Key is not null && c.Spend != 0).Select(c => c.Key!).Distinct())
+        foreach (var key in cells[0].Where(c => c.Key is not null && c.Spend != 0).Select(c => c.Key!).Distinct())
         {
             if (Spent(0, key) is not { } current) continue;
             var closed = Enumerable.Range(1, HintRules.UsualPeriods).Select(i => Spent(i, key) ?? 0m).ToList();
