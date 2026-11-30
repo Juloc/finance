@@ -8,6 +8,9 @@ Updated 2026-11-30 (phase H: export and restore; phase G, phase F, leftovers of 
 
 - **Built:** the owner's rule that the UI always shows what is going on. `Finance.Jobs` (`JobRegistry`, `GET /api/jobs/{id}`, `?job=` on the long requests: import upload and apply, export, restore plan and apply, rules reapply, price refresh, bank sync and account refresh), `wwwroot/feedback.js` (attempt, openActions, loadInto, failure, progress, withJob, sayUnhandled; stopgaps for base 0.5.2), the pages of PAGES.md "Feedback", the rights now called Lesen and Schreiben, `FeedbackGuardTests` and `JobTests`.
 - **Not done / not reported:** the restore's progress has no row counts (only its steps: `ExportRestore` belongs to the taxes fixer); the tax page (`tax.js`, left to follow the taxes fixer); an asset row and a budget tile open their dialog after the read and show the waiting pointer, not a skeleton in the dialog; the router's full redraw on `app.refresh()` and the day list's skeleton are base fixes (not patched). A guard for "a skeleton before a list from a fetch" is not possible from the source with a pattern that is not weak, so `FeedbackGuardTests` holds only the reliable parts (no bare `openMenu`, no one-line change without busy, no word "Lädt…").
+## Phase J4 (2026-11-30): the fixes of the independent review of J
+
+- All eleven findings and the lead's four decisions are done, see ARCHITECTURE 20.10; `TaxReviewJ4Tests` (12) each fail without their fix, the migration is `032_tax_indexes.sql`; `dev/measure.sh` has target 14. Two order-dependent tests (`AccountApiTests` page walk, `ExportTests` share count) failed when their class ran alone, on the old code too; made independent of the order.
 
 ## Phase J built (2026-11-30): taxes
 

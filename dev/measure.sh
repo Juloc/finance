@@ -359,6 +359,8 @@ seed14=$(api POST /api/accounts '{"name": "Steuerkonto Beispiel", "kind": "curre
   select gen_random_uuid(), '$uid', '$seed14', 'file:tax#' || g, 'booked', date '2026-01-01' + (g % 360), -((g % 9000) + 100) / 100.0, 'EUR',
          case when g % 6 = 0 then 'Hilfswerk Spende ' || (g % 300) || ' Beispielstadt' else 'Laden ' || (g % 300) || ' Beispielstadt' end,
          case when g % 6 = 0 then 'HILFSWERK SPENDE ' || (g % 300) || ' BEISPIELSTADT' else 'LADEN ' || (g % 300) || ' BEISPIELSTADT' end, 'Einkauf ' || (g % 10), now(), now() from generate_series(1, $ROWS) g" >/dev/null
+# a table that was just filled has no statistics until autovacuum has been round (about a minute): the planner then reads the year by a plan made for an empty table and the first run is cut by the 30 s of a statement
+"${compose[@]}" exec -T db psql -U postgres -d postgres -qc "analyze bookings" >/dev/null
 t0=$(now_ms)
 run14=$(api POST /api/tax/years/2026/analyse)
 t1=$(now_ms)

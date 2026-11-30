@@ -284,3 +284,14 @@ The owner's mandate of 2026-11-30: questions never stop the build. These were de
 | A file that would give a person more than a cap allows (500 rules, 1 000 categories ...) | Refused whole with the kind named, nothing written; the dry run shows it | he wants the rest restored and the excess cut |
 | A row whose id is another person's | It gets an id of its own here and is shown as new, never as refused: a refusal told whether an id existed elsewhere | he wants restores onto another person to refuse such rows |
 | How often a person may restore | 10 an hour, dry runs included; an export 3 | he restores more often |
+
+## Decided without the owner, to look at (2026-11-30, review of phase J)
+
+| Question | Decision | He turns it if |
+|---|---|---|
+| A refund paid in a later year than its expense | It counts in the year of the refund, never in the earlier, possibly filed, year; the later year's checklist names it, its figure is not lowered yet (that needs a negative case) | he wants the later year's sum lowered by it |
+| A confirmed case whose booking is ignored or marked a transfer later | It stays counted; the checklist names it | he wants it to drop out |
+| The switch of the tax assistant | It is exported and restored with the rest | he wants it left to the defaults |
+| The tax CSV | Amounts with a decimal comma (German spreadsheets read a point as a date); the data export keeps the point | he opens it in a program that wants the point |
+| "Do not suggest again" on the case's dialog | Gone: "Nicht relevant" never writes a mapping; learning belongs to Bestätigen | he wants both kinds of learning on the page |
+| A plain reopening of a case | Hands it back to the sorter and lets its booking be split again | he wants a reopened case to keep its protection |
