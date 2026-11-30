@@ -10,3 +10,4 @@ New ideas land here, not in code. One line each, with the date. The owner decide
 - 2026-11-30: "Mit Beleg" and "Ohne Beleg" filters in Buchungen, which need the link to be kept here (ARCHITECTURE 19.3).
 - 2026-11-30: The tax assistant: AI refinement of unresolved candidates, capital gains (Anlage KAP) from the depot, a ZIP of receipts from Belege, earlier tax years (ARCHITECTURE 20).
 
+- 2026-11-30 (the owner, after 1.0): Price history for valuables such as watches (market prices from a marketplace like Chrono24 by model and reference, e.g. a Rolex) and other assets, so a manual asset gets a value history instead of only typed valuations. Needs a source that allows it (an API or a partner feed, not scraping against the site's terms) and the same outbound rules as prices (ARCHITECTURE 15).
