@@ -30,7 +30,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
     /// The addresses of 0.x that these services took over (the 25 of M1 in docs/MOVE-1.0-REPORT.md), in the form <c>IsolationTests</c> lists every address in: <see cref="Try"/> answers each of them, and
     /// <c>Every_endpoint_of_the_app_is_covered</c> holds this list and the routes still mapped to the one list of what the tests probe.
     /// </summary>
-    public static readonly string[] Addresses =
+    private static readonly string[] Moved1 =
     [
         "GET /api/groups?limit&cursor",
         "POST /api/groups",
@@ -61,6 +61,8 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         "POST /api/bookings/bulk",
     ];
 
+    public static string[] Addresses => [.. Moved1, .. ImportAddresses];
+
     [GeneratedRegex(@"^/api/(groups|accounts|bookings)(?:/([0-9a-fA-F-]{36}))?(?:/([a-z-]+(?:/[a-z]+)?))?$")]
     private static partial Regex Path();
 
@@ -70,6 +72,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var path = q < 0 ? url : url[..q];
         var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
         if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
+        if (TryM2(cookie, method, path, query, body) is { } m2) return m2;
         var m = Path().Match(path);
         if (!m.Success) return null;
         var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;

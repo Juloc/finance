@@ -1,0 +1,196 @@
+using Base.Core;
+using Base.Service;
+using Base.Data;
+using Finance.Imports;
+using Finance.Jobs;
+
+namespace Finance.Services;
+
+/// <summary>The file of an upload and what goes with it: for a CSV the roles of its columns (comma separated) and the account; or, in <see cref="From"/>, the id of the upload whose file waits for them (the column step answered).</summary>
+public sealed record ImportUploadIn(byte[]? File, string? FileName, Guid? AccountId, string? Roles, Guid? From);
+
+/// <summary>A new mapping of the accounts of an upload: per source key the account it goes to, or none to make the account the file names.</summary>
+public sealed record ImportMapIn(Guid Upload, SourceMapping[]? Accounts);
+
+/// <summary>The runs of an upload to apply, each with the digest the person saw and the rows taken in anyway.</summary>
+public sealed record ImportApplyIn(Guid Upload, ApplyRun[]? Runs);
+
+/// <summary>A page of the runs of the person, newest first.</summary>
+public sealed record ImportRunsQuery(string? Cursor = null, int? Limit = null);
+
+/// <summary>One list of a dry run, page by page (LIST-01): <c>coming</c>, <c>probably_same</c> or <c>refused</c>.</summary>
+public sealed record ImportRowsQuery(Guid Upload, string? Show = null, string? Cursor = null, int? Limit = null);
+
+// Every service of this file that STARTS something is an Op.Execute: a job runs beside the request on connections of its own (the stores below own them), so there is nothing for the request's connection to count (PERF-01).
+
+/// <summary>Starts the read of a file (an upload, or the column step answered): the job is the upload, its id is the upload's id. The page that follows shows its progress.</summary>
+public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs) : Service<ImportUploadIn, Guid>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ImportUploadIn input)
+    {
+        var v = new Validator();
+        if (input.From is null)
+        {
+            if (input.File is not { Length: > 0 }) v.Fail("file", Validator.Required);
+            else if (input.File.Length > ImportFlow.MaxFile) v.Fail("file", Validator.TooLong);
+        }
+        else if (string.IsNullOrEmpty(input.Roles)) v.Fail("roles", Validator.Required);
+        return v.Error;
+    }
+
+    protected override ValueTask<Result<Guid>> Run(Call<ImportUploadIn> c)
+    {
+        var (userId, input) = (c.UserId, c.In);
+        var id = Ids.New();
+        bool started;
+        if (input.From is { } from)
+        {
+            if (pending.Find(userId, from) is not { } waiting) return ValueTask.FromResult<Result<Guid>>(Error.Conflict("import.expired", "The file is not waiting any more; choose it again."));
+            var v = new Validator();
+            ImportFlow.CheckRoles(v, [.. input.Roles!.Split(',').Select(r => r.Trim())], waiting.Columns.Headers.Count);
+            if (input.AccountId is null) v.Fail("accountId", Validator.Required);
+            if (v.Error is { } wrong) return ValueTask.FromResult<Result<Guid>>(wrong);
+            started = jobs.Start(userId, id, (job, ct) => flow.UploadWaitingAsync(userId, id, waiting, from, input.AccountId, input.Roles, job, ct));
+        }
+        else started = jobs.Start(userId, id, (job, ct) => flow.UploadAsync(userId, id, input.File!, input.FileName ?? "", input.AccountId, input.Roles, job, ct));
+        return ValueTask.FromResult<Result<Guid>>(started ? id : JobBusy);
+    }
+
+    internal static readonly Error JobBusy = Error.Conflict("job.busy", "Too many jobs of yours are running; wait for one to end.");
+}
+
+/// <summary>Another account for some of the file's accounts: every open run of the upload is planned again, as a job. Its id is the job's (the upload keeps its own).</summary>
+public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<ImportMapIn, Guid>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ImportMapIn input)
+    {
+        var v = new Validator();
+        if (input.Accounts is not { Length: > 0 } mappings) v.Fail("accounts", Validator.Required);
+        else if (mappings.Any(m => string.IsNullOrEmpty(m.SourceKey)) || mappings.DistinctBy(m => m.SourceKey).Count() != mappings.Length) v.Fail("accounts", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override ValueTask<Result<Guid>> Run(Call<ImportMapIn> c)
+    {
+        var (userId, input) = (c.UserId, c.In);
+        var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.AccountId, StringComparer.Ordinal);
+        var id = Ids.New();
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, job, ct)) ? id : StartImportUpload.JobBusy);
+    }
+}
+
+/// <summary>Applies the runs of an upload, as a job: the digest of each is what the person saw, "keep" are the probably-same rows taken in anyway.</summary>
+public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Service<ImportApplyIn, Guid>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ImportApplyIn input)
+    {
+        var v = new Validator();
+        if (input.Runs is not { Length: > 0 } runs) v.Fail("runs", Validator.Required);
+        else if (runs.Any(r => r.Digest is not { Length: 64 } d || !d.All(char.IsAsciiHexDigit))) v.Fail("digest", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override ValueTask<Result<Guid>> Run(Call<ImportApplyIn> c)
+    {
+        var (userId, input) = (c.UserId, c.In);
+        var id = Ids.New();
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, job, ct)) ? id : StartImportUpload.JobBusy);
+    }
+}
+
+/// <summary>Takes an applied run back, as a job (a run of 100 000 rows takes a while).</summary>
+public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Service<ById, Guid>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override ValueTask<Result<Guid>> Run(Call<ById> c)
+    {
+        var (userId, runId) = (c.UserId, c.In.Id);
+        var id = Ids.New();
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.RollbackAsync(userId, runId, job, ct)) ? id : StartImportUpload.JobBusy);
+    }
+}
+
+/// <summary>Where a job is (what its page shows while it runs and how it ended); another person's id is "not found". Reads the memory of the registry, no database.</summary>
+public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>(jobs.Find(c.UserId, c.In.Id) is { } view ? view : Error.NotFound());
+}
+
+/// <summary>The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written that down: a read does not write.</summary>
+public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery, Page<ImportRun>>
+{
+    private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
+
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<Page<ImportRun>>> Run(Call<ImportRunsQuery> c)
+    {
+        var page = PageRequest.From(c.In.Limit, c.In.Cursor);
+        Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
+        var rows = await c.Sql.QueryAsync(
+            """
+            select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
+            from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3
+            """,
+            r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
+                System.Text.Json.JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), ImportStore.CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)),
+            c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
+        return Page<ImportRun>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
+    }
+}
+
+/// <summary>The column step of a CSV that waits (its first rows, the roles proposed or remembered): memory only, the file is never stored.</summary>
+public sealed class ReadImportColumns(ImportPending pending) : Service<ById, ColumnsDto>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override ValueTask<Result<ColumnsDto>> Run(Call<ById> c) => ValueTask.FromResult<Result<ColumnsDto>>(pending.Find(c.UserId, c.In.Id) is { } waiting ? waiting.Columns : Error.NotFound());
+}
+
+/// <summary>The dry run of an upload as the page shows it, read from the stored plans (sealed, in pieces: opening them is the work of this call, not a plain statement). Not found for an upload that is not the person's.</summary>
+public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c) => await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
+}
+
+/// <summary>One list of a dry run, a page of it (the coming days beyond a cursor, the rows probably the same, the rows refused). A cursor cut from other plans is refused (409), never read against a list it does not belong to.</summary>
+public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, Page<ImportRowDto>>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ImportRowsQuery input)
+    {
+        var v = new Validator();
+        if (input.Show is not null) v.OneOf("show", input.Show, DryRunView.Names);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<Page<ImportRowDto>>> Run(Call<ImportRowsQuery> c) =>
+        await flow.RowsAsync(c.UserId, c.In.Upload, c.In.Show ?? DryRunView.Coming, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
+}
+
+/// <summary>One run of the person (the question before it is taken back names its file).</summary>
+public sealed class ReadImportRun : Service<ById, ImportRun>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<ImportRun>> Run(Call<ById> c)
+    {
+        var rows = await c.Sql.QueryAsync(
+            "select id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at from import_runs where user_id = $1 and id = $2",
+            r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
+                System.Text.Json.JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), ImportStore.CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)), c.Ct, c.UserId, c.In.Id);
+        return rows.Count == 0 ? Error.NotFound() : rows[0];
+    }
+}

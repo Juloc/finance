@@ -64,7 +64,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-    private static readonly JsonSerializerOptions CountsJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    internal static readonly JsonSerializerOptions CountsJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <summary>
     /// What <c>import_runs.plan</c> holds: what the reader read, which an apply plans again from, the plan the person was shown, the CSV roles to

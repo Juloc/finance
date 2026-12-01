@@ -1,0 +1,4 @@
+/* The panel of a job (JobPanel.cs): the step in words, the bar under it, the way on or the way to try again. */
+.job .job-error { display: flex; gap: var(--s2); align-items: flex-start; color: var(--danger); }
+.job .job-error .icon { flex: none; }
+.job .job-step { font-weight: 600; }

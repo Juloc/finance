@@ -62,6 +62,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/shares", "GET /api/shares/incoming", "GET /api/shares/categories?accountId", "GET /api/shares/merchants?accountId", "POST /api/shares/{accountId:guid}/accept", "DELETE /api/shares/{accountId:guid}/mine",
         "PUT /api/bookings/{id:guid}/note",
         "GET /api/jobs/{id:guid}", "GET /api/export/info", "POST /api/export", "POST /api/export/import/plan", "POST /api/export/import/apply?digest",
+        // the one answer that is a file (ExportDownloadEndpoint): ExportTests holds it from Ben's side and without a session
+        "GET /settings/data/export/{id:guid}/file",
         // taxes (ARCHITECTURE 20.6): TaxApiTests holds each of them from Ben's side; the probe of ShareIsolationTests meets all of them
         "GET /api/tax/settings", "PUT /api/tax/settings", "GET /api/tax/catalog?year", "GET /api/tax/years/{year:int}", "GET /api/tax/candidates?year&code&status&cursor&limit", "POST /api/tax/years/{year:int}/analyse",
         "PUT /api/tax/candidates/{id:guid}", "POST /api/tax/candidates", "POST /api/tax/candidates/bulk", "GET /api/tax/mappings", "DELETE /api/tax/mappings/{id:guid}", "POST /api/tax/years/{year:int}/export", "DELETE /api/tax/data",

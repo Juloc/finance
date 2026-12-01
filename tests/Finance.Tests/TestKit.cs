@@ -177,17 +177,9 @@ public sealed class Person(HttpClient http, Guid id, string cookie, Func<string,
         catch (JsonException e) { throw new InvalidOperationException($"{method} {url} answered {(int)res.StatusCode} with something that is not JSON: {text[..Math.Min(text.Length, 200)]}", e); }
     }
 
-    /// <summary>A file sent to <c>POST /api/imports</c> as the page sends it: multipart, with the form fields beside it.</summary>
-    public async Task<(HttpStatusCode Status, JsonElement Body)> UploadAsync(string fileName, byte[] bytes, params (string Name, string Value)[] fields)
-    {
-        var req = Request(HttpMethod.Post, "/api/imports", null, Cookie);
-        var form = new MultipartFormDataContent { { new ByteArrayContent(bytes), "file", fileName } };
-        foreach (var (name, value) in fields) form.Add(new StringContent(value), name);
-        req.Content = form;
-        var res = await http.SendAsync(req);
-        var text = await res.Content.ReadAsStringAsync();
-        return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
-    }
+    /// <summary>A file as the page of the import posts it: multipart, with the form fields beside it. The test host starts the upload's service and waits for its job (ServiceRoutes).</summary>
+    public Task<(HttpStatusCode Status, JsonElement Body)> UploadAsync(string fileName, byte[] bytes, params (string Name, string Value)[] fields) =>
+        SendAsync(HttpMethod.Post, "/api/imports", new UploadBody(fileName, bytes, fields));
 
     /// <summary>Raw bytes sent to a route that takes a body that is not JSON (a picture), as the page sends it. The answer as it is.</summary>
     public Task<HttpResponseMessage> PutBytesAsync(string url, byte[] bytes, string type = "image/png")

@@ -245,19 +245,24 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Writing_it_needs_a_fresh_proof_and_is_limited_and_audited_without_amounts()
+    public async Task Writing_it_needs_the_proof_of_the_base_and_is_limited_and_audited_without_amounts()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
         await app.WorldAsync(anna);
-        // no proof at all, and a proof that is older than the minute
-        var res = await anna.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie));
-        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() - interval '3 minutes' where user_id = $1", Ct, anna.Id);
-        Assert.Equal(HttpStatusCode.Forbidden, (await anna.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie))).StatusCode);
+        // no proof at all, and a proof that is older than the base's five minutes: the service refuses before anything is made
+        var (none, noneBody) = await anna.Post("/api/export");
+        Assert.Equal((HttpStatusCode.Forbidden, "stepup.needed"), (none, noneBody.GetProperty("error").GetString()));
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() - interval '6 minutes' where user_id = $1", Ct, anna.Id);
+        Assert.Equal(HttpStatusCode.Forbidden, (await anna.Post("/api/export")).Status);
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action like 'export.%'", Ct, anna.Id));
-        for (var i = 0; i < 3; i++) await app.ExportAsync(anna);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await ExportAgain(anna)).StatusCode);
+        // the base's window is the proof (the 60 seconds of 0.x cannot be asked of the confirm page of 1.0: it leads on while a proof stands)
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() - interval '3 minutes' where user_id = $1", Ct, anna.Id);
+        var (made, madeBody) = await anna.Post("/api/export");
+        Assert.Equal(HttpStatusCode.OK, made);
+        await app.JobEndedAsync(anna, madeBody.GetProperty("id").GetGuid());
+        for (var i = 0; i < 2; i++) await app.ExportAsync(anna);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await ExportAgain(anna)).Status);
         var detail = await app.Db.ScalarAsync<string>("select detail::text from app_audit where user_id = $1 and action = 'export.written' limit 1", Ct, anna.Id);
         Assert.Contains("bookings", detail);
         Assert.DoesNotContain("Beispiel", detail);
@@ -267,10 +272,33 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotEqual(JsonValueKind.Null, info.GetProperty("lastExport").ValueKind);
     }
 
-    private async Task<HttpResponseMessage> ExportAgain(Person p)
+    private async Task<(HttpStatusCode Status, JsonElement Body)> ExportAgain(Person p)
     {
         await app.ConfirmAsync(p);
-        return await p.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, p.Cookie));
+        return await p.Post("/api/export");
+    }
+
+    /// <summary>The file an export job made is the person's own and is sent once: another person, a request without a session and a second request get nothing (DATA-03).</summary>
+    [Fact]
+    public async Task The_file_of_an_export_is_the_persons_own_and_is_sent_once()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (app.Anna, app.Ben);
+        await app.ConfirmAsync(anna);
+        var id = (await anna.OkAsync(anna.Post("/api/export"))).GetProperty("id").GetGuid();
+        await app.JobEndedAsync(anna, id);
+        string Address() => $"/settings/data/export/{id}/file";
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, ben.Cookie))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, null))).StatusCode);
+        var file = await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, anna.Cookie));
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal("application/zip", file.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("no-store", file.Headers.CacheControl!.ToString());
+        Assert.StartsWith("attachment", file.Content.Headers.ContentDisposition!.ToString());
+        Assert.True((await file.Content.ReadAsByteArrayAsync()).Length > 1000);
+        // once: the file is gone from the disk and from the memory of the registry
+        Assert.Equal(HttpStatusCode.NotFound, (await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, anna.Cookie))).StatusCode);
+        Assert.False(File.Exists(Path.Combine(Path.GetTempPath(), "finanzen-export-" + id.ToString("N") + ".zip")));
     }
 
     [Fact]
@@ -405,19 +433,22 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     // ---- the review of H (ARCHITECTURE 18.10)
 
-    /// <summary>A client that leaves in the middle of an export must not leave a snapshot, a connection, a thread and the person's export lock behind.</summary>
+    /// <summary>A client that leaves in the middle of the download must not leave the file, a snapshot, a connection or the person's export lock behind: the job ended before the download began, and what it made is taken out of the registry when the download starts.</summary>
     [Fact]
-    public async Task A_client_that_leaves_in_the_middle_of_an_export_leaves_nothing_held()
+    public async Task A_client_that_leaves_in_the_middle_of_the_download_leaves_nothing_held()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
         var account = await anna.AccountAsync("Konto");
-        // enough rows that the pipe between the writer and the answer is full long before the end
+        // enough rows that the file is far larger than the first read
         await app.Db.ExecAsync("insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at) select gen_random_uuid(), $1, $2, 'file:x#' || g, 'booked', date '2020-01-01' + (g % 900), -1.5, 'EUR', 'Laden ' || g || ' Beispielstadt mit einem recht langen Namen', 'LADEN', 'Einkauf mit einem Zweck, der auch lang ist ' || g, now(), now() from generate_series(1, 60000) g", Ct, anna.Id, account);
         await app.ConfirmAsync(anna);
+        var id = (await anna.OkAsync(anna.Post("/api/export"))).GetProperty("id").GetGuid();
+        await app.JobEndedAsync(anna, id);
+        var path = Path.Combine(Path.GetTempPath(), "finanzen-export-" + id.ToString("N") + ".zip");
+        Assert.True(File.Exists(path));
         using var cts = new CancellationTokenSource();
-        var req = Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie);
-        var res = await anna.SendRawAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        var res = await anna.SendRawAsync(Person.Request(HttpMethod.Get, $"/settings/data/export/{id}/file", null, anna.Cookie), HttpCompletionOption.ResponseHeadersRead, cts.Token);
         await using (var body = await res.Content.ReadAsStreamAsync(cts.Token))
         {
             var buffer = new byte[4096];
@@ -425,17 +456,11 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
             await cts.CancelAsync();
         }
         res.Dispose();
-        // the lock is let go: a second export of the same person is not told that one is running, within seconds
-        HttpStatusCode last = default;
-        for (var i = 0; i < 40; i++)
-        {
-            await app.ConfirmAsync(anna);
-            var again = await anna.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, anna.Cookie));
-            last = again.StatusCode;
-            if (last == HttpStatusCode.OK) { Assert.True((await again.Content.ReadAsByteArrayAsync()).Length > 1000); break; }
-            await Task.Delay(500);
-        }
-        Assert.Equal(HttpStatusCode.OK, last);
+        // the file is gone within seconds, and the lock is let go: a second export of the same person is not told that one is running
+        for (var i = 0; i < 40 && File.Exists(path); i++) await Task.Delay(250);
+        Assert.False(File.Exists(path));
+        await app.ConfirmAsync(anna);
+        Assert.Equal(HttpStatusCode.OK, (await anna.Post("/api/export")).Status);
         // and no snapshot stays open: no connection of the app is idle in a read-only transaction
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from pg_stat_activity where state = 'idle in transaction' and datname = current_database() and query like 'set transaction read only%'", Ct));
         var audit = await app.Db.ScalarAsync<string>("select string_agg(detail::text, ' ') from app_audit where user_id = $1 and action = 'export.failed'", Ct, anna.Id);

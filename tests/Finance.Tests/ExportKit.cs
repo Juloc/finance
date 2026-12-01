@@ -12,22 +12,36 @@ internal static class ExportKit
 {
     public const string Canary = "CANARY-SECRET-4711";
 
+    /// <summary>An export as a person gets it: the service starts the job, the job ends, and the file is fetched from the one address that answers it (ExportDownloadEndpoint), once.</summary>
     public static async Task<byte[]> ExportAsync(this FinanceApp app, Person p, HttpStatusCode expect = HttpStatusCode.OK)
     {
         await app.ConfirmAsync(p);
-        var res = await p.SendRawAsync(Person.Request(HttpMethod.Post, "/api/export", new { }, p.Cookie));
+        var (status, body) = await p.Post("/api/export");
+        if (status != HttpStatusCode.OK) { Assert.Equal(expect, status); return []; }
+        var id = body.GetProperty("id").GetGuid();
+        await app.JobEndedAsync(p, id);
+        var res = await p.SendRawAsync(Person.Request(HttpMethod.Get, $"/settings/data/export/{id}/file", null, p.Cookie));
         Assert.Equal(expect, res.StatusCode);
         return await res.Content.ReadAsByteArrayAsync();
+    }
+
+    /// <summary>The job of the person has ended (the page shows its progress until then).</summary>
+    public static async Task<JsonElement> JobEndedAsync(this FinanceApp app, Person p, Guid id)
+    {
+        var until = DateTime.UtcNow.AddMinutes(5);
+        while (DateTime.UtcNow < until)
+        {
+            var job = await p.OkAsync(p.Get($"/api/jobs/{id}"));
+            if (job.GetProperty("state").GetString() != "running") return job;
+            await Task.Delay(20);
+        }
+        throw new TimeoutException("A job did not end in five minutes.");
     }
 
     public static async Task<(HttpStatusCode Status, JsonElement Body)> RestoreAsync(this FinanceApp app, Person p, byte[] zip, string route)
     {
         await app.ConfirmAsync(p);
-        var req = Person.Request(HttpMethod.Post, "/api/export/import/" + route, null, p.Cookie);
-        req.Content = new ByteArrayContent(zip) { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip") } };
-        var res = await p.SendRawAsync(req);
-        var text = await res.Content.ReadAsStringAsync();
-        return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+        return await p.Post("/api/export/import/" + route, new RestoreBody(zip));
     }
 
     public static async Task<JsonElement> PlanAsync(this FinanceApp app, Person p, byte[] zip) => await p.OkAsync(Task.FromResult(await app.RestoreAsync(p, zip, "plan")));

@@ -77,9 +77,6 @@ public sealed class AnalysisMovingPage() : MovingPage("nav.analysis");
 [Page("/analysis/{q}", FinanzenHost.Perm.Read)]
 public sealed class AnalysisOfMovingPage() : MovingPage("nav.analysis");
 
-[Page("/settings", FinanzenHost.Perm.Read)]
-public sealed class SettingsMovingPage() : MovingPage("settings.title");
-
 [Page("/settings/sharing", FinanzenHost.Perm.Read)]
 public sealed class SettingsSharingMovingPage() : MovingPage("settings.sharing");
 
@@ -89,14 +86,6 @@ public sealed class SettingsBanksMovingPage() : MovingPage("settings.banks");
 [Page("/settings/banks/choose/{chooseId:guid}", FinanzenHost.Perm.Read)]
 public sealed class SettingsBanksChooseMovingPage() : MovingPage("settings.banks");
 
-[Page("/settings/data", FinanzenHost.Perm.Read)]
-public sealed class SettingsDataMovingPage() : MovingPage("data.title");
-
 [Page("/settings/tax", FinanzenHost.Perm.Read)]
 public sealed class SettingsTaxMovingPage() : MovingPage("tax.title");
 
-[Page("/settings/import", FinanzenHost.Perm.Read)]
-public sealed class SettingsImportMovingPage() : MovingPage("settings.import");
-
-[Page("/settings/import/{accountId:guid}", FinanzenHost.Perm.Read)]
-public sealed class SettingsImportAccountMovingPage() : MovingPage("settings.import");

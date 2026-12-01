@@ -1,0 +1,31 @@
+using Base.Core;
+
+namespace Finance.Imports;
+
+public sealed record SourceMapping(string? SourceKey, Guid? AccountId);
+
+/// <summary>The figure of the file for an account and whether it recomputes (ARCHITECTURE 4): <c>new</c> or <c>same</c> anchors, <c>refused</c> says why not.</summary>
+public sealed record BalanceCheckDto(string Outcome, string? Reason, string Amount, string Currency, DateOnly AsOf);
+
+/// <summary>An account of the file in the dry run: how the file names it, the account it goes to (null: made on apply from the name and currency here), its run and counts.</summary>
+public sealed record DryAccountDto(
+    Guid RunId, string Digest, string SourceKey, string Name, string? Currency, string? IbanLast4, Guid? AccountId, ImportCounts Counts, BalanceCheckDto? Balance);
+
+/// <summary>
+/// The dry run of a file (PAGES, Import): the counts, per account the mapping and the balance check, and the first page of each list the page shows
+/// in its tabs (the coming bookings, the probably-same rows, the refused rows); further pages come from <see cref="Finance.Services.ReadImportRows"/>.
+/// </summary>
+public sealed record DryRunDto(
+    string Step, Guid Id, string Format, ImportCounts Counts, IReadOnlyList<DryAccountDto> Accounts, Page<ImportRowDto> Coming, Page<ImportRowDto> ProbablySame,
+    Page<ImportRowDto> Refused);
+
+/// <summary>The column step of a CSV (PAGES, Import): what was recognised, the proposed (or remembered) roles, the first rows, the remembered account.</summary>
+public sealed record ColumnsDto(
+    string Step, string Format, string Encoding, string Separator, IReadOnlyList<string> Headers, IReadOnlyList<string> Roles, IReadOnlyList<IReadOnlyList<string>> Rows,
+    Guid? AccountId);
+
+/// <summary>What an apply did, over all the accounts of the upload: the counts of the runs added up (bookings written new, bookings enriched, probably-same rows taken in anyway) and how many accounts were applied.</summary>
+public sealed record ApplyResult(ImportCounts Counts, int Accounts);
+
+/// <summary>The run of an account to apply: its id, the digest the person saw, and the probably-same rows (by row number) taken in anyway.</summary>
+public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);

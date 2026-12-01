@@ -60,7 +60,6 @@ internal static class LegacyApi
         api.MapHints();
         api.MapStart();
         api.MapTransfers();
-        api.MapImports();
         api.MapBank();
         api.MapRates();
         api.MapLoans();
@@ -68,8 +67,6 @@ internal static class LegacyApi
         api.MapWealth();
         api.MapDepots();
         api.MapShares();
-        api.MapExport();
-        api.MapJobs();
         api.MapTax();
     }
 

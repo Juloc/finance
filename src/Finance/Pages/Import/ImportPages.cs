@@ -1,0 +1,134 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Finance.Accounts;
+using Finance.Imports;
+using Finance.Jobs;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>What the pages of the import share: where "back" leads (a checked local address, else the settings), the steps of the flow, and the notice of a failed post.</summary>
+internal static class ImportAddress
+{
+    public static string Back(string? back) => RequestChecks.LocalOrNull(back) ?? "/settings";
+
+    /// <summary>The address of a page of the import with the way back kept (and more of the query).</summary>
+    public static string To(string path, string back, params (string Name, string Value)[] more) =>
+        path + "?" + string.Join('&', [.. more.Select(x => x.Name + "=" + Uri.EscapeDataString(x.Value)), "back=" + Uri.EscapeDataString(back)]);
+
+    public static FlowSteps Steps(string current, bool csv, string back, string? upload, bool middleLink) =>
+        new("import.steps", current,
+            new FlowStep("file", "import.step.file", To("/settings/import", back)),
+            new FlowStep("middle", csv ? "import.step.columns" : "import.step.accounts", middleLink && upload is not null ? To("/settings/import/" + upload, back, ("step", "accounts")) : null),
+            new FlowStep("dry", "import.step.dry", upload is not null ? To("/settings/import/" + upload, back, ("step", "dry")) : null));
+
+    public static IComponent? Problem(FormState form) => form.Problem is { } p ? new Notice("danger", new ProblemText(p)) : null;
+
+    public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+}
+
+/// <summary>
+/// Einstellungen › Import aus Datei (PAGES.md): step one of three, the file, and "Bisher", the earlier imports with "Zurücknehmen". A file is a form post that answers at once with a redirect to the page of its upload, whose job reads it
+/// (docs/MOVE-1.0.md, decision 6); a rollback's job shows here. Opened from Konten or an account (<c>?account=</c>), the file goes to that account; <c>?back=</c> is where the person returns to after "übernehmen" (a checked local address).
+/// </summary>
+[Page("/settings/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
+public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account) : Page
+{
+    private const int Rows = 20;
+    private string _back = "/settings";
+    private Guid? _jobId;
+    private JobView? _job;
+    private Page<ImportRun> _runs = new([], null);
+    private string? _accountName;
+
+    private static readonly Column<ImportRun>[] Columns =
+    [
+        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } }),
+        new("import.col.when", static (ref Html h, ImportRun r) => h.On(r.AppliedAt ?? r.CreatedAt)) { PhoneHide = true },
+        new("import.col.counts", static (ref Html h, ImportRun r) => h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
+    ];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _back = ImportAddress.Back(c.Query("back"));
+        if (c.QueryGuid("job") is { } job)
+        {
+            _jobId = job;
+            if (await c.Run(readJob, new ById(job)) is { Ok: true } found) _job = found.Value;
+        }
+        var list = await c.Run(runs, new ImportRunsQuery(c.Query("after"), Rows));
+        if (!list.Ok) { c.Fail(list.Error!); return; }
+        _runs = list.Value;
+        if (c.QueryGuid("account") is { } id && await c.Run(account, new AccountLookup(id)) is { Ok: true, Value.Account: { } found2 }) _accountName = found2.Name;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var back = ImportAddress.Back(c.Query("back"));
+        if (c.Request.Form.Files.GetFile("file") is not { Length: > 0 } file) return PageResult.Again(Error.Invalid("import.no_file", "Choose a file."));
+        if (file.Length > ImportFlow.MaxFile) return PageResult.Again(Error.Invalid("import.file_too_large", "The file is too large."));
+        // a bank file stays in memory and is never stored (ARCHITECTURE 5)
+        var bytes = new byte[file.Length];
+        await using (var stream = file.OpenReadStream()) await stream.ReadExactlyAsync(bytes, c.Ct);
+        var started = await c.Run(start, new ImportUploadIn(bytes, file.FileName, c.QueryGuid("account"), null, null));
+        return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + started.Value.ToString("D"), back)) : PageResult.Again(started.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("import.title").Back(_back).Layout("narrow stack");
+        page.Add(ImportAddress.Steps("file", false, _back, null, false));
+        if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
+        var here = ImportAddress.To("/settings/import", _back);
+        if (_jobId is { } job)
+        {
+            if (_job is null or { State: "running" or "failed" }) page.Add(JobAddress.Region(job, _job, here, here));
+            else if (_job.Result is RolledBack undone) page.Add(new Notice("ok", new Say("import.rolled_back_done_counts", ("deleted", undone.Deleted.ToString(CultureInfo.InvariantCulture)), ("restored", undone.Restored.ToString(CultureInfo.InvariantCulture)), ("kept", undone.Kept.Count.ToString(CultureInfo.InvariantCulture)))));
+        }
+        if (_accountName is not null) page.Add(new Notice("", new Say("import.for_account", ("name", _accountName))));
+        page.Add(new Card(null, new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.xml,.xlsx,.zip", TitleKey = "import.drop" }));
+        var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back").ToArray();
+        if (shown.Length > 0 || _runs.Next is not null)
+        {
+            page.Add(new Card("import.history", new Table<ImportRun>(shown, Columns, "import.history_empty")
+            {
+                LabelKey = "import.history",
+                Actions = (ref Html h, ImportRun r) =>
+                {
+                    if (r.AccountId is not null) RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
+                    if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
+                },
+            }) { Flush = true });
+            page.Add(new Pager(_runs.Next is { } next ? ImportAddress.To("/settings/import", _back, ("after", next)) : null));
+        }
+    }
+}
+
+/// <summary>The question before an applied import is taken back (DIALOG-01): what it created is deleted and what it enriched put back; a booking the person changed since is kept. The rollback is a job; its page is the history.</summary>
+[Page("/settings/import/runs/{id:guid}/rollback", FinanzenHost.Perm.Write, MaxBody = 4096)]
+public sealed class ImportRollbackPage(ReadImportRun read, StartImportRollback rollback) : Page
+{
+    private ImportRun? _run;
+    private string _back = "/settings";
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _back = ImportAddress.Back(c.Query("back"));
+        var found = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!found.Ok) { c.Fail(found.Error!); return; }
+        _run = found.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var back = ImportAddress.Back(c.Query("back"));
+        var started = await c.Run(rollback, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import", back, ("job", started.Value.ToString("D")))) : PageResult.Fail(started.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("import.rollback_title").AddDialog(new Confirm("import.rollback_title", "import.rollback_text", "name", _run!.FileName, "import.rollback",
+            ImportAddress.To("/settings/import/runs/" + _run.Id.ToString("D") + "/rollback", _back), ImportAddress.To("/settings/import", _back)));
+}

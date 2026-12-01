@@ -25,6 +25,8 @@ using Finance.Hints;
 using Finance.Imports;
 using Finance.Jobs;
 using Finance.Loans;
+using Finance.Pages;
+using Finance.Services;
 using Finance.Merchants;
 using Finance.Rates;
 using Finance.Shares;
@@ -112,12 +114,16 @@ public static class FinanzenHost
         app.UseBase();
         app.MapBase();
         app.MapLegacy();      // the JSON of 0.x, still mapped for the tests and the stores (stopgap of the move)
+        // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
+        app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
+        app.MapExportDownload();
         return app;
     }
 
     /// <summary>Brings the schema up to date, writes the setup code to the log while there is no account, then starts.</summary>
     public static async Task StartAsync(WebApplication app)
     {
+        ExportDownload.SweepOld();
         await app.StartBaseAsync();
         await app.StartAsync();
     }
@@ -130,6 +136,12 @@ public static class FinanzenHost
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull);
         services.AddSingleton<StepUp>();
         services.AddSingleton<JobRegistry>();
+        // a file of an upload page (an import of up to 20 MB, a restore of up to 256 MB): a bank file stays in memory up to the largest one (ARCHITECTURE 5) and a larger one waits on the disk, the form only counts what it reads
+        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
+        {
+            o.MemoryBufferThreshold = ImportFlow.MaxFile;
+            o.MultipartBodyLengthLimit = 256L * 1024 * 1024 + 64 * 1024;
+        });
         services.AddSingleton<AppAuditStore>();
         services.AddSingleton<AccountGroupStore>();
         services.AddSingleton<AccountStore>();
@@ -159,6 +171,8 @@ public static class FinanzenHost
         services.AddSingleton<BalanceHistory>();
         services.AddSingleton<ImportStore>();
         services.AddSingleton<DryRunLists>();
+        services.AddSingleton<ImportPending>();
+        services.AddSingleton<ImportFlow>();
         // the background runner and its jobs (ARCHITECTURE 6.3)
         services.AddSingleton<JobStateStore>();
         services.AddSingleton<RunnerWake>();
