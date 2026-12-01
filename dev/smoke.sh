@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Development only (ARCHITECTURE 9, slice 1d): the readers against the app in Docker. Builds and starts this repository's stack under a project
 # name of its own on a free local port (a throwaway Compose override in a temporary folder), makes the first account with throwaway values,
-# imports every fixture of dev/fixtures twice through the API (the second run must change nothing), checks the balances, rolls every run back,
+# imports every fixture of dev/fixtures twice (the second run must change nothing), checks the balances on the page of Konten and the rows on the list of the account, rolls every run back,
 # checks again, and removes the stack with its own volumes and image (nothing else is touched, nothing is pruned).
 # Needs docker, curl, jq and python3. Prints PASS/FAIL per claim and exits with the number of failures.
 set -euo pipefail
@@ -33,8 +33,8 @@ apply_all() {
     echo "$run"
   done
 }
-state() { api GET "/api/bookings?accountId=$1&limit=200" | jq -c .items; api GET /api/accounts | jq -c --arg a "$1" '.items[] | select(.id == $a) | .balances'; }
-headline() { api GET /api/accounts | jq -r --arg a "$1" '.items[] | select(.id == $a) | .balance.amount // "none"'; }
+# what a person sees of an account: the rows of its list (id, day, amount) and its balances on Konten; headline is in smoke-lib.sh
+state() { bk_rows "$1"; acc_line "$1" | cut -f3-; }
 
 runs=()
 checked=()
@@ -60,7 +60,7 @@ import_twice() { # file, bookings it holds, the balance it anchors ("none"), [th
   checked+=("$account ${chosen:-made}")
 }
 
-new_account() { api POST /api/accounts "{\"name\": \"$1\", \"kind\": \"current\", \"currency\": \"EUR\"}" | jq -r .id; }
+new_account() { acc_make "$1"; }
 import_twice dev/fixtures/bookings.csv 4 none "$(new_account "Giro UTF-8")"
 import_twice dev/fixtures/bookings-cp1252.csv 4 none "$(new_account "Giro Windows-1252")"
 import_twice dev/fixtures/statement.mt940 2 3912.20
@@ -74,9 +74,9 @@ done
 for entry in "${checked[@]}"; do
   read -r account how <<<"$entry"
   if [ "$how" = made ]; then
-    [ -z "$(api GET /api/accounts | jq -r --arg a "$account" '.items[] | select(.id == $a) | .id')" ] && pass "the account the import made is gone again" || fail "account $account is still there"
+    ! acc_exists "$account" && pass "the account the import made is gone again" || fail "account $account is still there"
   else
-    [ "$(state "$account")" = "[]"$'\n'"[]" ] && [ "$(headline "$account")" = none ] && pass "the chosen account is empty again, with no balance" || fail "account $account after rollback: $(state "$account")"
+    [ -z "$(bk_rows "$account")" ] && [ "$(headline "$account")" = none ] && pass "the chosen account is empty again, with no balance" || fail "account $account after rollback: $(state "$account")"
   fi
 done
 

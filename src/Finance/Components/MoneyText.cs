@@ -1,0 +1,22 @@
+using Base.Ui;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// An amount as a person reads it: the number in the language of the page, two decimals, the currency's sign after it, and a class that says whether it came in (a stronger green) or went out. Money is a decimal everywhere
+/// below; the number is formatted for the eye only (docs/ARCHITECTURE.md 1), never added up here.
+/// </summary>
+public static class MoneyText
+{
+    public static void Write(ref Html h, decimal amount, string currency, bool plusSign = false)
+    {
+        h.Open(Tag.Span); h.Class("money"u8); h.Class(amount > 0 ? "in"u8 : amount < 0 ? "out"u8 : "zero"u8);
+        if (plusSign && amount > 0) h.Text("+");
+        h.Num((double)amount, 2);
+        h.Text(" "); h.Text(Sign(currency));
+        h.Close(Tag.Span);
+    }
+
+    /// <summary>The sign of a currency a person knows; the code for every other.</summary>
+    public static string Sign(string currency) => currency switch { "EUR" => "€", "USD" => "$", "GBP" => "£", "JPY" => "¥", _ => currency };
+}

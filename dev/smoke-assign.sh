@@ -28,16 +28,16 @@ check() { # label, jq-free expectation (the two words are compared as text)
   if [ "$2" = "$3" ]; then pass "$1: $2"; else fail "$1: got '$3', expected '$2'"; fi
 }
 cat_id() { api GET /api/categories | jq -r --arg k "$1" '.items[] | select(.key == $k) | .id'; }
-snapshot() { api GET '/api/bookings?limit=200' | jq -S -c '[.items[] | {id, categoryId, categorySource, merchantId, isTransfer, transferId}] | sort_by(.id)'; }
+# what is assigned to the bookings, read from the database (the list page does not show the sources): the same four fields of every booking, in the order of their ids
+snapshot() { sql "select coalesce(jsonb_agg(jsonb_build_object('id', id, 'categoryId', category_id, 'categorySource', category_source, 'merchantId', merchant_id, 'isTransfer', is_transfer, 'transferId', transfer_id) order by id)::text, '[]') from bookings"; }
 
 echo "== the Finanzguru fixture: its categories and its transfer mark are the person's"
 dry=$(upload "$work/finanzguru.xlsx")
 run=$(jq -r '.accounts[0].runId' <<<"$dry"); digest=$(jq -r '.accounts[0].digest' <<<"$dry")
 api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}" | jq -e 'has("new")' >/dev/null && pass "applied" || fail "apply"
-fg=$(api GET '/api/bookings?limit=200')
-check "four bookings from the file" 4 "$(jq '.items | length' <<<"$fg")"
-check "all categorised, by the file (import)" 4 "$(jq '[.items[] | select(.categorySource == "import")] | length' <<<"$fg")"
-check "the transfer row is marked as one, by the file" 1 "$(jq '[.items[] | select(.isTransfer and .transferSource == "import")] | length' <<<"$fg")"
+check "four bookings from the file" 4 "$(sql 'select count(*) from bookings')"
+check "all categorised, by the file (import)" 4 "$(sql "select count(*) from bookings where category_source = 'import'")"
+check "the transfer row is marked as one, by the file" 1 "$(sql "select count(*) from bookings where is_transfer and transfer_source = 'import'")"
 dry2=$(upload "$work/finanzguru.xlsx")
 check "the file again: nothing new, four the same" "0 4" "$(jq -r '"\(.counts.new) \(.counts.same)"' <<<"$dry2")"
 
@@ -53,7 +53,8 @@ check "a file's category is the person's: the rule would change nothing" 0 "$(jq
 echo "== a merchant and its picture"
 merchant=$(api POST /api/merchants '{"name": "Wochenmarkt Beispielstadt"}' | jq -r .merchant.id)
 [ -n "$merchant" ] && pass "the merchant is made" || fail "merchant"
-check "its booking has it" 1 "$(api GET "/api/bookings?merchantId=$merchant" | jq '.items | length')"
+check "its booking has it" 1 "$(sql "select count(*) from bookings where merchant_id = '$merchant'")"
+check "and the list of Buchungen can be asked for it" 1 "$(page "/bookings?merchantId=$merchant" | "$(dirname "$0")/pages.py" rows | wc -l)"
 png_status=$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X PUT -H 'Content-Type: image/png' --data-binary "@$work/logo.png" "$base/api/merchants/$merchant/picture")
 check "the picture is accepted" 200 "$png_status"
 headers=$(curl -s -D - -o "$work/served.png" -b "$work/jar" "$base/api/merchants/$merchant/picture")
@@ -65,26 +66,26 @@ check "an svg is refused, whatever it is called" 400 "$svg"
 check "a website that is no website is refused before anything is asked" "picture.domain_invalid" "$(api POST "/api/merchants/$merchant/picture/fetch" '{"domain": "127.0.0.1"}' | jq -r .error)"
 
 echo "== a transfer across two accounts: linked by hand once, the next one by itself"
-giro=$(api POST /api/accounts '{"name": "Giro Smoke", "kind": "current", "currency": "EUR"}' | jq -r .id)
-sparen=$(api POST /api/accounts '{"name": "Sparen Smoke", "kind": "savings", "currency": "EUR"}' | jq -r .id)
-book() { api POST /api/bookings "{\"accountId\": \"$1\", \"day\": \"$2\", \"amount\": $3, \"currency\": \"EUR\", \"counterparty\": \"$4\"}" | jq -r .id; }
+giro=$(acc_make "Giro Smoke" current)
+sparen=$(acc_make "Sparen Smoke" savings)
+book() { bk_make "$1" "$2" "$3" "$4"; }
 o1=$(book "$giro" 2026-10-01 -150 "Dauerauftrag Sparen"); i1=$(book "$sparen" 2026-10-02 150 "Von Giro")
 check "one pair is offered" 1 "$(api GET /api/transfers/candidates | jq '[.items[] | select(.first.id == "'"$o1"'" or .first.id == "'"$i1"'")] | length')"
 api POST /api/transfers/link "{\"firstId\": \"$o1\", \"secondId\": \"$i1\"}" >/dev/null
-check "linked: both legs are transfers" 2 "$(api GET '/api/bookings?transfers=true&limit=200' | jq '[.items[] | select(.id == "'"$o1"'" or .id == "'"$i1"'")] | length')"
+check "linked: both legs are transfers" 2 "$(sql "select count(*) from bookings where is_transfer and id in ('$o1', '$i1')")"
 o2=$(book "$giro" 2026-11-01 -150 "Dauerauftrag Sparen"); i2=$(book "$sparen" 2026-11-06 150 "Von Giro")
-t2=$(api GET "/api/bookings/$o2" | jq -r .booking.transferId)
-[ "$t2" != null ] && [ "$t2" = "$(api GET "/api/bookings/$i2" | jq -r .booking.transferId)" ] && pass "the next pair, five days apart, linked by itself" || fail "the second pair: $t2"
+t2=$(sql "select coalesce(transfer_id::text, 'null') from bookings where id = '$o2'")
+[ "$t2" != null ] && [ "$t2" = "$(sql "select coalesce(transfer_id::text, 'null') from bookings where id = '$i2'")" ] && pass "the next pair, five days apart, linked by itself" || fail "the second pair: $t2"
 
 echo "== a refund, a split and a collection"
 spend=$(book "$giro" 2026-11-10 -50 "Versandhandel"); refund=$(book "$giro" 2026-11-12 20 "Versandhandel Gutschrift")
-check "the refund is offered the purchase" "$spend" "$(api GET "/api/bookings/$refund/refund-candidates" | jq -r '.items[0].id')"
-api PUT "/api/bookings/$refund/refund-of" "{\"id\": \"$spend\"}" >/dev/null
-check "the purchase knows its refund" "$refund" "$(api GET "/api/bookings/$spend" | jq -r '.refunds[0].id')"
+check "the page of the refund offers the purchase" yes "$(page "/bookings/$refund/refund" | grep -q "action=\"/bookings/$refund/refund\"" && page "/bookings/$refund/refund" | grep -q "value=\"$spend\"" && echo yes || echo no)"
+form "/bookings/$refund/refund" --data-urlencode do=link --data-urlencode "original=$spend" >/dev/null
+check "the purchase knows its refund" "$refund" "$(sql "select id from bookings where refund_of_id = '$spend'")"
 lunch=$(book "$giro" 2026-11-13 -30 "Restaurant")
-check "lines that do not add up are refused" "split.sum_mismatch" "$(api PUT "/api/bookings/$lunch/lines" '{"lines": [{"amount": -10}, {"amount": -10}]}' | jq -r .error)"
-api PUT "/api/bookings/$lunch/lines" '{"lines": [{"amount": -20, "note": "Essen"}, {"amount": -10, "note": "Trinkgeld"}]}' >/dev/null
-check "the split is kept" 2 "$(api GET "/api/bookings/$lunch" | jq '.lines | length')"
+check "lines that do not add up are refused (the form comes back)" 422 "$(form "/bookings/$lunch/split" --data-urlencode amount0=-10 --data-urlencode amount1=-10)"
+form "/bookings/$lunch/split" --data-urlencode amount0=-20 --data-urlencode note0=Essen --data-urlencode amount1=-10 --data-urlencode note1=Trinkgeld >/dev/null
+check "the split is kept" 2 "$(sql "select count(*) from booking_lines where booking_id = '$lunch'")"
 trip=$(api POST /api/collections '{"name": "Smoke-Reise"}' | jq -r .id)
 api POST "/api/collections/$trip/bookings" "{\"ids\": [\"$spend\", \"$lunch\", \"$o1\"]}" >/dev/null
 check "its sum: the transfer is not counted, the split booking counts whole" "-80" "$(api GET "/api/collections/$trip" | jq -r '.sums[0].out')"

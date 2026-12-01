@@ -12,16 +12,17 @@ namespace Finance.Bookings;
 public static class BookingsRead
 {
     /// <summary>The future above today: the real rows, at most this many (the expected ones of contracts and budgets come with the plan, M5).</summary>
-    public const int AheadRows = 100;
+    public const int AheadRows = 40;
 
     private const string Joined =
         """
-        select p.*, a.name, c.name, c.color, c.icon, m.name, m.color, m.icon,
+        select p.*, a.name, c.name, coalesce(c.color, pc.color), coalesce(c.icon, pc.icon), m.name, m.color, m.icon,
           (select encode(substring(pic.sha256 from 1 for 4), 'hex') from merchant_pictures pic where pic.user_id = $1 and pic.merchant_id = p.merchant_id),
           k.name, coalesce(k.direction = 'income', false)
         from page p
           left join accounts a on a.user_id = $1 and a.id = p.account_id
           left join categories c on c.user_id = $1 and c.id = p.category_id
+          left join categories pc on pc.user_id = $1 and pc.id = c.parent_id
           left join merchants m on m.user_id = $1 and m.id = p.merchant_id
           left join contracts k on k.user_id = $1 and k.id = p.contract_id
         """;

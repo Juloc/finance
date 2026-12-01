@@ -3,7 +3,7 @@
 # and exits with the number of failures.
 #   1. idle CPU of the app below 0.1 % of one core      2. idle memory of the app, ANONYMOUS, below 80 MB      3. PostgreSQL, idle, below 100 MB
 #   4. an import of 100 000 Finanzguru rows (upload, dry run, apply) under 60 s, with the peak anonymous memory of the app at most 256 MB
-#   5. the first page of the booking list over those rows under 100 ms (with their categories and merchants)
+#   5. the first page of Buchungen (the page /bookings: the rows, the future above, the balance of each day) over those rows under 100 ms (with their categories and merchants)
 #   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
 #   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
 #   8. the status of those 20 budgets (GET /api/budgets) under 200 ms
@@ -84,15 +84,19 @@ echo "== build and start ($project on port $port)"
 for _ in $(seq 1 120); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev/null)" = ok ] && break; sleep 1; done
 [ "$(curl -s "$base/api/health" | jq -r .status)" = ok ] || { echo "FAIL  the app does not answer"; "${compose[@]}" logs app | tail -20; exit 1; }
 
-echo "== the first account (throwaway values)"
-code=$("${compose[@]}" logs app 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3)
+echo "== the first account (throwaway values; base 1.0: the setup page's own forms, as the browser posts them)"
+form() { # path [curl args]: a form post as the browser sends it; prints the status, the answer is in $work/page
+  local path=$1; shift
+  curl -s -o "$work/page" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@"
+}
+code=$("${compose[@]}" logs app 2>/dev/null | grep -io 'setup code[^A-Za-z0-9]*[A-Za-z0-9-]*' | tail -1 | grep -o '[A-Za-z0-9-]*$')
 password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
-secret=$(api POST /api/setup/begin "$(jq -n --arg c "$code" --arg p "$password" '{code: $c, user: "measure", password: $p}')" | jq -r .secret)
-api POST /api/setup/finish "$(jq -n --arg c "$code" --arg t "$(totp "$secret")" '{code: $c, user: "measure", totp: $t}')" >/dev/null
-[ "$(api GET /api/auth/me | jq -r .user)" = measure ] || { echo "FAIL  setup"; exit 1; }
-# nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake)
-api PUT /api/instance-settings/rates.enabled '{"value": false}' >/dev/null
-api PUT /api/instance-settings/depot.price_source '{"value": "none"}' >/dev/null
+[ "$(form /setup --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode "password=$password")" = 200 ] || { echo "FAIL  setup"; exit 1; }
+secret=$(python3 -c 'import re, sys; m = re.search(r"<code class=\"secret[^\"]*\">([^<]+)</code>", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1).replace(" ", "") if m else "")' "$work/page")
+[ "$(form /setup --data-urlencode step=2 --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode saved=1 --data-urlencode "totp=$(totp "$secret")")" = 303 ] || { echo "FAIL  setup: the first code"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/accounts")" = 200 ] || { echo "FAIL  not signed in"; exit 1; }
+# nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake bank)
+"${compose[@]}" exec -T db psql -U postgres -qAt -c "insert into instance_settings (key, value) values ('rates.enabled', 'false'), ('depot.price_source', '\"none\"') on conflict (key) do update set value = excluded.value" >/dev/null
 
 if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_IMPORT:-}" ]; then
 echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
@@ -194,11 +198,12 @@ echo "== 5. first page of the booking list over the imported bookings ($LIST_CAL
 total=$(jq -r '.counts.new // 0' <<<"$dry")
 times=()
 for _ in $(seq 1 "$LIST_CALLS"); do
-  times+=("$(curl -s -o "$work/page.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/bookings?limit=50")")
+  # the page of Buchungen as a person opens it: the future above, the past below, the balance at the end of each day (two trips)
+  times+=("$(curl -s -o "$work/page.html" -w '%{time_total}' -b "$work/jar" -H 'Accept-Language: en' "$base/bookings")")
 done
-items=$(jq '.items | length' "$work/page.json" 2>/dev/null || echo 0)
+items=$(dev/pages.py rows < "$work/page.html" | wc -l)
 median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
-verdict "first page of the booking list under 100 ms (median)" "$(python3 -c "print(int($median < 100 and $items == 50))")" "median $median ms of $LIST_CALLS calls (slowest $(python3 -c "print('%.1f' % (max(float(x) for x in '${times[*]}'.split()) * 1000))") ms), $items items, $total bookings"
+verdict "first page of the booking list under 100 ms (median)" "$(python3 -c "print(int($median < 100 and 0 < $items <= 100))")" "median $median ms of $LIST_CALLS calls (slowest $(python3 -c "print('%.1f' % (max(float(x) for x in '${times[*]}'.split()) * 1000))") ms), $items items, $total bookings"
 echo "== 6. recategorising $total bookings (the categories a file brought are the person's; here they are made the app's again, so the work is real)"
 if [ "${total:-0}" -gt 0 ]; then
   "${compose[@]}" exec -T db psql -U postgres -c "update bookings set category_id = null, category_source = null" >/dev/null 2>&1
@@ -281,7 +286,7 @@ if [ "${total:-0}" -gt 0 ]; then
     from accounts a, generate_series(1, 1800) g where a.name like 'Konto %';
     insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, note, captured_at)
     select gen_random_uuid(), user_id, id, 1000, 'EUR', 'entered', 'manual', current_date, '', now() from accounts where name like 'Konto %';" >"$work/seed.log" 2>&1 || cat "$work/seed.log"
-  accounts=$(api GET /api/accounts | jq '.items | length')
+  accounts=$("${compose[@]}" exec -T db psql -U postgres -qAt -c "select count(*) from accounts" | tr -d '\r')
   for what in "/api/wealth" "/api/wealth/history?from=$(date -d '5 years ago' +%F)&parts=1"; do
     times=()
     for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done

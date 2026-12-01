@@ -1,3 +1,43 @@
 /* The app's own styles. The look comes from the base; here stands only what is special to this app.
  * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
 :root { --accent-color: light-dark(#272727, #e8e8e8); }
+
+/* Konten and Buchungen (docs/PAGES.md): money, the day list's extra columns, the group cards. Tokens only (COLOR-01); the rest of the look is the base's. */
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money.in { color: var(--income); font-weight: 600; }
+.money.zero { color: var(--text-2); }
+
+.bk-meta { display: none; align-items: center; gap: var(--s3); min-width: 0; color: var(--text-2); font-size: var(--text-s); }
+.bk-chip { padding: 2px var(--s2); border-radius: var(--r-full); background: var(--surface-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14em; }
+.bk-chip.guess { font-style: italic; }
+.bk-contract, .bk-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
+.bk-balance { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 500; }
+.bk-incomplete { display: inline-flex; color: var(--warn); }
+@media (min-width: 820px) { .bk-meta { display: inline-flex; } .day-amount { display: inline-flex; align-items: center; gap: var(--s4); } }
+.chips-apart { margin-top: var(--s2); }
+
+.bk-facts { display: flex; align-items: center; gap: var(--s3); }
+.bk-facts-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.bk-facts-amount { font-size: var(--text-l); font-weight: 600; white-space: nowrap; }
+.link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.link-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hair); color: var(--text); text-decoration: none; min-height: var(--touch); }
+.link-label { flex: 0 0 auto; color: var(--text-2); }
+.link-value { flex: 1 1 auto; text-align: end; overflow-wrap: anywhere; }
+
+.group-card { background: var(--surface); border-radius: var(--r-l); box-shadow: 0 1px 2px var(--edge), 0 8px 24px color-mix(in oklab, var(--text) 6%, transparent); overflow: clip; }
+.group-head { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); cursor: pointer; list-style: none; }
+.group-head::-webkit-details-marker { display: none; }
+.group-head > .icon { transition: rotate 0.15s; rotate: -90deg; flex: none; }
+.group-card[open] > .group-head > .icon { rotate: 0deg; }
+.group-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.group-count { color: var(--text-2); font-size: var(--text-s); }
+.group-sum { font-weight: 600; text-align: end; }
+.group-tools { padding: 0 var(--s4) var(--s2); }
+.acc-rows { list-style: none; margin: 0; padding: 0; }
+.acc-row { display: flex; align-items: center; gap: var(--s2); padding-inline-end: var(--s2); border-top: 1px solid var(--hair); }
+.acc-row.off { opacity: 0.7; }
+.acc-main { display: flex; align-items: center; gap: var(--s3); flex: 1 1 auto; min-width: 0; padding: var(--s3) var(--s4); color: var(--text); text-decoration: none; }
+.acc-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.acc-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-sub { color: var(--text-2); font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-balance { display: flex; flex-direction: column; align-items: flex-end; flex: none; }

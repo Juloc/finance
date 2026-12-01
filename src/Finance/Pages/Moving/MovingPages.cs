@@ -20,23 +20,11 @@ public abstract class MovingPage(string titleKey) : Page
 [Page("/", FinanzenHost.Perm.Read)]
 public sealed class StartMovingPage() : MovingPage("nav.start");
 
-[Page("/accounts", FinanzenHost.Perm.Read)]
-public sealed class AccountsMovingPage() : MovingPage("nav.accounts");
-
-[Page("/bookings", FinanzenHost.Perm.Read)]
-public sealed class BookingsMovingPage() : MovingPage("nav.bookings");
-
 [Page("/bookings/review", FinanzenHost.Perm.Read)]
 public sealed class BookingsReviewMovingPage() : MovingPage("nav.bookings");
 
 [Page("/bookings/transfers", FinanzenHost.Perm.Read)]
 public sealed class BookingsTransfersMovingPage() : MovingPage("nav.bookings");
-
-[Page("/bookings/f/{filter}", FinanzenHost.Perm.Read)]
-public sealed class BookingsFilterMovingPage() : MovingPage("nav.bookings");
-
-[Page("/bookings/{accountId:guid}", FinanzenHost.Perm.Read)]
-public sealed class BookingsOfAccountMovingPage() : MovingPage("nav.bookings");
 
 [Page("/categories", FinanzenHost.Perm.Read)]
 public sealed class CategoriesMovingPage() : MovingPage("categories.title");

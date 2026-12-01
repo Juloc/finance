@@ -39,10 +39,14 @@ public sealed record BookingDto(
     Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource, DateTimeOffset? UpdatedAt = null, bool MadeByMe = false,
     BookingNames? Names = null)
 {
+    /// <summary>The amount as the decimal it is (the text <see cref="Amount"/> is what the JSON says): for what draws it, so no page parses a number back.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Value { get; init; }
+
     public static BookingDto Of(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
         b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,
-        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource, b.UpdatedAt);
+        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource, b.UpdatedAt) { Value = b.Amount };
 }
 
 /// <summary>The words and marks of a row: the account's name, the category with its colour and symbol, the merchant with its mark and picture, the contract's name.</summary>
@@ -54,8 +58,8 @@ public sealed record BookingsQuery(
     bool Unconfirmed = false, bool Transfers = false, bool NoFuture = false, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false,
     string? After = null, string? Before = null, int Limit = BookingsQuery.PageRows, bool WholeDays = true)
 {
-    /// <summary>Rows to a page: a row of the day list is about 700 bytes, so sixty rows with the frame stay far below the 100 kB of the page budget.</summary>
-    public const int PageRows = 60;
+    /// <summary>Rows to a page: a row of the day list is about 700 bytes, so forty rows, each alone on its day (the worst case: a day card with its head and balance is about 1.5 kB), with the frame and the future above stay below the 100 kB of the page budget.</summary>
+    public const int PageRows = 40;
 
     /// <summary>The future (pending rows and rows dated after today) stands on top of the first page, unless a filter only bookings can answer, or the person, leaves it out (the first page: <see cref="After"/> and <see cref="Before"/> empty).</summary>
     public bool ShowsFuture => !NoFuture && MerchantId is null && CollectionId is null && !Unconfirmed && !Transfers && !Counted;

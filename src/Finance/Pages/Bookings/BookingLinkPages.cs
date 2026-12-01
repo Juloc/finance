@@ -1,0 +1,184 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Finance.Bookings;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>A booking in several lines (a receipt of groceries and a gift): each line an amount, a category and a note; the lines add up to the booking's amount, and the page says what is left. Without lines the split is gone.</summary>
+[Page("/bookings/{id:guid}/split", FinanzenHost.Perm.Write)]
+public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choices, SetBookingLines set) : Page
+{
+    private const int EmptyLines = 3;
+    private BookingView _view = null!;
+    private BookingChoices _choices = new([], [], [], []);
+    private int _lines;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _view = r.Value;
+        var all = await c.Run(choices, new None());
+        if (all.Ok) _choices = all.Value;
+        _lines = Math.Min(SplitStore.MaxLines, Math.Max(_view.Lines.Count + 1, 2));
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var lines = new List<LineRequest>();
+        for (var i = 0; i < SplitStore.MaxLines; i++)
+        {
+            var text = form.Get("amount" + i).Trim();
+            if (text.Length == 0 && form.Get("note" + i).Length == 0) continue;
+            decimal? amount = ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Grouping);
+            lines.Add(new LineRequest(amount, Guid.TryParse(form.Get("category" + i), out var cat) ? cat : null, form.Get("note" + i)));
+        }
+        var shared = form.Get("version");
+        var done = await c.Run(set, new LinesChange(id, [.. lines], DateTimeOffset.TryParse(shared, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
+        return done.Ok ? PageResult.Redirect("/bookings/" + id, lines.Count == 0 ? "booking.split_removed" : "booking.split_saved") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var b = _view.Booking;
+        var choicesList = new List<Choice> { new("", "picker.none") };
+        choicesList.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p ? (_choices.Categories.FirstOrDefault(y => y.Id == p)?.Name + " › ") : "") + x.Name)));
+        var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new Notice("", new Say("booking.split_total", ("amount", b.Amount), ("currency", MoneyText.Sign(b.Currency)))) };
+        for (var i = 0; i < _lines; i++)
+        {
+            var line = i < _view.Lines.Count ? _view.Lines[i] : null;
+            fields.Add(new FormControl("amount" + i, "booking.split_amount", Form, maxLength: 30, start: line?.Amount.Replace('.', ',') ?? "").Hints("off", "decimal"));
+            fields.Add(new FormSelect("category" + i, "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true });
+            fields.Add(new FormControl("note" + i, "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? ""));
+        }
+        var back = "/bookings/" + b.Id;
+        page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form(back + "/split", [.. fields]) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("booking.split_save", ButtonKind.Primary) { FormId = id }]));
+    }
+}
+
+/// <summary>
+/// The transfer of one booking: a move of money between two accounts of the person's, which counts as no spending and no income. Here the person says it is one, to which of their accounts, or that it goes to an account that is
+/// not kept here, or that it is none. A booking already linked to its other leg is unlinked first.
+/// </summary>
+[Page("/bookings/{id:guid}/transfer", FinanzenHost.Perm.Write)]
+public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices choices, MarkTransfer mark) : Page
+{
+    private BookingView _view = null!;
+    private BookingChoices _choices = new([], [], [], []);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _view = r.Value;
+        var all = await c.Run(choices, new None());
+        if (all.Ok) _choices = all.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var choice = form.Get("to");
+        var done = choice == "none" ? await c.Run(mark, new TransferChange(id, false, null)) : await c.Run(mark, new TransferChange(id, true, Guid.TryParse(choice, out var target) ? target : null));
+        return done.Ok ? PageResult.Redirect("/bookings/" + id, choice == "none" ? "booking.unlinked" : "booking.linked") : PageResult.Redirect("/bookings/" + id, "booking.transfer_refused");
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var b = _view.Booking;
+        var back = "/bookings/" + b.Id;
+        var options = new List<Choice> { new("none", "booking.transfer.none"), new("", "booking.transfer.elsewhere") };
+        options.AddRange(_choices.Accounts.Where(a => a.Id != b.AccountId).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
+        var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
+        page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
+            [new Form(back + "/transfer", new FormSelect("to", "booking.transfer.to_label", Form, [.. options], start)) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 's'));
+    }
+}
+
+/// <summary>The refund of one booking: for money that came in, which spending it pays back (the best guesses first, "Nicht diese Ausgabe" takes one out of the offers); for a refund that is linked, how to let go of it.</summary>
+[Page("/bookings/{id:guid}/refund", FinanzenHost.Perm.Write)]
+public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates candidates, SetRefundOf link, DismissRefundCandidate dismiss) : Page
+{
+    private BookingView _view = null!;
+    private IReadOnlyList<RefundCandidate> _offers = [];
+
+    /// <summary>The best guesses only: the scoring keeps up to 500, a page of them would be a wall.</summary>
+    private const int Offered = 20;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new ById(id));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _view = r.Value;
+        if (_view.Booking.RefundOfId is null)
+        {
+            var offers = await c.Run(candidates, new ById(id));
+            if (offers.Ok) _offers = offers.Value.Take(Offered).ToList();
+        }
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var original = Guid.TryParse(form.Get("original"), out var o) ? o : (Guid?)null;
+        switch (form.Get("do"))
+        {
+            case "dismiss":
+            {
+                var done = await c.Run(dismiss, new RefundChange(id, original));
+                return done.Ok ? PageResult.Redirect($"/bookings/{id}/refund", null) : PageResult.Fail(done.Error!);
+            }
+            default:
+            {
+                var done = await c.Run(link, new RefundChange(id, form.Get("do") == "unlink" ? null : original));
+                return done.Ok ? PageResult.Redirect("/bookings/" + id, form.Get("do") == "unlink" ? "booking.unlinked" : "booking.refund_linked") : PageResult.Redirect("/bookings/" + id, "booking.refund_refused");
+            }
+        }
+    }
+
+    public override void Define(PageBody page)
+    {
+        var b = _view.Booking;
+        var back = "/bookings/" + b.Id;
+        List<IComponent> body = [];
+        if (b.RefundOfId is not null)
+        {
+            body.Add(new Say("booking.refund_of_line", ("name", _view.RefundOf?.Counterparty ?? "")));
+            body.Add(new PostButton($"/bookings/{b.Id}/refund", "booking.refund_unlink") { Fields = [("do", "unlink")], Mini = false });
+        }
+        else if (_offers.Count == 0) body.Add(new Notice("", new T("booking.refund_none_found")));
+        else
+        {
+            body.Add(new T("booking.refund_offer"));
+            body.Add(new CandidateList(_offers, b.Id));
+        }
+        page.Title("booking.refund_label").AddDialog(new DialogCard("booking.refund_label", back, [.. body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet)], 'l'));
+    }
+
+    private sealed class CandidateList(IReadOnlyList<RefundCandidate> offers, Guid booking) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Ul); h.Class("link-list"u8);
+            foreach (var o in offers)
+            {
+                h.Open(Tag.Li); h.Class("link-row"u8);
+                h.Open(Tag.Span); h.Class("link-label"u8); h.Text(o.Counterparty.Length > 0 ? o.Counterparty : "–"); h.Text(" · "); h.Text(o.Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); h.Text(" · "); MoneyText.Write(ref h, ImportNumber.TryParse(o.Amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, o.Currency);
+                h.Text(" · "); h.T("booking.strength." + o.Strength); h.Close(Tag.Span);
+                PostButton.Write(ref h, "/bookings/" + booking + "/refund", "booking.refund_pick", ButtonKind.Tonal, null, false, [("do", "link"), ("original", o.Id.ToString())]);
+                PostButton.Write(ref h, "/bookings/" + booking + "/refund", "booking.refund_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("original", o.Id.ToString())]);
+                h.Close(Tag.Li);
+            }
+            h.Close(Tag.Ul);
+        }
+    }
+}

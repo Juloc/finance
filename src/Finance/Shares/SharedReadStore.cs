@@ -63,7 +63,7 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
     internal static BookingDto ReadBooking(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), Day(r, 3), Day(r, 4), Day(r, 5), MoneyJson.Text(r.GetDecimal(6)), r.GetString(7), r.GetString(8), r.GetString(9), r.GetString(10), r.GetBoolean(11),
         null, r.IsDBNull(13) ? null : r.GetGuid(13), r.GetBoolean(18), r.IsDBNull(20) ? null : r.Time(20), r.IsDBNull(14) ? null : r.GetGuid(14), r.TextOrNull(15), r.IsDBNull(16) ? null : r.GetGuid(16),
-        r.GetBoolean(12), null, [], r.GetBoolean(17), null, null, r.Time(21), r.GetBoolean(19));
+        r.GetBoolean(12), null, [], r.GetBoolean(17), null, null, r.Time(21), r.GetBoolean(19)) { Value = r.GetDecimal(6) };
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
 

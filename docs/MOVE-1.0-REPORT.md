@@ -44,20 +44,20 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 
 | Method | Address | File | Step | Note |
 |---|---|---|---|---|
-| GET | `/api/groups` | Accounts/AccountEndpoints.cs | M1 |  |
-| POST | `/api/groups` | Accounts/AccountEndpoints.cs | M1 |  |
-| PUT | `/api/groups/{id:guid}` | Accounts/AccountEndpoints.cs | M1 |  |
-| DELETE | `/api/groups/{id:guid}` | Accounts/AccountEndpoints.cs | M1 |  |
-| GET | `/api/accounts` | Accounts/AccountEndpoints.cs | M1 |  |
-| GET | `/api/accounts/totals` | Accounts/AccountEndpoints.cs | M1 |  |
-| POST | `/api/accounts` | Accounts/AccountEndpoints.cs | M1 |  |
-| PUT | `/api/accounts/{id:guid}` | Accounts/AccountEndpoints.cs | M1 |  |
-| POST | `/api/accounts/{id:guid}/hide` | Accounts/AccountEndpoints.cs | M1 |  |
-| POST | `/api/accounts/{id:guid}/show` | Accounts/AccountEndpoints.cs | M1 |  |
-| DELETE | `/api/accounts/{id:guid}` | Accounts/AccountEndpoints.cs | M1 |  |
-| POST | `/api/accounts/{id:guid}/balances` | Accounts/AccountEndpoints.cs | M1 |  |
+| GET | `/api/groups` | Accounts/AccountEndpoints.cs | M1 done | service ReadAccounts (the page reads groups, accounts, balances and shared accounts in one trip) |
+| POST | `/api/groups` | Accounts/AccountEndpoints.cs | M1 done | service CreateGroup |
+| PUT | `/api/groups/{id:guid}` | Accounts/AccountEndpoints.cs | M1 done | service RenameGroup |
+| DELETE | `/api/groups/{id:guid}` | Accounts/AccountEndpoints.cs | M1 done | service DeleteGroup |
+| GET | `/api/accounts` | Accounts/AccountEndpoints.cs | M1 done | service ReadAccounts |
+| GET | `/api/accounts/totals` | Accounts/AccountEndpoints.cs | M1 done | service ReadAccountTotals |
+| POST | `/api/accounts` | Accounts/AccountEndpoints.cs | M1 done | service CreateAccount |
+| PUT | `/api/accounts/{id:guid}` | Accounts/AccountEndpoints.cs | M1 done | service UpdateAccount |
+| POST | `/api/accounts/{id:guid}/hide` | Accounts/AccountEndpoints.cs | M1 done | service SetAccountActive |
+| POST | `/api/accounts/{id:guid}/show` | Accounts/AccountEndpoints.cs | M1 done | service SetAccountActive |
+| DELETE | `/api/accounts/{id:guid}` | Accounts/AccountEndpoints.cs | M1 done | service DeleteAccount |
+| POST | `/api/accounts/{id:guid}/balances` | Accounts/AccountEndpoints.cs | M1 done | service AddBalance |
 | GET | `/api/analysis` | Analysis/AnalysisEndpoints.cs | M6 |  |
-| GET | `/api/balances/day-ends` | Balances/BalanceEndpoints.cs | M1 |  |
+| GET | `/api/balances/day-ends` | Balances/BalanceEndpoints.cs | M1 done | service folded into ReadBookings (Logic/DayEnds, the second trip of the page) |
 | GET | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 |  |
 | PUT | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
 | POST | `/api/bank/profile/verify` | Banks/BankEndpoints.cs | M3 |  |
@@ -78,18 +78,18 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | POST | `/api/bank/connections/{id:guid}/poll` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
 | POST | `/api/bank/connections/{id:guid}/cancel` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
 | PUT | `/api/bank/connections/{id:guid}/pin` | Banks/FinTs/FinTsEndpoints.cs | M3 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| GET | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 |  |
-| POST | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 |  |
-| DELETE | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 |  |
-| GET | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}/lines` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}/note` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}/collections` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}/transfer` | Bookings/BookingEndpoints.cs | M1 |  |
-| PUT | `/api/bookings/{id:guid}/refund-of` | Bookings/BookingEndpoints.cs | M1 | on the booking page (M1); the offers of refunds and transfers are M4 |
-| GET | `/api/bookings/{id:guid}/refund-candidates` | Bookings/BookingEndpoints.cs | M1 | on the booking page (M1); the offers of refunds and transfers are M4 |
-| POST | `/api/bookings/{id:guid}/refund-candidates/dismiss` | Bookings/BookingEndpoints.cs | M1 | on the booking page (M1); the offers of refunds and transfers are M4 |
+| GET | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 done | service ReadBookings (two trips) |
+| POST | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 done | service CreateBooking (GuestMay Book) |
+| PUT | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 done | service UpdateBooking |
+| DELETE | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 done | service DeleteBooking |
+| GET | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 done | service ReadBooking (GuestMay Read) |
+| PUT | `/api/bookings/{id:guid}/lines` | Bookings/BookingEndpoints.cs | M1 done | service SetBookingLines (GuestMay Split) |
+| PUT | `/api/bookings/{id:guid}/note` | Bookings/BookingEndpoints.cs | M1 done | service SetBookingNote (GuestMay Note) |
+| PUT | `/api/bookings/{id:guid}/collections` | Bookings/BookingEndpoints.cs | M1 done | service SetBookingCollections |
+| PUT | `/api/bookings/{id:guid}/transfer` | Bookings/BookingEndpoints.cs | M1 done | service MarkTransfer |
+| PUT | `/api/bookings/{id:guid}/refund-of` | Bookings/BookingEndpoints.cs | M1 done | service SetRefundOf ; on the booking page (M1); the offers of refunds and transfers are M4 |
+| GET | `/api/bookings/{id:guid}/refund-candidates` | Bookings/BookingEndpoints.cs | M1 done | service ReadRefundCandidates ; on the booking page (M1); the offers of refunds and transfers are M4 |
+| POST | `/api/bookings/{id:guid}/refund-candidates/dismiss` | Bookings/BookingEndpoints.cs | M1 done | service DismissRefundCandidate ; on the booking page (M1); the offers of refunds and transfers are M4 |
 | GET | `/api/budgets` | Budgets/BudgetEndpoints.cs | M5 |  |
 | GET | `/api/budgets/{id:guid}` | Budgets/BudgetEndpoints.cs | M5 |  |
 | POST | `/api/budgets` | Budgets/BudgetEndpoints.cs | M5 |  |
@@ -237,12 +237,12 @@ Count per step: M1 25, M2 11, M3 20, M4 43, M5 24, M6 49, M7 13 (together 185).
 | Address of 0.x | Address of 1.0 (M0: the placeholder, `Pages/Moving/MovingPages.cs`) | Step | What |
 |---|---|---|---|
 | `/` | `/` | M7 | Start with the editor |
-| `/accounts` | `/accounts` | M1 | Konten |
-| `/bookings` | `/bookings` | M1 | the day list |
+| `/accounts` | `/accounts` | M1 done | Konten (`AccountsPage`; forms `/accounts/new`, `/{id}/edit`, `/{id}/balance`, `/{id}/delete`, `/groups/new`, `/groups/{id}`, `/{id}/refresh` as the entry M3 fills) |
+| `/bookings` | `/bookings` | M1 done | the day list (`BookingsPage`, part `/bookings/days`, filter `/bookings/filter`, bulk `/bookings/bulk` and its pages, the booking `/bookings/{id}` with its pages, `/bookings/new`) |
 | `/bookings/review` | `/bookings/review` | M4 | Ordnen: what needs a look (suggestions, uncategorised) |
 | `/bookings/transfers` | `/bookings/transfers` | M4 | transfers and refunds offered, "Keine Umbuchung" |
-| `/bookings/f/:filter` | `/bookings/f/{filter}` | M1 | a filter of the list |
-| `/bookings/:accountId` | `/bookings/{accountId:guid}` | M1 | the list of one account |
+| `/bookings/f/:filter` | `/bookings/f/{filter}` | M1 done | redirects to the list with the filter as its query and "like in the analysis" |
+| `/bookings/:accountId` | `/accounts/{id:guid}` | M1 done | the list of one account is the page of the account (the owner's decision); `/bookings/{id}` is the booking, so the address of 0.x could not stay |
 | `/categories` | `/categories` | M4 |  |
 | `/rules` | `/rules` | M4 | with reapply and its progress |
 | `/merchants` | `/merchants` | M4 |  |

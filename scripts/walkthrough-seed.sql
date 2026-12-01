@@ -15,3 +15,19 @@ select ('00000000-0000-7000-8000-0000000003' || lpad(n::text, 2, '0'))::uuid, u.
        upper((array['Bäckerei Beispiel', 'Stadtwerke Musterstadt', 'Markthalle', 'Arbeitgeber Beispiel GmbH', 'Buchhandlung am Eck'])[1 + n % 5]),
        'Einkauf Nr. ' || n, now(), now()
 from generate_series(1, 24) n, (select id from users order by created_at limit 1) u;
+
+-- M1: categories on most bookings, a balance for each account and two pending rows of the days to come (Konten, Buchungen and the page of a booking).
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-0000000004' || lpad(n::text, 2, '0'))::uuid, u.id, 'walk.c' || n, (array['Lebensmittel', 'Wohnen', 'Freizeit'])[n], (n * 3) % 10, (array['cart', 'house-loan', 'ticket'])[n], n, false, now(), now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+update bookings set category_id = ('00000000-0000-7000-8000-0000000004' || lpad((1 + (substr(key, 5)::int % 3))::text, 2, '0'))::uuid, category_source = case when substr(key, 5)::int % 2 = 0 then 'manual' else 'rule' end
+where key like 'walk%' and amount < 0;
+
+insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at)
+select ('00000000-0000-7000-8000-0000000005' || lpad(n::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-00000000020' || n)::uuid, (array[2431.18, 10250.00, -312.45])[n], 'EUR', 'entered', 'manual', date '2026-11-30', now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000006' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkp' || n, 'pending', current_date + n * 3, -(20 * n) - 0.5, 'EUR', 'Vorgemerkt Beispiel ' || n, 'VORGEMERKT BEISPIEL ' || n, 'Zahlung ' || n, now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;

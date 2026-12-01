@@ -40,7 +40,10 @@ public sealed record BalanceRequest(decimal? Amount, string? Currency, DateOnly?
 
 public sealed record BalanceDto(Guid Id, string Amount, string Currency, string Type, string Meaning, DateOnly AsOf, DateTimeOffset CapturedAt)
 {
-    public static BalanceDto Of(Balance b) => new(b.Id, MoneyJson.Text(b.Amount), b.Currency, b.Type, CurrentBalance.Meaning(b.Type), b.AsOf, b.CapturedAt);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Value { get; init; }
+
+    public static BalanceDto Of(Balance b) => new(b.Id, MoneyJson.Text(b.Amount), b.Currency, b.Type, CurrentBalance.Meaning(b.Type), b.AsOf, b.CapturedAt) { Value = b.Amount };
 }
 
 /// <summary>An account in the list: its fields, the headline balance with what it means, and the current balance in every currency it holds.</summary>

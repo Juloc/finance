@@ -1,0 +1,98 @@
+using Base.Ui;
+using Finance.Bookings;
+
+namespace Finance.Pages;
+
+/// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), and whether the list shows the account of each row.</summary>
+public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount)
+{
+    public DateOnly Day => B.Day ?? DateOnly.MinValue;
+}
+
+/// <summary>
+/// The look of one booking in a list, written straight into the buffer (no object per row; PERF-04): the round mark (the merchant's picture, else the category's symbol on its colour, else the first letter), the title, the line under
+/// it with the quiet marks, and on a wide screen the category as a chip, the contract and the account before the amount (the phone keeps the category as the mark). The days are <see cref="DayList{TRow}"/> of the base; this is
+/// what stands in them, for the page and for the part that adds days in place.
+/// </summary>
+public static class BookingRows
+{
+    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty) =>
+        new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
+        {
+            Sub = static (ref Html h, BRow r) => Sub(ref h, r),
+            Amount = static (ref Html h, BRow r) => Amount(ref h, r),
+            Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
+            Link = static (ref Html h, BRow r) => h.SetUrl(Attr.Href, "/bookings/", r.B.Id),
+            Quiet = static r => r.B.IsIgnored,
+            DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
+            Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id,
+        };
+
+    public static void Title(ref Html h, BRow r)
+    {
+        var b = r.B;
+        if (b.Counterparty.Length > 0) h.Text(b.Counterparty);
+        else if (b.Purpose.Length > 0) h.Text(b.Purpose);
+        else h.T("booking.no_name");
+    }
+
+    private static void Sub(ref Html h, BRow r)
+    {
+        var b = r.B;
+        var first = true;
+        if (b.Counterparty.Length > 0 && b.Purpose.Length > 0) { Dot(ref h, ref first); h.Text(b.Purpose); }
+        if (r.ShowAccount && b.Names?.Account is { } account) { Dot(ref h, ref first); h.Text(account); }
+        if (b.Status == "pending") { Dot(ref h, ref first); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); }
+        if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
+        if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
+        if (b.HasLines) { Dot(ref h, ref first); h.T("booking.split"); }
+        if (b.RefundOfId is not null) { Dot(ref h, ref first); h.T("booking.refund"); }
+        if (b.IsManual) { Dot(ref h, ref first); h.T("booking.by_hand"); }
+        if (b.CollectionIds.Count > 0) { Dot(ref h, ref first); h.Plural("booking.in_collections", b.CollectionIds.Count); }
+    }
+
+    private static void Dot(ref Html h, ref bool first)
+    {
+        if (!first) h.Text(" · ");
+        first = false;
+    }
+
+    private static void Amount(ref Html h, BRow r)
+    {
+        var b = r.B;
+        h.Open(Tag.Span); h.Class("bk-meta"u8);
+        if (b.Names?.Category is { } category)
+        {
+            h.Open(Tag.Span); h.Class("bk-chip"u8); if (b.CategorySource is "rule" or "learned" or "catalog") h.Class("guess"u8);
+            if (b.Names.CategoryColor is { } color) { h.Class("cat-" + color); h.Class("cat-soft"u8); }
+            h.Text(category); h.Close(Tag.Span);
+        }
+        if (b.Names?.Contract is { } contract) { h.Open(Tag.Span); h.Class("bk-contract"u8); h.Text(contract); h.Close(Tag.Span); }
+        if (r.ShowAccount && b.Names?.Account is { } account) { h.Open(Tag.Span); h.Class("bk-account"u8); h.Text(account); h.Close(Tag.Span); }
+        h.Close(Tag.Span);
+        MoneyText.Write(ref h, b.Value, b.Currency);
+    }
+
+    /// <summary>The round mark of a booking, for a list or the page of one booking.</summary>
+    public static void Lead(ref Html h, BookingDto b)
+    {
+        var n = b.Names;
+        var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
+        var avatar = new Avatar(name)
+        {
+            Image = n?.Picture is { } v && b.MerchantId is { } m ? "/api/merchants/" + m + "/picture?v=" + v : null,
+            IconName = n?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : null,
+            Cat = n?.CategoryColor ?? n?.MerchantColor,
+        };
+        avatar.Write(ref h);
+    }
+
+    private static void EndOfDay(ref Html h, BRow first)
+    {
+        if (first.End is not { Amount: { } amount } end) return;
+        h.Open(Tag.Span); h.Class("bk-balance"u8);
+        MoneyText.Write(ref h, amount, first.Currency);
+        if (!end.Complete) { h.Open(Tag.Span); h.Class("bk-incomplete"u8); h.AttrT(Attr.Title, "bookings.incomplete"); h.AttrT(Attr.AriaLabel, "bookings.incomplete"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Alert); h.Close(Tag.Span); }
+        h.Close(Tag.Span);
+    }
+}
