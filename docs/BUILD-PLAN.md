@@ -35,6 +35,8 @@ The owner: "continue the whole finance plan, every feature, commit to main in fe
 
 **Branch (the owner, 2026-11-30, C-04):** all work goes to `dev`; after each finished and reviewed phase a dev pre-release `v0.1.0-dev.N`; `main` only with the first release after phase K and the owner's yes in this chat.
 
+**2026-12-01: the move to base 1.0 comes first** (the owner paused Finanzen on 2026-11-30 until the base was rebuilt; base 1.0.0 is out). The plan: [MOVE-1.0.md](MOVE-1.0.md). The order below continues after it.
+
 ## Order from 2026-11-30
 
 | Phase | What |
