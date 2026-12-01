@@ -86,3 +86,7 @@ The owner decided (2026-12-01) that Konten pages like every list (LIST-01): twen
 ## The selection of Buchungen posts its ids in the body and asks before it acts
 
 Each chosen row posts its id in the body of one form (never in the address, which held at most 60), a repeated id counts once and a text that is no id is dropped; what needs a choice or cannot be undone is asked on a page that posts the same ids again with `confirm=1`, then one service does it in one transaction (at most 500, refused beyond, never cut) and the answer says the counts, because a page that says only "Erledigt" hides that rows were kept.
+
+## One family look, Finanzen's identity kept in three marks
+
+The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 and keeps only the FullWorth logo, black-and-white contrasts and the black "Heute" pill, because all apps of the family should look alike while Finanzen stays recognisable by those three marks; the glass, shadow and graphite decisions of docs/PAGES.md are replaced.

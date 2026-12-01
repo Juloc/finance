@@ -71,3 +71,7 @@ After the move, on 1.0: phase I (capabilities with the owner's rule of 2026-11-3
 ## Not part of the move
 
 New features. Everything decided for phase I, the test copy and the release stays as it is in BUILD-PLAN; the ~150 choices decided without the owner stay as decided until he answers them.
+
+## Look: the sync to base 1.0.2 (owner, 2026-12-01)
+
+The sync to base 1.0.2 applies the family look B2 (flat, denser, blue, Inter and Space Grotesk, a flat bottom bar) and keeps three FullWorth touches: the FullWorth logo (the app icon), black-and-white contrasts and the black "Heute" pill (docs/PAGES.md, docs/DECISIONS.md). Until then Finanzen is built on today's look, and no new glass or shadow CSS is added.
