@@ -89,6 +89,18 @@ form() { # path [curl args]: a form post as the browser sends it; prints the sta
   local path=$1; shift
   curl -s -o "$work/page" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@"
 }
+# a failure is never quiet: the HTTP status, the start of the body and the count of OutOfMemoryException in the app's log (diag STATUS BODYFILE-or-text)
+diag() {
+  local body; if [ -f "$2" ]; then body=$(head -c 300 "$2" | tr '\r\n' '  '); else body=$(printf '%s' "$2" | head -c 300 | tr '\r\n' '  '); fi
+  echo "      HTTP $1, body: ${body:-(empty)} | OutOfMemoryException in the app's log: $("${compose[@]}" logs app 2>/dev/null | grep -c 'OutOfMemoryException')"
+}
+sql() { "${compose[@]}" exec -T db psql -U postgres -d postgres -At -c "$1" | tr -d '\r'; }
+# acc_make NAME: a manual account through its form (base 1.0: the JSON address of 0.x is gone); prints its id
+acc_make() {
+  local c; c=$(form /accounts/new --data-urlencode "name=$1" --data-urlencode kind=current --data-urlencode currency=EUR --data-urlencode inNetWorth=on)
+  case "$c" in 2*|3*) ;; *) diag "$c" "$work/page" >&2;; esac
+  sql "select id from accounts where name = '$1' order by created_at desc limit 1"
+}
 code=$("${compose[@]}" logs app 2>/dev/null | grep -io 'setup code[^A-Za-z0-9]*[A-Za-z0-9-]*' | tail -1 | grep -o '[A-Za-z0-9-]*$')
 password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 [ "$(form /setup --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode "password=$password")" = 200 ] || { echo "FAIL  setup"; exit 1; }
@@ -157,11 +169,11 @@ echo "      file: $(du -h "$work/big.xlsx" | cut -f1)"
 rm -f "$work/peak"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak" 2>/dev/null &
 sampler=$!
 t0=$(now_ms)
-dry=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "file=@$work/big.xlsx" "$base/api/imports")
+dry=$(curl -s -w '%{http_code}' -o "$work/dry.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "file=@$work/big.xlsx" "$base/api/imports"); echo "$dry" > "$work/dry.code"; dry=$(cat "$work/dry.body")
 t1=$(now_ms)
 run=$(jq -r '.accounts[0].runId // empty' <<<"$dry"); digest=$(jq -r '.accounts[0].digest // empty' <<<"$dry")
 if [ -z "$run" ]; then
-  verdict "import of $ROWS Finanzguru rows under 60 s" 0 "the dry run failed: $(jq -c '{code, message, counts}' <<<"$dry" 2>/dev/null | cut -c1-300)"
+  verdict "import of $ROWS Finanzguru rows under 60 s" 0 "the dry run failed: $(jq -c '{code, message, counts}' <<<"$dry" 2>/dev/null | cut -c1-300)"; diag "$(cat "$work/dry.code")" "$(cat "$work/dry.body")"
 else
   # the lists of the dry run page by page: the second page at once (kept for a minute), and again after that minute, when it is made again from the stored plan
   upload=$(jq -r .id <<<"$dry"); next=$(jq -r .coming.next <<<"$dry")
@@ -278,7 +290,7 @@ if [ "${total:-0}" -gt 0 ]; then
 fi
 echo "== 10 and 11. the net worth: 25 accounts with 5 years of bookings (about 45 000 rows), today's figure and the whole history"
 if [ "${total:-0}" -gt 0 ]; then
-  for n in $(seq 1 24); do api POST /api/accounts "$(jq -n --arg n "Konto $n" '{name: $n, kind: "current", currency: "EUR"}')" >/dev/null; done
+  for n in $(seq 1 24); do acc_make "Konto $n" >/dev/null; done
   # the rows are written straight into the database (45 000 calls of the API would be the measurement); one entered balance each anchors the walk
   "${compose[@]}" exec -T db psql -U postgres -q -c "
     insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
@@ -298,11 +310,9 @@ if [ "${total:-0}" -gt 0 ]; then
 fi
 fi
 echo "== 13. the export of all data, its dry run and its restore ($ROWS bookings and what the sections above made)"
-confirm() { # the answer of the step-up is looked at: a refusal is printed with its body, never thrown away
-  local code
-  code=$(curl -s -o "$work/confirm.out" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' \
-    -d "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" "$base/api/auth/step-up")
-  case "$code" in 2*) ;; *) echo "      the step-up answered $code: $(cut -c1-300 "$work/confirm.out")";; esac
+confirm() { # base 1.0's step-up is the page /confirm (a form, 303 on success): the answer is looked at, a refusal is printed with its body
+  local code; code=$(form /confirm --data-urlencode "proof=$password" --data-urlencode purpose=export --data-urlencode next=/)
+  [ "$code" = 303 ] || { echo "      the step-up did not answer 303"; diag "$code" "$work/page"; }
 }
 # the import above left the heap as large as it grew (the runtime gives it back only when the app has been quiet for a while): the app restarts first, so that the peak is the export's and the restore's own
 "${compose[@]}" restart app >/dev/null 2>&1
@@ -313,7 +323,7 @@ sampler=$!
 uid=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select id from users where name = 'measure'" | tr -d '\r')
 have=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select count(*) from bookings where user_id = '$uid'" | tr -d '\r')
 if [ "${have:-0}" -lt "$ROWS" ]; then
-  seed=$(api POST /api/accounts '{"name": "Messkonto Beispiel", "kind": "current", "currency": "EUR"}' | jq -r .id)
+  seed=$(acc_make "Messkonto Beispiel")
   "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
     select gen_random_uuid(), '$uid', '$seed', 'file:seed#' || g, 'booked', date '2016-01-01' + (g % 3650), -((g % 9000) + 100) / 100.0, 'EUR', 'Laden ' || (g % 300) || ' Beispielstadt', 'LADEN ' || (g % 300) || ' BEISPIELSTADT',
            'Einkauf ' || (g % 10), now(), now() from generate_series(1, $ROWS) g" >/dev/null
@@ -322,6 +332,7 @@ confirm
 e0=$(now_ms)
 code1=$(curl -s -o "$work/export1.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
 e1=$(now_ms)
+[ "$code1" = 200 ] && [ "$(head -c 2 "$work/export1.zip")" = PK ] || { echo "      the export did not answer a ZIP"; diag "$code1" "$work/export1.zip"; code1=000; }
 bookings1=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sum(1 for _ in z.open('data/bookings.ndjson')))" "$work/export1.zip" 2>/dev/null || echo 0)
 verdict "export of all data under 30 s" "$(python3 -c "print(int('$code1' == '200' and $e1 - $e0 < 30000 and $bookings1 >= $ROWS))")" "$((e1 - e0)) ms, HTTP $code1, $(du -h "$work/export1.zip" | cut -f1), $bookings1 bookings"
 # the person's rows are erased, as the base's deletion of the data of one person would do (the pointers that restrict go first; the effects of the import before all, since their pointer to a booking has no index and the cascade of 140 000 bookings would take minutes)
@@ -341,20 +352,21 @@ left=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select coun
 [ "$left" = 0 ] || echo "      the erase left $left bookings of $uid"
 confirm
 r0=$(now_ms)
-plan=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/plan")
+plan=$(curl -s -w '%{http_code}' -o "$work/plan.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/plan"); echo "$plan" > "$work/plan.code"; plan=$(cat "$work/plan.body")
 r1=$(now_ms)
 digest=$(jq -r '.digest // empty' <<<"$plan"); planned=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$plan")
-[ -n "$digest" ] || echo "      the dry run answered: $(cut -c1-400 <<<"$plan")"
+[ -n "$digest" ] || { echo "      the dry run gave no digest"; diag "$(cat "$work/plan.code")" "$plan"; }
 verdict "dry run of the restore under 60 s, writes nothing" "$(python3 -c "print(int('$digest' != '' and $r1 - $r0 < 60000 and $planned >= $ROWS))")" "$((r1 - r0)) ms, $planned bookings new"
 confirm
 a0=$(now_ms)
-done13=$(curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/apply?digest=$digest")
+c13=$(curl -s -w '%{http_code}' -o "$work/done13.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/apply?digest=$digest"); done13=$(cat "$work/done13.body")
 a1=$(now_ms)
 restored=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$done13")
-[ "$restored" -ge "$ROWS" ] 2>/dev/null || echo "      the restore answered: $(cut -c1-400 <<<"$done13")"
+[ "$restored" -ge "$ROWS" ] 2>/dev/null || { echo "      the restore did not restore"; diag "$c13" "$done13"; }
 verdict "restore of all data under 60 s" "$(python3 -c "print(int($a1 - $a0 < 60000 and $restored >= $ROWS))")" "$((a1 - a0)) ms, $restored bookings restored"
 confirm
-curl -s -o "$work/export2.zip" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export" >/dev/null
+code2=$(curl -s -o "$work/export2.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
+[ "$code2" = 200 ] && [ "$(head -c 2 "$work/export2.zip")" = PK ] || { echo "      the second export did not answer a ZIP"; diag "$code2" "$work/export2.zip"; }
 inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
 peak13=$(sort -n "$work/peak13" | tail -1)
 verdict "peak memory of the app through export, dry run, restore and export at most 256 MB" "$(python3 -c "print(int(${peak13:-0} <= 256 * 1048576))")" "peak anonymous $(mb "${peak13:-0}") MB"
@@ -371,7 +383,7 @@ rm -f "$work/peak14"
 "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak14" 2>/dev/null &
 sampler=$!
 # its own account of ROWS bookings, all in 2026 (the only year the rules know that is not over in the tests' clock), made by SQL like the account of target 13 (invented texts, a key of its own)
-seed14=$(api POST /api/accounts '{"name": "Steuerkonto Beispiel", "kind": "current", "currency": "EUR"}' | jq -r .id)
+seed14=$(acc_make "Steuerkonto Beispiel")
 "${compose[@]}" exec -T db psql -U postgres -d postgres -qc "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
   select gen_random_uuid(), '$uid', '$seed14', 'file:tax#' || g, 'booked', date '2026-01-01' + (g % 360), -((g % 9000) + 100) / 100.0, 'EUR',
          case when g % 6 = 0 then 'Hilfswerk Spende ' || (g % 300) || ' Beispielstadt' else 'Laden ' || (g % 300) || ' Beispielstadt' end,
@@ -385,6 +397,7 @@ run14b=$(api POST /api/tax/years/2026/analyse)
 inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
 peak14=$(sort -n "$work/peak14" | tail -1)
 new14=$(jq -r '.new // 0' <<<"$run14")
+[ -n "$new14" ] && [ "$new14" != 0 ] || { echo "      the tax run made no suggestions"; diag "?" "$run14"; }
 verdict "the tax run over $ROWS bookings under 30 s" "$(python3 -c "print(int($t1 - $t0 < 30000 and $new14 >= $ROWS // 7))")" "$((t1 - t0)) ms, $new14 suggestions made, capped=$(jq -r '.capped' <<<"$run14")"
 verdict "peak memory of the app through the tax run at most 256 MB" "$(python3 -c "print(int(${peak14:-0} <= 256 * 1048576))")" "peak anonymous $(mb "${peak14:-0}") MB"
 verdict "a second tax run changes nothing" "$(jq -r '((.new // -1) == 0 and (.refreshed // -1) == 0 and (.removed // -1) == 0) | if . then 1 else 0 end' <<<"$run14b")" "$run14b"

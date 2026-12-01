@@ -34,3 +34,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** the apply of 100 000 rows answered `{"error":"failed"}` now and then and was put down to the machine's load. It was an `OutOfMemoryException`: the kept dry-run view of the file (every row, kept for a minute) and the apply together reached the 224 MB heap ceiling.
 - **Why:** nobody read the app's log; a failure that came and went was taken for a slow machine.
 - **What prevents it now:** the apply lets go of the kept view first (`DryRunLists.Forget`, a test), `dev/measure.sh` prints the app's log after a failed apply, and a failure counts as load only after a quiet rerun passes.
+
+## The measure script called addresses the move had removed and failed quietly (2026-12-01)
+- **What happened:** targets 10, 11, 13 and 14 of `dev/measure.sh` failed because it still called JSON addresses that base 1.0 removed (`/api/accounts`, `/api/auth/step-up`); one branch printed an empty error when the server answered 500 in plain text.
+- **Why:** the script was not moved with the pages, and its failure branches printed no status.
+- **What prevents it now:** accounts are made through their form and the step-up is the page `/confirm`; every failure branch prints the HTTP status, the start of the body and the count of OutOfMemoryException in the app's log.
