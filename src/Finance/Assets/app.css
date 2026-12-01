@@ -43,3 +43,9 @@
 .acc-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-sub { color: var(--text-2); font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-balance { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+
+/* The ordering pages (M4): the round colour dots and symbol buttons of a category, a collection and a merchant. */
+.swatch-dot.swatch-cat { background: var(--cat); }
+.swatch-dot.none { background: var(--surface-2); }
+.swatch-dot.swatch-symbol { background: var(--surface-2); color: var(--text); }
+.swatch-dot.swatch-symbol .icon { width: 18px; height: 18px; }

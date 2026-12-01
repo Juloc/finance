@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// with a hint, never cut. Another person's id changes nothing and is counted as "not possible" (DATA-03).
 /// </summary>
 [Page("/bookings/bulk", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 64 * 1024)]
-public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bulk) : Page
+public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bulk, BulkOrder order) : Page
 {
     /// <summary>The actions that are done at once, and the ones that ask first.</summary>
     private static readonly string[] AtOnce = ["confirm_category", "ignore", "unignore"], Asks = ["category", "collection", "note", "delete"];
@@ -41,7 +41,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bu
         _ids = [.. ids.Select(x => x.ToString())];
         _action = form.Get("do");
         if (ids.Length == 0) return PageResult.Redirect(_back, "bulk.none");
-        if (ids.Length > BookingCategories.MaxBulk) return PageResult.Redirect(_back, "bulk.too_many");
+        if (ids.Length > BulkOrder.MaxBulk) return PageResult.Redirect(_back, "bulk.too_many");
         if (!AtOnce.Contains(_action) && !Asks.Contains(_action)) return PageResult.Redirect(_back);
         var confirmed = form.Get("confirm") == "1";
         if (Asks.Contains(_action) && !confirmed)
@@ -62,7 +62,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bu
             "note" => new BulkChange(ids, "note", null, null, form.Get("note")),
             _ => new BulkChange(ids, _action, null, null, null),
         };
-        var done = await c.Run(bulk, change);
+        var done = change.Action is "note" or "delete" ? await c.Run(bulk, change) : await c.Run(order, change);
         if (!done.Ok)
         {
             // a field that is wrong shows the question again with the words; anything else is said, not hidden

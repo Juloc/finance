@@ -1724,6 +1724,14 @@ moving.title = Dieser Teil zieht gerade um
 moving.text = Finanzen zieht auf eine neue Grundlage um. Diese Seite kommt in einem der nächsten Schritte zurück; deine Daten bleiben unverändert.
 err.request.refused = Die Anfrage wurde abgelehnt.
 
+# ordnen
+collection.view_bookings = Buchungen ansehen
+collection.added_bookings = Die Buchungen sind in der Sammlung.
+mark.color = Farbe
+mark.symbol = Symbol
+mark.none = Keine
+# end ordnen
+
 # Konten and Buchungen (M1)
 account.kind_fixed = Die Art dieses Kontos kommt von der Bank und lässt sich nicht ändern.
 account.refresh_soon = Das Aktualisieren bei der Bank kommt mit den Bankverbindungen.

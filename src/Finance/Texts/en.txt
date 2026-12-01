@@ -1724,6 +1724,14 @@ moving.title = This part is being moved
 moving.text = Finanzen is moving to a new base. This page comes back in one of the next steps; your data stays as it is.
 err.request.refused = The request was refused.
 
+# ordnen
+collection.view_bookings = View bookings
+collection.added_bookings = The bookings are in the collection.
+mark.color = Colour
+mark.symbol = Symbol
+mark.none = None
+# end ordnen
+
 # Konten and Buchungen (M1)
 account.kind_fixed = The kind of this account comes from the bank and cannot be changed.
 account.refresh_soon = Refreshing at the bank comes with the bank connections.

@@ -51,7 +51,6 @@ internal static class LegacyApi
         var api = app.MapGroup("").WithMetadata(new LegacyEndpoint());
         api.MapCategories();
         api.MapMerchants();
-        api.MapCollections();
         api.MapContracts();
         api.MapBudgets();
         api.MapExpected();

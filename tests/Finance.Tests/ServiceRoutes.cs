@@ -30,7 +30,9 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
     /// The addresses of 0.x that these services took over (the 25 of M1 in docs/MOVE-1.0-REPORT.md), in the form <c>IsolationTests</c> lists every address in: <see cref="Try"/> answers each of them, and
     /// <c>Every_endpoint_of_the_app_is_covered</c> holds this list and the routes still mapped to the one list of what the tests probe.
     /// </summary>
-    public static readonly string[] Addresses =
+    public static string[] Addresses => [.. Moved, .. Ordered()];
+
+    private static readonly string[] Moved =
     [
         "GET /api/groups?limit&cursor",
         "POST /api/groups",
@@ -69,6 +71,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var q = url.IndexOf('?');
         var path = q < 0 ? url : url[..q];
         var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
+        if (TryOrder(cookie, method, path, query, body) is { } ordered) return ordered;
         if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
         var m = Path().Match(path);
         if (!m.Success) return null;
@@ -114,7 +117,9 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             "PUT bookings/{id}/lines" => Call<SetBookingLines, LinesChange, None>(cookie, new(id!.Value, In<LinesRequest>().Lines, In<LinesRequest>().UpdatedAt), null, id),
             "PUT bookings/{id}/note" => Call<SetBookingNote, NoteChange, BookingDto>(cookie, new(id!.Value, In<NoteRequest>().Note, In<NoteRequest>().UpdatedAt), x => x, id),
             "PUT bookings/{id}/category" => Call<SetBookingCategory, CategoryChange, CategorySet>(cookie, new(id!.Value, In<SetCategoryBody>().CategoryId, In<SetCategoryBody>().Learn, In<SetCategoryBody>().UpdatedAt), v => new { booking = v.Booking, learned = v.Learned, changed = v.Changed }, id),
-            "POST bookings/bulk" => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, In<BulkBody>().Note), o => o),
+            "POST bookings/bulk" => In<BulkBody>().Action is "note" or "delete"
+                ? Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, In<BulkBody>().Note), o => o)
+                : Call<BulkOrder, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, In<BulkBody>().Note), o => o),
             "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
             "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
             "PUT bookings/{id}/refund-of" => Call<SetRefundOf, RefundChange, None>(cookie, new(id!.Value, In<RefundOfRequest>().Id), null),
