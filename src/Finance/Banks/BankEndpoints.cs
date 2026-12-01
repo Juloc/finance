@@ -65,14 +65,7 @@ internal static class BankEndpoints
             return (await sync.SyncAsync(userId, link.ConnectionId, "manual", PsuContext.Of(ctx), link.BankAccountId, ctx.RequestAborted, job)).ToHttp(s => Results.Ok(s));
         });
         bank.MapDelete("/connections/{id:guid}", async (Guid id, HttpContext ctx, BankService banks) => (await banks.RemoveAsync(ctx.Person().UserId, id, ctx.RequestAborted)).ToHttp());
-
-        // The page the bank sends the browser back to. It is a static page of the app itself, served at the exact address the application registers
-        // (the setting bank.redirect_url): it changes nothing, it reads the two values, takes them out of the address bar and posts them to /connect/finish.
-        app.MapGet(BankUrls.CallbackPath, (HttpContext ctx, IWebHostEnvironment env) =>
-        {
-            ctx.Response.Headers.CacheControl = "no-cache";
-            return Results.File(env.WebRootFileProvider.GetFileInfo("bank/callback.html").CreateReadStream(), "text/html; charset=utf-8");
-        });
+        // the page the bank sends the browser back to (BankUrls.CallbackPath) was a file of wwwroot: it is a page of 1.0 again in M3 (docs/MOVE-1.0.md)
     }
 }
 
