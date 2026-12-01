@@ -1,0 +1,302 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Base.Data;
+using Finance.Banks;
+using Microsoft.Extensions.DependencyInjection;
+using static Finance.Tests.BankKit;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// The pages of the bank connections as the browser gets them (M3): the HTML the server writes with no script, the callback page that changes nothing by being opened, a state that works once and only for its person, a step that needs a proof
+/// leading to the confirm page, the choice of accounts, the read that runs beside the request and is found again by its id, and the refresh of an account. The rules under the pages are held by the tests of the services (BankFlowTests, BankSyncTests,
+/// FinTsFlowTests); this holds what only a page can get wrong.
+/// </summary>
+public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    [GeneratedRegex(@"/settings/banks/read/([0-9a-f-]{36})")]
+    private static partial Regex ReadAddress();
+
+    private static async Task<(HttpStatusCode Status, string Html)> GetAsync(Person p, string url)
+    {
+        var r = await p.RawGetAsync(url, withCookie: true);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None));
+    }
+
+    private static async Task<(HttpStatusCode Status, string Html, string? Location)> PostAsync(Person p, string url, params (string, string)[] fields)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None), r.Headers.Location?.OriginalString);
+    }
+
+    /// <summary>The way a person who just came back from the bank reaches the callback: the bank's own redirect with the state and the code, as a page request.</summary>
+    private static string Callback(string state, string code = FakeBank.Code) => $"/bank/callback?state={Uri.EscapeDataString(state)}&code={Uri.EscapeDataString(code)}";
+
+    [Fact]
+    public async Task The_list_shows_a_connection_with_its_state_its_accounts_and_its_last_runs_and_a_stranger_sees_nothing_of_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
+        app.Bank.Balances[Uid] = BalanceList("987.65");
+        await SyncAsync(app, link);
+
+        var (status, html) = await GetAsync(link.Person, "/settings/banks");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Beispielbank", html);
+        Assert.Contains("Verbunden", html);                                                      // the state as a badge
+        Assert.Contains($"href=\"/accounts/{link.AccountId}#today\"", html);                   // the bank account leads to the account it fills
+        Assert.Contains("Letzte Abrufe", html);
+        Assert.Contains("von Hand", html);                                                       // the run says how it began
+        Assert.Contains($"/settings/banks/{link.ConnectionId}/refresh", html);                   // "Jetzt aktualisieren" is a form of the row
+
+        var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
+        var (_, theirs) = await GetAsync(stranger, "/settings/banks");
+        Assert.DoesNotContain("Beispielbank", theirs);
+        foreach (var path in new[] { $"/settings/banks/{link.ConnectionId}/runs", $"/settings/banks/choose/{link.ConnectionId}", $"/settings/banks/{link.ConnectionId}/remove", $"/settings/banks/{link.ConnectionId}/renew", $"/settings/banks/{link.ConnectionId}/tan" })
+            Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, path)).Status);
+    }
+
+    [Fact]
+    public async Task The_callback_changes_nothing_by_being_opened_and_the_form_it_shows_makes_the_connection_once_for_its_person()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        app.Bank.SessionBody = Session(FakeBank.SessionId);
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var state = app.Bank.LastState!;
+        var sessions = app.Bank.Calls.Count(c => c.Path.StartsWith("/sessions", StringComparison.Ordinal) && c.Method == HttpMethod.Post);
+
+        // opening the page shows what the bank said as a form and asks the bank for nothing
+        var (status, html) = await GetAsync(person, Callback(state));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("name=\"state\"", html);
+        Assert.Contains("form=\"callback\"", html);                                              // the button of the dialog's foot sends it
+        Assert.Equal(sessions, app.Bank.Calls.Count(c => c.Path.StartsWith("/sessions", StringComparison.Ordinal) && c.Method == HttpMethod.Post));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_callbacks where user_id = $1 and used_at is not null", None, person.Id));
+
+        // somebody else's browser with the same state: refused with the one answer, and the state is still good for its person
+        var other = await app.NewPersonAsync("o" + Guid.NewGuid().ToString("N")[..8]);
+        var theirs = await PostAsync(other, "/bank/callback", ("state", state), ("code", FakeBank.Code), ("error", ""));
+        Assert.Equal(HttpStatusCode.BadRequest, theirs.Status);
+        Assert.Contains("gilt nicht mehr", theirs.Html);
+
+        var sent = await PostAsync(person, "/bank/callback", ("state", state), ("code", FakeBank.Code), ("error", ""));
+        Assert.Equal(HttpStatusCode.SeeOther, sent.Status);
+        var connection = await app.Db.ScalarAsync<Guid>("select id from bank_connections where user_id = $1 and state = 'active'", None, person.Id);
+        Assert.Equal($"/settings/banks/choose/{connection}", sent.Location);                    // a new connection's accounts wait for the person's choice
+
+        var again = await PostAsync(person, "/bank/callback", ("state", state), ("code", FakeBank.Code), ("error", ""));
+        Assert.Equal(HttpStatusCode.BadRequest, again.Status);                                   // the state works once
+        Assert.Contains("gilt nicht mehr", again.Html);
+        Assert.DoesNotContain(FakeBank.Code, again.Html);
+    }
+
+    [Fact]
+    public async Task A_callback_without_what_the_bank_sends_and_a_refusal_at_the_bank_say_so_and_leave_no_connection()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (_, empty) = await GetAsync(person, "/bank/callback");
+        Assert.Contains("gilt nicht mehr", empty);
+        Assert.DoesNotContain("name=\"state\"", empty);
+
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var denied = await PostAsync(person, "/bank/callback", ("state", app.Bank.LastState!), ("code", ""), ("error", "access_denied"));
+        Assert.Equal(HttpStatusCode.Conflict, denied.Status);
+        Assert.Contains("nicht erlaubt", denied.Html);
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1", None, person.Id));
+    }
+
+    [Fact]
+    public async Task The_choice_page_offers_every_bank_account_and_makes_the_accounts_all_or_nothing()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        app.Bank.SessionBody = Session(FakeBank.SessionId);
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var made = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var (id, bankAccount) = (made.GetProperty("id").GetGuid(), made.GetProperty("accounts")[0].GetProperty("id").GetGuid());
+        var own = await person.AccountAsync("Leer Seite", "EUR");
+
+        var (status, html) = await GetAsync(person, $"/settings/banks/choose/{id}");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Girokonto", html);
+        Assert.Contains($"name=\"a.{bankAccount:N}\"", html);
+        Assert.Contains($"value=\"existing:{own}\"", html);                                      // an empty account of the person's own may be filled
+        Assert.Contains("value=\"new\"", html);
+
+        var refused = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", $"existing:{Guid.NewGuid()}"));
+        Assert.True(refused.Status is HttpStatusCode.NotFound, refused.Status.ToString());
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and source = 'enable_banking'", None, person.Id));
+
+        var chosen = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"));
+        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (chosen.Status, chosen.Location));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and source = 'enable_banking'", None, person.Id));
+        // chosen: the page has nothing left to ask and leads back to the list
+        Assert.Equal("/settings/banks", (await person.RawGetAsync($"/settings/banks/choose/{id}", true)).Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task Choosing_a_bank_leads_to_the_banks_own_page_and_asks_for_a_proof_first()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
+
+        var (status, list) = await GetAsync(person, "/settings/banks/connect?country=DE&q=Beispiel");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Beispielbank", list);
+        Assert.DoesNotContain("Nur Firmen Bank", list);                                          // the person's own kind of account is the default, and a search narrows
+        Assert.Contains("name=\"institution\" value=\"Beispielbank\"", list);
+
+        var sent = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
+        Assert.Equal(HttpStatusCode.OK, sent.Status);
+        Assert.Contains("href=\"https://bank.example/authorize?ref=1\"", sent.Html);             // the answer is the way on, as a link the page also follows
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
+
+        // a session whose proof is old: the post leads to the confirm page and comes back to this one, and nothing was made
+        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
+        var (_, stale) = await GetAsync(person, "/settings/banks/connect");
+        Assert.Contains("/confirm?purpose=bank.connect", stale);                                // the page says so before anything is picked
+        var asked = app.Bank.Calls.Length;
+        var needs = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
+        Assert.Equal(HttpStatusCode.SeeOther, needs.Status);
+        Assert.StartsWith("/confirm?purpose=bank.connect&next=%2Fsettings%2Fbanks%2Fconnect", needs.Location);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
+        Assert.Equal(asked, app.Bank.Calls.Length);
+    }
+
+    [Fact]
+    public async Task Without_an_application_choosing_a_bank_leads_to_where_it_is_entered_and_the_key_is_asked_once_for_a_proof()
+    {
+        FinanceApp.SkipIfMissing();
+        Bank.Reset();
+        var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
+        Assert.Equal("/settings/banks/profile", (await person.RawGetAsync("/settings/banks/connect", true)).Headers.Location?.OriginalString);
+
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
+        var (status, form) = await GetAsync(person, "/settings/banks/profile");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("name=\"privateKey\"", form);
+        Assert.Contains(app.Bank.Redirect, form);                                               // the address to register at the provider stands there, to copy
+
+        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
+        var stale = await PostAsync(person, "/settings/banks/profile", ("appId", app.Bank.AppId), ("privateKey", app.Bank.PrivateKeyPem), ("environment", "sandbox"));
+        Assert.Equal(HttpStatusCode.SeeOther, stale.Status);
+        Assert.StartsWith("/confirm?purpose=bank.key", stale.Location);
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, person.Id));
+    }
+
+    private FakeBank Bank => app.Bank;
+
+    [Fact]
+    public async Task A_read_runs_beside_the_request_and_is_found_again_by_its_id_and_only_by_its_person()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-2", "2026-11-21", -3m));
+        app.Bank.Balances[Uid] = BalanceList("500.00");
+
+        var started = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/refresh");
+        Assert.Equal(HttpStatusCode.SeeOther, started.Status);                                    // the post answers at once with the page that follows the read
+        var job = ReadAddress().Match(started.Location!).Groups[1].Value;
+        var read = $"/settings/banks/read/{job}";
+        Assert.StartsWith(read, started.Location);
+        string html;
+        for (var i = 0; ; i++)
+        {
+            html = (await GetAsync(link.Person, read)).Html;
+            if (html.Contains("Aktualisiert", StringComparison.Ordinal) || i > 100) break;
+            await Task.Delay(100);
+        }
+        Assert.Contains("Aktualisiert: 2 neue Buchungen", html);
+        Assert.Contains("data-stream=\"/api/live/bank/read/" + job + "\"", html);                  // the region follows the read with script; the page is the state without
+        var (partStatus, part) = await GetAsync(link.Person, $"{read}/state");
+        Assert.Equal(HttpStatusCode.OK, partStatus);
+        Assert.Contains("Aktualisiert: 2 neue Buchungen", part);
+        Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1", None, link.AccountId));
+
+        // nobody else finds it, with the same answer as for an id that never was
+        var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
+        foreach (var path in new[] { read, $"{read}/state" })
+            Assert.NotEqual(HttpStatusCode.OK, (await GetAsync(stranger, path)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/settings/banks/{link.ConnectionId}/refresh")).Status);
+    }
+
+    [Fact]
+    public async Task The_refresh_of_an_account_reads_its_bank_account_and_one_no_bank_fills_says_so()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
+        app.Bank.Balances[Uid] = BalanceList("500.00");
+
+        var (_, konten) = await GetAsync(link.Person, "/accounts");
+        Assert.Contains($"/accounts/{link.AccountId}/refresh", konten);                          // the row of an account a bank fills has the button
+        var manual = await link.Person.AccountAsync("Von Hand Bank Seite", "EUR");
+        Assert.DoesNotContain($"/accounts/{manual}/refresh", (await GetAsync(link.Person, "/accounts")).Html);
+
+        var started = await PostAsync(link.Person, $"/accounts/{link.AccountId}/refresh");
+        Assert.Equal(HttpStatusCode.SeeOther, started.Status);
+        Assert.Contains("back=%2Faccounts%2F", started.Location);                                 // and the read leads back to the account
+        var none = await PostAsync(link.Person, $"/accounts/{manual}/refresh");
+        Assert.Equal((HttpStatusCode.SeeOther, $"/accounts/{manual}"), (none.Status, none.Location));
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(link.Person, $"/accounts/{Guid.NewGuid()}/refresh")).Status);
+    }
+
+    [Fact]
+    public async Task A_connection_that_needs_a_renewal_or_a_removal_asks_before_it_does_either()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        await app.Db.ExecAsync("update bank_connections set state = 'consent_ended', next_run_at = null, error_code = 'bank.consent_ended' where id = $1", None, link.ConnectionId);
+        var (_, list) = await GetAsync(link.Person, "/settings/banks");
+        Assert.Contains("Zugriff beendet", list);
+        Assert.Contains($"/settings/banks/{link.ConnectionId}/renew", list);                     // the one thing to do about it is a button on the row
+
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, link.Person.Id);
+        var (status, renew) = await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/renew");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Beispielbank", renew);
+        var sent = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/renew");
+        Assert.Equal(HttpStatusCode.OK, sent.Status);
+        Assert.Contains("https://bank.example/authorize", sent.Html);
+
+        var (_, remove) = await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/remove");
+        Assert.Contains("Beispielbank", remove);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1 and state <> 'removed'", None, link.ConnectionId));
+        var removed = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/remove");
+        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (removed.Status, removed.Location));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1 and state = 'removed'", None, link.ConnectionId));
+        Assert.DoesNotContain("Beispielbank", (await GetAsync(link.Person, "/settings/banks")).Html);
+    }
+
+    [Fact]
+    public async Task The_switch_of_the_person_and_the_settings_of_the_installation_are_saved_by_their_own_forms()
+    {
+        FinanceApp.SkipIfMissing();
+        var member = await app.NewPersonAsync("m" + Guid.NewGuid().ToString("N")[..8]);
+        var (_, plain) = await GetAsync(member, "/settings/banks");
+        Assert.DoesNotContain("bank.min_interval_minutes", plain);                                // a member has no settings of the installation
+        var off = await PostAsync(member, "/settings/banks", ("_form", "auto"), ("do", "auto"));
+        Assert.Equal(HttpStatusCode.SeeOther, off.Status);                                         // an unchecked switch is not sent: it is off
+        Assert.Equal("false", await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'bank.auto_sync'", None, member.Id));
+        var denied = await PostAsync(member, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "400"));
+        Assert.NotEqual(HttpStatusCode.SeeOther, denied.Status);
+
+        var admin = app.Anna;
+        var (_, card) = await GetAsync(admin, "/settings/banks");
+        Assert.Contains("bank.min_interval_minutes", card);
+        var wrong = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "10"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);                            // below the 6 hours PSD2 allows: the rule says no, at the field
+        var saved = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "720"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
+        Assert.Equal("720", await app.Db.ScalarAsync<string>("select value::text from instance_settings where key = 'bank.min_interval_minutes'", None));
+        await app.Db.ExecAsync("delete from instance_settings where key = 'bank.min_interval_minutes'", None);
+    }
+}
