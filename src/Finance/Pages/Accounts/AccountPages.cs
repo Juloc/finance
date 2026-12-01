@@ -145,17 +145,6 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
     }
 }
 
-/// <summary>The per-account refresh: a bank account asks its bank for what is new. The bank connections move in M3; until then the entry exists and says so, so the page of an account has its place for it.</summary>
-[Page("/accounts/{id:guid}/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
-public sealed class AccountRefreshPage : Page
-{
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
-
-    public override ValueTask<PageResult> Post(PageContext c, FormData form) => ValueTask.FromResult(PageResult.Redirect("/accounts/" + c.RouteGuid("id"), "account.refresh_soon"));
-
-    public override void Define(PageBody page) { }
-}
-
 [Page("/accounts/groups/new", FinanzenHost.Perm.Write)]
 public sealed class GroupNewPage(CreateGroup create) : Page
 {

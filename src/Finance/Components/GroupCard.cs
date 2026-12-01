@@ -1,6 +1,7 @@
 using Base.Ui;
 using Finance.Accounts;
 using Finance.Balances;
+using Finance.Banks;
 using Finance.Shares;
 
 namespace Finance.Pages;
@@ -75,13 +76,23 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
         h.T("kind." + a.Kind);
         if (a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
+        if (a.Bank?.LastOkAt is { } read) { h.Text(" · "); h.T("banks.updated", "ago", h.When(read)); }
         h.Close(Tag.Span);
+        // what is wrong with the bank that fills the account is a line of its own: the line above ends in dots on a phone, and a warning must not be cut off
+        if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem)
+        {
+            h.Open(Tag.Span); h.Class("acc-sub"u8); h.Class("bank-concern"u8); h.Class(problem.Tone); Icon.Write(ref h, Ic.Alert);
+            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
+            h.Close(Tag.Span);
+        }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("acc-balance"u8);
         if (a.Balances.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T("accounts.no_balance"); h.Close(Tag.Span); }
         foreach (var b in a.Balances) { h.Open(Tag.Span); MoneyText.Write(ref h, b.Value, b.Currency); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.A);
+        // the refresh of one account: a button beside the row (a form cannot stand inside the link)
+        if (write && a.Bank is not null) PostButton.Write(ref h, "/accounts/", a.Id, "/refresh", "accounts.refresh", ButtonKind.Quiet, Ic.Refresh, true);
         h.Close(Tag.Li);
     }
 }

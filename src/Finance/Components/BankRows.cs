@@ -1,0 +1,157 @@
+using System.Text.Json;
+using Base.Ui;
+using Finance.Accounts;
+using Finance.Banks;
+
+namespace Finance.Pages;
+
+/// <summary>The one thing a person should know about a connection, or none when all is well: how bad it is (<c>warn</c> or <c>danger</c>), the words, and what helps (<c>tan</c>, <c>renew</c>, <c>pin</c>, <c>choose</c>, <c>refresh</c>). The order is the order of ARCHITECTURE 6.9: a TAN is looked at before the consent.</summary>
+public readonly record struct BankConcern(string Tone, string Key, string? Action, int Days = -1)
+{
+    /// <summary>From this many days before the end of the consent the person is told (ARCHITECTURE 6.8).</summary>
+    public const int WarnDays = 14;
+
+    public static BankConcern? Of(BankConnection c, DateTimeOffset now) => Of(c.Provider, c.State, c.ErrorCode, c.ValidUntil, Unchosen(c), now);
+
+    /// <summary>The same for the connection of an account on Konten, which says only what is wrong and has no accounts to choose.</summary>
+    public static BankConcern? Of(BankNote n, DateTimeOffset now) => Of(n.Provider, n.State, n.ErrorCode, n.ValidUntil, false, now);
+
+    private static BankConcern? Of(string provider, string state, string? errorCode, DateTimeOffset? validUntil, bool unchosen, DateTimeOffset now)
+    {
+        if (state == "tan_needed") return new("warn", "err.bank.tan_needed", "tan");
+        if (state == "consent_ended") return new("danger", "err.bank.consent_ended", "renew");
+        if (state == "failing")
+        {
+            var pin = errorCode is "bank.fints_pin_wrong" or "bank.fints_access_locked";
+            return new("danger", errorCode is { } code ? "err." + code : "err.bank.sync_failed", pin ? "pin" : provider == "fints" ? "refresh" : "renew");
+        }
+        if (unchosen) return new("warn", "banks.state.unchosen", "choose");
+        if (validUntil is { } end && Math.Floor((end - now).TotalDays) is var left and <= WarnDays)
+            return left <= 0 ? new("warn", "banks.ends_today", "renew") : new("warn", "banks.ends_in", "renew", (int)left);
+        return null;
+    }
+
+    /// <summary>Bank accounts that wait for the person's choice: the bank lists them, none is linked, none was declined.</summary>
+    public static bool Unchosen(BankConnection c) => c.Accounts.Any(a => a.AccountId is null && a.Sync);
+
+    /// <summary>The state as a badge: its text key and kind.</summary>
+    public static (string Key, string Kind) Word(BankConnection c) => ("banks.state." + c.State, c.State switch { "active" => "ok", "tan_needed" => "warn", "consent_ended" or "failing" => "danger", _ => "" });
+}
+
+/// <summary>
+/// The connected banks of Einstellungen › Bankverbindungen, one row each (PAGES.md): the bank's name and its state, what is known of it (the way it is read, how many accounts, when it was read last, until when the access holds, whether it rests),
+/// the one thing that is wrong in one line, the one thing to do about it as a button, and the rest in a menu. Under it the bank's accounts, each with the account it fills, and the last runs folded away (a plain <c>details</c>).
+/// </summary>
+public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnlyDictionary<Guid, IReadOnlyList<SyncRun>> runs, bool write, DateTimeOffset now) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Ul); h.Class("acc-rows"u8); h.Class("bank-rows"u8);
+        foreach (var c in connections) Row(ref h, c);
+        h.Close(Tag.Ul);
+    }
+
+    private void Row(ref Html h, BankConnection c)
+    {
+        var concern = BankConcern.Of(c, now);
+        var (word, kind) = BankConcern.Word(c);
+        h.Open(Tag.Li); h.Class("bank-item"u8);
+        h.Open(Tag.Div); h.Class("acc-row"u8);
+        h.Open(Tag.Div); h.Class("acc-main"u8);
+        new Avatar(c.Institution) { IconName = "bank", Cat = 4 }.Write(ref h);
+        h.Open(Tag.Span); h.Class("acc-text"u8);
+        h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(c.Institution); h.Text(" "); Badge.Write(ref h, word, kind); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bank-facts"u8);
+        h.T("banks.provider." + c.Provider); h.Text(" · "); h.Plural("accounts.count", c.Accounts.Count);
+        h.Text(" · ");
+        if (c.LastOkAt is { } ok) h.T("banks.last_read", "ago", h.When(ok)); else h.T("banks.never_read");
+        if (c.ValidUntil is { } end) { h.Text(" · "); h.T("banks.valid_until", "day", h.When(end)); }
+        if (c.RestUntil is { } rest && rest > now) { h.Text(" · "); h.T("banks.rest", "time", h.When(rest)); }
+        if (c.Failures > 0) { h.Text(" · "); h.Plural("banks.failures", c.Failures); }
+        h.Close(Tag.Span);
+        if (concern is { } problem)
+        {
+            h.Open(Tag.Span); h.Class("bank-concern"u8); h.Class(problem.Tone);
+            Icon.Write(ref h, Ic.Alert);
+            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
+            h.Close(Tag.Span);
+        }
+        h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        if (write) Actions(ref h, c, concern);
+        h.Close(Tag.Div);
+        Accounts(ref h, c);
+        Runs(ref h, c);
+        h.Close(Tag.Li);
+    }
+
+    /// <summary>The one thing to do about what is wrong, as a button on the row; everything else is in the menu.</summary>
+    private static void Actions(ref Html h, BankConnection c, BankConcern? concern)
+    {
+        h.Open(Tag.Div); h.Class("bank-actions"u8);
+        var id = c.Id.ToString();
+        if (concern?.Action is { } action)
+        {
+            switch (action)
+            {
+                case "refresh": PostButton.Write(ref h, "/settings/banks/", c.Id, "/refresh", "banks.action.refresh", ButtonKind.Tonal, Ic.Refresh); break;
+                case "renew": new LinkButton($"/settings/banks/{id}/renew", "banks.action.renew", ButtonKind.Tonal) { IconName = Ic.Key }.Write(ref h); break;
+                case "choose": new LinkButton($"/settings/banks/choose/{id}", "banks.action.choose", ButtonKind.Tonal) { IconName = Ic.List }.Write(ref h); break;
+                case "tan": new LinkButton($"/settings/banks/{id}/tan", "banks.action.tan", ButtonKind.Tonal) { IconName = Ic.Lock }.Write(ref h); break;
+                case "pin": new LinkButton($"/settings/banks/{id}/pin", "banks.action.pin", ButtonKind.Tonal) { IconName = Ic.Lock }.Write(ref h); break;
+            }
+        }
+        List<MenuItem> menu = [MenuItem.Post("banks.action.refresh", $"/settings/banks/{id}/refresh", Ic.Refresh)];
+        if (BankConcern.Unchosen(c)) menu.Add(MenuItem.Link("banks.action.choose", $"/settings/banks/choose/{id}", Ic.List));
+        if (c.State == "tan_needed") menu.Add(MenuItem.Link("banks.action.tan", $"/settings/banks/{id}/tan", Ic.Lock));
+        menu.Add(c.Provider == "fints" ? MenuItem.Link("banks.action.pin", $"/settings/banks/{id}/pin", Ic.Lock) : MenuItem.Link("banks.action.renew", $"/settings/banks/{id}/renew", Ic.Key));
+        menu.Add(MenuItem.Separator());
+        menu.Add(MenuItem.Link("banks.action.remove", $"/settings/banks/{id}/remove", Ic.Trash, danger: true));
+        new Menu("banks.menu", [.. menu]).Write(ref h);
+        h.Close(Tag.Div);
+    }
+
+    private static void Accounts(ref Html h, BankConnection c)
+    {
+        if (c.Accounts.Count == 0) return;
+        h.Open(Tag.Ul); h.Class("bank-accounts"u8);
+        foreach (var a in c.Accounts)
+        {
+            h.Open(Tag.Li);
+            if (a.AccountId is { } id) { h.Open(Tag.A); h.Set(Attr.Href, "/accounts/" + id.ToString() + "#today"); }
+            h.Text(a.DisplayName);
+            if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); }
+            if (a.Currency is { } currency) { h.Text(" · "); h.Text(currency); }
+            if (a.AccountId is not null) h.Close(Tag.A);
+            else { h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped"); }
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+    }
+
+    private void Runs(ref Html h, BankConnection c)
+    {
+        if (!runs.TryGetValue(c.Id, out var list) || list.Count == 0) return;
+        h.Open(Tag.Details); h.Class("bank-runs"u8);
+        h.Open(Tag.Summary); h.T("banks.runs"); h.Close(Tag.Summary);
+        h.Open(Tag.Ul);
+        foreach (var run in list) RunLine(ref h, run);
+        h.Close(Tag.Ul);
+        h.Open(Tag.P); h.Class("bank-more"u8);
+        h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/" + c.Id.ToString() + "/runs"); h.T("banks.runs_all"); h.Close(Tag.A);
+        h.Close(Tag.P);
+        h.Close(Tag.Details);
+    }
+
+    /// <summary>One run: when, how it began, how it ended, what it brought; a partial or failed one says why in the person's words.</summary>
+    public static void RunLine(ref Html h, SyncRun run)
+    {
+        h.Open(Tag.Li);
+        h.Ago(run.StartedAt);
+        h.Text(" · "); h.T("banks.run.trigger." + run.Trigger);
+        h.Text(" · "); h.T("banks.run.result." + (run.Result ?? "running"));
+        if (run.Counts.ValueKind == JsonValueKind.Object && run.Counts.TryGetProperty("new", out var n) && n.TryGetInt32(out var added) && added > 0) { h.Text(" · "); h.Plural("banks.run.new", added); }
+        if (run.ErrorCode is { } code) { h.Text(" · "); if (!h.TryT("err." + code)) h.T("err.bank.sync_failed"); }
+        h.Close(Tag.Li);
+    }
+}

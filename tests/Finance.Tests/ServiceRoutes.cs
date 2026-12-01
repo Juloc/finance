@@ -59,6 +59,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
         "PUT /api/bookings/{id:guid}/category",
         "POST /api/bookings/bulk",
+        .. BankAddresses,
     ];
 
     public static string[] Addresses => [.. Moved1, .. ImportAddresses];
@@ -73,6 +74,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
         if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
         if (TryM2(cookie, method, path, query, body) is { } m2) return m2;
+        if (BankTry(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } bank) return bank;
         var m = Path().Match(path);
         if (!m.Success) return null;
         var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;

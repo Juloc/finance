@@ -88,7 +88,7 @@ public sealed record BookingsView(
     IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode, BookingsAccount? Account = null, BookingsNames? Named = null);
 
 /// <summary>The account the list is of (its page names it, offers its actions): its name, whether it is shown, whether it is made by hand. Read in the list's own first trip.</summary>
-public sealed record BookingsAccount(string Name, bool Active, bool Manual);
+public sealed record BookingsAccount(string Name, bool Active, bool Manual, bool Bank = false);
 
 /// <summary>The names of what the address filters by, so a chip says "Lebensmittel" and not an id: read in the list's own first trip, together with the check that each one is the person's own.</summary>
 public sealed record BookingsNames(IReadOnlyDictionary<Guid, string> Categories, string? Collection, string? Contract);

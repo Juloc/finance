@@ -80,12 +80,6 @@ public sealed class AnalysisOfMovingPage() : MovingPage("nav.analysis");
 [Page("/settings/sharing", FinanzenHost.Perm.Read)]
 public sealed class SettingsSharingMovingPage() : MovingPage("settings.sharing");
 
-[Page("/settings/banks", FinanzenHost.Perm.Read)]
-public sealed class SettingsBanksMovingPage() : MovingPage("settings.banks");
-
-[Page("/settings/banks/choose/{chooseId:guid}", FinanzenHost.Perm.Read)]
-public sealed class SettingsBanksChooseMovingPage() : MovingPage("settings.banks");
-
 [Page("/settings/tax", FinanzenHost.Perm.Read)]
 public sealed class SettingsTaxMovingPage() : MovingPage("tax.title");
 

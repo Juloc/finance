@@ -55,8 +55,14 @@ public static class AccountsRead
         var all = batch.Add($"select id, currency, coalesce(group_id, {DefaultGroup}), is_active from accounts where user_id = $1 limit {MaxRows * 10}", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Group: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Active: r.GetBoolean(3)), userId);
         var sharedAccounts = batch.Add(SharedReadStore.AccountsSql, SharedReadStore.ReadAccount, userId);
         var sharedBalances = batch.Add(SharedReadStore.LatestBalancesSql, SharedReadStore.ReadBalance, userId);
+        var banks = batch.Add(
+            """
+            select b.account_id, c.provider, c.state, c.last_ok_at, c.valid_until, c.error_code from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            where b.user_id = $1 and b.account_id is not null and c.state not in ('connecting', 'removed')
+            """, r => (Account: r.GetGuid(0), Note: new BankNote(r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.Time(3), r.IsDBNull(4) ? null : r.Time(4), r.TextOrNull(5))), userId);
         var settings = batch.AddPerson(userId);
         await batch.RunAsync(ct);
+        var bankOf = banks.Items.ToDictionary(x => x.Account, x => x.Note);
         var byAccount = latest.Items.ToLookup(b => b.AccountId);
         var more = accounts.Items.Count > page.Limit;
         var rows = accounts.Items.Take(page.Limit).ToList();
@@ -74,7 +80,7 @@ public static class AccountsRead
         var continues = rows.Count > 0 && TryCursor(page.Cursor, out _) && (first.Hidden ? from.Hidden : !from.Hidden && first.Group == from.Group);
         return new AccountsView(
             groups.Items,
-            [.. rows.Select(x => AccountDto.Of(x.Account, CurrentBalance.Choose(byAccount[x.Account.Id], x.Account.Currency)))],
+            [.. rows.Select(x => AccountDto.Of(x.Account, CurrentBalance.Choose(byAccount[x.Account.Id], x.Account.Currency)) with { Bank = bankOf.GetValueOrDefault(x.Account.Id) })],
             more ? [] : SharedReadStore.Compose(sharedAccounts.Items, sharedBalances.Items),
             folded.TryGetValue("accounts.folded", out var json) ? System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [] : [],
             next, infos, new(from.Group == Guid.Empty ? null : from.Group, continues, all.Items.Count(a => !a.Active)));

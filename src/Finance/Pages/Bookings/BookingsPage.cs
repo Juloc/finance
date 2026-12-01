@@ -130,7 +130,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             menu.Add(MenuItem.Separator());
             menu.Add(MenuItem.Link("account.edit", "/accounts/" + id + "/edit", Ic.Edit));
             menu.Add(MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus));
-            menu.Add(MenuItem.Post("accounts.refresh", "/accounts/" + id + "/refresh", Ic.Refresh));
+            if (_view.Account?.Bank == true) menu.Add(MenuItem.Post("accounts.refresh", "/accounts/" + id + "/refresh", Ic.Refresh));
             menu.Add(MenuItem.Link("menu.booking", "/bookings/new?account=" + id, Ic.Plus));
             menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
             if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));

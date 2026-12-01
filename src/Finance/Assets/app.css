@@ -43,3 +43,27 @@
 .acc-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-sub { color: var(--text-2); font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-balance { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+
+/* Bankverbindungen (docs/PAGES.md): a row of a connected bank, what is wrong with it in one line, its accounts and its last runs. Tokens only; the rows are the rows of Konten. */
+.bank-item { border-top: 1px solid var(--hair); }
+.bank-item > .acc-row { border-top: 0; }
+.bank-rows > .bank-item:first-child { border-top: 0; }
+.bank-facts { display: block; color: var(--text-2); font-size: var(--text-s); }
+.bank-concern { display: flex; align-items: flex-start; gap: var(--s1); font-size: var(--text-s); white-space: normal; }
+.bank-concern.warn { color: var(--warn); }
+.bank-concern.danger { color: var(--danger); }
+.bank-actions { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.bank-accounts { list-style: none; margin: 0; padding: 0 var(--s4) var(--s3) calc(var(--s4) + 40px + var(--s3)); color: var(--text-2); font-size: var(--text-s); }
+.bank-runs { padding: 0 var(--s4) var(--s3) calc(var(--s4) + 40px + var(--s3)); color: var(--text-2); font-size: var(--text-s); }
+.bank-runs > summary { cursor: pointer; }
+.bank-runs ul, .bank-run-list { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.bank-run-list { padding: var(--s3) var(--s4); }
+.bank-more { margin: var(--s2) 0 0; }
+.bank-app-id { font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.bank-account-name { font-size: var(--text-m); margin: var(--s3) 0 0; overflow-wrap: anywhere; }
+.bank-reading { display: flex; flex-direction: column; gap: var(--s3); min-height: 4.5rem; }
+.bank-step { margin: 0; font-weight: 500; }
+.tan-text { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
+/* the wait for the bank holds its room from the start and shows once the form is sent (P-05, no layout shift) */
+.bank-asking { visibility: hidden; }
+form.asking .bank-asking { visibility: visible; }
