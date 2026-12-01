@@ -12,7 +12,7 @@ internal static class AnalysisEndpoints
     public static void MapAnalysis(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/analysis", async (string? period, DateOnly? at, DateOnly? from, DateOnly? to, string? accounts, Guid? collection, string? compare, string? currency,
-            HttpContext ctx, AnalysisService analysis, AccountStore accountStore, CollectionStore collections, TimeProvider time) =>
+            HttpContext ctx, AnalysisService analysis, AccountStore accountStore, CollectionExists collections, TimeProvider time) =>
         {
             var userId = ctx.Person().UserId;
             var v = new Validator();

@@ -20,7 +20,6 @@ public sealed record BulkOutcome(int Changed, int Unchanged, int NotFound);
 public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, RuleStore rules, TimeProvider time)
 {
     public const int MaxBulk = 500;
-    public static readonly string[] BulkActions = ["category", "confirm_category", "ignore", "unignore", "collection_add", "collection_remove"];
 
     /// <summary>Sets the category of one booking as the person's (null: no category). With <paramref name="learn"/> it also teaches a rule and applies it to the bookings that are not protected.</summary>
     public async Task<Result<SetOutcome>> SetAsync(Guid userId, Guid bookingId, Guid? categoryId, bool learn, CancellationToken ct = default)
@@ -68,28 +67,6 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
               and (($4::uuid is not null and merchant_id = $4) or ($4::uuid is null and counterparty_norm = $5)) and (amount > 0) = $6
             """, ct, userId, bookingId, categoryId, merchant, norm, amount > 0);
     }
-
-    /// <summary>
-    /// A bulk action on at most <see cref="MaxBulk"/> bookings: <c>category</c> (the person's own, or none), <c>confirm_category</c> (what the app guessed becomes
-    /// the person's, the category unchanged), <c>ignore</c>, <c>unignore</c>. An id that is not the person's is counted, never named.
-    /// </summary>
-    public Task<BulkOutcome> BulkAsync(Guid userId, Guid[] ids, string action, Guid? categoryId, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            var owned = (await QueryAsync(conn, tx, "select id from bookings where user_id = $1 and id = any($2)", r => r.GetGuid(0), userId, ids)).ToArray();
-            await LockAccountsAsync(conn, tx, userId, owned, ct);
-            var now = time.GetUtcNow();
-            var changed = action switch
-            {
-                "category" => await conn.ExecAsync(tx,
-                    "update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = any($2) and (category_id is distinct from $3 or category_source is distinct from case when $3::uuid is null then null else 'manual' end)",
-                    ct, userId, owned, categoryId, now),
-                "confirm_category" => await conn.ExecAsync(tx, "update bookings set category_source = 'manual', updated_at = $3 where user_id = $1 and id = any($2) and category_source in ('rule', 'learned', 'catalog')", ct, userId, owned, now),
-                "ignore" => await conn.ExecAsync(tx, "update bookings set is_ignored = true, updated_at = $3 where user_id = $1 and id = any($2) and not is_ignored", ct, userId, owned, now),
-                _ => await conn.ExecAsync(tx, "update bookings set is_ignored = false, updated_at = $3 where user_id = $1 and id = any($2) and is_ignored", ct, userId, owned, now),
-            };
-            return new BulkOutcome(changed, owned.Length - changed, ids.Length - owned.Length);
-        }, ct);
 
     /// <summary>Takes the locks of the accounts the bookings are on, in the order of their ids (two writers that take several can then never wait for each other).</summary>
     private static async Task LockAccountsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] bookings, CancellationToken ct)

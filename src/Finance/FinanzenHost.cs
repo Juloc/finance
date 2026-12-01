@@ -157,7 +157,7 @@ public static class FinanzenHost
         services.AddSingleton<RuleStore>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
-        services.AddSingleton<CollectionStore>();
+        services.AddSingleton<CollectionExists>();
         services.AddSingleton<TransferRuleStore>();
         services.AddSingleton<TransferService>();
         services.AddSingleton<RefundStore>();

@@ -35,12 +35,6 @@ public sealed class RulesMovingPage() : MovingPage("rules.title");
 [Page("/merchants", FinanzenHost.Perm.Read)]
 public sealed class MerchantsMovingPage() : MovingPage("merchants.title");
 
-[Page("/collections", FinanzenHost.Perm.Read)]
-public sealed class CollectionsMovingPage() : MovingPage("collections.title");
-
-[Page("/collections/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class CollectionMovingPage() : MovingPage("collections.title");
-
 [Page("/contracts", FinanzenHost.Perm.Read)]
 public sealed class ContractsMovingPage() : MovingPage("nav.plan");
 

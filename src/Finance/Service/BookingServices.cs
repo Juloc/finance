@@ -179,9 +179,11 @@ public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answer
     }
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: collections become Logic)
-public sealed class SetBookingCollections(CollectionStore collections) : StoreWrite<CollectionsChange, None>
+/// <summary>The collections of one booking become exactly the chosen ones (the person's own).</summary>
+public sealed class SetBookingCollections(TimeProvider time) : Service<CollectionsChange, None>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(CollectionsChange input)
     {
         var v = new Validator();
@@ -189,9 +191,9 @@ public sealed class SetBookingCollections(CollectionStore collections) : StoreWr
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Write(Call<CollectionsChange> c)
+    protected override async ValueTask<Result<None>> Run(Call<CollectionsChange> c)
     {
-        var done = await collections.SetForBookingAsync(c.UserId, c.In.Id, [.. c.In.Ids!.Distinct()], c.Ct);
+        var done = await CollectionsLogic.SetForBookingAsync(c.Tx, time, c.UserId, c.In.Id, [.. c.In.Ids!.Distinct()], c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
@@ -286,28 +288,30 @@ public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Ser
 }
 
 /// <summary>
-/// The chosen rows of Buchungen, all at once, in ONE transaction (all or nothing): a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection. The note and
-/// the deletion are <see cref="NoteBookings"/> and <see cref="DeleteBookings"/>. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut). Several of the rows may not be the person's: they are counted, never named (DATA-03).
+/// The chosen rows of Buchungen that are ordered: a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection. ONE transaction (all or nothing), at most
+/// <see cref="MaxBulk"/> rows. Rows that are not the person's are counted, never named (DATA-03).
 /// </summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: categories and collections become Logic)
-public sealed class BulkBookings(BookingCategories assign, CollectionStore collections) : StoreWrite<BulkChange, BulkOutcome>
+public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutcome>
 {
-    public static readonly string[] Actions = [.. BookingCategories.BulkActions];
+    public const int MaxBulk = BookingCategories.MaxBulk;
+    public static readonly string[] Actions = ["category", "confirm_category", "ignore", "unignore", "collection_add", "collection_remove"];
+
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(BulkChange input)
     {
         var v = new Validator();
         v.OneOf("action", input.Action, Actions);
-        BulkIds.Check(v, input.Ids);
+        if (input.Ids is not { Length: > 0 and <= MaxBulk }) v.Fail("ids", input.Ids is { Length: 0 } or null ? Validator.Required : Validator.OutOfRange);
         if (input.Action is "collection_add" or "collection_remove" && input.CollectionId is null) v.Fail("collectionId", Validator.Required);
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BulkOutcome>> Write(Call<BulkChange> c)
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<BulkChange> c)
     {
         var ids = c.In.Ids!.Distinct().ToArray();
-        if (c.In.Action is "collection_add" or "collection_remove") return await collections.ChangeMembersAsync(c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
-        try { return await assign.BulkAsync(c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
+        if (c.In.Action is "collection_add" or "collection_remove") return await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
+        try { return await BookingOrder.BulkAsync(c.Tx, time, c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
         catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 }

@@ -67,3 +67,8 @@
 /* the wait for the bank holds its room from the start and shows once the form is sent (P-05, no layout shift) */
 .bank-asking { visibility: hidden; }
 form.asking .bank-asking { visibility: visible; }
+/* The ordering pages (M4): the round colour dots and symbol buttons of a category, a collection and a merchant. */
+.swatch-dot.swatch-cat { background: var(--cat); }
+.swatch-dot.none { background: var(--surface-2); }
+.swatch-dot.swatch-symbol { background: var(--surface-2); color: var(--text); }
+.swatch-dot.swatch-symbol .icon { width: 18px; height: 18px; }

@@ -62,7 +62,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         .. BankAddresses,
     ];
 
-    public static string[] Addresses => [.. Moved1, .. ImportAddresses];
+    public static string[] Addresses => [.. Moved1, .. ImportAddresses, .. Ordered()];
 
     [GeneratedRegex(@"^/api/(groups|accounts|bookings)(?:/([0-9a-fA-F-]{36}))?(?:/([a-z-]+(?:/[a-z]+)?))?$")]
     private static partial Regex Path();
@@ -72,6 +72,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var q = url.IndexOf('?');
         var path = q < 0 ? url : url[..q];
         var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
+        if (TryOrder(cookie, method, path, query, body) is { } ordered) return ordered;
         if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
         if (TryM2(cookie, method, path, query, body) is { } m2) return m2;
         if (BankTry(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } bank) return bank;
@@ -124,7 +125,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             {
                 "note" => Call<NoteBookings, NoteBulk, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Note), o => o),
                 "delete" => Call<DeleteBookings, IdsBulk, BulkOutcome>(cookie, new(In<BulkBody>().Ids), o => o),
-                _ => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId), o => o),
+                _ => Call<BulkOrder, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId), o => o),
             },
             "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
             "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
