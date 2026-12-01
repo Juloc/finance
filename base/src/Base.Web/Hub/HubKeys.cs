@@ -40,9 +40,11 @@ public sealed class HubKeyStore(SettingsStore store, SecretBox box)
     private static string? Text(IReadOnlyDictionary<string, string> all, string key) =>
         all.TryGetValue(key, out var json) && JsonDocument.Parse(json).RootElement is { ValueKind: JsonValueKind.String } e ? e.GetString() : null;
 
-    public async Task<HubConnection> GetAsync(CancellationToken ct = default)
+    public async Task<HubConnection> GetAsync(CancellationToken ct = default) => From(await store.GetInstanceAsync(ct));
+
+    /// <summary>The connection from settings already read (the key decrypted here): a read service of 1.0 reads the rows on the request's own connection and asks no statement of this store.</summary>
+    public HubConnection From(IReadOnlyDictionary<string, string> all)
     {
-        var all = await store.GetInstanceAsync(ct);
         string? key = null;
         if (Text(all, KeyKey) is { Length: > 0 } sealedKey)
         {

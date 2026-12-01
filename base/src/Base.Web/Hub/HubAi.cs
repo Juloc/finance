@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using Base.Accounts;
 using Base.Core;
 using Base.Data;
+using Base.Service;
 using Base.Web.Settings;
 using Npgsql;
 
@@ -59,8 +60,25 @@ public static class AiCodes
     public static string LogCode(string? hubCode) => hubCode is { Length: > 0 and <= 40 } c && c.All(ch => ch is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_') ? c : "other";
 }
 
-/// <summary>The time zone a person's day is counted in. The base counts in UTC; an app that knows its people's zones registers its own after <c>AddBase</c>.</summary>
+/// <summary>The time zone a person's day is counted in. The base's own is the zone of the person's settings (<see cref="Zones"/>, the zone their times are shown in); an app that knows its people's zones another way registers its own after <c>AddBase</c>.</summary>
 public delegate Task<TimeZoneInfo> PersonZone(Guid userId, CancellationToken ct);
+
+/// <summary>The base's <see cref="PersonZone"/>: the person's two zone settings (one read of their settings) and the installation's default. A page does not use it (<see cref="ReadAiState"/> takes the zone from the caller, which costs no trip); a job of the app does.</summary>
+internal sealed class StoredPersonZone(SettingsStore settings, Zones zones)
+{
+    public async Task<TimeZoneInfo> Read(Guid userId, CancellationToken ct)
+    {
+        var all = await settings.GetAllAsync(userId, ct);
+        return zones.Of(Text(all, Zones.Key), Text(all, Zones.DeviceKey));
+    }
+
+    private static string? Text(IReadOnlyDictionary<string, string> all, string key)
+    {
+        if (!all.TryGetValue(key, out var json)) return null;
+        try { using var doc = System.Text.Json.JsonDocument.Parse(json); return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.String ? doc.RootElement.GetString() : null; }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+}
 
 /// <summary>One model the hub lets this app use (<c>GET /api/ai/v1/models</c>): its id ("provider/model"), its provider, a name to show, its efforts (may be empty), and whether it is the hub's default.</summary>
 public sealed record AiModel(string Id, string? Provider, string? Name, string[] Efforts, bool Default);
@@ -167,9 +185,16 @@ public sealed partial class HubAi : IDisposable
     public async Task<int> CapAsync(CancellationToken ct = default) =>
         (await _settings.GetInstanceAsync(ct)).TryGetValue(CapKey, out var v) && int.TryParse(v, out var n) && n is >= 1 and <= 1000 ? n : DefaultCap;
 
-    /// <summary>The day of the person's own clock (UTC unless the app registered a <see cref="PersonZone"/>): the day the limit is counted by.</summary>
-    public async Task<DateOnly> DayAsync(Guid userId, CancellationToken ct = default) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), await _zone(userId, ct)).DateTime);
+    /// <summary>The day of the person's own clock (the person's zone, <see cref="Zones"/>, unless the app registered another <see cref="PersonZone"/>): the day the limit is counted by.</summary>
+    public async Task<DateOnly> DayAsync(Guid userId, CancellationToken ct = default) => DayIn(_clock, await _zone(userId, ct));
+
+    /// <summary>The day of a clock in a zone (the day the limit is counted by).</summary>
+    public static DateOnly DayIn(TimeProvider clock, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+
+    /// <summary>The state of a person's card from rows already read: the key is complete, their own settings by key, the calls of today. The same rules as <see cref="StateAsync"/> (the switch is the stored <c>true</c>, the limit 1 to 100 else the default).</summary>
+    public static AiState StateFrom(bool configured, IReadOnlyDictionary<string, string> person, int usedToday) =>
+        new(configured, person.TryGetValue(EnabledKey, out var on) && on == "true", usedToday,
+            person.TryGetValue(CallsKey, out var v) && int.TryParse(v, out var n) && n is >= 1 and <= 100 ? n : DefaultDailyCalls);
 
     public async Task<int> UsedTodayAsync(Guid userId, CancellationToken ct = default) =>
         await _db.ScalarAsync<int>("select coalesce((select calls from ai_calls where user_id = $1 and day = $2), 0)", ct, userId, await DayAsync(userId, ct));

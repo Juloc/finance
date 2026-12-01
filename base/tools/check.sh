@@ -4,6 +4,9 @@
 #
 #   base/tools/check.sh [--quick]      in an app (in the base repository: tools/check.sh checks the base and its start app)
 #
+# An app of 1.0 (its base/ has src/Base.Ui) also gets the budget step: its tests include the app's PageBudgetTests (service calls, trips and size of every page, PERF-02,
+# PERF-04), and the walkthrough prints the table of times. A page over its budget in calls, trips or size is red; a page over 30 ms is named and not red (the time
+# of a shared machine is a measure, not a gate; the counts are the gate). An app must HAVE a PageBudgetTests.
 # --quick leaves the walkthrough out (for a change no page shows). A step that cannot run on this machine (no Docker, no Chromium) is
 # skipped and named in the last line; it never turns the check red. BASE_REPO names the base repository for the file rules (default: ../base).
 # Logs of a red run stay in ~/.cache/base-check/<app>/ for reading.
@@ -67,17 +70,57 @@ rules() {
   "$repo/scripts/check-app.sh" "$root"
 }
 
+# the budget step (1.0, PERF-02, PERF-04): the app must have its page budget test. The test itself runs in "tests" with all the others.
+budget_test() {
+  grep -rlq 'PageBudgetTests' tests --include=*.cs 2>/dev/null || { echo "the app has no PageBudgetTests (a test that asks every page and compares its calls, trips and size with its budget; new-app.sh writes one)"; return 1; }
+}
+
+# the walkthrough with the time not a gate: it exits 1 for every fault; when the only faults are "the server needs N ms" (PERF-01) the step is ok and the pages are named
+# under it. A fault in calls, trips or size (PERF-02, PERF-04) or anything else stays red.
+walk_run() {
+  local out code=0 slow other
+  out="$(mktemp)"
+  "$here/walkthrough.sh" >"$out" 2>&1 || code=$?
+  cat "$out"
+  if [ "$code" -eq 1 ]; then
+    slow="$(grep -E '^- .*the server needs [0-9.]+ ms .*\(PERF-01\)' "$out" || true)"
+    other="$(grep -E '^- ' "$out" | grep -vE 'the server needs [0-9.]+ ms .*\(PERF-01\)' || true)"
+    if [ -n "$slow" ] && [ -z "$other" ]; then code=0; fi
+  fi
+  rm -f "$out"
+  return "$code"
+}
+
+
 sln="$(ls ./*.slnx ./*.sln 2>/dev/null | head -n1)"
 [ -n "$sln" ] || { echo "check: red (no solution file in $root)"; exit 1; }
 step "build" nice -n 10 dotnet build "$sln" -clp:ErrorsOnly
 if [ ${#failed[@]} -eq 0 ]; then
   [ "$is_app" -eq 0 ] || step "file rules" rules
+  # the base only: an app does not have these scripts. The guard of the major version, a fresh app that builds and is clean, and the move of a 0.x app
+  if [ "$is_app" -eq 0 ]; then
+    step "sync guard" scripts/test-sync-guard.sh
+    step "new app" scripts/test-new-app.sh
+    step "migration" scripts/test-migrate.sh
+    step "walkthrough pages" scripts/test-walkthrough-pages.sh
+  elif [ -d base/src/Base.Ui ]; then
+    step "page budgets" budget_test
+  fi
   step "tests" tests
   if [ "$quick" -eq 1 ]; then notes+=("walkthrough left out (--quick)")
   else
-    WALK_BUILT=1 step "walkthrough" "$here/walkthrough.sh"
-    # what the walkthrough saw, and the folder of the pictures
-    grep -E '^[0-9]+ views|^Pictures:' "$logs/walkthrough.log" 2>/dev/null | sed 's/^/       /'
+    # what the walkthrough saw, the folder of the pictures, the table of times of an app of 1.0 and the pages over 30 ms (named, not red), under the line of its step
+    walk() {
+      local log="$logs/${1//[^a-zA-Z0-9]/-}.log"
+      WALK_BUILT=1 step "$1" walk_run
+      grep -E '^[0-9]+ views|^Pictures:' "$log" 2>/dev/null | sed 's/^/       /'
+      if grep -q '^| page | ms (median' "$log" 2>/dev/null; then
+        sed -n '/^| page | ms (median/,/^Budgets:/p' "$log" | sed 's/^/       /'
+        grep -E '^- .*the server needs [0-9.]+ ms' "$log" | sed -E 's/^- /       over its time, named and not red: /' | head -n 10
+      fi
+    }
+    # in the base repository the walkthrough walks the start app named in scripts/lib.sh (START_APP_DIR)
+    walk "walkthrough"
   fi
 fi
 

@@ -4,26 +4,30 @@
 # a page wider than its window, a table that scrolls the page, layout that jumps while loading, console errors, failed requests, the load time.
 # Then everything is removed again. Look at the pictures before a push; the numbers do not show a page that is merely ugly (TEST-02).
 #
-#   base/tools/walkthrough.sh          in an app (in the base repository: tools/walkthrough.sh walks the start app)
-#   base/tools/walkthrough.sh --pictures <folder> "name=path ..."
+#   base/tools/walkthrough.sh          in an app (in the base repository: tools/walkthrough.sh walks the start app named in scripts/lib.sh, START_APP_DIR)
+#   base/tools/walkthrough.sh --pictures <folder> "name=path ..." [--full-page]   (--full-page: the whole page, not only the window)
 #                                      the README pictures (0.5.1, DOC-04): the named pages at 375 and 1440 px, light and dark, in English, with the
 #                                      made-up rows of walkthrough-seed.sql, into <folder> (docs/screenshots); dev/screenshots.sh calls it
 #
 # Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>/<time>/; the last 3 runs are kept.
-# An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>") and scripts/walkthrough-seed.sql
+# An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>"; "403 /path" for a page that answers that status on purpose, a public refusal page; "@start /path" when the page a signed-in person lands on is not "/"; "@behaviours" when it has the
+# start app's own pages and wants their behaviours run too) and scripts/walkthrough-seed.sql
 # (rows for the test account, run with psql once the account exists; "select id from users limit 1" is its person).
+# The app is walked with script and without it (PAGE-01), with the time and the counts of every page read from its headers. In the base repository the files of the start app lie in its project
+# folder (walkthrough-pages.txt, walkthrough-seed.sql); a line of the pages file may hold "{{select ...}}" for an id from the seed.
 # WALK_PROJECT names the app's project folder when the script cannot tell; WALK_CHROME the browser; WALK_BUILT=1 skips the build.
 # Exit code 0: nothing found. 1: faults (listed). 2: the walkthrough itself failed. 3: it cannot run here (no Chromium or no Docker).
 set -uo pipefail
 pictures_dir=""; pictures=""
 if [ "${1:-}" = --pictures ]; then
   pictures_dir="${2:-}"; pictures="${3:-}"
+  [ "${4:-}" != --full-page ] || export WALK_FULLPAGE=1          # each picture is the whole page, not only the window
   [ -n "$pictures_dir" ] && [ -n "$pictures" ] || { echo 'usage: walkthrough.sh --pictures <folder> "name=path name=path"' >&2; exit 2; }
   mkdir -p "$pictures_dir" && pictures_dir="$(cd "$pictures_dir" && pwd)"
 fi
 here="$(cd "$(dirname "$0")" && pwd)"
-# in an app its own files are in scripts/; in the base repository the start app is walked with the files a new app gets
-if [ -f "$here/../MANIFEST" ]; then root="$(cd "$here/../.." && pwd)"; extras="$root/scripts"; else root="$(cd "$here/.." && pwd)"; extras="$root/templates/app"; fi
+# in an app its own files are in scripts/; in the base repository the start app has them in its project folder
+if [ -f "$here/../MANIFEST" ]; then root="$(cd "$here/../.." && pwd)"; extras="$root/scripts"; in_base=0; else root="$(cd "$here/.." && pwd)"; extras=""; in_base=1; fi
 cd "$root" || exit 2
 
 chrome="${WALK_CHROME:-}"
@@ -37,13 +41,16 @@ fi
 command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { echo "walkthrough: Docker is not available (the throwaway PostgreSQL needs it)" >&2; exit 3; }
 
 project="${WALK_PROJECT:-}"
+if [ -z "$project" ] && [ "$in_base" -eq 1 ] && [ -f scripts/lib.sh ]; then project="$(sed -n 's/^START_APP_DIR="\(.*\)"$/\1/p' scripts/lib.sh | head -n1)"; fi
 if [ -z "$project" ]; then
-  for p in src/*/ samples/*/; do
-    if [ -f "$p/Program.cs" ] && [ -d "$p/wwwroot" ]; then project="${p%/}"; break; fi
+  for p in src/*/; do
+    # the app's project is the one that references the web part of the base
+    if grep -qs 'Base.Web' "$p"/*.csproj; then project="${p%/}"; break; fi
   done
 fi
 [ -n "$project" ] && ls "$project"/*.csproj >/dev/null 2>&1 || { echo "walkthrough: no project of the app found (WALK_PROJECT names its folder)" >&2; exit 2; }
 csproj="$(ls "$project"/*.csproj | head -n1)"
+[ "$in_base" -eq 0 ] || extras="$(cd "$project" && pwd)"
 
 name="$(basename "$root")"
 home="${XDG_DATA_HOME:-$HOME/.local/share}/base-walkthrough/$name"
@@ -66,7 +73,7 @@ dll="$(dotnet msbuild "$csproj" -getProperty:TargetPath 2>/dev/null)"
 [ -f "$dll" ] || { echo "walkthrough: the built app was not found ($dll)" >&2; exit 2; }
 
 # the database: the same image as the app's stack, no volume that stays, a port on this machine only, gone at the end
-image="$(grep -ohE 'image: +postgres:[A-Za-z0-9._-]+' docker-compose.yml samples/*/docker-compose.yml 2>/dev/null | head -n1 | sed 's/image: *//')"
+image="$(grep -ohE 'image: +postgres:[A-Za-z0-9._-]+' docker-compose.yml templates/app/docker-compose.yml 2>/dev/null | head -n1 | sed 's/image: *//')"
 docker run -d --rm --name "$pg" -e POSTGRES_PASSWORD=walk-throwaway -p 127.0.0.1::5432 "${image:-postgres}" >/dev/null || { echo "walkthrough: the throwaway PostgreSQL did not start" >&2; exit 2; }
 port="$(docker port "$pg" 5432/tcp | head -n1 | sed 's/.*://')"
 for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 0.5; done
@@ -85,7 +92,9 @@ for _ in $(seq 1 240); do
 done
 [ -n "$address" ] || { tail -n 30 "$work/app.log" >&2; echo "walkthrough: the app did not start" >&2; exit 2; }
 
+export WALK_SQL="docker exec -i $pg psql -U postgres -At -q -v ON_ERROR_STOP=1"
 [ ! -f "$extras/walkthrough-pages.txt" ] || export WALK_PAGES="$extras/walkthrough-pages.txt"
+export WALK_IN_BASE="$in_base"          # the behaviours of the start app's own pages run in the base repository, or where the pages file says @behaviours
 [ ! -f "$extras/walkthrough-seed.sql" ] || export WALK_AFTER_SETUP="docker exec -i $pg psql -U postgres -q -v ON_ERROR_STOP=1 < '$extras/walkthrough-seed.sql' >/dev/null"
 [ -z "$pictures_dir" ] || { out="$pictures_dir"; export WALK_PICTURES="$pictures"; }
 mkdir -p "$out"
