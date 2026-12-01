@@ -5,6 +5,7 @@ Updated 2026-11-30 (phase H: export and restore; phase G, phase F, leftovers of 
 ## Where we are
 
 - **Move to base 1.0, step M0 (2026-12-01, branch `migrate-1.0`):** the app runs on base 1.0.0 with its frame; every address of the menu shows "this part is being moved" until its step (M1 to M7) of [MOVE-1.0.md](MOVE-1.0.md); the 0.x frontend is gone, the JSON endpoints stay for now (`Legacy.cs`); the result of `base/tools/check.sh` stands in the State line of MOVE-1.0.md. Not on `dev` yet.
+- **Move to base 1.0, step M1 (2026-12-01, branch `migrate-1.0`):** Konten and Buchungen are server pages and the 25 endpoints of M1 are services; see [MOVE-1.0.md](MOVE-1.0.md) State. The smoke scripts and `dev/measure.sh` sign in through the setup page and read the pages (`dev/pages.py`); `dev/smoke.sh` and `dev/smoke-assign.sh` were rewritten for it and are not yet run on a stack (see the report of M1).
 
 ## Feedback rule worked in (2026-11-30, build-feedback)
 

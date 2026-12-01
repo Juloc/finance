@@ -1,6 +1,6 @@
 # Finanzen: working rules
 
-Built on the shared base of the app family. base version: **1.0.0** (the copy in `base/`).
+Built on the shared base of the app family. base version: **1.0.1** (the copy in `base/`).
 
 0. **The move to base 1.0 is under way** (branch `migrate-1.0`): read [docs/MOVE-1.0.md](docs/MOVE-1.0.md) (the plan and its State line) and [docs/MOVE-1.0-REPORT.md](docs/MOVE-1.0-REPORT.md) (every line of the migration script's report with its step) first; rules 3 to 6 and the map below say what holds now, the 0.x words that are left are marked.
 0a. **Scope first.** Read [docs/SCOPE.md](docs/SCOPE.md) before starting: one milestone is open at a time, the design is in `docs/ARCHITECTURE.md` before any feature code, new ideas go into [docs/IDEAS.md](docs/IDEAS.md), and [docs/STATE.md](docs/STATE.md) is updated at the end of every session. Development touches only test data and test banks: the real FullWorth, the real bank accounts and the server are production.
