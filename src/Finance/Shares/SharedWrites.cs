@@ -35,16 +35,22 @@ public sealed class SharedWrites(NpgsqlDataSource db, AppAuditStore audit, Booki
     private static Error? NeedsVersion(Resolved who, DateTimeOffset? expected) =>
         !who.IsOwner && expected is null ? Error.Invalid("booking.version_needed", "Say which version of the booking was read.") : null;
 
-    public async Task<Result<Written<Booking>>> BookAsync(Guid me, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct)
+    /// <summary>
+    /// A booking by hand, and the booking as the person may see it (the owner's whole row, or the shared view's columns for a guest), all in ONE transaction: the answer is read where the row was written.
+    /// </summary>
+    public async Task<Result<Written<BookingDto>>> BookAsync(Guid me, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct)
     {
-        var result = await db.InTransactionAsync<Result<Written<Booking>>>(async (conn, tx) =>
+        var result = await db.InTransactionAsync<Result<Written<BookingDto>>>(async (conn, tx) =>
         {
             var who = await Access.ForAccountAsync(conn, tx, me, accountId, SharedAction.Book, ct);
             if (!who.Ok) return who.Error!;
             var made = await bookings.AddManualInAsync(conn, tx, who.Value.OwnerId, accountId, day, money, counterparty, purpose, note, me, ct);
             if (!made.Ok) return made.Error!;
             await AuditAsync(conn, tx, me, who.Value, made.Value.Id, "created", ct);
-            return new Written<Booking>(who.Value, made.Value);
+            if (who.Value.IsOwner) return new Written<BookingDto>(who.Value, BookingDto.Of(made.Value));
+            await using var seen = conn.Cmd(tx, $"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2", me, made.Value.Id);
+            await using var r = await seen.ExecuteReaderAsync(ct);
+            return await r.ReadAsync(ct) ? new Written<BookingDto>(who.Value, SharedReadStore.ReadBooking(r)) : Error.NotFound();
         }, ct);
         // a guest's row is looked at by nothing that links by itself: the owner sees a transfer with it as an offer
         if (result is { Ok: true, Value.Who.IsOwner: true }) await transfers.DetectAfterAsync(me, [accountId]);

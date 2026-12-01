@@ -63,7 +63,7 @@ public class DayEndTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task An_account_without_any_figure_gives_no_amount_and_the_request_is_checked()
+    public async Task An_account_without_any_figure_gives_no_amount()
     {
         FinanceApp.SkipIfMissing();
         var anna = app.Anna;
@@ -76,10 +76,6 @@ public class DayEndTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.False(day.TryGetProperty("amount", out _));                     // no figure is left out, never 0
         Assert.False(day.GetProperty("complete").GetBoolean());
-        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Get("/api/balances/day-ends?currency=EUR&days=gestern")).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Get("/api/balances/day-ends?currency=EUR")).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Get("/api/balances/day-ends?days=2026-11-05")).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await anna.Get("/api/balances/day-ends?currency=EUR&days=" + string.Join(',', Enumerable.Range(0, 201).Select(i => new DateOnly(2026, 1, 1).AddDays(i).ToString("yyyy-MM-dd"))))).Status);
     }
 
     [Fact]

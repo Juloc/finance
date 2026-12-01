@@ -33,8 +33,17 @@ public static class DayEnds
          group by account_id, day
          """;
 
+    /// <summary>The balance at the end of each of the days, in one trip of its own: the way Buchungen reads the heads of its days, and the one way anything reads them.</summary>
+    public static async Task<IReadOnlyList<DayBalance>> ReadAsync(SqlScope sql, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var pending = Add(batch, userId, accountId, currency, days);
+        await batch.RunAsync(ct);
+        return pending.Compose(currency);
+    }
+
     /// <summary>Adds the three statements to a batch; <see cref="Compose"/> reads their rows after it ran.</summary>
-    public static Pending Add(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days)
+    private static Pending Add(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days)
     {
         object?[] args = [userId, accountId, currency, days.ToArray(), BookedTypes];
         return new(
@@ -43,7 +52,7 @@ public static class DayEnds
             batch.Add(DailySql, r => (Account: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Sum: r.GetDecimal(2)), args), days);
     }
 
-    public sealed record Pending(
+    private sealed record Pending(
         SqlBatch.Rows<Guid> Scope, SqlBatch.Rows<(DateOnly Day, Balance Balance)> Anchors, SqlBatch.Rows<(Guid Account, DateOnly Day, decimal Sum)> Daily, IReadOnlyList<DateOnly> Days)
     {
         public IReadOnlyList<DayBalance> Compose(string currency)

@@ -41,7 +41,8 @@ public sealed class ReadBookings(TimeProvider time) : Service<BookingsQuery, Boo
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
-public sealed class CreateBooking(SharedWrites writes, SharedAnswers answers, TimeProvider time) : StoreWrite<BookingRequest, BookingDto>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
+public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : StoreWrite<BookingRequest, BookingDto>
 {
     protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
 
@@ -49,12 +50,12 @@ public sealed class CreateBooking(SharedWrites writes, SharedAnswers answers, Ti
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
         var made = await writes.BookAsync(c.UserId, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
-        if (!made.Ok) return made.Error!;
-        return await answers.BookingAsync(c.UserId, made.Value.Value.Id, c.Ct) is { } booking ? booking : Error.NotFound();
+        return made.Ok ? made.Value.Value : made.Error!;
     }
 }
 
 /// <summary>The note and the ignore mark of any booking of the person's own. A sync or an import never writes these.</summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the bookings become Logic with the import)
 public sealed class UpdateBooking(BookingStore bookings) : StoreWrite<BookingChange, BookingDto>
 {
     protected override Error? Validate(BookingChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
@@ -67,6 +68,7 @@ public sealed class UpdateBooking(BookingStore bookings) : StoreWrite<BookingCha
 }
 
 /// <summary>Deletes a booking made by hand, or a pending row the bank no longer reports; any other is ignored instead (the next import would only bring it back).</summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the bookings become Logic with the import)
 public sealed class DeleteBooking(BookingStore bookings) : StoreWrite<ById, None>
 {
     protected override async ValueTask<Result<None>> Write(Call<ById> c)
@@ -119,6 +121,7 @@ public sealed class ReadBookingBudgets(BudgetStore budgets) : StoreRead<ById, IR
 }
 
 [GuestMay(SharedAction.Split)]
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChange, None>
 {
     protected override Error? Validate(LinesChange input) => Lines(input, out _);
@@ -145,6 +148,7 @@ public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChang
 
 /// <summary>The note alone: the one thing of <see cref="UpdateBooking"/> that a person who may change a shared account may set.</summary>
 [GuestMay(SharedAction.Note)]
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) : StoreWrite<NoteChange, BookingDto>
 {
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
@@ -159,6 +163,7 @@ public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) :
 
 /// <summary>The person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule).</summary>
 [GuestMay(SharedAction.Categorise)]
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic; the category rules are M4)
 public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answers) : StoreWrite<CategoryChange, CategorySet>
 {
     protected override async ValueTask<Result<CategorySet>> Write(Call<CategoryChange> c)
@@ -169,6 +174,7 @@ public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answer
     }
 }
 
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: collections become Logic)
 public sealed class SetBookingCollections(CollectionStore collections) : StoreWrite<CollectionsChange, None>
 {
     protected override Error? Validate(CollectionsChange input)
@@ -185,6 +191,7 @@ public sealed class SetBookingCollections(CollectionStore collections) : StoreWr
     }
 }
 
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: transfers become Logic)
 public sealed class MarkTransfer(TransferService transfers) : StoreWrite<TransferChange, None>
 {
     protected override async ValueTask<Result<None>> Write(Call<TransferChange> c)
@@ -194,6 +201,7 @@ public sealed class MarkTransfer(TransferService transfers) : StoreWrite<Transfe
     }
 }
 
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
 public sealed class SetRefundOf(RefundStore refunds) : StoreWrite<RefundChange, None>
 {
     protected override async ValueTask<Result<None>> Write(Call<RefundChange> c)
@@ -203,6 +211,7 @@ public sealed class SetRefundOf(RefundStore refunds) : StoreWrite<RefundChange, 
     }
 }
 
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
 public sealed class ReadRefundCandidates(RefundStore refunds) : StoreRead<ById, List<RefundCandidate>>
 {
     protected override async ValueTask<Result<List<RefundCandidate>>> Run(Call<ById> c)
@@ -214,6 +223,7 @@ public sealed class ReadRefundCandidates(RefundStore refunds) : StoreRead<ById, 
 }
 
 /// <summary>"Nicht diese Ausgabe": the original is not offered for this refund again.</summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
 public sealed class DismissRefundCandidate(RefundStore refunds) : StoreWrite<RefundChange, None>
 {
     protected override Error? Validate(RefundChange input) { var v = new Validator(); if (input.OriginalId is null) v.Fail("originalId", Validator.Required); return v.Error; }

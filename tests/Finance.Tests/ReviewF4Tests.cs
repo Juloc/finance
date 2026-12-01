@@ -123,7 +123,10 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(200m, await ListAsync("&direction=in"));
         Assert.Equal(-40m, await ListAsync("&direction=out&notSavings=1"));      // the spending the bucket shows, not the 30 set aside
         Assert.Equal(-70m, await ListAsync("&direction=out"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await p.Get("/api/bookings?notSavings=ja")).Status);
+        // a flag of the address of the page is 1 or 0: anything else is no filter (the page ignores it, it does not fail and it does not narrow)
+        var ignored = await p.RawGetAsync("/bookings?notSavings=ja", withCookie: true);
+        Assert.Equal(HttpStatusCode.OK, ignored.StatusCode);
+        Assert.DoesNotContain("class=\"chip-x\"", await ignored.Content.ReadAsStringAsync());
     }
 
     // ---- the forecast

@@ -105,13 +105,7 @@ public static class BookingsRead
         if (sharedMode is null)
         {
             var days = list.Where(b => b.Day is { } d && d <= today).Select(b => b.Day!.Value).Distinct().Order().ToArray();
-            if (days.Length > 0)
-            {
-                var second = sql.Batch();
-                var pending = DayEnds.Add(second, userId, own is { Items.Count: > 0 } ? q.AccountId : null, currencyCode, days);
-                await second.RunAsync(ct);
-                ends = pending.Compose(currencyCode);
-            }
+            if (days.Length > 0) ends = await DayEnds.ReadAsync(sql, userId, own is { Items.Count: > 0 } ? q.AccountId : null, currencyCode, days, ct);
         }
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());

@@ -9,6 +9,7 @@ public sealed record AccountTotalsDto(string Currency, TotalDto Total, IReadOnly
 /// <summary>
 /// The sums of Konten in the report currency (ARCHITECTURE 15.2): every shown account's current balance in each currency it holds, converted at <b>today's</b> rate (a stock today), added unrounded and
 /// rounded once at the display. A currency without a rate leaves its part out and says so; the page keeps the per-currency figures beside it. Hidden accounts do not count.
+/// No page asks for it yet: the group cards of Konten add per currency, and the sum across currencies is the net worth of Vermögen (M6, docs/MOVE-1.0.md), which reads it; the tests call it directly.
 /// </summary>
 public sealed class AccountTotals(AccountStore accounts, BalanceStore balances, RateStore rates, ReportCurrency report, TimeProvider time)
 {

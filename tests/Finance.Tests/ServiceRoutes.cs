@@ -69,16 +69,13 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var q = url.IndexOf('?');
         var path = q < 0 ? url : url[..q];
         var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
-        if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, sp) => DayEndsAsync(scope, sp, query));
+        if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
         var m = Path().Match(path);
         if (!m.Success) return null;
         var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;
         var tail = m.Groups[3].Success ? m.Groups[3].Value : "";
         var b = body is null ? default : JsonSerializer.SerializeToElement(body, Json);
         T In<T>() => b.ValueKind == JsonValueKind.Undefined ? Activator.CreateInstance<T>() : b.Deserialize<T>(Json)!;
-        // a flag of the address is yes (1, true), no (0, false) or not given: anything else is a wrong field, as the endpoint said
-        if (m.Groups[1].Value == "bookings" && id is null && method == HttpMethod.Get && new[] { "counted", "uncategorised", "notSavings" }.FirstOrDefault(f => query[f] is not (null or "0" or "1" or "true" or "false")) is { } bad)
-            return Task.FromResult(Fail(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { [bad] = Validator.NotValid } }));
         var key = $"{method.Method} {m.Groups[1].Value}{(id is null ? "" : "/{id}")}{(tail == "" ? "" : "/" + tail)}";
         return key switch
         {
@@ -87,14 +84,20 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             "PUT groups/{id}" => Call<RenameGroup, GroupRename, AccountGroup>(cookie, new(id!.Value, In<GroupRequest>().Name), g => g),
             "DELETE groups/{id}" => Call<DeleteGroup, ById, None>(cookie, new(id!.Value), null),
             "GET accounts" => Call<ReadAccounts, None, AccountsView>(cookie, new None(), v => new { items = v.Accounts, next = (string?)null, shared = v.Shared }),
-            "GET accounts/totals" => Call<ReadAccountTotals, TotalsQuery, AccountTotalsDto>(cookie, new(query["currency"]), t => t),
+            "GET accounts/totals" => RunAsync(cookie, async (scope, sp) =>
+            {
+                var currency = query["currency"];
+                if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))) return Fail(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["currency"] = Validator.NotValid } });
+                if (scope.Caller is not { } caller) return Fail(Error.Unauthorized());
+                return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(await sp.GetRequiredService<AccountTotals>().ForAsync(caller.UserId, currency, CancellationToken.None), Json));
+            }),
             "POST accounts" => Call<CreateAccount, AccountRequest, AccountDto>(cookie, In<AccountRequest>(), a => a),
             "PUT accounts/{id}" => Call<UpdateAccount, AccountChange, AccountDto>(cookie, new(id!.Value, In<AccountRequest>()), a => a),
             "POST accounts/{id}/hide" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, false), a => a),
             "POST accounts/{id}/show" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, true), a => a),
             "DELETE accounts/{id}" => Call<DeleteAccount, ById, None>(cookie, new(id!.Value), null),
             "POST accounts/{id}/balances" => Call<AddBalance, BalanceEntry, BalanceDto>(cookie, new(id!.Value, In<BalanceRequest>()), x => x),
-            "GET bookings" => Call<ReadBookings, BookingsQuery, BookingsView>(cookie, ListQuery(query), v => new { items = v.Rows, next = v.Older }),
+            "GET bookings" => Call<ReadBookings, BookingsQuery, BookingsView>(cookie, ListQuery(query), v => new { items = v.Rows, next = v.Older, newer = v.Newer, ahead = v.Ahead }),
             "POST bookings" => Call<CreateBooking, BookingRequest, BookingDto>(cookie, In<BookingRequest>(), x => x),
             "PUT bookings/{id}" => Call<UpdateBooking, BookingChange, BookingDto>(cookie, new(id!.Value, In<BookingUpdateRequest>().Note, In<BookingUpdateRequest>().IsIgnored), x => x),
             "DELETE bookings/{id}" => Call<DeleteBooking, ById, None>(cookie, new(id!.Value), null),
@@ -130,33 +133,33 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             Guid.TryParse(q["accountId"], out var a) ? a : null, q["q"], q["direction"], DateOnly.TryParse(q["from"], out var f) ? f : null, DateOnly.TryParse(q["to"], out var t) ? t : null, Ids(q["categoryIds"]),
             Guid.TryParse(q["merchantId"], out var m) ? m : null, Guid.TryParse(q["collectionId"], out var c) ? c : null, Guid.TryParse(q["contractId"], out var k) ? k : null,
             On(q["unconfirmed"]), On(q["transfers"]), !On(q["past"]), On(q["counted"]), On(q["uncategorised"]), Ids(q["accountIds"]), On(q["notSavings"]),
-            q["cursor"], null, int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, false);
+            q["cursor"], q["before"], int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, On(q["wholeDays"]));
     }
 
     private static (HttpStatusCode Status, JsonElement Body) Fail(Error e) =>
         ((HttpStatusCode)e.Status, JsonSerializer.SerializeToElement(new { error = e.Code, message = e.Message, fields = e.Fields }, Json));
 
-    /// <summary>The rule of the head of a day is Logic (<see cref="DayEnds"/>, read in the second trip of Buchungen): asked here for the days of the address, in the person's own scope, as <c>GET /api/balances/day-ends</c> was.</summary>
-    private static async Task<(HttpStatusCode Status, JsonElement Body)> DayEndsAsync(RequestScope scope, IServiceProvider sp, System.Collections.Specialized.NameValueCollection query)
+    /// <summary>The balance at the end of days of an account, or of the accounts in a currency: the real read of Buchungen's second trip (<see cref="DayEnds.ReadAsync"/>), asked for the days of the address as <c>GET /api/balances/day-ends</c> was.</summary>
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> DayEndsAsync(RequestScope scope, System.Collections.Specialized.NameValueCollection query)
     {
-        var days = (query["days"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(d => DateOnly.TryParseExact(d, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) ? day : (DateOnly?)null).ToArray();
         if (scope.Caller is not { } caller) return Fail(Error.Unauthorized());
+        var days = (query["days"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => DateOnly.TryParseExact(d, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) ? day : DateOnly.MinValue).Distinct().Order().ToArray();
         var accountId = Guid.TryParse(query["accountId"], out var a) ? a : (Guid?)null;
         var currency = query["currency"] ?? "";
-        var v = new Validator();
-        if (days.Length is 0 or > 200 || days.Any(d => d is null)) v.Fail("days", Validator.NotValid);
-        if (accountId is null) currency = MoneyJson.Currency(v, currency);
-        if (v.Error is { } wrong) return Fail(wrong);
         if (accountId is { } id)
         {
-            if (await sp.GetRequiredService<AccountStore>().FindAsync(caller.UserId, id) is not { } account) return Fail(Error.NotFound());
-            currency = account.Currency;
+            // the page of an account finds its currency in its own first trip; a stranger's account is not found
+            var found = await scope.Sql.QueryAsync("select currency from accounts where user_id = $1 and id = $2", r => r.GetString(0), CancellationToken.None, caller.UserId, id);
+            if (found.Count == 0) return Fail(Error.NotFound());
+            currency = found[0];
         }
-        var batch = scope.Sql.Batch();
-        var pending = DayEnds.Add(batch, caller.UserId, accountId, currency, [.. days.Select(d => d!.Value).Distinct().Order()]);
-        await batch.RunAsync(CancellationToken.None);
-        return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new DayEndsDto(currency, [.. pending.Compose(currency).Select(d => new DayEndDto(d.Day, d.Amount is { } x ? MoneyJson.Text(x) : null, d.Complete))]), Json));
+        var v = new Validator();
+        if (days.Length is 0 or > 200 || days.Contains(DateOnly.MinValue)) v.Fail("days", Validator.NotValid);
+        if (accountId is null) currency = MoneyJson.Currency(v, currency);
+        if (v.Error is { } wrong) return Fail(wrong);
+        var ends = await DayEnds.ReadAsync(scope.Sql, caller.UserId, accountId, currency, days, CancellationToken.None);
+        return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new DayEndsDto(currency, [.. ends.Select(d => new DayEndDto(d.Day, d.Amount is { } x ? MoneyJson.Text(x) : null, d.Complete))]), Json));
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> RunAsync(string cookie, Func<RequestScope, IServiceProvider, Task<(HttpStatusCode Status, JsonElement Body)>> work)

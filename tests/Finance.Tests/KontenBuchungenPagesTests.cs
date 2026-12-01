@@ -15,6 +15,9 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
     [GeneratedRegex(@"href=""(/accounts/[0-9a-f-]+\?[^""]*after=[^""]+|/bookings\?[^""]*after=[^""]+)""")]
     private static partial Regex Earlier();
 
+    [GeneratedRegex(@"href=""(/accounts/[0-9a-f-]+\?[^""]*before=[^""]+|/bookings\?[^""]*before=[^""]+)""")]
+    private static partial Regex Later();
+
     private static async Task<(HttpStatusCode Status, string Html)> GetAsync(Person p, string url)
     {
         var r = await p.RawGetAsync(url, withCookie: true);
@@ -82,7 +85,13 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var (_, second) = await GetAsync(p, next);
         Assert.Contains("Laden 44", second);                                          // the oldest day is on the second page
         Assert.DoesNotContain("Laden 0<", second);
-        Assert.Matches(@"href=""[^""]*before=", second);                              // and a way back to the later ones
+        // and the way back to the later ones is followed, not only seen: it leads to the page above, whose newest day is the first page's
+        var back = Later().Match(second);
+        Assert.True(back.Success, "no link to the later days");
+        var (backStatus, above) = await GetAsync(p, System.Net.WebUtility.HtmlDecode(back.Groups[1].Value));
+        Assert.Equal(HttpStatusCode.OK, backStatus);
+        Assert.Contains("Laden 0<", above);
+        Assert.DoesNotContain("Laden 44", above);
         var cursor = System.Web.HttpUtility.ParseQueryString(new Uri("http://x" + next).Query)["after"]!;
         var (partStatus, part) = await GetAsync(p, "/bookings/days?after=" + Uri.EscapeDataString(cursor) + "&accountId=" + account);
         Assert.Equal(HttpStatusCode.OK, partStatus);
@@ -138,5 +147,26 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(w.Stranger, $"/accounts/{w.Shared}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(w.Stranger, $"/bookings/{w.Booking}")).Status);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(w.Viewer, $"/bookings/{w.Booking}")).Status);
+    }
+
+    [Fact]
+    public async Task A_person_with_a_share_follows_Earlier_and_Later_through_a_list_of_more_than_one_page()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        for (var d = 0; d < 45; d++) await w.Owner.BookingAsync(w.Shared, DateOnly.FromDateTime(DateTime.Today.AddDays(-d - 20)).ToString("yyyy-MM-dd"), -1m - d, "Gemeinsam " + d);
+        foreach (var guest in w.Guests)
+        {
+            var (_, first) = await GetAsync(guest, $"/accounts/{w.Shared}");
+            var older = Earlier().Match(first);
+            Assert.True(older.Success, "no link to the earlier days for the guest");
+            var (secondStatus, second) = await GetAsync(guest, System.Net.WebUtility.HtmlDecode(older.Groups[1].Value));
+            Assert.Equal(HttpStatusCode.OK, secondStatus);
+            var later = Later().Match(second);
+            Assert.True(later.Success, "no link to the later days for the guest");
+            var (laterStatus, above) = await GetAsync(guest, System.Net.WebUtility.HtmlDecode(later.Groups[1].Value));
+            Assert.Equal(HttpStatusCode.OK, laterStatus);
+            Assert.Contains("Gemeinsam 0<", above);
+        }
     }
 }
