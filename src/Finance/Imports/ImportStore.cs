@@ -475,31 +475,30 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// apart because an apply plans again from the candidates and must not hold the old plan beside the new one, and a page of a list reads them piece
     /// by piece, never all at once.
     /// </summary>
-    private byte[] Seal(Guid runId, StoredPlan stored)
+    private SegmentedStream Seal(Guid runId, StoredPlan stored)
     {
         // a plan sealed again from one that was opened has candidates without their raw rows: it keeps the raw pieces it was opened with, byte for byte
         // (their kind and place are the same). A plan from before the raw rows stood apart has none, and its candidates still carry theirs: they move to pieces now.
         var kept = stored.RawPieces ?? [];
         var candidates = stored.Source.Candidates;
-        var parts = new List<(char Kind, byte[] Sealed)>
+        // each piece is written as it is made: the pieces are never all alive beside a copy of themselves
+        var all = new SegmentedStream();
+        var frame = new byte[5];
+        void Add(char kind, byte[] sealedPiece)
         {
-            ('h', box.Seal("import_runs", "plan.h", runId, Pack(stored with { Source = stored.Source with { Candidates = [] }, Plan = stored.Plan with { Rows = [] }, Count = candidates.Count }))),
-        };
+            BinaryPrimitives.WriteInt32LittleEndian(frame, sealedPiece.Length);
+            frame[4] = (byte)kind;
+            all.Write(frame);
+            all.Write(sealedPiece);
+        }
+        Add('h', box.Seal("import_runs", "plan.h", runId, Pack(stored with { Source = stored.Source with { Candidates = [] }, Plan = stored.Plan with { Rows = [] }, Count = candidates.Count })));
         foreach (var (chunk, i) in candidates.Chunk(PlanChunkRows).Select((c, i) => (c, i)))
         {
-            parts.Add(('c', box.Seal("import_runs", $"plan.c{i}", runId, Pack(chunk.Select(c => c with { Raw = [] })))));
-            parts.Add(('r', box.Seal("import_runs", $"plan.r{i}", runId, Pack(stored.Plan.Rows.Skip(i * PlanChunkRows).Take(PlanChunkRows)))));
-            parts.Add(('w', kept.Count > i ? kept[i] : box.Seal("import_runs", $"plan.w{i}", runId, Pack(chunk.Select(c => c.Raw)))));
+            Add('c', box.Seal("import_runs", $"plan.c{i}", runId, Pack(chunk.Select(c => c with { Raw = [] }))));
+            Add('r', box.Seal("import_runs", $"plan.r{i}", runId, Pack(stored.Plan.Rows.Skip(i * PlanChunkRows).Take(PlanChunkRows))));
+            Add('w', kept.Count > i ? kept[i] : box.Seal("import_runs", $"plan.w{i}", runId, Pack(chunk.Select(c => c.Raw))));
         }
-        var all = new byte[parts.Sum(p => 5 + p.Sealed.Length)];
-        var at = 0;
-        foreach (var (kind, part) in parts)
-        {
-            BinaryPrimitives.WriteInt32LittleEndian(all.AsSpan(at), part.Length);
-            all[at + 4] = (byte)kind;
-            part.CopyTo(all, at + 5);
-            at += 5 + part.Length;
-        }
+        all.Position = 0;
         return all;
     }
 
