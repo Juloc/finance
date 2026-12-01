@@ -34,54 +34,31 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        var all = await c.Run(choices, new None());
+        var all = await c.Run(choices, new ChoiceQuery(_view.Booking.Id));
         if (all.Ok) _choices = all.Value;
     }
+
+    /// <summary>
+    /// The version of the booking the person SAW travels in the address of the form (the picker of the base has no hidden field): a person who is not the owner changes it only if it is still that one (ARCHITECTURE 17.2),
+    /// so what somebody else changed meanwhile is never overwritten unseen. The owner's own page needs none.
+    /// </summary>
+    public static string VersionOf(BookingView v) => v.Shared is null ? "" : "?version=" + Uri.EscapeDataString(v.Booking.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? "");
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var current = await c.Run(read, new ById(id));
-        if (!current.Ok) return PageResult.Fail(current.Error!);
         Guid? category = Guid.TryParse(form.Get("category"), out var g) ? g : null;
-        var done = await c.Run(set, new CategoryChange(id, category, form.Get("always") == "on" && current.Value.Shared is null, current.Value.Shared is not null ? current.Value.Booking.UpdatedAt : null));
+        var seen = DateTimeOffset.TryParse(c.Query("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : (DateTimeOffset?)null;
+        // the owner learns ("Immer so zuordnen"); a person with a share has no such box, so "always" is the owner's alone and the service refuses it for anybody else
+        var done = await c.Run(set, new CategoryChange(id, category, form.Get("always") == "on", seen));
         return done.Ok ? PageResult.Redirect("/bookings/" + id, done.Value.Learned ? "booking.learned" : "booking.updated") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("booking.category").Back("/bookings/" + _view.Booking.Id).Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category", "category", Picker.Items(_choices))
+        page.Title("booking.category").Back("/bookings/" + _view.Booking.Id).Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
         {
             Value = _view.Booking.CategoryId?.ToString(), CancelHref = "/bookings/" + _view.Booking.Id, AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
         });
-}
-
-/// <summary>A category for the chosen bookings: the same picker; the chosen ids travel in the address (a few dozen at most, the page of the list holds sixty).</summary>
-[Page("/bookings/bulk/category", FinanzenHost.Perm.Write)]
-public sealed class BulkCategoryPage(ReadBookingChoices choices, BulkBookings bulk) : Page
-{
-    private BookingChoices _choices = new([], [], [], []);
-    private string _ids = "", _back = "/bookings";
-
-    public override async ValueTask Load(PageContext c)
-    {
-        _ids = c.Query("ids") ?? "";
-        _back = Back(c.Query("back"));
-        var all = await c.Run(choices, new None());
-        if (all.Ok) _choices = all.Value;
-    }
-
-    public static string Back(string? back) => back is { Length: > 0 } && Base.Service.RequestChecks.IsLocalPath(back) ? back : "/bookings";
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var ids = (c.Query("ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).ToArray();
-        Guid? category = Guid.TryParse(form.Get("category"), out var cat) ? cat : null;
-        var done = await c.Run(bulk, new BulkChange(ids, "category", category, null, null));
-        return done.Ok ? PageResult.Redirect(Back(c.Query("back")), "bulk.done") : PageResult.Redirect(Back(c.Query("back")), null);
-    }
-
-    public override void Define(PageBody page) =>
-        page.Title("bulk.category").Back(_back).Layout("narrow stack").Add(new CategoryPicker("/bookings/bulk/category?ids=" + Uri.EscapeDataString(_ids) + "&back=" + Uri.EscapeDataString(_back), "category", Picker.Items(_choices)) { CancelHref = _back });
 }
 
 /// <summary>The collections of one booking: a check box for each, the person's own.</summary>
@@ -96,7 +73,7 @@ public sealed class BookingCollectionsPage(ReadBooking read, ReadBookingChoices 
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _booking = r.Value.Booking;
-        var all = await c.Run(choices, new None());
+        var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
 
@@ -116,68 +93,5 @@ public sealed class BookingCollectionsPage(ReadBooking read, ReadBookingChoices 
             ? new Notice("", new T("booking.no_collections"))
             : new Form(back + "/collections", new CheckList("collections", "booking.collections", Form, [.. _choices.Collections.Select(x => new CheckRow(x.Id.ToString(), null, _booking.CollectionIds.Contains(x.Id), x.Name))])) { Id = id };
         page.Title("booking.collections").AddDialog(new DialogCard("booking.collections", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _choices.Collections.Count > 0 ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 's'));
-    }
-}
-
-/// <summary>Add the chosen bookings to a collection or take them out of it.</summary>
-[Page("/bookings/bulk/collection", FinanzenHost.Perm.Write)]
-public sealed class BulkCollectionPage(ReadBookingChoices choices, BulkBookings bulk) : Page
-{
-    private BookingChoices _choices = new([], [], [], []);
-    private string _ids = "", _back = "/bookings";
-
-    public override async ValueTask Load(PageContext c)
-    {
-        _ids = c.Query("ids") ?? "";
-        _back = BulkCategoryPage.Back(c.Query("back"));
-        var all = await c.Run(choices, new None());
-        if (all.Ok) _choices = all.Value;
-    }
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var ids = (c.Query("ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).ToArray();
-        var done = await c.Run(bulk, new BulkChange(ids, form.Get("mode") == "remove" ? "collection_remove" : "collection_add", null, Guid.TryParse(form.Get("collectionId"), out var col) ? col : null, null));
-        return done.Ok ? PageResult.Redirect(BulkCategoryPage.Back(c.Query("back")), "bulk.done") : PageResult.From(done.Error!);
-    }
-
-    public override void Define(PageBody page)
-    {
-        const string id = "dialog-form";
-        var action = "/bookings/bulk/collection?ids=" + Uri.EscapeDataString(_ids) + "&back=" + Uri.EscapeDataString(_back);
-        IComponent body = _choices.Collections.Count == 0
-            ? new Notice("", new T("bulk.no_collections"))
-            : new Form(action, new FormSelect("collectionId", "bulk.to_collection", Form, [.. _choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], _choices.Collections[0].Id.ToString()),
-                new FormSegmented("mode", "bulk.mode", Form, [new Choice("add", "bulk.add"), new Choice("remove", "bulk.remove")], "add")) { Id = id };
-        page.Title("bulk.to_collection").AddDialog(new DialogCard("bulk.to_collection", _back, [body], [], [new LinkButton(_back, "common.cancel", ButtonKind.Quiet), .. _choices.Collections.Count > 0 ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 's'));
-    }
-}
-
-/// <summary>One note for the chosen bookings (it replaces what each had).</summary>
-[Page("/bookings/bulk/note", FinanzenHost.Perm.Write)]
-public sealed class BulkNotePage(BulkBookings bulk) : Page
-{
-    private string _ids = "", _back = "/bookings";
-
-    public override ValueTask Load(PageContext c)
-    {
-        _ids = c.Query("ids") ?? "";
-        _back = BulkCategoryPage.Back(c.Query("back"));
-        return ValueTask.CompletedTask;
-    }
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var ids = (c.Query("ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).ToArray();
-        var done = await c.Run(bulk, new BulkChange(ids, "note", null, null, form.Get("note")));
-        return done.Ok ? PageResult.Redirect(BulkCategoryPage.Back(c.Query("back")), "bulk.done") : PageResult.From(done.Error!);
-    }
-
-    public override void Define(PageBody page)
-    {
-        const string id = "dialog-form";
-        page.Title("bulk.note").AddDialog(new DialogCard("bulk.note", _back,
-            [new Form("/bookings/bulk/note?ids=" + Uri.EscapeDataString(_ids) + "&back=" + Uri.EscapeDataString(_back), new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note).Autofocus()) { Id = id }], [],
-            [new LinkButton(_back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 's'));
     }
 }

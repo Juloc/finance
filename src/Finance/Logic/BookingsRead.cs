@@ -44,14 +44,15 @@ public static class BookingsRead
         var newer = q.Before is not null;
         var limit = PageRequest.From(q.Limit, null).Limit;
         var batch = sql.Batch();
-        var own = q.AccountId is { } id ? batch.Add("select id, currency from accounts where user_id = $1 and id = $2", r => (Id: r.GetGuid(0), Currency: r.GetString(1)), userId, id) : null;
-        var mode = q.AccountId is { } sharedId ? batch.Add("select access from shared_accounts where person_id = $1 and id = $2", r => r.GetString(0), userId, sharedId) : null;
+        // the account the list is of: its currency, and what its page names (name, shown or hidden, made by hand), so the page needs no call of its own for them
+        var own = q.AccountId is { } id ? batch.Add("select id, currency, name, is_active, source = 'manual' from accounts where user_id = $1 and id = $2", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Account: new BookingsAccount(r.GetString(2), r.GetBoolean(3), r.GetBoolean(4))), userId, id) : null;
+        var mode = q.AccountId is { } sharedId ? batch.Add("select access, name from shared_accounts where person_id = $1 and id = $2", r => (Mode: r.GetString(0), Name: r.GetString(1)), userId, sharedId) : null;
         var currency = batch.Add("select currency from accounts where user_id = $1 and is_active group by currency order by count(*) desc, currency limit 1", r => r.GetString(0), userId);
-        var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select count(*) from categories where user_id = $1 and id = any($2)", r => r.GetInt64(0), userId, c) : null;
+        var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select id, name from categories where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, c) : null;
         var accountsOwned = q.AccountIds is { Length: > 0 } ids ? batch.Add("select count(*) from accounts where user_id = $1 and id = any($2)", r => r.GetInt64(0), userId, ids) : null;
         var merchant = q.MerchantId is { } m ? batch.Add("select 1 from merchants where user_id = $1 and id = $2", r => r.GetInt32(0), userId, m) : null;
-        var collection = q.CollectionId is { } col ? batch.Add("select 1 from collections where user_id = $1 and id = $2", r => r.GetInt32(0), userId, col) : null;
-        var contract = q.ContractId is { } con ? batch.Add("select 1 from contracts where user_id = $1 and id = $2", r => r.GetInt32(0), userId, con) : null;
+        var collection = q.CollectionId is { } col ? batch.Add("select name from collections where user_id = $1 and id = $2", r => r.GetString(0), userId, col) : null;
+        var contract = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
         // the person's own rows, and (when the address names an account somebody shared with them) the rows of the shared view; whichever the account is, the other statement finds nothing
         var cursorOlder = "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))";
         var cursorNewer = "($3::uuid is not null and (($4::date is not null and (day > $4 or (day = $4 and id > $3))) or ($4::date is null and (day is not null or id > $3))))";
@@ -62,8 +63,8 @@ public static class BookingsRead
                order by {(newer ? "day asc nulls first, id asc" : "day desc nulls last, id desc")} limit $5)
              {Joined} order by p.day {(newer ? "asc nulls first" : "desc nulls last")}, p.id {(newer ? "asc" : "desc")}
              """, ReadRow, args);
-        var guest = q.AccountId is { } sharedAccount && !newer
-            ? batch.Add(SharedReadStore.BookingsSql, SharedReadStore.ReadBooking, userId, sharedAccount, afterId, afterDay, limit + 1, filter.Text, filter.Direction, filter.From, filter.To) : null;
+        var guest = q.AccountId is { } sharedAccount
+            ? batch.Add(SharedReadStore.BookingsSqlFor(newer), SharedReadStore.ReadBooking, userId, sharedAccount, afterId, afterDay, limit + 1, filter.Text, filter.Direction, filter.From, filter.To) : null;
         var ahead = q.ShowsFuture && q.After is null && q.Before is null
             ? batch.Add(
                 $"""
@@ -75,10 +76,11 @@ public static class BookingsRead
 
         // an account, category, merchant, collection or contract that is not the person's own is "not found", never an empty list (DATA-03)
         var shared = q.AccountId is not null && own!.Items.Count == 0;
-        var sharedMode = shared ? mode!.Items.FirstOrDefault() : null;
+        var sharedAccount2 = shared ? mode!.Items.Select(x => ((string Mode, string Name)?)x).FirstOrDefault() : null;
+        var sharedMode = sharedAccount2?.Mode;
         if (q.AccountId is not null && own!.Items.Count == 0 && sharedMode is null) return Error.NotFound();
         if (sharedMode is not null && (q.CategoryIds is not null || q.MerchantId is not null || q.CollectionId is not null || q.ContractId is not null || q.AccountIds is not null || q.Unconfirmed || q.Transfers || q.Counted || q.Uncategorised || q.NotSavings)) return Error.NotFound();
-        if (categories is not null && categories.Items[0] != q.CategoryIds!.Distinct().Count()) return Error.NotFound();
+        if (categories is not null && categories.Items.Count != q.CategoryIds!.Distinct().Count()) return Error.NotFound();
         if (accountsOwned is not null && accountsOwned.Items[0] != q.AccountIds!.Distinct().Count()) return Error.NotFound();
         if (merchant?.Items.Count == 0 || collection?.Items.Count == 0 || contract?.Items.Count == 0) return Error.NotFound();
 
@@ -111,6 +113,8 @@ public static class BookingsRead
                 ends = pending.Compose(currencyCode);
             }
         }
-        return new BookingsView(coming, list, older, newerCursor, ends, currencyCode, sharedMode);
+        var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
+        var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
+        return new BookingsView(coming, list, older, newerCursor, ends, currencyCode, sharedMode, account, named);
     }
 }

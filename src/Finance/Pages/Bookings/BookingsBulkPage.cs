@@ -1,0 +1,120 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Finance.Bookings;
+using Finance.Categories;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// What is done to the chosen rows of Buchungen. The list is a form that posts each chosen row's id in the BODY (never in the address, so 500 rows travel as well as 5) and the pressed action (<c>do</c>) here. What is not an id is
+/// dropped and a repeated one counts once. An action that needs nothing more is done at once; one that needs a choice (a category, a collection, a note) or that cannot be taken back (delete) answers with the question as a page
+/// (DIALOG-01) that posts the same ids again with <c>confirm=1</c>, and then ONE service does it in ONE transaction. The answer says what happened: how many were changed, kept and not possible. More than 500 rows are refused
+/// with a hint, never cut. Another person's id changes nothing and is counted as "not possible" (DATA-03).
+/// </summary>
+[Page("/bookings/bulk", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 64 * 1024)]
+public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bulk) : Page
+{
+    /// <summary>The actions that are done at once, and the ones that ask first.</summary>
+    private static readonly string[] AtOnce = ["confirm_category", "ignore", "unignore"], Asks = ["category", "collection", "note", "delete"];
+
+    private enum Step { Ask, Answer }
+
+    private Step _step;
+    private string _action = "";
+    private List<string> _ids = [];
+    private string _back = "/bookings";
+    private BookingChoices _choices = new([], [], [], []);
+    private BulkOutcome _outcome = new(0, 0, 0);
+
+    public static string Back(string? back) => back is { Length: > 0 } && RequestChecks.IsLocalPath(back) ? back : "/bookings";
+
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        _back = Back(c.Query("back"));
+        // what is not an id is dropped, and a repeated one counts once
+        var ids = form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
+        _ids = [.. ids.Select(x => x.ToString())];
+        _action = form.Get("do");
+        if (ids.Length == 0) return PageResult.Redirect(_back, "bulk.none");
+        if (ids.Length > BookingCategories.MaxBulk) return PageResult.Redirect(_back, "bulk.too_many");
+        if (!AtOnce.Contains(_action) && !Asks.Contains(_action)) return PageResult.Redirect(_back);
+        var confirmed = form.Get("confirm") == "1";
+        if (Asks.Contains(_action) && !confirmed)
+        {
+            _step = Step.Ask;
+            if (_action is "category" or "collection")
+            {
+                var all = await c.Run(choices, new ChoiceQuery());
+                if (!all.Ok) return PageResult.Fail(all.Error!);
+                _choices = all.Value;
+            }
+            return PageResult.Render();
+        }
+        var change = _action switch
+        {
+            "category" => new BulkChange(ids, "category", Guid.TryParse(form.Get("category"), out var cat) ? cat : null, null, null),
+            "collection" => new BulkChange(ids, form.Get("mode") == "remove" ? "collection_remove" : "collection_add", null, Guid.TryParse(form.Get("collectionId"), out var col) ? col : null, null),
+            "note" => new BulkChange(ids, "note", null, null, form.Get("note")),
+            _ => new BulkChange(ids, _action, null, null, null),
+        };
+        var done = await c.Run(bulk, change);
+        if (!done.Ok)
+        {
+            // a field that is wrong shows the question again with the words; anything else is said, not hidden
+            if (done.Error!.Fields is { Count: > 0 } && Asks.Contains(_action)) { _step = Step.Ask; return PageResult.From(done.Error); }
+            return PageResult.Fail(done.Error);
+        }
+        _step = Step.Answer;
+        _outcome = done.Value;
+        return PageResult.Render();
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var action = "/bookings/bulk?back=" + Uri.EscapeDataString(_back);
+        List<(string, string)> pairs = [("do", _action), ("confirm", "1"), .. _ids.Select(x => ("ids", x))];
+        var hidden = pairs.Select(x => (IComponent)new HiddenField(x.Item1, x.Item2)).ToList();
+        if (_step == Step.Answer)
+        {
+            var (changed, kept, other) = (_outcome.Changed.ToString(CultureInfo.InvariantCulture), _outcome.Unchanged.ToString(CultureInfo.InvariantCulture), _outcome.NotFound.ToString(CultureInfo.InvariantCulture));
+            List<IComponent> body = [new Say(_action == "delete" ? "bulk.result_delete" : "bulk.result", ("changed", changed), ("kept", kept), ("other", other))];
+            if (_action == "delete" && _outcome.Unchanged > 0) body.Add(new Notice("warn", new T("bulk.delete_kept")));
+            page.Title("bulk.result_title").AddDialog(new DialogCard("bulk.result_title", _back, [.. body], [], [new LinkButton(_back, "common.close", ButtonKind.Primary)], 's'));
+            return;
+        }
+        switch (_action)
+        {
+            case "delete":
+                page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { Fields = pairs });
+                return;
+            case "category":
+            {
+                // the picker of the base cannot carry the ids of the rows, so the category is chosen from a list that can: the person's own, "Parent › child"
+                var byId = _choices.Categories.ToDictionary(x => x.Id);
+                var options = new List<Choice> { new("", "picker.none") };
+                options.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
+                page.Title("bulk.category").AddDialog(Dialog("bulk.category", [new Form(action, [.. hidden, new FormSelect("category", "booking.category", Form, [.. options], "") { Search = true }]) { Id = id }], id, true));
+                return;
+            }
+            case "collection":
+                IComponent body = _choices.Collections.Count == 0
+                    ? new Notice("", new T("bulk.no_collections"))
+                    : new Form(action, [.. hidden, new FormSelect("collectionId", "bulk.to_collection", Form, [.. _choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], _choices.Collections[0].Id.ToString()),
+                        new FormSegmented("mode", "bulk.mode", Form, [new Choice("add", "bulk.add"), new Choice("remove", "bulk.remove")], "add")]) { Id = id };
+                page.Title("bulk.to_collection").AddDialog(Dialog("bulk.to_collection", [body], id, _choices.Collections.Count > 0));
+                return;
+            default:
+                page.Title("bulk.note").AddDialog(Dialog("bulk.note", [new Form(action, [.. hidden, new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note).Autofocus()]) { Id = id }], id, true));
+                return;
+        }
+    }
+
+    private DialogCard Dialog(string titleKey, IComponent[] body, string formId, bool canSave) =>
+        new(titleKey, _back, body, [], [new LinkButton(_back, "common.cancel", ButtonKind.Quiet), .. canSave ? [new Button("common.save", ButtonKind.Primary) { FormId = formId }] : Array.Empty<IComponent>()], 's');
+}

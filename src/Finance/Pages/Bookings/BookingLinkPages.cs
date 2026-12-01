@@ -7,21 +7,24 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>A booking in several lines (a receipt of groceries and a gift): each line an amount, a category and a note; the lines add up to the booking's amount, and the page says what is left. Without lines the split is gone.</summary>
+/// <summary>
+/// A booking in several lines (a receipt of groceries and a gift): each line an amount, a category and a note; the lines add up to the booking's amount, and the page says what is left. Without lines the split is gone.
+/// The fields are named as the service names them (<c>lines.N.amount</c>), so a wrong one is shown at its own field. A person with a share chooses among the owner's categories and carries the version they saw.
+/// </summary>
 [Page("/bookings/{id:guid}/split", FinanzenHost.Perm.Write)]
 public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choices, SetBookingLines set) : Page
 {
-    private const int EmptyLines = 3;
     private BookingView _view = null!;
     private BookingChoices _choices = new([], [], [], []);
     private int _lines;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new ById(id));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        var all = await c.Run(choices, new None());
+        var all = await c.Run(choices, new ChoiceQuery(id));
         if (all.Ok) _choices = all.Value;
         _lines = Math.Min(SplitStore.MaxLines, Math.Max(_view.Lines.Count + 1, 2));
     }
@@ -29,17 +32,36 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
+        var currency = form.Get("currency");
         var lines = new List<LineRequest>();
+        var rowOf = new List<int>();
+        var wrong = new List<int>();
         for (var i = 0; i < SplitStore.MaxLines; i++)
         {
-            var text = form.Get("amount" + i).Trim();
-            if (text.Length == 0 && form.Get("note" + i).Length == 0) continue;
-            decimal? amount = ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Grouping);
-            lines.Add(new LineRequest(amount, Guid.TryParse(form.Get("category" + i), out var cat) ? cat : null, form.Get("note" + i)));
+            var text = form.Get($"lines.{i}.amount").Trim();
+            if (text.Length == 0 && form.Get($"lines.{i}.note").Length == 0) continue;
+            var amount = FormAmount.Read(text, currency, out var bad);
+            if (bad) wrong.Add(lines.Count);
+            lines.Add(new LineRequest(amount, Guid.TryParse(form.Get($"lines.{i}.category"), out var cat) ? cat : null, form.Get($"lines.{i}.note")));
+            rowOf.Add(i);
         }
-        var shared = form.Get("version");
-        var done = await c.Run(set, new LinesChange(id, [.. lines], DateTimeOffset.TryParse(shared, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id, lines.Count == 0 ? "booking.split_removed" : "booking.split_saved") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(done.Error!);
+        var done = await c.Run(set, new LinesChange(id, [.. lines], DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
+        if (done.Ok) return PageResult.Redirect("/bookings/" + id, lines.Count == 0 ? "booking.split_removed" : "booking.split_saved");
+        if (done.Error!.Code == "booking.changed") return PageResult.Redirect("/bookings/" + id, "booking.changed_hint");
+        // the service counts the lines it was given; the form has them at the places they were typed
+        var error = done.Error!;
+        if (error.Fields is { Count: > 0 } named)
+        {
+            foreach (var line in wrong) named = new Dictionary<string, string>(named) { [$"lines.{line}.amount"] = Validator.NotValid };
+            error = error with { Fields = named.ToDictionary(x => Remap(x.Key, rowOf), x => x.Value) };
+        }
+        return PageResult.From(error);
+    }
+
+    private static string Remap(string field, List<int> rowOf)
+    {
+        var parts = field.Split('.');
+        return parts is ["lines", var n, var name] && int.TryParse(n, out var i) && i < rowOf.Count ? $"lines.{rowOf[i]}.{name}" : field;
     }
 
     public override void Define(PageBody page)
@@ -48,13 +70,13 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
         var b = _view.Booking;
         var choicesList = new List<Choice> { new("", "picker.none") };
         choicesList.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p ? (_choices.Categories.FirstOrDefault(y => y.Id == p)?.Name + " › ") : "") + x.Name)));
-        var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new Notice("", new Say("booking.split_total", ("amount", b.Amount), ("currency", MoneyText.Sign(b.Currency)))) };
+        var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new HiddenField("currency", b.Currency), new Notice("", new Say("booking.split_total", ("amount", b.Amount), ("currency", MoneyText.Sign(b.Currency)))) };
         for (var i = 0; i < _lines; i++)
         {
             var line = i < _view.Lines.Count ? _view.Lines[i] : null;
-            fields.Add(new FormControl("amount" + i, "booking.split_amount", Form, maxLength: 30, start: line?.Amount.Replace('.', ',') ?? "").Hints("off", "decimal"));
-            fields.Add(new FormSelect("category" + i, "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true });
-            fields.Add(new FormControl("note" + i, "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? ""));
+            fields.Add(new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Hints("off", "decimal"));
+            fields.Add(new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true });
+            fields.Add(new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? ""));
         }
         var back = "/bookings/" + b.Id;
         page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form(back + "/split", [.. fields]) { Id = id }], [],
@@ -77,7 +99,7 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        var all = await c.Run(choices, new None());
+        var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
 

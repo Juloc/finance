@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// several rows starts with "Auswählen"; the floating bar holds the actions. Two trips: the rows with their names, then the balance at the end of each day.
 /// </summary>
 [Page("/bookings", FinanzenHost.Perm.Read)]
-public sealed class BookingsPage(ReadBookings read, ReadBookingChoices choices, TimeProvider time) : BookingsListPage(read, choices, time)
+public sealed class BookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
 {
     protected override Guid? Account(PageContext c) => null;
     protected override string Path(PageContext c) => "/bookings";
@@ -20,7 +20,7 @@ public sealed class BookingsPage(ReadBookings read, ReadBookingChoices choices, 
 
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class AccountBookingsPage(ReadBookings read, ReadBookingChoices choices, TimeProvider time) : BookingsListPage(read, choices, time)
+public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");
     protected override string Path(PageContext c) => "/accounts/" + c.RouteGuid("id");
@@ -41,17 +41,14 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, ReadBookingChoices choices, TimeProvider time) : Page
+public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : Page
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
-    private BookingChoices? _names;
     private string _path = "/bookings";
     private string _here = "/bookings";
     private DateOnly _today;
     private bool _write, _guest, _account;
-    private string? _accountName;
-    private bool _accountActive = true, _accountManual;
 
     protected abstract Guid? Account(PageContext c);
     protected abstract string Path(PageContext c);
@@ -68,16 +65,6 @@ public abstract class BookingsListPage(ReadBookings read, ReadBookingChoices cho
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
         _guest = _view.SharedMode is not null;
-        // the names of what the filters name (a chip shows the category, not its id) and of the account: one call, only when the address has such a filter or is an account's
-        if (_query.AccountId is not null || _query.CategoryIds is not null || _query.CollectionId is not null || _query.ContractId is not null || _query.AccountIds is not null)
-        {
-            var named = await c.Run(choices, new None());
-            if (named.Ok) _names = named.Value;
-            var account = _names?.Accounts.FirstOrDefault(a => a.Id == _query.AccountId);
-            _accountName = account?.Name;
-            _accountActive = account?.Extra?.EndsWith(":hidden") != true;
-            _accountManual = account?.Extra?.StartsWith("manual") == true;
-        }
     }
 
     private IReadOnlyList<BRow> Rows()
@@ -90,7 +77,7 @@ public abstract class BookingsListPage(ReadBookings read, ReadBookingChoices cho
 
     public override void Define(PageBody page)
     {
-        if (_account) { page.TitleOf(_accountName ?? "").Back("/accounts"); }
+        if (_account) { page.TitleOf(_view.Account?.Name ?? "").Back("/accounts"); }
         else page.Title("bookings.label").WithoutHead().Add(new HiddenHeading("bookings.label"));
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href(_path, _query, after: o, account: false), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href(_path, _query, before: n), BookingsAddress.Href("/bookings/days", _query, before: n, account: true))
@@ -117,12 +104,12 @@ public abstract class BookingsListPage(ReadBookings read, ReadBookingChoices cho
         string Without(string name) => BookingsAddress.Href(_path, _query, except: name);
         void Chip(string key, string name) => chips.Add(new FilterChip(key, null, Without(name)));
         void Named(string? text, string name) => chips.Add(new FilterChip(null, text ?? "?", Without(name)));
-        if (!_account && _query.AccountId is not null) Named(_accountName, "accountId");
+        if (!_account && _query.AccountId is not null) Named(_view.Account?.Name, "accountId");
         if (_query.Direction is { } d) Chip("filter." + d, "direction");
         if (_query.From is not null || _query.To is not null) chips.Add(new FilterChip(null, (_query.From?.ToString("dd.MM.yyyy") ?? "…") + " – " + (_query.To?.ToString("dd.MM.yyyy") ?? "…"), BookingsAddress.Href(_path, _query with { From = null, To = null })));
-        foreach (var category in _query.CategoryIds ?? []) chips.Add(new FilterChip(null, _names?.Categories.FirstOrDefault(x => x.Id == category)?.Name ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
-        if (_query.CollectionId is { } col) Named(_names?.Collections.FirstOrDefault(x => x.Id == col)?.Name, "collectionId");
-        if (_query.ContractId is { } con) Named(_names?.Contracts.FirstOrDefault(x => x.Id == con)?.Name, "contractId");
+        foreach (var category in _query.CategoryIds ?? []) chips.Add(new FilterChip(null, _view.Named?.Categories.GetValueOrDefault(category) ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
+        if (_query.CollectionId is { } col) Named(_view.Named?.Collection, "collectionId");
+        if (_query.ContractId is { } con) Named(_view.Named?.Contract, "contractId");
         if (_query.MerchantId is not null) Chip("filter.merchant", "merchantId");
         if (_query.Counted) Chip("filter.counted", "counted");
         if (_query.Uncategorised) Chip("filter.uncategorised", "uncategorised");
@@ -140,8 +127,8 @@ public abstract class BookingsListPage(ReadBookings read, ReadBookingChoices cho
             menu.Add(MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus));
             menu.Add(MenuItem.Post("accounts.refresh", "/accounts/" + id + "/refresh", Ic.Refresh));
             menu.Add(MenuItem.Link("menu.booking", "/bookings/new?account=" + id, Ic.Plus));
-            menu.Add(MenuItem.Post(_accountActive ? "account.hide" : "account.show", "/accounts", _accountActive ? Sym.EyeOff : Ic.Eye, false, ("do", _accountActive ? "hide" : "show"), ("id", id.ToString())));
-            if (_accountManual) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
+            menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
+            if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
         }
         return (new Toolbar("bookings.label", _path)
         {

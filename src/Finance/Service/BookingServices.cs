@@ -21,9 +21,9 @@ public sealed record TransferChange(Guid Id, bool? Mark, Guid? TargetAccountId);
 public sealed record RefundChange(Guid Id, Guid? OriginalId);
 public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId, string? Note);
 
-/// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, the contract it pays and the budgets it counts toward.</summary>
+/// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, and the contract it pays.</summary>
 public sealed record BookingView(
-    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, IReadOnlyList<BudgetHit> Budgets, string? Shared);
+    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared);
 
 public sealed record ContractName(Guid Id, string Name);
 
@@ -76,22 +76,46 @@ public sealed class DeleteBooking(BookingStore bookings) : StoreWrite<ById, None
     }
 }
 
-/// <summary>What the page of a booking needs beyond the list: split lines, the other leg of its transfer, the booking it refunds, the refunds of it, the contract and the budgets. A booking of a shared account: the row and its lines as the shared views carry them, and nothing that points into the owner's other rows.</summary>
+/// <summary>
+/// What the page of a booking needs beyond the list: split lines, the other leg of its transfer, the booking it refunds, the refunds of it, and the contract. ONE trip (a batch of the person's own statements and of the shared
+/// views'): a booking of a shared account is the row and its lines as the shared views carry them, and nothing that points into the owner's other rows. The budgets a booking counts toward are
+/// <see cref="ReadBookingBudgets"/>: a computation of the plan (M5) that is no read of a row.
+/// </summary>
 [GuestMay(SharedAction.Read)]
-public sealed class ReadBooking(BookingStore bookings, SplitStore splits, ContractStore contracts, BudgetStore budgets, SharedReadStore shared) : StoreRead<ById, BookingView>
+public sealed class ReadBooking : Service<ById, BookingView>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    private const string Linked = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and ";
+
+    private static LinkedBooking Link(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
+
     protected override async ValueTask<Result<BookingView>> Run(Call<ById> c)
     {
-        if (await bookings.FindAsync(c.UserId, c.In.Id, c.Ct) is not { } booking)
-        {
-            if (await shared.BookingAsync(c.UserId, c.In.Id, c.Ct) is not { } seen) return Error.NotFound();
-            return new BookingView(seen.Booking, seen.Lines, null, null, [], null, [], seen.Mode);
-        }
-        var (partner, refundOf, refunds) = await bookings.RelatedAsync(c.UserId, booking, c.Ct);
-        var contract = await contracts.LinkOfAsync(c.UserId, booking.ContractId, c.Ct);
-        return new BookingView(BookingDto.Of(booking), await splits.LinesAsync(c.UserId, c.In.Id, c.Ct), partner, refundOf, refunds,
-            contract is { Contract: { } id } ? new ContractName(id, contract.Value.Name) : null, await budgets.CountsTowardAsync(c.UserId, c.In.Id, c.Ct), null);
+        var batch = c.Sql.Batch();
+        var own = batch.Add($"select {BookingStore.Columns} from bookings where user_id = $1 and id = $2", BookingStore.Read, c.UserId, c.In.Id);
+        var lines = batch.Add("select id, amount, category_id, note from booking_lines where user_id = $1 and booking_id = $2 order by sort, id",
+            r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
+        var partner = batch.Add(Linked + "transfer_id = (select transfer_id from bookings where user_id = $1 and id = $2) and id <> $2", Link, c.UserId, c.In.Id);
+        var original = batch.Add(Linked + "id = (select refund_of_id from bookings where user_id = $1 and id = $2)", Link, c.UserId, c.In.Id);
+        var refunds = batch.Add(Linked + "refund_of_id = $2 order by day, id", Link, c.UserId, c.In.Id);
+        var contract = batch.Add("select k.id, k.name from contracts k where k.user_id = $1 and k.id = (select contract_id from bookings where user_id = $1 and id = $2)", r => new ContractName(r.GetGuid(0), r.GetString(1)), c.UserId, c.In.Id);
+        var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2", SharedReadStore.ReadBooking, c.UserId, c.In.Id);
+        var seenLines = batch.Add("select id, amount, category_id, note from shared_booking_lines where person_id = $1 and booking_id = $2 order by sort, id",
+            r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
+        var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2)", r => r.GetString(0), c.UserId, c.In.Id);
+        await batch.RunAsync(c.Ct);
+        if (own.Items.Count == 0)
+            return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
+        return new BookingView(BookingDto.Of(own.Items[0]), lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null);
     }
+}
+
+/// <summary>The budgets a booking of the person's own counts toward ("Zählt zu: Lebensmittel, Dezember 2026").</summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M5 (Planung: the budget ledger becomes Logic)
+public sealed class ReadBookingBudgets(BudgetStore budgets) : StoreRead<ById, IReadOnlyList<BudgetHit>>
+{
+    protected override async ValueTask<Result<IReadOnlyList<BudgetHit>>> Run(Call<ById> c) => await budgets.CountsTowardAsync(c.UserId, c.In.Id, c.Ct);
 }
 
 [GuestMay(SharedAction.Split)]
@@ -202,9 +226,11 @@ public sealed class DismissRefundCandidate(RefundStore refunds) : StoreWrite<Ref
 }
 
 /// <summary>
-/// The chosen rows of Buchungen, all at once: a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection, a note, delete. Several of the rows may not be
-/// the person's: they are counted, never named (DATA-03).
+/// The chosen rows of Buchungen, all at once, in ONE transaction (all or nothing): a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection, a note,
+/// delete. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut). Several of the rows may not be the person's: they are counted, never named (DATA-03). The answer says how many were changed, kept
+/// (already so, or not allowed: a row of a bank cannot be deleted) and not found.
 /// </summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: categories and collections become Logic; bookings follow with the import in M2)
 public sealed class BulkBookings(BookingCategories assign, CollectionStore collections, BookingStore bookings) : StoreWrite<BulkChange, BulkOutcome>
 {
     public static readonly string[] Actions = [.. BookingCategories.BulkActions, "note", "delete"];
@@ -227,22 +253,9 @@ public sealed class BulkBookings(BookingCategories assign, CollectionStore colle
             case "collection_add" or "collection_remove":
                 return await collections.ChangeMembersAsync(c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
             case "note":
-            {
-                int changed = 0, other = 0;
-                foreach (var id in ids)
-                    if (await bookings.FindAsync(c.UserId, id, c.Ct) is { } b) { if ((await bookings.UpdateAsync(c.UserId, id, c.In.Note?.Trim() ?? "", b.IsIgnored, c.Ct)).Ok) changed++; } else other++;
-                return new BulkOutcome(changed, ids.Length - changed - other, other);
-            }
+                return await bookings.SetNotesAsync(c.UserId, ids, c.In.Note?.Trim() ?? "", c.Ct);
             case "delete":
-            {
-                int changed = 0, kept = 0, other = 0;
-                foreach (var id in ids)
-                {
-                    var done = await bookings.DeleteAsync(c.UserId, id, c.Ct);
-                    if (done.Ok) changed++; else if (done.Error!.Kind == ErrorKind.NotFound) other++; else kept++;
-                }
-                return new BulkOutcome(changed, kept, other);
-            }
+                return await bookings.DeleteManyAsync(c.UserId, ids, c.Ct);
             default:
                 try { return await assign.BulkAsync(c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
                 catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }

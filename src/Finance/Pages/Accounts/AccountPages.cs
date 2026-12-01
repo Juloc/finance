@@ -102,7 +102,8 @@ public sealed class AccountDeletePage(ReadAccounts read, DeleteAccount delete) :
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(delete, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return done.Ok ? PageResult.Redirect("/accounts", "account.deleted") : PageResult.Redirect("/accounts/" + c.RouteGuid("id") + "/edit", done.Error!.Code switch { "account.has_bookings" or "account.in_use" or "account.not_manual" => "err." + done.Error.Code, _ => null });
+        if (done.Ok) return PageResult.Redirect("/accounts", "account.deleted");
+        return done.Error!.Code is "account.has_bookings" or "account.in_use" or "account.not_manual" ? PageResult.Redirect("/accounts/" + c.RouteGuid("id") + "/edit", "err." + done.Error.Code) : PageResult.Fail(done.Error);
     }
 
     public override void Define(PageBody page) =>
@@ -126,10 +127,12 @@ public sealed class AccountBalancePage(ReadAccounts read, AddBalance add, TimePr
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        decimal? amount = ImportNumber.TryParse(form.Get("amount"), ImportNumber.ThreeDigitTail.Grouping);
+        var currency = form.Get("currency").ToUpperInvariant();
+        var amount = FormAmount.Read(form.Get("amount"), currency, out var wrong);
         DateOnly? day = DateOnly.TryParseExact(form.Get("asOf"), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
-        var done = await c.Run(add, new BalanceEntry(id, new BalanceRequest(amount, form.Get("currency").ToUpperInvariant(), day, form.Get("note"))));
-        return done.Ok ? PageResult.Redirect("/accounts", "balance.saved") : PageResult.From(done.Error!);
+        var done = await c.Run(add, new BalanceEntry(id, new BalanceRequest(amount, currency, day, form.Get("note"))));
+        if (done.Ok) return PageResult.Redirect("/accounts", "balance.saved");
+        return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -209,7 +212,7 @@ public sealed class GroupDeletePage(ReadAccounts read, DeleteGroup delete) : Pag
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(delete, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return done.Ok ? PageResult.Redirect("/accounts", "group.deleted") : PageResult.Redirect("/accounts", null);
+        return done.Ok ? PageResult.Redirect("/accounts", "group.deleted") : PageResult.Fail(done.Error!);
     }
 
     public override void Define(PageBody page) =>

@@ -14,8 +14,6 @@ public sealed record RuleRequest(
     bool? IsEnabled, string? MatchField, string? MatchMode, string? Pattern, Guid? MerchantId, string? Iban, string? Direction, decimal? MinAmount, decimal? MaxAmount, string? Mcc,
     Guid? CategoryId, bool? MarkTransfer, bool? Stop);
 public sealed record ReapplyRequest(bool? DryRun);
-public sealed record SetCategoryRequest(Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt = null);
-public sealed record BulkRequest(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
 
 /// <summary>The categories, the rules and a person's own act on a booking's category (ARCHITECTURE 13.5). Every handler takes the person from the session and checks its input with a <see cref="Validator"/>.</summary>
 internal static class CategoryEndpoints
@@ -94,33 +92,10 @@ internal static class CategoryEndpoints
             return (await rules.ReapplyAsync(ctx.Person().UserId, body.DryRun ?? true, ctx.RequestAborted, job)).ToHttp(v => Results.Ok(v));
         });
 
-        // the person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule)
-        app.MapPut("/api/bookings/{id:guid}/category", async (Guid id, SetCategoryRequest body, HttpContext ctx, SharedWrites writes, SharedAnswers answers) =>
-        {
-            var me = ctx.Person().UserId;
-            var set = await writes.CategoriseAsync(me, id, body.CategoryId, body.Learn ?? false, body.UpdatedAt, ctx.RequestAborted);
-            if (!set.Ok) return await answers.ErrorAsync(me, id, set.Error!, ctx.RequestAborted);
-            return await answers.BookingAsync(me, id, ctx.RequestAborted) is { } booking ? Results.Ok(new { booking, learned = set.Value.Value.Learned, changed = set.Value.Value.Changed }) : Error.NotFound().ToHttp();
-        }).SharedAction(SharedAction.Categorise);
-
         app.MapGet("/api/bookings/{id:guid}/learn-preview", async (Guid id, Guid? categoryId, HttpContext ctx, BookingCategories assign) =>
         {
             if (categoryId is not { } category) return Fail("categoryId", Validator.Required);
             return await assign.LearnPreviewAsync(ctx.Person().UserId, id, category, ctx.RequestAborted) is { } count ? Results.Ok(new { count }) : Error.NotFound().ToHttp();
-        });
-
-        app.MapPost("/api/bookings/bulk", async (BulkRequest body, HttpContext ctx, BookingCategories assign, Collections.CollectionStore collections) =>
-        {
-            var v = new Validator();
-            var action = v.OneOf("action", body.Action, BookingCategories.BulkActions);
-            if (body.Ids is not { Length: > 0 and <= BookingCategories.MaxBulk }) v.Fail("ids", body.Ids is { Length: 0 } or null ? Validator.Required : Validator.OutOfRange);
-            if (action is "collection_add" or "collection_remove" && body.CollectionId is null) v.Fail("collectionId", Validator.Required);
-            if (v.Error is { } error) return error.ToHttp();
-            var ids = body.Ids!.Distinct().ToArray();
-            if (action is "collection_add" or "collection_remove")
-                return (await collections.ChangeMembersAsync(ctx.Person().UserId, body.CollectionId!.Value, ids, action == "collection_remove", ctx.RequestAborted)).ToHttp(o => Results.Ok(o));
-            try { return Results.Ok(await assign.BulkAsync(ctx.Person().UserId, ids, action, body.CategoryId, ctx.RequestAborted)); }
-            catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound().ToHttp(); }
         });
     }
 

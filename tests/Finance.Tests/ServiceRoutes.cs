@@ -6,6 +6,7 @@ using Base.Core;
 using Base.Service;
 using Finance.Accounts;
 using Finance.Bookings;
+using Finance.Categories;
 using Finance.Services;
 using Finance.Shares;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,10 @@ namespace Finance.Tests;
 /// test was written against. Nothing is weaker than before: the guard of a service (the session, the permission, the check of the input) is the one of the framework, and the rules under it are the ones the endpoints had.
 /// Null when the address is none of these.
 /// </summary>
+/// <summary>The bodies of the two addresses of 0.x that the services of the pages took over.</summary>
+public sealed record SetCategoryBody(Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt);
+public sealed record BulkBody(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
+
 public sealed partial class ServiceRoutes(IServiceProvider services)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -52,6 +57,8 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         "PUT /api/bookings/{id:guid}/refund-of",
         "GET /api/bookings/{id:guid}/refund-candidates",
         "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
+        "PUT /api/bookings/{id:guid}/category",
+        "POST /api/bookings/bulk",
     ];
 
     [GeneratedRegex(@"^/api/(groups|accounts|bookings)(?:/([0-9a-fA-F-]{36}))?(?:/([a-z-]+(?:/[a-z]+)?))?$")]
@@ -91,9 +98,20 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             "POST bookings" => Call<CreateBooking, BookingRequest, BookingDto>(cookie, In<BookingRequest>(), x => x),
             "PUT bookings/{id}" => Call<UpdateBooking, BookingChange, BookingDto>(cookie, new(id!.Value, In<BookingUpdateRequest>().Note, In<BookingUpdateRequest>().IsIgnored), x => x),
             "DELETE bookings/{id}" => Call<DeleteBooking, ById, None>(cookie, new(id!.Value), null),
-            "GET bookings/{id}" => Call<ReadBooking, ById, BookingView>(cookie, new(id!.Value), v => v),
+            "GET bookings/{id}" => RunAsync(cookie, async (scope, sp) =>
+            {
+                // the page of a booking asks for what it counts toward in a call of its own (the plan's computation, M5): the shape of 0.x had both in one answer
+                var read = await scope.Run(sp.GetRequiredService<ReadBooking>(), new ById(id!.Value), CancellationToken.None);
+                if (!read.Ok) return Fail(read.Error!);
+                var v = read.Value;
+                IReadOnlyList<Finance.Budgets.BudgetHit> hits = [];
+                if (v.Shared is null && await scope.Run(sp.GetRequiredService<ReadBookingBudgets>(), new ById(id.Value), CancellationToken.None) is { Ok: true } counted) hits = counted.Value;
+                return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new { v.Booking, v.Lines, v.TransferPartner, v.RefundOf, v.Refunds, v.Contract, v.Shared, budgets = hits }, Json));
+            }),
             "PUT bookings/{id}/lines" => Call<SetBookingLines, LinesChange, None>(cookie, new(id!.Value, In<LinesRequest>().Lines, In<LinesRequest>().UpdatedAt), null, id),
             "PUT bookings/{id}/note" => Call<SetBookingNote, NoteChange, BookingDto>(cookie, new(id!.Value, In<NoteRequest>().Note, In<NoteRequest>().UpdatedAt), x => x, id),
+            "PUT bookings/{id}/category" => Call<SetBookingCategory, CategoryChange, CategorySet>(cookie, new(id!.Value, In<SetCategoryBody>().CategoryId, In<SetCategoryBody>().Learn, In<SetCategoryBody>().UpdatedAt), v => new { booking = v.Booking, learned = v.Learned, changed = v.Changed }, id),
+            "POST bookings/bulk" => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, null), o => o),
             "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
             "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
             "PUT bookings/{id}/refund-of" => Call<SetRefundOf, RefundChange, None>(cookie, new(id!.Value, In<RefundOfRequest>().Id), null),

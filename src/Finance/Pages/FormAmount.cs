@@ -1,0 +1,29 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// An amount as a person types it into a field, and as a field shows it again. Reading never throws: text that is no number is "wrong" (the field comes back with <see cref="Validator.NotValid"/>), never a 500.
+/// A currency with three decimals (KWD) reads "1,500" as one and a half, one with two reads it as fifteen hundred, so what a field shows is read back as what it was.
+/// </summary>
+internal static class FormAmount
+{
+    public static decimal? Read(string? text, string currency, out bool wrong)
+    {
+        wrong = false;
+        try { return ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping); }
+        catch (FormatException) { wrong = true; return null; }
+    }
+
+    /// <summary>The amount for a field: the digits of the currency, a comma, no grouping.</summary>
+    public static string Show(decimal amount, string currency) =>
+        amount.ToString("F" + Money.Digits(currency), Comma);
+
+    private static readonly NumberFormatInfo Comma = new() { NumberDecimalSeparator = ",", NegativeSign = "-" };
+
+    /// <summary>The error with the field named marked as not valid (the service saw "no amount", the page knows the text was no number).</summary>
+    public static Error Wrong(Error error, string field) =>
+        error with { Fields = new Dictionary<string, string>(error.Fields ?? new Dictionary<string, string>()) { [field] = Validator.NotValid } };
+}

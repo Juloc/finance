@@ -22,7 +22,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     /// <summary>The routes that also work on a shared account, and what each needs. Nothing else may be marked.</summary>
     private static readonly Dictionary<string, SharedAction> SharedRoutesOfTheApp = new()
     {
-        ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read, ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read, ["PUT /api/bookings/{id:guid}/category"] = SharedAction.Categorise,
+        ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read, ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read,
     };
 
     /// <summary>The services of Konten and Buchungen (M1) that also work on a shared account (<c>[GuestMay]</c>, what <c>.SharedAction()</c> said of their routes in 0.x), and what each needs. Nothing else may be marked.</summary>
@@ -58,11 +58,13 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var parameters = type.GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToArray();
             if (Narrowing.Writes.Contains(declared[type.Name])) Assert.Contains(typeof(SharedWrites), parameters);
-            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || type.Name is "ReadAccounts" or "ReadBookings", type.Name + " reads a shared account without the shared views");
+            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || type.Name is "ReadAccounts" or "ReadBookings" or "ReadBooking", type.Name + " reads a shared account without the shared views");
         }
         Assert.Contains("shared_accounts", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Shares", "SharedReadStore.cs")));
         Assert.Contains("SharedReadStore.AccountsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "AccountsRead.cs")));
-        Assert.Contains("SharedReadStore.BookingsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "BookingsRead.cs")));
+        // the two reads that make their own statements read the shared views, in both directions of the list
+        Assert.Contains("SharedReadStore.BookingsSqlFor", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "BookingsRead.cs")));
+        Assert.Contains("from shared_bookings", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Service", "BookingServices.cs")));
         // no write is marked that the narrowing does not know, and nothing marked is one of the owner's acts
         Assert.All(marked.Values, a => Assert.True(a == SharedAction.Read || Narrowing.Writes.Contains(a)));
         // the sharing routes are the ones of ShareEndpoints, and they are all in the list of IsolationTests, too
@@ -164,7 +166,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     /// <summary>Routes that answer 2xx to a body full of the owner's ids and change nothing of hers: the id is only counted (a bulk call tells how many of the ids were not his).</summary>
-    private static readonly string[] AnswersWithCounts = ["POST /api/bookings/bulk", "POST /api/tax/candidates/bulk"];
+    private static readonly string[] AnswersWithCounts = ["POST /api/tax/candidates/bulk"];
 
     [Fact]
     public async Task The_owners_ids_in_every_id_field_of_a_body_are_refused_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_byte_for_byte()

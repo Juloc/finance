@@ -13,10 +13,11 @@ namespace Finance.Pages;
 /// for a person who may change, the note), never the owner's merchants, collections, contracts or transfers. Deleting asks first.
 /// </summary>
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
+    private IReadOnlyList<Budgets.BudgetHit> _budgets = [];
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
@@ -26,8 +27,9 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Up
         var result = await c.Run(read, new ById(id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        var named = await c.Run(choices, new None());
+        var named = await c.Run(choices, new ChoiceQuery(id));
         if (named.Ok) _names = named.Value;
+        if (_view.Shared is null && await c.Run(budgets, new ById(id)) is { Ok: true } counted) _budgets = counted.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -68,7 +70,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Up
         var amount = b.Value;
         List<IComponent> body =
         [
-            new Facts(b, _names.Accounts.FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount),
+            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount),
             new Form("/bookings/" + b.Id,
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
@@ -77,7 +79,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Up
         ];
         if (b.CategorySource is "rule" or "learned" or "catalog" && editor && !guest)
             body.Add(new Form("/bookings/" + b.Id, new HiddenField("do", "confirm"), new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" });
-        if (editor) body.Add(new LinkRow("booking.split_label", b.HasLines ? null : null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
+        if (editor) body.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
         if (!guest)
         {
             var collections = _names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name).ToList();
@@ -86,7 +88,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Up
             if (amount > 0 || b.RefundOfId is not null) body.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
             if (_view.Refunds.Count > 0) body.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
             if (_view.Contract is { } contract) body.Add(new LinkRow("booking.contract_label", contract.Name, null));
-            if (_view.Budgets.Count > 0) body.Add(new LinkRow("booking.counts_toward", string.Join(", ", _view.Budgets.Select(x => x.Name)), null));
+            if (_budgets.Count > 0) body.Add(new LinkRow("booking.counts_toward", string.Join(", ", _budgets.Select(x => x.Name)), null));
         }
         if (b.Status == "pending" && b.EndedAt is not null) body.Add(new Notice("warn", new T("booking.gone_hint")));
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));
@@ -133,7 +135,7 @@ public sealed class BookingDeletePage(ReadBooking read, DeleteBooking delete) : 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var done = await c.Run(delete, new ById(id));
-        return done.Ok ? PageResult.Redirect("/bookings", "booking.deleted") : PageResult.Redirect("/bookings/" + id, done.Error!.Code == "booking.not_manual" ? "err.booking.not_manual" : null);
+        return done.Ok ? PageResult.Redirect("/bookings", "booking.deleted") : done.Error!.Code == "booking.not_manual" ? PageResult.Redirect("/bookings/" + id, "err.booking.not_manual") : PageResult.Fail(done.Error);
     }
 
     public override void Define(PageBody page) =>

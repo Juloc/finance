@@ -103,7 +103,8 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Contains("class=\"chip-x\"", (await GetAsync(p, "/bookings?direction=out")).Html);   // an active filter is a chip with its way out
         // the selection posts the chosen rows to the page that acts; ignoring is done there and ends on the list
         var ignored = await PostAsync(p, "/bookings/bulk?back=%2Fbookings", ("do", "ignore"), ("ids", bread.ToString()));
-        Assert.Equal(HttpStatusCode.SeeOther, ignored.Status);
+        Assert.Equal(HttpStatusCode.OK, ignored.Status);
+        Assert.Contains("1 geändert, 0 behalten, 0 nicht möglich", ignored.Html);                    // the answer says what happened
         Assert.True(await app.Db.ScalarAsync<bool>("select is_ignored from bookings where id = $1", None, bread));
         // nothing chosen is said, not done; a deletion asks first
         var none = await PostAsync(p, "/bookings/bulk", ("do", "ignore"));
@@ -111,7 +112,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Equal("/bookings", none.Location);
         var ask = await PostAsync(p, "/bookings/bulk", ("do", "delete"), ("ids", bread.ToString()));
         Assert.Equal(HttpStatusCode.OK, ask.Status);
-        Assert.Contains("delete_now", ask.Html);
+        Assert.Contains("name=\"confirm\" value=\"1\"", ask.Html);                                   // the question posts the same ids again with confirm=1
         // a booking by hand: a day in the future is refused at its field, a good one is made
         var future = await PostAsync(p, "/bookings/new", ("accountId", account.ToString()), ("day", "2999-01-01"), ("amount", "-5,00"), ("counterparty", "Zukunft"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, future.Status);

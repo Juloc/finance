@@ -67,19 +67,24 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
 
-    /// <summary>The timeline of one shared account in one statement: <c>$1</c> person, <c>$2</c> account, <c>$3</c> and <c>$4</c> the cursor, <c>$5</c> the limit, <c>$6</c> words, <c>$7</c> direction, <c>$8</c> and <c>$9</c> the days.</summary>
-    internal const string BookingsSql =
+    /// <summary>
+    /// The timeline of one shared account in one statement: <c>$1</c> person, <c>$2</c> account, <c>$3</c> and <c>$4</c> the cursor, <c>$5</c> the limit, <c>$6</c> words, <c>$7</c> direction, <c>$8</c> and <c>$9</c> the days.
+    /// Older: the rows after the cursor, newest first. Newer: the rows before the cursor, nearest first (oldest of them last in the answer's order), so a person who pages back to later days is given them too.
+    /// </summary>
+    internal static string BookingsSqlFor(bool newer) =>
         $"""
          select {BookingColumns} from shared_bookings
          where person_id = $1 and account_id = $2
            and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
            and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
            and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
-           and ($3::uuid is null
-                or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
-                or ($4::date is null and day is null and id < $3))
-         order by day desc nulls last, id desc limit $5
+           and {(newer
+               ? "($3::uuid is not null and (($4::date is not null and (day > $4 or (day = $4 and id > $3))) or ($4::date is null and (day is not null or id > $3))))"
+               : "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))")}
+         order by {(newer ? "day asc nulls first, id asc" : "day desc nulls last, id desc")} limit $5
          """;
+
+    internal static readonly string BookingsSql = BookingsSqlFor(false);
 
     /// <summary>The timeline of one shared account, newest day first: words, the direction of the money and a period of days, nothing the owner's own rows would add to it.</summary>
     public async Task<Page<BookingDto>> BookingsAsync(Guid me, Guid accountId, string? text, string? direction, DateOnly? from, DateOnly? to, PageRequest page, CancellationToken ct = default)

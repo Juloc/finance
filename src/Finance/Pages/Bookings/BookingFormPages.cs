@@ -29,10 +29,13 @@ public sealed class BookingNewPage(ReadAccounts read, CreateBooking create, Time
         var r = await c.Run(read, new None());
         if (!r.Ok) return PageResult.Fail(r.Error!);
         var account = Guid.TryParse(form.Get("accountId"), out var id) ? Manual(r.Value).FirstOrDefault(a => a.Id == id) : default;
-        decimal? amount = ImportNumber.TryParse(form.Get("amount"), ImportNumber.ThreeDigitTail.Grouping);
+        var currency = account.Currency ?? "EUR";
+        var amount = FormAmount.Read(form.Get("amount"), currency, out var wrong);
         DateOnly? day = DateOnly.TryParseExact(form.Get("day"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
-        var made = await c.Run(create, new BookingRequest(account.Id == Guid.Empty ? null : account.Id, day, amount, account.Currency ?? "EUR", form.Get("counterparty"), form.Get("purpose"), form.Get("note")));
-        return made.Ok ? PageResult.Redirect("/bookings", "booking.added") : PageResult.From(made.Error!);
+        var made = await c.Run(create, new BookingRequest(account.Id == Guid.Empty ? null : account.Id, day, amount, currency, form.Get("counterparty"), form.Get("purpose"), form.Get("note")));
+        if (made.Ok) return PageResult.Redirect("/bookings", "booking.added");
+        // text that is no number is "not valid" at its field, not "missing"
+        return PageResult.From(wrong ? FormAmount.Wrong(made.Error!, "amount") : made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -65,7 +68,7 @@ public sealed class BookingsFilterDialog(ReadBookingChoices choices) : Page
     public override async ValueTask Load(PageContext c)
     {
         _query = BookingsAddress.Read(c, null);
-        var all = await c.Run(choices, new None());
+        var all = await c.Run(choices, new ChoiceQuery());
         if (!all.Ok) { c.Fail(all.Error!); return; }
         _choices = all.Value;
     }
@@ -102,47 +105,4 @@ public sealed class BookingsFilterDialog(ReadBookingChoices choices) : Page
             [new LinkButton("/bookings", "filter.reset", ButtonKind.Quiet)],
             [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet), new Button("filter.apply", ButtonKind.Primary) { FormId = id }]));
     }
-}
-
-/// <summary>What is done to the chosen rows of Buchungen: the ones that need nothing more are done here; the ones that need a choice lead to a page for it (a category, a collection, a note), and deleting asks first.</summary>
-[Page("/bookings/bulk", FinanzenHost.Perm.Write, PostOnly = true)]
-public sealed class BookingsBulkPage(BulkBookings bulk) : Page
-{
-    /// <summary>The chosen rows travel in the address of the page that asks for the rest: a few dozen at most (the page of the list holds sixty).</summary>
-    private const int InAddress = 60;
-    private List<string> _ids = [];
-    private string _back = "/bookings";
-
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var back = BulkCategoryPage.Back(c.Query("back"));
-        var ids = form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
-        if (ids.Length == 0) return PageResult.Redirect(back, "bulk.none");
-        var action = form.Get("do");
-        var joined = string.Join(',', ids);
-        string To(string page) => $"/bookings/bulk/{page}?ids={Uri.EscapeDataString(joined)}&back={Uri.EscapeDataString(back)}";
-        switch (action)
-        {
-            case "category" or "collection" or "note":
-                return ids.Length > InAddress ? PageResult.Redirect(back, "bulk.too_many") : PageResult.Redirect(To(action));
-            case "delete":
-                _ids = [.. ids.Select(x => x.ToString())];
-                _back = back;
-                return PageResult.Render();
-            default:
-            {
-                if (action == "delete_now") action = "delete";
-                var done = await c.Run(bulk, new BulkChange(ids, action, null, null, null));
-                return done.Ok ? PageResult.Redirect(back, "bulk.done") : PageResult.Redirect(back, null);
-            }
-        }
-    }
-
-    public override void Define(PageBody page) =>
-        page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", "/bookings/bulk?back=" + Uri.EscapeDataString(_back), _back)
-        {
-            Fields = [("do", "delete_now"), .. _ids.Select(x => ("ids", x))],
-        });
 }

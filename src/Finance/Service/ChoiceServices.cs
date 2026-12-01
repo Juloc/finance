@@ -1,33 +1,56 @@
 using Base.Core;
 using Base.Service;
-using Finance.Accounts;
-using Finance.Categories;
-using Finance.Collections;
-using Finance.Contracts;
+using Finance.Shares;
 
 namespace Finance.Services;
 
 public sealed record ChoiceCategory(Guid Id, Guid? ParentId, string Name, int? Color, string? Icon, bool Archived);
 public sealed record ChoiceName(Guid Id, string Name, string? Extra = null);
 
-/// <summary>What the pages of Buchungen offer to choose from: the categories (the tree the picker shows), the accounts, the collections and the contracts. Names only; the person's own, in the order a list shows them.</summary>
-public sealed record BookingChoices(IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Collections, IReadOnlyList<ChoiceName> Contracts);
+/// <summary>
+/// What the pages of Buchungen offer to choose from: the categories (the tree the picker shows), the accounts, the collections and the contracts. Names only; the person's own, in the order a list shows them.
+/// <see cref="Shared"/> holds the accounts somebody shared with the person (their names, for a page that says which account a booking is on), never offered as a target.
+/// </summary>
+public sealed record BookingChoices(IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Collections, IReadOnlyList<ChoiceName> Contracts, IReadOnlyList<ChoiceName>? Shared = null);
 
-/// <summary>The choices of the filter, of the picker of a category and of the forms of a booking. Names of what the person made (a short list each, bounded), so one call serves a page.</summary>
-public sealed class ReadBookingChoices(CategoryStore categories, AccountStore accounts, CollectionStore collections, ContractStore contracts) : StoreRead<None, BookingChoices>
+/// <summary>
+/// Which choices: <paramref name="Booking"/> names the booking the page is about. When it is on an account somebody shared with the person, the categories are the OWNER's, as far as the share lets the person see them
+/// (<c>shared_categories</c>), not the person's own: a person who may change a shared account chooses among the categories of the booking they change.
+/// </summary>
+public sealed record ChoiceQuery(Guid? Booking = null);
+
+/// <summary>
+/// The choices of the filter, of the picker of a category and of the forms of a booking: names of what the person made, bounded, in ONE trip, and nothing else. It reads: it counts nothing, sums nothing and seeds nothing (a
+/// seed is a write and belongs to a path that writes).
+/// </summary>
+public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
 {
     private const int Most = 300;
 
-    protected override async ValueTask<Result<BookingChoices>> Run(Call<None> c)
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<BookingChoices>> Run(Call<ChoiceQuery> c)
     {
-        var cats = await categories.ListAsync(c.UserId, c.Ct);
-        var acc = await accounts.AllAsync(c.UserId, c.Ct);
-        var cols = await collections.ListAsync(c.UserId, c.Ct);
-        var cons = await contracts.ListAsync(c.UserId, null, c.Ct);
-        return new BookingChoices(
-            [.. cats.Select(x => new ChoiceCategory(x.Id, x.ParentId, x.Name, x.Color, x.Icon, x.ArchivedAt is not null))],
-            [.. acc.Take(Most).Select(a => new ChoiceName(a.Id, a.Name, a.Source + (a.IsActive ? "" : ":hidden")))],
-            [.. cols.Take(Most).Select(x => new ChoiceName(x.Id, x.Name))],
-            [.. cons.Take(Most).Select(x => new ChoiceName(x.Id, x.Name))]);
+        var batch = c.Sql.Batch();
+        var cats = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id limit $2",
+            r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, Most);
+        var accounts = batch.Add("select id, name, source, is_active from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden")), c.UserId, Most);
+        var collections = batch.Add(
+            "select id, name from collections where user_id = $1 order by case status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(starts_on, created_at::date) desc, id limit $2",
+            r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
+        var contracts = batch.Add("select id, name from contracts where user_id = $1 order by lower(name), id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
+        var shared = batch.Add("select id, name from shared_accounts where person_id = $1 order by name, id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
+        // the owner's categories of the booking's shared account, only when the booking is not the person's own
+        var guest = c.In.Booking is { } booking
+            ? batch.Add(
+                """
+                select k.id, k.parent_id, k.name, k.color, k.icon, k.archived from shared_categories k
+                where k.person_id = $1 and not exists (select 1 from bookings b where b.user_id = $1 and b.id = $2)
+                  and k.owner_id = (select a.owner_id from shared_accounts a where a.person_id = $1 and a.id = (select s.account_id from shared_bookings s where s.person_id = $1 and s.id = $2))
+                order by k.sort, k.name, k.id limit $3
+                """, r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, booking, Most)
+            : null;
+        await batch.RunAsync(c.Ct);
+        return new BookingChoices(guest is { Items.Count: > 0 } ? guest.Items : cats.Items, accounts.Items, collections.Items, contracts.Items, shared.Items);
     }
 }
