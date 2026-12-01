@@ -27,16 +27,26 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
     public Task<string?> ModeOnAsync(Guid me, Guid accountId, CancellationToken ct = default) =>
         db.FirstAsync("select access from shared_accounts where person_id = $1 and id = $2", r => r.GetString(0), ct, me, accountId);
 
-    public async Task<List<SharedAccountDto>> AccountsAsync(Guid me, CancellationToken ct = default)
+    internal const string AccountsSql = "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id";
+
+    internal const string LatestBalancesSql =
+        """
+        select b.id, b.account_id, b.amount, b.currency, b.type, b.source, b.as_of, b.captured_at from shared_balances b
+        where b.person_id = $1 and b.as_of = (select max(m.as_of) from shared_balances m where m.person_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
+        """;
+
+    internal static (Guid Id, string Owner, string Mode, string Kind, string Name, string Institution, string Currency, string? Last4, string Source, bool Active) ReadAccount(NpgsqlDataReader r) =>
+        (r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.TextOrNull(7), r.GetString(8), r.GetBoolean(9));
+
+    internal static Balance ReadBalance(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
+
+    public async Task<List<SharedAccountDto>> AccountsAsync(Guid me, CancellationToken ct = default) =>
+        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
+
+    /// <summary>The accounts shared with the person with their current balance, from the two statements above (alone, or in the batch of a read that makes them anyway).</summary>
+    internal static List<SharedAccountDto> Compose(IEnumerable<(Guid Id, string Owner, string Mode, string Kind, string Name, string Institution, string Currency, string? Last4, string Source, bool Active)> accounts, IEnumerable<Balance> balances)
     {
-        var accounts = await db.QueryAsync(
-            "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id",
-            r => (Id: r.GetGuid(0), Owner: r.GetString(1), Mode: r.GetString(2), Kind: r.GetString(3), Name: r.GetString(4), Institution: r.GetString(5), Currency: r.GetString(6), Last4: r.TextOrNull(7), Source: r.GetString(8), Active: r.GetBoolean(9)), ct, me);
-        var latest = (await db.QueryAsync(
-            """
-            select b.id, b.account_id, b.amount, b.currency, b.type, b.source, b.as_of, b.captured_at from shared_balances b
-            where b.person_id = $1 and b.as_of = (select max(m.as_of) from shared_balances m where m.person_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
-            """, r => new Balance(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7)), ct, me)).ToLookup(b => b.AccountId);
+        var latest = balances.ToLookup(b => b.AccountId);
         return [.. accounts.Select(a =>
         {
             var current = CurrentBalance.Choose(latest[a.Id], a.Currency);
@@ -45,34 +55,37 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
         })];
     }
 
-    private static BalanceDto ToDto(Balance b) => new(b.Id, MoneyJson.Text(b.Amount), b.Currency, b.Type, CurrentBalance.Meaning(b.Type), b.AsOf, b.CapturedAt);
+    private static BalanceDto ToDto(Balance b) => BalanceDto.Of(b);
 
-    private const string BookingColumns =
+    internal const string BookingColumns =
         "id, account_id, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, is_transfer, refund_of_id, category_id, category_source, merchant_id, has_lines, is_manual, made_by_me, ended_at, updated_at";
 
-    private static BookingDto ReadBooking(NpgsqlDataReader r) => new(
+    internal static BookingDto ReadBooking(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), Day(r, 3), Day(r, 4), Day(r, 5), MoneyJson.Text(r.GetDecimal(6)), r.GetString(7), r.GetString(8), r.GetString(9), r.GetString(10), r.GetBoolean(11),
         null, r.IsDBNull(13) ? null : r.GetGuid(13), r.GetBoolean(18), r.IsDBNull(20) ? null : r.Time(20), r.IsDBNull(14) ? null : r.GetGuid(14), r.TextOrNull(15), r.IsDBNull(16) ? null : r.GetGuid(16),
         r.GetBoolean(12), null, [], r.GetBoolean(17), null, null, r.Time(21), r.GetBoolean(19));
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
 
+    /// <summary>The timeline of one shared account in one statement: <c>$1</c> person, <c>$2</c> account, <c>$3</c> and <c>$4</c> the cursor, <c>$5</c> the limit, <c>$6</c> words, <c>$7</c> direction, <c>$8</c> and <c>$9</c> the days.</summary>
+    internal const string BookingsSql =
+        $"""
+         select {BookingColumns} from shared_bookings
+         where person_id = $1 and account_id = $2
+           and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
+           and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
+           and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
+           and ($3::uuid is null
+                or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
+                or ($4::date is null and day is null and id < $3))
+         order by day desc nulls last, id desc limit $5
+         """;
+
     /// <summary>The timeline of one shared account, newest day first: words, the direction of the money and a period of days, nothing the owner's own rows would add to it.</summary>
     public async Task<Page<BookingDto>> BookingsAsync(Guid me, Guid accountId, string? text, string? direction, DateOnly? from, DateOnly? to, PageRequest page, CancellationToken ct = default)
     {
         var (afterDay, afterId) = BookingCursor.Parse(page.Cursor);
-        var rows = await db.QueryAsync(
-            $"""
-             select {BookingColumns} from shared_bookings
-             where person_id = $1 and account_id = $2
-               and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
-               and ($7::text is null or ($7 = 'in' and amount > 0) or ($7 = 'out' and amount < 0))
-               and ($8::date is null or day >= $8) and ($9::date is null or day <= $9)
-               and ($3::uuid is null
-                    or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
-                    or ($4::date is null and day is null and id < $3))
-             order by day desc nulls last, id desc limit $5
-             """, ReadBooking, ct, me, accountId, afterId, afterDay, page.Limit + 1, text, direction, from, to);
+        var rows = await db.QueryAsync(BookingsSql, ReadBooking, ct, me, accountId, afterId, afterDay, page.Limit + 1, text, direction, from, to);
         return Page<BookingDto>.From(rows, page.Limit, b => BookingCursor.Of(b.Day, b.Id));
     }
 

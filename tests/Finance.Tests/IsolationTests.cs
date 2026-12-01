@@ -84,7 +84,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 return e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m => $"{m} {e.RoutePattern.RawText}" + (query.Length == 0 ? "" : "?" + string.Join("&", query)));
             });
 
-        Assert.Equal(Covered.Order(), own.Order());
+        // what moved to services answers through them (ServiceRoutes), the rest is still mapped: together they are what is covered below
+        Assert.Equal(Covered.Order(), own.Concat(ServiceRoutes.Addresses).Order());
     }
 
     [Fact]
@@ -123,6 +124,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var list in new[] { "/api/groups", "/api/accounts", "/api/bookings", "/api/imports" })
         {
             listed.AddRange(await WalkAsync(ben, list, null));
+            // the lists of Konten come whole (no cursor to continue from); the others page, and one of hers is no way into his
+            if (list is "/api/groups" or "/api/accounts") continue;
             var annasCursor = (await anna.OkAsync(anna.Get($"{list}?limit=1"))).GetProperty("next").GetString();
             listed.AddRange(await WalkAsync(ben, list, annasCursor));
         }

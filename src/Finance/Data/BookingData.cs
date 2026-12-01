@@ -1,0 +1,84 @@
+using Base.Core;
+
+namespace Finance.Bookings;
+
+public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amount, string? Currency, string? Counterparty, string? Purpose, string? Note)
+{
+    /// <summary>The checked manual booking, or the error that names every wrong field. What is still to come is expected by contracts and budgets, not booked by hand; a booking of nothing moves no money.</summary>
+    public Error? Check(DateOnly today, out Money? money, out string counterparty, out string purpose, out string note)
+    {
+        var v = new Validator();
+        if (AccountId is null) v.Fail("accountId", Validator.Required);
+        if (Day is not { } day) v.Fail("day", Validator.Required);
+        else if (day > today) v.Fail("day", "booking.future");
+        if (Amount == 0) v.Fail("amount", "booking.zero");
+        money = MoneyJson.Read(v, Amount, Currency);
+        counterparty = v.OptionalText("counterparty", Counterparty, BookingLimits.Counterparty);
+        purpose = v.OptionalText("purpose", Purpose, BookingLimits.Purpose, multiline: true);
+        note = v.OptionalText("note", Note, BookingLimits.Note, multiline: true);
+        return v.Error;
+    }
+}
+
+public sealed record BookingUpdateRequest(string? Note, bool? IsIgnored);
+public sealed record LineRequest(decimal? Amount, Guid? CategoryId, string? Note);
+public sealed record LinesRequest(LineRequest[]? Lines, DateTimeOffset? UpdatedAt = null);
+public sealed record NoteRequest(string? Note, DateTimeOffset? UpdatedAt = null);
+public sealed record CollectionsRequest(Guid[]? Ids);
+public sealed record TransferMarkRequest(bool? Mark, Guid? TargetAccountId);
+public sealed record RefundOfRequest(Guid? Id);
+public sealed record DismissRequest(Guid? OriginalId);
+
+/// <summary>
+/// A booking as the browser sees it (the shape of 0.x's JSON, which the tests and the shared views keep) with what a row of a list needs to draw: the names of its account, category, merchant and contract, written
+/// by the list's own read and null everywhere else. The source row (<c>raw</c>) and the IBAN token never leave the server.
+/// </summary>
+public sealed record BookingDto(
+    Guid Id, Guid AccountId, string Status, DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, string Amount, string Currency,
+    string Counterparty, string Purpose, string Note, bool IsIgnored, Guid? TransferId, Guid? RefundOfId, bool IsManual, DateTimeOffset? EndedAt,
+    Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, IReadOnlyList<Guid> CollectionIds, bool HasLines, Guid? ContractId, string? ContractSource, DateTimeOffset? UpdatedAt = null, bool MadeByMe = false,
+    BookingNames? Names = null)
+{
+    public static BookingDto Of(Booking b) => new(
+        b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
+        b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,
+        b.CategoryId, b.CategorySource, b.MerchantId, b.IsTransfer, b.TransferSource, b.CollectionIds, b.HasLines, b.ContractId, b.ContractSource, b.UpdatedAt);
+}
+
+/// <summary>The words and marks of a row: the account's name, the category with its colour and symbol, the merchant with its mark and picture, the contract's name.</summary>
+public sealed record BookingNames(string? Account, string? Category, int? CategoryColor, string? CategoryIcon, string? Merchant, int? MerchantColor, string? MerchantIcon, string? Picture, string? Contract, bool Income);
+
+/// <summary>What narrows Buchungen, as the address says it (the page reads it from its query, a link of the analysis builds it), and the place in the list.</summary>
+public sealed record BookingsQuery(
+    Guid? AccountId = null, string? Q = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null, Guid[]? CategoryIds = null, Guid? MerchantId = null, Guid? CollectionId = null, Guid? ContractId = null,
+    bool Unconfirmed = false, bool Transfers = false, bool NoFuture = false, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false,
+    string? After = null, string? Before = null, int Limit = BookingsQuery.PageRows, bool WholeDays = true)
+{
+    /// <summary>Rows to a page: a row of the day list is about 700 bytes, so sixty rows with the frame stay far below the 100 kB of the page budget.</summary>
+    public const int PageRows = 60;
+
+    /// <summary>The future (pending rows and rows dated after today) stands on top of the first page, unless a filter only bookings can answer, or the person, leaves it out (the first page: <see cref="After"/> and <see cref="Before"/> empty).</summary>
+    public bool ShowsFuture => !NoFuture && MerchantId is null && CollectionId is null && !Unconfirmed && !Transfers && !Counted;
+
+    /// <summary>With the future shown apart the list is the past alone (everything up to today's booked rows); without it, every booking.</summary>
+    public BookingFilter Filter(DateOnly today) => new(
+        string.IsNullOrWhiteSpace(Q) ? null : Q.Trim(), Direction, From, To, CategoryIds, MerchantId, Unconfirmed, Transfers, CollectionId, ContractId, null, ShowsFuture ? "past" : null, ShowsFuture ? today : null, Counted, Uncategorised, AccountIds, NotSavings);
+
+    public Error? Check()
+    {
+        var v = new Validator();
+        if (Q is not null) v.OptionalText("q", Q.Trim(), BookingLimits.Counterparty);
+        if (Direction is not null) v.OneOf("direction", Direction, BookingFilter.Directions);
+        return v.Error;
+    }
+}
+
+/// <summary>One balance at the end of a day, and whether every account in the scope had a figure to give it.</summary>
+public sealed record DayBalance(DateOnly Day, decimal? Amount, bool Complete);
+
+/// <summary>
+/// The answer of Buchungen: the rows of this page of the past, newest day first, the future rows above them (only on the first page), the cursors of the way on in both directions (<c>Older</c>: <c>After</c>; <c>Newer</c>: <c>Before</c>, null on the first page and when nothing newer is left), and the balance at the end of each
+/// day of the page in <see cref="Currency"/>. <see cref="SharedMode"/> is the person's mode on the account when the list is of one that was shared with them.
+/// </summary>
+public sealed record BookingsView(
+    IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode);

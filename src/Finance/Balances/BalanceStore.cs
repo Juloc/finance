@@ -7,9 +7,9 @@ namespace Finance.Balances;
 /// <summary>The balances of a person: only appended, never changed (ARCHITECTURE 4). Every statement names the owner (DATA-03).</summary>
 public sealed class BalanceStore(NpgsqlDataSource db, TimeProvider time)
 {
-    private const string Columns = "id, account_id, amount, currency, type, source, as_of, captured_at";
+    internal const string Columns = "id, account_id, amount, currency, type, source, as_of, captured_at";
 
-    private static Balance Read(NpgsqlDataReader r) =>
+    internal static Balance Read(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
 
     /// <summary>A figure the person entered. An account of somebody else is not found: the composite key refuses it, whatever the id.</summary>

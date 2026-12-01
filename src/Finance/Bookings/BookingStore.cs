@@ -53,7 +53,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
 {
     public const string ManualPrefix = "manual:";
 
-    private const string Columns =
+    internal const string Columns =
         """
         id, account_id, key, status, day, booking_day, value_day, amount, currency, counterparty, purpose, note, is_ignored, transfer_id, refund_of_id, ended_at,
         category_id, category_source, merchant_id, is_transfer, transfer_source,
@@ -91,14 +91,14 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     public static string DecidedCase(string a) =>
         $"exists (select 1 from tax_candidates t where t.user_id = {a}.user_id and t.booking_id = {a}.id and (t.status <> 'suggested' or t.reviewed_at is not null))";
 
-    private static Booking Read(NpgsqlDataReader r) => new(
+    internal static Booking Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), Day(r, 4), Day(r, 5), Day(r, 6), r.GetDecimal(7), r.GetString(8),
         r.GetString(9), r.GetString(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetGuid(14),
         r.IsDBNull(15) ? null : r.Time(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.IsDBNull(18) ? null : r.GetGuid(18), r.GetBoolean(19), r.TextOrNull(20), r.GetFieldValue<Guid[]>(21), r.GetBoolean(22), r.IsDBNull(23) ? null : r.GetGuid(23), r.TextOrNull(24), r.Time(25));
 
     private static DateOnly? Day(NpgsqlDataReader r, int column) => r.IsDBNull(column) ? null : r.GetFieldValue<DateOnly>(column);
 
-    private const string With = """
+    internal const string With = """
         with recursive wanted as (select id from categories where user_id = $1 and id = any($10::uuid[]) union select c.id from categories c join wanted w on c.parent_id = w.id where c.user_id = $1),
           savings as (select id from categories where user_id = $1 and key = 'savings' union select c.id from categories c join savings s on c.parent_id = s.id where c.user_id = $1)
         """;
@@ -107,7 +107,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
     /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
     /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
     /// </summary>
-    private const string Conditions =
+    internal const string Conditions =
         """
         user_id = $1 and ($2::uuid is null or account_id = $2)
                and ($6::text is null or strpos(lower(counterparty || ' ' || purpose), lower($6)) > 0)
@@ -133,7 +133,7 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
                                         and ($21::uuid[] is null or (cr.account_id = any($21) and (cr.original_account_id is null or cr.original_account_id = any($21))))))
         """;
 
-    private static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
+    internal static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
         [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings];
 
     /// <summary>Most real rows of the future one answer holds.</summary>

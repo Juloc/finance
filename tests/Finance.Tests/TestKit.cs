@@ -34,6 +34,7 @@ public sealed class FinanceApp : IAsyncLifetime
     public Person Anna { get; private set; } = null!;
     public Person Ben { get; private set; } = null!;
     public IServiceProvider Services => _factory!.Services;
+    private ServiceRoutes Routes { get; set; } = null!;
     /// <summary>The provider's side of every call the app makes to Enable Banking: nothing real is ever called.</summary>
     public FakeBank Bank { get; } = new();
     /// <summary>The bank's side of FinTS: the app's HTTP transport to the one FinTS bank is this, so nothing real is ever called.</summary>
@@ -53,6 +54,7 @@ public sealed class FinanceApp : IAsyncLifetime
         var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         Db = NpgsqlDataSource.Create(connection);
         _factory = new Factory(connection, Bank, FinTs, Logos, Logs);
+        Routes = new ServiceRoutes(Services);
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }
@@ -72,7 +74,7 @@ public sealed class FinanceApp : IAsyncLifetime
         // with the real password: the steps that ask "confirm it is you" (the bank key, the export) take it
         var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, await PasswordHash.Value, Totp.NewSecret(), confirmed: true, [], ["admin"], replacePending: false);
         var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
-        return new Person(Client(), user.Id, Cookies.SessionName(new AppId(FinanzenHost.AppIdValue), https: false) + "=" + token, Settings);
+        return new Person(Client(), user.Id, Cookies.SessionName(new AppId(FinanzenHost.AppIdValue), https: false) + "=" + token, Handled);
     }
 
     /// <summary>The base tests its own sign-in; here the second person only needs a row and a session.</summary>
@@ -82,13 +84,15 @@ public sealed class FinanceApp : IAsyncLifetime
     {
         var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], ["member"], replacePending: false);
         var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
-        return new Person(Client(), user.Id, cookieName + "=" + token, Settings);
+        return new Person(Client(), user.Id, cookieName + "=" + token, Handled);
     }
 
     /// <summary>
     /// What <c>PUT /api/settings/{key}</c>, <c>PUT /api/instance-settings/{key}</c> and <c>GET /api/instance-settings</c> were in 0.x, as the services of the base the pages of 1.0 call: a person's own settings (any signed-in person) and the
     /// installation's (the permission of the settings). Null when the address is none of these.
     /// </summary>
+    private Task<(HttpStatusCode Status, JsonElement Body)>? Handled(string cookie, HttpMethod method, string url, object? body) => Settings(cookie, method, url, body) ?? Routes.Try(cookie, method, url, body);
+
     private Task<(HttpStatusCode Status, JsonElement Body)>? Settings(string cookie, HttpMethod method, string url, object? body)
     {
         var instance = url == "/api/instance-settings" || url.StartsWith("/api/instance-settings/", StringComparison.Ordinal);

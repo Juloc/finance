@@ -11,7 +11,7 @@ namespace Finance.Shares;
 public sealed class SharedAnswers(BookingStore bookings, SharedReadStore shared)
 {
     public async Task<BookingDto?> BookingAsync(Guid me, Guid bookingId, CancellationToken ct) =>
-        await bookings.FindAsync(me, bookingId, ct) is { } own ? BookingEndpoints.ToDto(own) : (await shared.BookingAsync(me, bookingId, ct))?.Booking;
+        await bookings.FindAsync(me, bookingId, ct) is { } own ? BookingDto.Of(own) : (await shared.BookingAsync(me, bookingId, ct))?.Booking;
 
     public async Task<IResult> ErrorAsync(Guid me, Guid bookingId, Error error, CancellationToken ct)
     {

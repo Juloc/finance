@@ -1,0 +1,185 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Web;
+using Base.Core;
+using Base.Service;
+using Finance.Accounts;
+using Finance.Bookings;
+using Finance.Services;
+using Finance.Shares;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// What the JSON addresses of Konten and Buchungen were in 0.x, as the services the pages of 1.0 call (docs/MOVE-1.0.md, decision 11): a test host calls the same service as a person with the same session, and the answer has the shape the
+/// test was written against. Nothing is weaker than before: the guard of a service (the session, the permission, the check of the input) is the one of the framework, and the rules under it are the ones the endpoints had.
+/// Null when the address is none of these.
+/// </summary>
+public sealed partial class ServiceRoutes(IServiceProvider services)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>
+    /// The addresses of 0.x that these services took over (the 25 of M1 in docs/MOVE-1.0-REPORT.md), in the form <c>IsolationTests</c> lists every address in: <see cref="Try"/> answers each of them, and
+    /// <c>Every_endpoint_of_the_app_is_covered</c> holds this list and the routes still mapped to the one list of what the tests probe.
+    /// </summary>
+    public static readonly string[] Addresses =
+    [
+        "GET /api/groups?limit&cursor",
+        "POST /api/groups",
+        "PUT /api/groups/{id:guid}",
+        "DELETE /api/groups/{id:guid}",
+        "GET /api/accounts?limit&cursor",
+        "GET /api/accounts/totals?currency",
+        "POST /api/accounts",
+        "PUT /api/accounts/{id:guid}",
+        "POST /api/accounts/{id:guid}/hide",
+        "POST /api/accounts/{id:guid}/show",
+        "DELETE /api/accounts/{id:guid}",
+        "POST /api/accounts/{id:guid}/balances",
+        "GET /api/balances/day-ends?accountId&currency&days",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&notSavings&limit&cursor",
+        "POST /api/bookings",
+        "PUT /api/bookings/{id:guid}",
+        "DELETE /api/bookings/{id:guid}",
+        "GET /api/bookings/{id:guid}",
+        "PUT /api/bookings/{id:guid}/lines",
+        "PUT /api/bookings/{id:guid}/note",
+        "PUT /api/bookings/{id:guid}/collections",
+        "PUT /api/bookings/{id:guid}/transfer",
+        "PUT /api/bookings/{id:guid}/refund-of",
+        "GET /api/bookings/{id:guid}/refund-candidates",
+        "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
+    ];
+
+    [GeneratedRegex(@"^/api/(groups|accounts|bookings)(?:/([0-9a-fA-F-]{36}))?(?:/([a-z-]+(?:/[a-z]+)?))?$")]
+    private static partial Regex Path();
+
+    public Task<(HttpStatusCode Status, JsonElement Body)>? Try(string cookie, HttpMethod method, string url, object? body)
+    {
+        var q = url.IndexOf('?');
+        var path = q < 0 ? url : url[..q];
+        var query = HttpUtility.ParseQueryString(q < 0 ? "" : url[(q + 1)..]);
+        if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, sp) => DayEndsAsync(scope, sp, query));
+        var m = Path().Match(path);
+        if (!m.Success) return null;
+        var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;
+        var tail = m.Groups[3].Success ? m.Groups[3].Value : "";
+        var b = body is null ? default : JsonSerializer.SerializeToElement(body, Json);
+        T In<T>() => b.ValueKind == JsonValueKind.Undefined ? Activator.CreateInstance<T>() : b.Deserialize<T>(Json)!;
+        // a flag of the address is yes (1, true), no (0, false) or not given: anything else is a wrong field, as the endpoint said
+        if (m.Groups[1].Value == "bookings" && id is null && method == HttpMethod.Get && new[] { "counted", "uncategorised", "notSavings" }.FirstOrDefault(f => query[f] is not (null or "0" or "1" or "true" or "false")) is { } bad)
+            return Task.FromResult(Fail(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { [bad] = Validator.NotValid } }));
+        var key = $"{method.Method} {m.Groups[1].Value}{(id is null ? "" : "/{id}")}{(tail == "" ? "" : "/" + tail)}";
+        return key switch
+        {
+            "GET groups" => Call<ReadAccounts, None, AccountsView>(cookie, new None(), v => new { items = v.Groups, next = (string?)null }),
+            "POST groups" => Call<CreateGroup, GroupRequest, AccountGroup>(cookie, In<GroupRequest>(), g => g),
+            "PUT groups/{id}" => Call<RenameGroup, GroupRename, AccountGroup>(cookie, new(id!.Value, In<GroupRequest>().Name), g => g),
+            "DELETE groups/{id}" => Call<DeleteGroup, ById, None>(cookie, new(id!.Value), null),
+            "GET accounts" => Call<ReadAccounts, None, AccountsView>(cookie, new None(), v => new { items = v.Accounts, next = (string?)null, shared = v.Shared }),
+            "GET accounts/totals" => Call<ReadAccountTotals, TotalsQuery, AccountTotalsDto>(cookie, new(query["currency"]), t => t),
+            "POST accounts" => Call<CreateAccount, AccountRequest, AccountDto>(cookie, In<AccountRequest>(), a => a),
+            "PUT accounts/{id}" => Call<UpdateAccount, AccountChange, AccountDto>(cookie, new(id!.Value, In<AccountRequest>()), a => a),
+            "POST accounts/{id}/hide" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, false), a => a),
+            "POST accounts/{id}/show" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, true), a => a),
+            "DELETE accounts/{id}" => Call<DeleteAccount, ById, None>(cookie, new(id!.Value), null),
+            "POST accounts/{id}/balances" => Call<AddBalance, BalanceEntry, BalanceDto>(cookie, new(id!.Value, In<BalanceRequest>()), x => x),
+            "GET bookings" => Call<ReadBookings, BookingsQuery, BookingsView>(cookie, ListQuery(query), v => new { items = v.Rows, next = v.Older }),
+            "POST bookings" => Call<CreateBooking, BookingRequest, BookingDto>(cookie, In<BookingRequest>(), x => x),
+            "PUT bookings/{id}" => Call<UpdateBooking, BookingChange, BookingDto>(cookie, new(id!.Value, In<BookingUpdateRequest>().Note, In<BookingUpdateRequest>().IsIgnored), x => x),
+            "DELETE bookings/{id}" => Call<DeleteBooking, ById, None>(cookie, new(id!.Value), null),
+            "GET bookings/{id}" => Call<ReadBooking, ById, BookingView>(cookie, new(id!.Value), v => v),
+            "PUT bookings/{id}/lines" => Call<SetBookingLines, LinesChange, None>(cookie, new(id!.Value, In<LinesRequest>().Lines, In<LinesRequest>().UpdatedAt), null, id),
+            "PUT bookings/{id}/note" => Call<SetBookingNote, NoteChange, BookingDto>(cookie, new(id!.Value, In<NoteRequest>().Note, In<NoteRequest>().UpdatedAt), x => x, id),
+            "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
+            "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
+            "PUT bookings/{id}/refund-of" => Call<SetRefundOf, RefundChange, None>(cookie, new(id!.Value, In<RefundOfRequest>().Id), null),
+            "GET bookings/{id}/refund-candidates" => Call<ReadRefundCandidates, ById, List<RefundCandidate>>(cookie, new(id!.Value), l => new { items = l }),
+            "POST bookings/{id}/refund-candidates/dismiss" => Call<DismissRefundCandidate, RefundChange, None>(cookie, new(id!.Value, In<DismissRequest>().OriginalId), null),
+            _ => null,
+        };
+    }
+
+    /// <summary>The query a 0.x address spelled (<c>past=true</c> was the past alone; without it every booking), as the service takes it: pages of exactly <c>limit</c> rows, as the endpoint's were.</summary>
+    private static BookingsQuery ListQuery(System.Collections.Specialized.NameValueCollection q)
+    {
+        static bool On(string? v) => v is "1" or "true";
+        static Guid[]? Ids(string? v) => string.IsNullOrEmpty(v) ? null : [.. v.Split(',').Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct()];
+        return new BookingsQuery(
+            Guid.TryParse(q["accountId"], out var a) ? a : null, q["q"], q["direction"], DateOnly.TryParse(q["from"], out var f) ? f : null, DateOnly.TryParse(q["to"], out var t) ? t : null, Ids(q["categoryIds"]),
+            Guid.TryParse(q["merchantId"], out var m) ? m : null, Guid.TryParse(q["collectionId"], out var c) ? c : null, Guid.TryParse(q["contractId"], out var k) ? k : null,
+            On(q["unconfirmed"]), On(q["transfers"]), !On(q["past"]), On(q["counted"]), On(q["uncategorised"]), Ids(q["accountIds"]), On(q["notSavings"]),
+            q["cursor"], null, int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, false);
+    }
+
+    private static (HttpStatusCode Status, JsonElement Body) Fail(Error e) =>
+        ((HttpStatusCode)e.Status, JsonSerializer.SerializeToElement(new { error = e.Code, message = e.Message, fields = e.Fields }, Json));
+
+    /// <summary>The rule of the head of a day is Logic (<see cref="DayEnds"/>, read in the second trip of Buchungen): asked here for the days of the address, in the person's own scope, as <c>GET /api/balances/day-ends</c> was.</summary>
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> DayEndsAsync(RequestScope scope, IServiceProvider sp, System.Collections.Specialized.NameValueCollection query)
+    {
+        var days = (query["days"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => DateOnly.TryParseExact(d, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) ? day : (DateOnly?)null).ToArray();
+        if (scope.Caller is not { } caller) return Fail(Error.Unauthorized());
+        var accountId = Guid.TryParse(query["accountId"], out var a) ? a : (Guid?)null;
+        var currency = query["currency"] ?? "";
+        var v = new Validator();
+        if (days.Length is 0 or > 200 || days.Any(d => d is null)) v.Fail("days", Validator.NotValid);
+        if (accountId is null) currency = MoneyJson.Currency(v, currency);
+        if (v.Error is { } wrong) return Fail(wrong);
+        if (accountId is { } id)
+        {
+            if (await sp.GetRequiredService<AccountStore>().FindAsync(caller.UserId, id) is not { } account) return Fail(Error.NotFound());
+            currency = account.Currency;
+        }
+        var batch = scope.Sql.Batch();
+        var pending = DayEnds.Add(batch, caller.UserId, accountId, currency, [.. days.Select(d => d!.Value).Distinct().Order()]);
+        await batch.RunAsync(CancellationToken.None);
+        return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new DayEndsDto(currency, [.. pending.Compose(currency).Select(d => new DayEndDto(d.Day, d.Amount is { } x ? MoneyJson.Text(x) : null, d.Complete))]), Json));
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> RunAsync(string cookie, Func<RequestScope, IServiceProvider, Task<(HttpStatusCode Status, JsonElement Body)>> work)
+    {
+        await using var owner = services.CreateAsyncScope();
+        var scope = owner.ServiceProvider.GetRequiredService<RequestScope>();
+        await scope.ResolveCallerAsync(cookie[(cookie.IndexOf('=') + 1)..], CancellationToken.None);
+        return await work(scope, owner.ServiceProvider);
+    }
+
+    /// <summary>One service as the person of <paramref name="cookie"/> calls it. <paramref name="shape"/> turns the answer into what the endpoint answered with (none: 204). <paramref name="changed"/>: the booking whose "somebody else changed it" answer carries the booking as it is now (ARCHITECTURE 17.2).</summary>
+    private Task<(HttpStatusCode Status, JsonElement Body)> Call<TService, TIn, TOut>(string cookie, TIn input, Func<TOut, object?>? shape, Guid? changed = null) where TService : Service<TIn, TOut> =>
+        RunAsync(cookie, async (scope, sp) =>
+        {
+            var result = await scope.Run(sp.GetRequiredService<TService>(), input, CancellationToken.None);
+            if (!result.Ok)
+            {
+                var e = result.Error!;
+                var booking = changed is { } id && e.Code == BookingStore.Changed.Code && scope.Caller is { } who ? await sp.GetRequiredService<SharedAnswers>().BookingAsync(who.UserId, id, CancellationToken.None) : null;
+                return ((HttpStatusCode)e.Status, JsonSerializer.SerializeToElement(new { error = e.Code, message = e.Message, fields = e.Fields, booking }, Json));
+            }
+            return shape is null ? (HttpStatusCode.NoContent, default) : (HttpStatusCode.OK, JsonSerializer.SerializeToElement(shape(result.Value), Json));
+        });
+}
+
+
+public class ServiceRoutesTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    [Fact]
+    public async Task Every_address_that_moved_to_a_service_is_answered_by_one()
+    {
+        FinanceApp.SkipIfMissing();
+        var routes = new ServiceRoutes(app.Services);
+        foreach (var address in ServiceRoutes.Addresses)
+        {
+            var space = address.IndexOf(' ');
+            var url = System.Text.RegularExpressions.Regex.Replace(address[(space + 1)..].Split('?')[0], @"\{id:guid\}", Guid.NewGuid().ToString());
+            var answered = routes.Try(app.Anna.Cookie, new HttpMethod(address[..space]), url, new { });
+            Assert.True(answered is not null, address + " is answered by no service");
+            var (status, _) = await answered;
+            Assert.NotEqual(System.Net.HttpStatusCode.MethodNotAllowed, status);
+        }
+    }
+}

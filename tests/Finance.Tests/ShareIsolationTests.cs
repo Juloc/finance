@@ -22,9 +22,14 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     /// <summary>The routes that also work on a shared account, and what each needs. Nothing else may be marked.</summary>
     private static readonly Dictionary<string, SharedAction> SharedRoutesOfTheApp = new()
     {
-        ["GET /api/accounts"] = SharedAction.Read, ["GET /api/bookings"] = SharedAction.Read, ["GET /api/bookings/{id:guid}"] = SharedAction.Read, ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read,
-        ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read,
-        ["POST /api/bookings"] = SharedAction.Book, ["PUT /api/bookings/{id:guid}/lines"] = SharedAction.Split, ["PUT /api/bookings/{id:guid}/category"] = SharedAction.Categorise, ["PUT /api/bookings/{id:guid}/note"] = SharedAction.Note,
+        ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read, ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read, ["PUT /api/bookings/{id:guid}/category"] = SharedAction.Categorise,
+    };
+
+    /// <summary>The services of Konten and Buchungen (M1) that also work on a shared account (<c>[GuestMay]</c>, what <c>.SharedAction()</c> said of their routes in 0.x), and what each needs. Nothing else may be marked.</summary>
+    private static readonly Dictionary<string, SharedAction> SharedServicesOfTheApp = new()
+    {
+        ["ReadAccounts"] = SharedAction.Read, ["ReadBookings"] = SharedAction.Read, ["ReadBooking"] = SharedAction.Read,
+        ["CreateBooking"] = SharedAction.Book, ["SetBookingLines"] = SharedAction.Split, ["SetBookingNote"] = SharedAction.Note, ["SetBookingCategory"] = SharedAction.Categorise,
     };
 
     private IEnumerable<(RouteEndpoint Endpoint, string Method, string Key, MethodInfo Handler)> Routes() =>
@@ -46,6 +51,18 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             if (Narrowing.Writes.Contains(action)) Assert.Contains(typeof(SharedWrites), services);
             else Assert.Contains(services, t => t == typeof(SharedReadStore) || t == typeof(SharedPlanning));
         }
+        // the same for the services: exactly these are declared, each write resolves its owner through SharedWrites, each read through the shared views
+        var declared = typeof(Program).Assembly.GetTypes().Where(t => t.GetCustomAttribute<GuestMayAttribute>() is not null).ToDictionary(t => t.Name, t => t.GetCustomAttribute<GuestMayAttribute>()!.Action);
+        Assert.Equal(SharedServicesOfTheApp.OrderBy(x => x.Key), declared.OrderBy(x => x.Key));
+        foreach (var type in typeof(Program).Assembly.GetTypes().Where(t => t.GetCustomAttribute<GuestMayAttribute>() is not null))
+        {
+            var parameters = type.GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToArray();
+            if (Narrowing.Writes.Contains(declared[type.Name])) Assert.Contains(typeof(SharedWrites), parameters);
+            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || type.Name is "ReadAccounts" or "ReadBookings", type.Name + " reads a shared account without the shared views");
+        }
+        Assert.Contains("shared_accounts", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Shares", "SharedReadStore.cs")));
+        Assert.Contains("SharedReadStore.AccountsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "AccountsRead.cs")));
+        Assert.Contains("SharedReadStore.BookingsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "BookingsRead.cs")));
         // no write is marked that the narrowing does not know, and nothing marked is one of the owner's acts
         Assert.All(marked.Values, a => Assert.True(a == SharedAction.Read || Narrowing.Writes.Contains(a)));
         // the sharing routes are the ones of ShareEndpoints, and they are all in the list of IsolationTests, too
@@ -104,6 +121,45 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
         Assert.True(own.Length >= 130, "the probe covered only " + own.Length + " routes");
+        Assert.Equal(before, await SnapshotAsync(anna.Id));
+    }
+
+    /// <summary>
+    /// The own services of Konten and Buchungen (the routes of 0.x that were not marked) in four roles, with the owner's real ids in the address and in every field of the body (what the two probes above do for the routes that are still
+    /// mapped; M7 rebuilds all of it around services). Each answers "not found" or refuses, shows nothing of hers, and her rows stay byte for byte.
+    /// </summary>
+    [Fact]
+    public async Task Every_own_service_of_Konten_and_Buchungen_refuses_the_owners_ids_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_as_they_were()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var anna = w.Owner;
+        var ids = await ProbeIdsAsync(w);
+        var herIds = await IdsOfAsync(anna.Id);
+        var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
+        var (group, account, booking, collection) = (ids["groups"], ids["accounts"], ids["bookings"], ids["collections"]);
+        (string Method, string Url, object? Body)[] own =
+        [
+            ("PUT", $"/api/groups/{group}", new { name = "Probe" }), ("DELETE", $"/api/groups/{group}", null), ("POST", "/api/accounts", new { name = "Probe", kind = "current", currency = "EUR", groupId = group, countsAsId = account }),
+            ("PUT", $"/api/accounts/{account}", new { name = "Probe", kind = "current", groupId = group, countsAsId = account }), ("POST", $"/api/accounts/{account}/hide", new { }), ("POST", $"/api/accounts/{account}/show", new { }),
+            ("DELETE", $"/api/accounts/{account}", null), ("POST", $"/api/accounts/{account}/balances", new { amount = 1m, currency = "EUR", asOf = "2026-11-01" }), ("GET", "/api/accounts/totals", null),
+            ("GET", $"/api/balances/day-ends?accountId={account}&days=2026-11-10", null), ("PUT", $"/api/bookings/{booking}", new { note = "Probe" }), ("DELETE", $"/api/bookings/{booking}", null),
+            ("PUT", $"/api/bookings/{booking}/collections", new { ids = new[] { collection } }), ("PUT", $"/api/bookings/{booking}/transfer", new { mark = true, targetAccountId = account }),
+            ("PUT", $"/api/bookings/{booking}/refund-of", new { id = booking }), ("GET", $"/api/bookings/{booking}/refund-candidates", null), ("POST", $"/api/bookings/{booking}/refund-candidates/dismiss", new { originalId = booking }),
+            ("GET", $"/api/bookings?accountId={account}&categoryIds={ids["categories"]}&merchantId={ids["merchants"]}&collectionId={collection}&contractId={ids["contracts"]}&accountIds={account}", null),
+        ];
+        var before = await SnapshotAsync(anna.Id);
+        var bad = new List<string>();
+        foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+            foreach (var (method, url, body) in own)
+            {
+                var (status, answer) = await person.SendAsync(new HttpMethod(method), url, body);
+                var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
+                if ((int)status is >= 200 and < 400 && !(method == "GET" && url.StartsWith("/api/accounts/totals", StringComparison.Ordinal)) && !url.Contains("day-ends", StringComparison.Ordinal)) bad.Add($"{role} {method} {url} answered {(int)status}");
+                if ((int)status >= 500) bad.Add($"{role} {method} {url} answered {(int)status}");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {method} {url} shows {secret}");
+            }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 

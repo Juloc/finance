@@ -11,9 +11,9 @@ public sealed record AccountGroup(Guid Id, string Name, int Sort, bool IsDefault
 /// <summary>The groups a person sorts their accounts into. Every person has exactly one default group, made on first use; a new account lands in it.</summary>
 public sealed class AccountGroupStore(NpgsqlDataSource db)
 {
-    private const string Columns = "id, name, sort, is_default";
+    internal const string Columns = "id, name, sort, is_default";
 
-    private static AccountGroup Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetBoolean(3));
+    internal static AccountGroup Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetBoolean(3));
 
     /// <summary>The default group, made now if the person has none. Two requests at once make one: the unique index decides. Only a call that writes calls this (a read does not write).</summary>
     public async Task<AccountGroup> DefaultAsync(Guid userId, CancellationToken ct = default)

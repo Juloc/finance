@@ -27,3 +27,13 @@ public static class SharedRoutes
 
 /// <summary>Marks the routes that manage sharing itself (invite, accept, who has my account): the share-aware routes of the rest of the app carry <see cref="SharedRoute"/> instead.</summary>
 public sealed record SharingRoute;
+
+/// <summary>
+/// Declares on a service that a person who was given a share may call it (what <c>.SharedAction()</c> said of a route in 0.x), and with which right. A service without it is the person's own rows only, which every service was until
+/// milestone 8 (ARCHITECTURE 17): the tests read the declarations of the running app and hold them to a list, and the service itself resolves the owner through <see cref="Access"/> or the shared views.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class GuestMayAttribute(SharedAction action) : Attribute
+{
+    public SharedAction Action { get; } = action;
+}

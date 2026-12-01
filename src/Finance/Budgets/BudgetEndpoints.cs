@@ -64,7 +64,7 @@ internal static class BudgetEndpoints
             var userId = ctx.Person().UserId;
             if (await budgets.BookingIdsAsync(userId, id, at, ctx.RequestAborted) is not { } ids) return Error.NotFound().ToHttp();
             var page = await bookings.ListAsync(userId, null, new BookingFilter(Ids: ids), PageRequest.From(limit, cursor), ctx.RequestAborted);
-            return Results.Ok(new Page<BookingDto>([.. page.Items.Select(BookingEndpoints.ToDto)], page.Next));
+            return Results.Ok(new Page<BookingDto>([.. page.Items.Select(BookingDto.Of)], page.Next));
         });
     }
 

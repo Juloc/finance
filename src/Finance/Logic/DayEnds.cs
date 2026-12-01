@@ -1,0 +1,71 @@
+using Base.Data;
+using Finance.Balances;
+
+namespace Finance.Bookings;
+
+/// <summary>
+/// The balance at the end of given days (what the head of a day in Buchungen shows), read in one trip for every day at once. The rule is <see cref="BalanceHistory.At"/>: from the nearest measured figure on or after the day it walks
+/// back through the booked rows, and where no figure follows it walks on from the latest one before. A measured figure of a past day is therefore what the days before it count from. The rows are summed per day in the
+/// database and added up here, so a year of rows never leaves it. A missing figure is never 0: a day with an account that has none is incomplete (<see cref="DayBalance.Complete"/>).
+/// </summary>
+public static class DayEnds
+{
+    private static readonly string[] BookedTypes = BalanceStore.BookedTypes;
+
+    /// <summary>Parameters: <c>$1</c> person, <c>$2</c> the one account or null, <c>$3</c> the currency (the account's, or the one the active accounts count in), <c>$4</c> the days, <c>$5</c> the booked types.</summary>
+    private const string Scope =
+        $"""
+         scope as (select id, currency from accounts where user_id = $1 and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3))),
+         d as (select unnest($4::date[]) as day),
+         fig as (select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency) in (select id, currency from scope)
+                   and (b.type = any($5) or not exists (select 1 from balances z where z.user_id = $1 and z.account_id = b.account_id and z.currency = b.currency and z.type = any($5)))),
+         anc as (select f.account_id, f.currency, d.day, coalesce(min(f.as_of) filter (where f.as_of >= d.day), max(f.as_of)) as anchor_day from fig f cross join d group by f.account_id, f.currency, d.day)
+         """;
+
+    private const string AnchorsSql = $"with {Scope} select anc.day, f.id, f.account_id, f.amount, f.currency, f.type, f.source, f.as_of, f.captured_at from anc join fig f on f.account_id = anc.account_id and f.currency = anc.currency and f.as_of = anc.anchor_day";
+
+    private const string DailySql =
+        $"""
+         with {Scope}
+         select account_id, day, sum(amount) from bookings
+         where user_id = $1 and (account_id, currency) in (select id, currency from scope) and status = 'booked' and day is not null
+           and day > (select min(least(day, anchor_day)) from anc) and day <= (select max(greatest(day, anchor_day)) from anc)
+         group by account_id, day
+         """;
+
+    /// <summary>Adds the three statements to a batch; <see cref="Compose"/> reads their rows after it ran.</summary>
+    public static Pending Add(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days)
+    {
+        object?[] args = [userId, accountId, currency, days.ToArray(), BookedTypes];
+        return new(
+            batch.Add("select id from accounts where user_id = $1 and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3)) and currency = $3", r => r.GetGuid(0), userId, accountId, currency),
+            batch.Add(AnchorsSql, r => (Day: r.GetFieldValue<DateOnly>(0), Balance: new Balance(r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), r.Time(8))), args),
+            batch.Add(DailySql, r => (Account: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Sum: r.GetDecimal(2)), args), days);
+    }
+
+    public sealed record Pending(
+        SqlBatch.Rows<Guid> Scope, SqlBatch.Rows<(DateOnly Day, Balance Balance)> Anchors, SqlBatch.Rows<(Guid Account, DateOnly Day, decimal Sum)> Daily, IReadOnlyList<DateOnly> Days)
+    {
+        public IReadOnlyList<DayBalance> Compose(string currency)
+        {
+            var daily = Daily.Items.ToLookup(x => x.Account);
+            var anchors = Anchors.Items.ToLookup(x => x.Day);
+            return [.. Days.Select(day =>
+            {
+                decimal? sum = null;
+                var all = Scope.Items.Count > 0;
+                foreach (var account in Scope.Items)
+                {
+                    var figure = anchors[day].Where(x => x.Balance.AccountId == account).Select(x => x.Balance).ToArray();
+                    if (figure.Length == 0) { all = false; continue; }
+                    var anchor = CurrentBalance.Choose(figure, currency).Headline!;
+                    var from = anchor.AsOf < day ? anchor.AsOf : day;
+                    var to = anchor.AsOf < day ? day : anchor.AsOf;
+                    var moved = daily[account].Where(x => x.Day > from && x.Day <= to).Sum(x => x.Sum);
+                    sum = (sum ?? 0) + (anchor.AsOf >= day ? anchor.Amount - moved : anchor.Amount + moved);
+                }
+                return new DayBalance(day, sum, all);
+            })];
+        }
+    }
+}

@@ -95,7 +95,7 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
         var rows = contractRows.Concat(budgetRows).Where(r => r.Day >= lower && r.Day <= to && Keeps(r))
             .Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, r.Amount, Row: new AheadRow(r.Source, r.RefId, r.Day, MoneyJson.Text(r.Amount), r.Currency, r.AccountId, r.CategoryId, r.Label, r.Late, null)))
             .Concat(real.Where(b => b.Day is { } d && d >= start).Select(b => (Day: b.Day!.Value, Rank: 0, Id: b.Id, b.Amount,
-                Row: new AheadRow(ExpectedGenerator.PendingSource, b.Id, b.Day!.Value, MoneyJson.Text(b.Amount), b.Currency, b.AccountId, b.CategoryId, b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose, false, BookingEndpoints.ToDto(b)))))
+                Row: new AheadRow(ExpectedGenerator.PendingSource, b.Id, b.Day!.Value, MoneyJson.Text(b.Amount), b.Currency, b.AccountId, b.CategoryId, b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose, false, BookingDto.Of(b)))))
             .OrderBy(r => r.Day).ThenBy(r => r.Rank).ThenBy(r => r.Id).ToList();
 
         if (Cursor.TryDecode(page.Cursor, 3, out var parts) && DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cDay) && int.TryParse(parts[1], out var cRank) && Guid.TryParseExact(parts[2], "N", out var cId))
