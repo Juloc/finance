@@ -4,6 +4,8 @@ Updated 2026-11-30 (phase H: export and restore; phase G, phase F, leftovers of 
 
 ## Where we are
 
+- **Move to base 1.0, step M0 (2026-12-01, branch `migrate-1.0`):** the app runs on base 1.0.0 with its frame; every address of the menu shows "this part is being moved" until its step (M1 to M7) of [MOVE-1.0.md](MOVE-1.0.md); the 0.x frontend is gone, the JSON endpoints stay for now (`Legacy.cs`); the result of `base/tools/check.sh` stands in the State line of MOVE-1.0.md. Not on `dev` yet.
+
 ## Feedback rule worked in (2026-11-30, build-feedback)
 
 - **Built:** the owner's rule that the UI always shows what is going on. `Finance.Jobs` (`JobRegistry`, `GET /api/jobs/{id}`, `?job=` on the long requests: import upload and apply, export, restore plan and apply, rules reapply, price refresh, bank sync and account refresh), `wwwroot/feedback.js` (attempt, openActions, loadInto, failure, progress, withJob, sayUnhandled; stopgaps for base 0.5.2), the pages of PAGES.md "Feedback", the rights now called Lesen and Schreiben, `FeedbackGuardTests` and `JobTests`.

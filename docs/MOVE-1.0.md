@@ -2,6 +2,10 @@
 
 The plan of the lead (2026-12-01); the owner said go on 2026-12-01. Finanzen was paused on 2026-11-30 until the base was rebuilt; base **1.0.0** was released on 2026-12-01 (tag `v1.0.0`, read live). Its design is `base/docs/DESIGN-1.0.md`, its how-to `base/docs/GUIDE.md`. This note goes away when Finanzen is released on 1.0.
 
+## State
+
+- **M0 done (2026-12-01, branch `migrate-1.0`, not on `dev`).** The app starts on base **1.0.0** with its frame, its menu (Start, Konten, Buchungen, Planung, Vermögen, Analyse, Einstellungen at the foot) and the base's sign-in; every address of 0.x shows "this part is being moved" (`Pages/Moving/`) until its step. `FinanzenHost` holds the definition: roles `admin` (all) and `member` (`finance.read`, `finance.write`), and `finance.admin` for the installation's own settings (held by `admin` only). All 32 migrations are untouched; the 0.x frontend is gone; the JSON endpoints of 0.x stay mapped behind a guard of their own (`Legacy.cs`, a stopgap that each step shrinks). `base/tools/check.sh`: **green** (build, file rules, page budgets, tests 1 286 of 1 286, walkthrough 360 views and no fault). Every line of the migration script's report has its step in [MOVE-1.0-REPORT.md](MOVE-1.0-REPORT.md).
+
 ## What 1.0 is, in one paragraph
 
 Jularr's architecture without Razor: every page is built **on the server** from C# components and sent as finished HTML; a link is a full page load, a form is a POST and a redirect; JavaScript only for views that are live by nature (a part that arrives after the page, live progress, a dropdown with search). The backend has three layers: **Data** (records that check themselves), **Logic** (everything that writes, given a transaction), **Service** (one class per operation, the only door; it names a permission; one call is one transaction). A page calls services, never SQL or HTTP. Every page has budgets (3 service calls, 3 trips to the database, 100 kB, 30 ms on the server), checked by `PageBudgetTests` in CI and measured by the walkthrough.

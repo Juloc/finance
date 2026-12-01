@@ -68,7 +68,7 @@ Prices come from the source's plain `close` (split-adjusted, not dividend-adjust
 
 ## PostgreSQL runs without JIT
 
-The database's compose service starts `postgres -c jit=off`: the queries of Finanzen are short, and the JIT compiler's start (about 20 ms for a ledger that reads 17 000 rows) cost more than the query. Measured on the start page and the budgets; if a person's data ever makes one query run for seconds, JIT may pay for itself on that one, and a setting for the database is then the place (ARCHITECTURE 16.10).
+The database is used without JIT (since the move to base 1.0 as `Options=-c jit=off` on the app's own connection, set in `FinanzenHost`; before, the compose service started `postgres -c jit=off`, which OPS-02 does not allow): the queries of Finanzen are short, and the JIT compiler's start (about 20 ms for a ledger that reads 17 000 rows) cost more than the query. Measured on the start page and the budgets; if a person's data ever makes one query run for seconds, JIT may pay for itself on that one, and a setting for the database is then the place (ARCHITECTURE 16.10).
 
 ## An offer of a transfer reaches back six months
 
