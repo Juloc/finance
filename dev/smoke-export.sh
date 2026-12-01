@@ -19,7 +19,7 @@ export_to() { # file
   [ "$c" = 303 ] || { echo "$c"; return; }
   id=$(job_of "$(cat "$work/loc")")
   [ "$(job_wait "$id")" = done ] || { echo "job failed"; return; }
-  EXPORT_ID=$id
+  printf %s "$id" > "$work/export_id"      # export_to runs in $( ): the id is read from the file
   curl -s -o "$1" -w '%{http_code}' -b "$work/jar" -c "$work/jar" "$base/settings/data/export/$id/file"
 }
 # restore_file ROUTE-QUERY FILE: the file posted to the page of the restore (the dry run, or with ?digest= the apply); prints the state of its job; the page of the job is in $work/restore.html
@@ -51,7 +51,7 @@ code=$(form /settings/data); check "no proof, no export: the post leads to the c
 check "and nothing was made" 0 "$(psql -c "select count(*) from app_audit where user_id = '$uid' and action like 'export.%'")"
 confirm
 check "the export answers the ZIP" 200 "$(export_to "$work/e1.zip")"
-check "the page of the job offered it once: a second try finds nothing" 404 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/settings/data/export/$EXPORT_ID/file")"
+check "the page of the job offered it once: a second try finds nothing" 404 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/settings/data/export/$(cat "$work/export_id")/file")"
 check "it has a manifest" finanzen-export "$(unzip -p "$work/e1.zip" manifest.json | jq -r .format)"
 check "three bookings in it" 3 "$(unzip -p "$work/e1.zip" data/bookings.ndjson | wc -l)"
 bad=$(python3 - "$work/e1.zip" <<'PY'
@@ -86,18 +86,21 @@ echo "== a second restore changes nothing"
 confirm
 restore_file "" "$work/e1.zip" >/dev/null
 check "nothing is new, nothing differs" "0 0" "$(plan_numbers | awk -F'\t' '{print $1 " " $3}')"
-digest2=$(grep -o 'digest=[0-9a-f]\{64\}' "$work/restore.html" | head -1 | cut -d= -f2)
+# a restore that has nothing new offers no apply; asking for one with the first dry run's digest writes nothing either
 confirm
-restore_file "digest=${digest2:-none}" "$work/e1.zip" >/dev/null
+restore_file "digest=$digest" "$work/e1.zip" >/dev/null
 check "no time moved" "$stamps" "$(psql -c "select string_agg(updated_at::text, ',' order by id) from bookings where user_id = '$uid'")"
 
 echo "== a damaged file is refused"
 head -c 3000 "$work/e1.zip" > "$work/cut.zip"
 confirm
-check "a cut ZIP: the job fails" failed "$(restore_file "" "$work/cut.zip")"
-check "and says why" yes "$(grep -q 'not a readable export' "$work/restore.html" && echo yes || echo no)"
+# the guard of the ZIP runs while the file is received: a refused file is answered by the page itself (422, in words), no job is made
+post_file /settings/data/restore "$work/cut.zip" > "$work/code"
+check "a cut ZIP is refused by the page" 422 "$(cat "$work/code")"
+check "and says why" yes "$(grep -q 'not a readable export' "$work/page" && echo yes || echo no)"
 echo "not a zip, but long enough to have a size of its own" > "$work/text.zip"
-check "a text file: the job fails" failed "$(restore_file "" "$work/text.zip")"
+post_file /settings/data/restore "$work/text.zip" > "$work/code"
+check "a text file is refused by the page" 422 "$(cat "$work/code")"
 
 echo "== the round trip"
 confirm

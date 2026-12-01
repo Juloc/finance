@@ -113,8 +113,8 @@ post_file() {
   grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//' > "$work/loc"
   echo "$code"
 }
-# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the upload's own id, which is its job's)
-job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1#/settings/import/}; l=${l%%\?*}; else l=${l%%&*}; fi; echo "$l"; }
+# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the last segment of the path (the upload's own id is its job's; so is an export's))
+job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1%%\?*}; l=${l##*/}; else l=${l%%&*}; fi; echo "$l"; }
 # acc_make NAME: a manual account through its form (base 1.0: the JSON address of 0.x is gone); prints its id
 acc_make() {
   local c; c=$(form /accounts/new --data-urlencode "name=$1" --data-urlencode kind=current --data-urlencode currency=EUR --data-urlencode inNetWorth=on)

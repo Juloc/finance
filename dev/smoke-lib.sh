@@ -45,7 +45,7 @@ PY
 form() {
   local path=$1; shift
   local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@")
-  LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//')
+  LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//') || true      # no Location is an answer too (a refused file)
   printf '%s' "$LOC" > "$work/loc"      # a call in $( ) cannot set $LOC: the file can be read after it
   echo "$code"
 }
@@ -78,12 +78,12 @@ job_wait() {
 post_file() {
   local path=$1 file=$2; shift 2
   local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -F "file=@$file" "$@" "$base$path")
-  LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//')
+  LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//') || true      # no Location is an answer too (a refused file)
   printf '%s' "$LOC" > "$work/loc"      # a call in $( ) cannot set $LOC: the file can be read after it
   echo "$code"
 }
-# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the upload's own id, which is its job's)
-job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1#/settings/import/}; l=${l%%\?*}; else l=${l%%&*}; fi; echo "$l"; }
+# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the last segment of the path (the upload's own id is its job's; so is an export's))
+job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1%%\?*}; l=${l##*/}; else l=${l%%&*}; fi; echo "$l"; }
 # import_dry FILE [ACCOUNT]: the file to the page of the import, the job waited for; a CSV goes through its column step with the proposed roles and the account; prints the upload's id (its dry run is /settings/import/ID?step=dry)
 import_dry() {
   local file=$1 account=${2:-} id state html args=()
