@@ -83,8 +83,8 @@ check "the page of the refund offers the purchase" yes "$(page "/bookings/$refun
 form "/bookings/$refund/refund" --data-urlencode do=link --data-urlencode "original=$spend" >/dev/null
 check "the purchase knows its refund" "$refund" "$(sql "select id from bookings where refund_of_id = '$spend'")"
 lunch=$(book "$giro" 2026-11-13 -30 "Restaurant")
-check "lines that do not add up are refused (the page says so, 409)" 409 "$(form "/bookings/$lunch/split" --data-urlencode amount0=-10 --data-urlencode amount1=-10)"
-form "/bookings/$lunch/split" --data-urlencode amount0=-20 --data-urlencode note0=Essen --data-urlencode amount1=-10 --data-urlencode note1=Trinkgeld >/dev/null
+check "lines that do not add up are refused (the page says so, 409)" 409 "$(form "/bookings/$lunch/split" --data-urlencode currency=EUR --data-urlencode lines.0.amount=-10 --data-urlencode lines.1.amount=-10)"
+form "/bookings/$lunch/split" --data-urlencode currency=EUR --data-urlencode lines.0.amount=-20 --data-urlencode lines.0.note=Essen --data-urlencode lines.1.amount=-10 --data-urlencode lines.1.note=Trinkgeld >/dev/null
 check "the split is kept" 2 "$(sql "select count(*) from booking_lines where booking_id = '$lunch'")"
 trip=$(api POST /api/collections '{"name": "Smoke-Reise"}' | jq -r .id)
 api POST "/api/collections/$trip/bookings" "{\"ids\": [\"$spend\", \"$lunch\", \"$o1\"]}" >/dev/null

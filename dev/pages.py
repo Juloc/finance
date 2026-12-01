@@ -12,7 +12,7 @@ def number(text):
 
 def accounts(page):
     for row in re.findall(r'<li class="acc-row[^"]*">(.*?)</li>', page, re.S):
-        ident = re.search(r'href="/accounts/([0-9a-f-]{36})"', row)
+        ident = re.search(r'href="/accounts/([0-9a-f-]{36})(?:#today)?"', row)
         name = re.search(r'<span class="acc-name">(.*?)</span>', row, re.S)
         bal = re.search(r'<span class="acc-balance">(.*?)</span>\s*</a>', row, re.S)
         values = [number(html.unescape(re.sub(r"<[^>]+>", "", s))) for s in re.findall(r'<span class="money[^"]*">(.*?)</span>', bal.group(1), re.S)] if bal else []
