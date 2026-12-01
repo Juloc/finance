@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Service;
 using Finance.Accounts;
+using Finance.Audit;
 using Finance.Budgets;
 using Finance.Categories;
 using Finance.Collections;
@@ -19,7 +20,7 @@ public sealed record CategorySet(BookingDto Booking, bool Learned, long Changed)
 public sealed record CollectionsChange(Guid Id, Guid[]? Ids);
 public sealed record TransferChange(Guid Id, bool? Mark, Guid? TargetAccountId);
 public sealed record RefundChange(Guid Id, Guid? OriginalId);
-public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId, string? Note);
+public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
 
 /// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, and the contract it pays.</summary>
 public sealed record BookingView(
@@ -55,26 +56,30 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Stor
 }
 
 /// <summary>The note and the ignore mark of any booking of the person's own. A sync or an import never writes these.</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the bookings become Logic with the import)
-public sealed class UpdateBooking(BookingStore bookings) : StoreWrite<BookingChange, BookingDto>
+public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, BookingDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(BookingChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
 
-    protected override async ValueTask<Result<BookingDto>> Write(Call<BookingChange> c)
+    protected override async ValueTask<Result<BookingDto>> Run(Call<BookingChange> c)
     {
-        var updated = await bookings.UpdateAsync(c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.IsIgnored ?? false, c.Ct);
+        var updated = await BookingsWrite.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.IsIgnored ?? false, c.Ct);
         return updated.Ok ? BookingDto.Of(updated.Value) : updated.Error!;
     }
 }
 
 /// <summary>Deletes a booking made by hand, or a pending row the bank no longer reports; any other is ignored instead (the next import would only bring it back).</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the bookings become Logic with the import)
-public sealed class DeleteBooking(BookingStore bookings) : StoreWrite<ById, None>
+public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Service<ById, None>
 {
-    protected override async ValueTask<Result<None>> Write(Call<ById> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
-        var done = await bookings.DeleteAsync(c.UserId, c.In.Id, c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        var outcome = await BookingsWrite.DeleteAsync(c.Tx, audit, time, c.UserId, [c.In.Id], c.Ct);
+        return outcome.Changed == 1 ? new None()
+            : outcome.NotFound == 1 ? Error.NotFound()
+            : Error.Conflict("booking.not_manual", "Only a booking made by hand, or a pending row the bank no longer reports, can be deleted; ignore this one instead.");
     }
 }
 
@@ -235,40 +240,74 @@ public sealed class DismissRefundCandidate(RefundStore refunds) : StoreWrite<Ref
     }
 }
 
-/// <summary>
-/// The chosen rows of Buchungen, all at once, in ONE transaction (all or nothing): a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection, a note,
-/// delete. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut). Several of the rows may not be the person's: they are counted, never named (DATA-03). The answer says how many were changed, kept
-/// (already so, or not allowed: a row of a bank cannot be deleted) and not found.
-/// </summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: categories and collections become Logic; bookings follow with the import in M2)
-public sealed class BulkBookings(BookingCategories assign, CollectionStore collections, BookingStore bookings) : StoreWrite<BulkChange, BulkOutcome>
+/// <summary>Bulk, the part that is a plain write of the bookings: one note for the chosen rows, or their deletion. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut); another person's id is counted as not found, never named.</summary>
+public sealed record IdsBulk(Guid[]? Ids);
+public sealed record NoteBulk(Guid[]? Ids, string? Note);
+
+internal static class BulkIds
 {
-    public static readonly string[] Actions = [.. BookingCategories.BulkActions, "note", "delete"];
+    public static void Check(Validator v, Guid[]? ids)
+    {
+        if (ids is not { Length: > 0 and <= BookingCategories.MaxBulk }) v.Fail("ids", ids is { Length: 0 } or null ? Validator.Required : Validator.OutOfRange);
+    }
+}
+
+/// <summary>One note for the chosen rows, in ONE transaction (all or nothing).</summary>
+public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutcome>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(NoteBulk input)
+    {
+        var v = new Validator();
+        BulkIds.Check(v, input.Ids);
+        v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c) =>
+        await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, c.In.Ids!.Distinct().ToArray(), c.In.Note?.Trim() ?? "", c.Ct);
+}
+
+/// <summary>Deletes the chosen rows that may be deleted (made by hand, or a pending row the bank dropped), in ONE transaction; the others are counted as kept.</summary>
+public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Service<IdsBulk, BulkOutcome>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(IdsBulk input)
+    {
+        var v = new Validator();
+        BulkIds.Check(v, input.Ids);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<IdsBulk> c) =>
+        await BookingsWrite.DeleteAsync(c.Tx, audit, time, c.UserId, c.In.Ids!.Distinct().ToArray(), c.Ct);
+}
+
+/// <summary>
+/// The chosen rows of Buchungen, all at once, in ONE transaction (all or nothing): a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection. The note and
+/// the deletion are <see cref="NoteBookings"/> and <see cref="DeleteBookings"/>. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut). Several of the rows may not be the person's: they are counted, never named (DATA-03).
+/// </summary>
+// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: categories and collections become Logic)
+public sealed class BulkBookings(BookingCategories assign, CollectionStore collections) : StoreWrite<BulkChange, BulkOutcome>
+{
+    public static readonly string[] Actions = [.. BookingCategories.BulkActions];
 
     protected override Error? Validate(BulkChange input)
     {
         var v = new Validator();
         v.OneOf("action", input.Action, Actions);
-        if (input.Ids is not { Length: > 0 and <= BookingCategories.MaxBulk }) v.Fail("ids", input.Ids is { Length: 0 } or null ? Validator.Required : Validator.OutOfRange);
+        BulkIds.Check(v, input.Ids);
         if (input.Action is "collection_add" or "collection_remove" && input.CollectionId is null) v.Fail("collectionId", Validator.Required);
-        if (input.Action == "note") v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true);
         return v.Error;
     }
 
     protected override async ValueTask<Result<BulkOutcome>> Write(Call<BulkChange> c)
     {
         var ids = c.In.Ids!.Distinct().ToArray();
-        switch (c.In.Action)
-        {
-            case "collection_add" or "collection_remove":
-                return await collections.ChangeMembersAsync(c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
-            case "note":
-                return await bookings.SetNotesAsync(c.UserId, ids, c.In.Note?.Trim() ?? "", c.Ct);
-            case "delete":
-                return await bookings.DeleteManyAsync(c.UserId, ids, c.Ct);
-            default:
-                try { return await assign.BulkAsync(c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
-                catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-        }
+        if (c.In.Action is "collection_add" or "collection_remove") return await collections.ChangeMembersAsync(c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
+        try { return await assign.BulkAsync(c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
+        catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 }

@@ -15,4 +15,9 @@ public sealed class AppAuditStore(TimeProvider time)
     public Task AddAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, string action, Guid? subject, IReadOnlyDictionary<string, string>? detail, CancellationToken ct) =>
         conn.ExecAsync(tx, "insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, $4, $5, $6::jsonb)", ct,
             Ids.New(), userId, time.GetUtcNow(), action, subject, JsonSerializer.Serialize(detail ?? new Dictionary<string, string>()));
+
+    /// <summary>The same row inside the transaction of a write service (<c>c.Tx</c>), so the change and its entry are one commit.</summary>
+    public ValueTask<int> AddAsync(SqlTx tx, Guid userId, string action, Guid? subject, IReadOnlyDictionary<string, string>? detail, CancellationToken ct) =>
+        tx.ExecAsync("insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, $4, $5, $6::jsonb)", ct,
+            Ids.New(), userId, time.GetUtcNow(), action, subject, JsonSerializer.Serialize(detail ?? new Dictionary<string, string>()));
 }

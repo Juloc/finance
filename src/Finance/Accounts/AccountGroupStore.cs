@@ -34,31 +34,4 @@ public sealed class AccountGroupStore(NpgsqlDataSource db)
             Read, ct, userId, afterSort, afterId, page.Limit + 1);
         return Page<AccountGroup>.From(rows, page.Limit, g => Cursor.Encode(g.Sort.ToString(CultureInfo.InvariantCulture), g.Id.ToString("N")));
     }
-
-    /// <summary>A new group goes to the end; the person's default group is made first if there is none yet, so the first group made is never the only one.</summary>
-    public async Task<AccountGroup> CreateAsync(Guid userId, string name, CancellationToken ct = default)
-    {
-        await DefaultAsync(userId, ct);
-        return (await db.FirstAsync(
-            $"insert into account_groups (id, user_id, name, sort) values ($1, $2, $3, coalesce((select max(sort) from account_groups where user_id = $2), 0) + 1) returning {Columns}",
-            Read, ct, Ids.New(), userId, name))!;
-    }
-
-    public Task<AccountGroup?> RenameAsync(Guid userId, Guid id, string name, CancellationToken ct = default) =>
-        db.FirstAsync($"update account_groups set name = $3 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, name);
-
-    /// <summary>Deletes a group that is not the default one. Its accounts move to the default group in the same transaction, so none is left without a group.</summary>
-    public async Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default)
-    {
-        var fallback = await DefaultAsync(userId, ct);
-        return await db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            await using var find = conn.Cmd(tx, "select is_default from account_groups where user_id = $1 and id = $2 for update", userId, id);
-            if (await find.ExecuteScalarAsync(ct) is not bool isDefault) return Error.NotFound();
-            if (isDefault) return Error.Conflict("group.default", "The default group cannot be deleted.");
-            await conn.ExecAsync(tx, "update accounts set group_id = $3 where user_id = $1 and group_id = $2", ct, userId, id, fallback.Id);
-            await conn.ExecAsync(tx, "delete from account_groups where user_id = $1 and id = $2", ct, userId, id);
-            return Result.Success;
-        }, ct);
-    }
 }

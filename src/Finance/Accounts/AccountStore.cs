@@ -64,29 +64,8 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         db.QueryAsync("select id from accounts where user_id = $1 and currency = $2 and (($3::uuid is not null and id = $3) or ($3 is null and is_active))",
             r => r.GetGuid(0), ct, userId, currency, accountId);
 
-    public async Task<Result<Account>> CreateManualAsync(Guid userId, AccountFields f, string currency, CancellationToken ct = default)
-    {
-        try
-        {
-            return await db.InTransactionAsync<Result<Account>>(async (conn, tx) =>
-            {
-                var now = time.GetUtcNow();
-                await using var insert = conn.Cmd(tx,
-                    $"""
-                     insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, in_net_worth, counts_as_id, iban_token, iban_last4, created_at, updated_at)
-                     values ($1, $2, $3, $4, $5, $6, $7, 'manual', $8, $9, $11, $12, $10, $10) returning {Columns}
-                     """, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth, f.CountsAsId, now, Reference(f.Iban).Token, Reference(f.Iban).Last4);
-                Account account;
-                await using (var r = await insert.ExecuteReaderAsync(ct)) { await r.ReadAsync(ct); account = Read(r); }
-                await audit.AddAsync(conn, tx, userId, "account.created", account.Id, new Dictionary<string, string> { ["kind"] = account.Kind, ["source"] = account.Source }, ct);
-                return account;
-            }, ct);
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-    }
-
     /// <summary>The token and the last four characters of a typed reference; both null for none.</summary>
-    private (byte[]? Token, string? Last4) Reference(string? typed)
+    internal static (byte[]? Token, string? Last4) Reference(IbanToken tokens, string? typed)
     {
         if (string.IsNullOrWhiteSpace(typed)) return (null, null);
         var normal = IbanToken.Normalise(typed);
@@ -100,7 +79,7 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         {
             return await db.InTransactionAsync<Result<(Account, List<Balance>)>>(async (conn, tx) =>
             {
-                var reference = Reference(f.Iban);
+                var reference = Reference(tokens, f.Iban);
                 Account account;
                 await using (var update = conn.Cmd(tx,
                     $"""
@@ -185,43 +164,4 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
         return true;
     }
-
-    /// <summary>Hides an account or shows it again (owner field). A hidden account keeps everything and can still be given a balance.</summary>
-    public Task<Account?> SetActiveAsync(Guid userId, Guid id, bool active, CancellationToken ct = default) =>
-        db.FirstAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, active, time.GetUtcNow());
-
-    /// <summary>
-    /// Deletes a manual account that has no bookings and that no budget's scope names (<c>account.in_use</c>). An account that came from a file or a bank is hidden instead, and one with bookings keeps
-    /// them: deleting would take history with it that no import brings back.
-    /// </summary>
-    public Task<Result> DeleteManualAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            // the shares first, then the account: a person who may change the account holds his share row and then writes to the account, so taking them in this order cannot make two wait for each other
-            var guests = new List<Guid>();
-            await using (var shares = conn.Cmd(tx, "select s.person_id from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.account_id = $2 order by s.person_id for update of s", userId, id))
-            await using (var r = await shares.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) guests.Add(r.GetGuid(0));
-            // the lock first, the question about bookings after it: a booking added meanwhile is then seen, never deleted along with the account
-            await using var find = conn.Cmd(tx, "select kind, source from accounts where user_id = $1 and id = $2 for update", userId, id);
-            string kind, source;
-            await using (var r = await find.ExecuteReaderAsync(ct))
-            {
-                if (!await r.ReadAsync(ct)) return Error.NotFound();
-                (kind, source) = (r.GetString(0), r.GetString(1));
-            }
-            if (source != "manual") return Error.Conflict("account.not_manual", "Only a manual account can be deleted; hide this one instead.");
-            await using var bookings = conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, id);
-            if ((bool)(await bookings.ExecuteScalarAsync(ct))!) return Error.Conflict("account.has_bookings", "An account with bookings cannot be deleted.");
-            if (await InBudgetScopeAsync(conn, tx, userId, id, ct)) return Error.Conflict("account.in_use", "The account is in the scope of a budget.");
-            await conn.ExecAsync(tx, "delete from accounts where user_id = $1 and id = $2", ct, userId, id);
-            // the cascade took the shares with it: each one is taken back in both histories, like a revoke (ARCHITECTURE 17.10)
-            foreach (var guest in guests)
-            {
-                await audit.AddAsync(conn, tx, userId, "share.revoked", id, new Dictionary<string, string> { ["person"] = guest.ToString() }, ct);
-                await audit.AddAsync(conn, tx, guest, "share.revoked", id, new Dictionary<string, string> { ["owner"] = userId.ToString() }, ct);
-            }
-            await audit.AddAsync(conn, tx, userId, "account.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
-            return Result.Success;
-        }, ct);
 }

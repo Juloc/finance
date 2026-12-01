@@ -1,0 +1,57 @@
+using Base.Core;
+using Base.Data;
+using Finance.Accounts;
+using Finance.Audit;
+using Finance.Categories;
+
+namespace Finance.Bookings;
+
+/// <summary>
+/// What a person changes on bookings, inside the transaction of a write service: the note and the ignore mark, and deleting. Every statement names the owner (DATA-03); an id that is not the person's is counted as not found, never named.
+/// What an import or a sync writes is <see cref="BookingWriter"/>, which takes the lock of the account first, as the deletion here does.
+/// </summary>
+public static class BookingsWrite
+{
+    /// <summary>The note and the ignore mark of any booking. A sync or an import never writes these.</summary>
+    public static async ValueTask<Result<Booking>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string note, bool isIgnored, CancellationToken ct)
+    {
+        var booking = (await tx.QueryAsync($"update bookings set note = $3, is_ignored = $4, updated_at = $5 where user_id = $1 and id = $2 returning {BookingStore.Columns}", BookingStore.Read, ct, userId, id, note, isIgnored, time.GetUtcNow())).FirstOrDefault();
+        return booking is null ? Error.NotFound() : booking;
+    }
+
+    /// <summary>
+    /// Deletes bookings a person may delete: one made by hand, and a pending row of a bank that the bank no longer reports or that a booking replaced (its mark <c>ended_at</c>; owner question 8). Any other stays, because the next
+    /// import or sync would only bring it back; it can be ignored. The ids are remembered as gone (<see cref="BookingStore.ResolveAsync"/>). The locks of the accounts the rows are on come first, in the order of their ids (an import holds
+    /// the lock and then touches rows, so the other order could make two wait for each other), then the rows, then the deletion in one statement. What cannot be deleted is counted as kept, what is not the person's as not found.
+    /// </summary>
+    public static async ValueTask<BulkOutcome> DeleteAsync(SqlTx tx, AppAuditStore audit, TimeProvider time, Guid userId, Guid[] ids, CancellationToken ct)
+    {
+        var accounts = await tx.QueryAsync("select distinct account_id from bookings where user_id = $1 and id = any($2) order by 1", r => r.GetGuid(0), ct, userId, ids);
+        foreach (var account in accounts) await tx.ExecAsync(AccountLock.Sql, ct, account);
+        var rows = await tx.QueryAsync("select id, account_id, key, status, ended_at is not null from bookings where user_id = $1 and id = any($2) order by id for update",
+            r => (Id: r.GetGuid(0), Account: r.GetGuid(1), Key: r.GetString(2), Status: r.GetString(3), Ended: r.GetBoolean(4)), ct, userId, ids);
+        var deletable = rows.Where(x => x.Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal) || (x.Status == "pending" && x.Ended)).ToList();
+        if (deletable.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await tx.ExecAsync("delete from bookings where user_id = $1 and id = any($2)", ct, userId, deletable.Select(x => x.Id).ToArray());
+            await tx.ExecAsync(
+                """
+                insert into booking_successors (user_id, old_id, new_id, account_id, old_key, at)
+                select $1, x.id, null, x.account, case when x.status = 'pending' then x.key end, $2 from unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[]) as x(id, account, key, status)
+                on conflict (user_id, old_id) do nothing
+                """, ct, userId, now, deletable.Select(x => x.Id).ToArray(), deletable.Select(x => x.Account).ToArray(), deletable.Select(x => x.Key).ToArray(), deletable.Select(x => x.Status).ToArray());
+            foreach (var gone in deletable) await audit.AddAsync(tx, userId, "booking.deleted", gone.Id, new Dictionary<string, string> { ["account"] = gone.Account.ToString() }, ct);
+        }
+        return new BulkOutcome(deletable.Count, rows.Count - deletable.Count, ids.Length - rows.Count);
+    }
+
+    /// <summary>One note for several bookings in one statement, under the locks of their accounts: the rows that already say it are left as they are.</summary>
+    public static async ValueTask<BulkOutcome> SetNotesAsync(SqlTx tx, TimeProvider time, Guid userId, Guid[] ids, string note, CancellationToken ct)
+    {
+        var found = await tx.QueryAsync("select id, account_id from bookings where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Account: r.GetGuid(1)), ct, userId, ids);
+        foreach (var account in found.Select(f => f.Account).Distinct().Order()) await tx.ExecAsync(AccountLock.Sql, ct, account);
+        var changed = await tx.ExecAsync("update bookings set note = $3, updated_at = $4 where user_id = $1 and id = any($2) and note <> $3", ct, userId, found.Select(f => f.Id).ToArray(), note, time.GetUtcNow());
+        return new BulkOutcome(changed, found.Count - changed, ids.Length - found.Count);
+    }
+}

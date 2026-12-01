@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// with a hint, never cut. Another person's id changes nothing and is counted as "not possible" (DATA-03).
 /// </summary>
 [Page("/bookings/bulk", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 64 * 1024)]
-public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bulk) : Page
+public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bulk, NoteBookings note, DeleteBookings delete) : Page
 {
     /// <summary>The actions that are done at once, and the ones that ask first.</summary>
     private static readonly string[] AtOnce = ["confirm_category", "ignore", "unignore"], Asks = ["category", "collection", "note", "delete"];
@@ -55,14 +55,14 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkBookings bu
             }
             return PageResult.Render();
         }
-        var change = _action switch
+        var done = _action switch
         {
-            "category" => new BulkChange(ids, "category", Guid.TryParse(form.Get("category"), out var cat) ? cat : null, null, null),
-            "collection" => new BulkChange(ids, form.Get("mode") == "remove" ? "collection_remove" : "collection_add", null, Guid.TryParse(form.Get("collectionId"), out var col) ? col : null, null),
-            "note" => new BulkChange(ids, "note", null, null, form.Get("note")),
-            _ => new BulkChange(ids, _action, null, null, null),
+            "note" => await c.Run(note, new NoteBulk(ids, form.Get("note"))),
+            "delete" => await c.Run(delete, new IdsBulk(ids)),
+            "category" => await c.Run(bulk, new BulkChange(ids, "category", Guid.TryParse(form.Get("category"), out var cat) ? cat : null, null)),
+            "collection" => await c.Run(bulk, new BulkChange(ids, form.Get("mode") == "remove" ? "collection_remove" : "collection_add", null, Guid.TryParse(form.Get("collectionId"), out var col) ? col : null)),
+            _ => await c.Run(bulk, new BulkChange(ids, _action, null, null)),
         };
-        var done = await c.Run(bulk, change);
         if (!done.Ok)
         {
             // a field that is wrong shows the question again with the words; anything else is said, not hidden

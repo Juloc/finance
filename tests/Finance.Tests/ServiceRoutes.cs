@@ -114,7 +114,13 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             "PUT bookings/{id}/lines" => Call<SetBookingLines, LinesChange, None>(cookie, new(id!.Value, In<LinesRequest>().Lines, In<LinesRequest>().UpdatedAt), null, id),
             "PUT bookings/{id}/note" => Call<SetBookingNote, NoteChange, BookingDto>(cookie, new(id!.Value, In<NoteRequest>().Note, In<NoteRequest>().UpdatedAt), x => x, id),
             "PUT bookings/{id}/category" => Call<SetBookingCategory, CategoryChange, CategorySet>(cookie, new(id!.Value, In<SetCategoryBody>().CategoryId, In<SetCategoryBody>().Learn, In<SetCategoryBody>().UpdatedAt), v => new { booking = v.Booking, learned = v.Learned, changed = v.Changed }, id),
-            "POST bookings/bulk" => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, In<BulkBody>().Note), o => o),
+            // the note and the deletion are plain writes of their own; the rest of the actions are the category and collection ones (M4)
+            "POST bookings/bulk" => In<BulkBody>().Action switch
+            {
+                "note" => Call<NoteBookings, NoteBulk, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Note), o => o),
+                "delete" => Call<DeleteBookings, IdsBulk, BulkOutcome>(cookie, new(In<BulkBody>().Ids), o => o),
+                _ => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId), o => o),
+            },
             "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
             "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
             "PUT bookings/{id}/refund-of" => Call<SetRefundOf, RefundChange, None>(cookie, new(id!.Value, In<RefundOfRequest>().Id), null),

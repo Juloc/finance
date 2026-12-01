@@ -49,7 +49,7 @@ public sealed record BookingFilter(string? Text = null, string? Direction = null
 /// composite keys, so it ends as "not found". Bookings by hand exist only on manual accounts: on an account a file or a bank fills, they would
 /// stand beside the real ones and count twice.
 /// </summary>
-public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
+public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
 {
     public const string ManualPrefix = "manual:";
 
@@ -282,71 +282,6 @@ public sealed class BookingStore(NpgsqlDataSource db, AppAuditStore audit, Booki
         var original = b.RefundOfId is { } o ? (await db.QueryAsync(Select + "id = $2", Link, ct, userId, o)).FirstOrDefault() : null;
         return (partner, original, await db.QueryAsync(Select + "refund_of_id = $2 order by day, id", Link, ct, userId, b.Id));
     }
-
-    /// <summary>The note and the ignore mark of any booking. A sync or an import never writes these.</summary>
-    public async Task<Result<Booking>> UpdateAsync(Guid userId, Guid id, string note, bool isIgnored, CancellationToken ct = default)
-    {
-        var booking = await db.FirstAsync($"update bookings set note = $3, is_ignored = $4, updated_at = $5 where user_id = $1 and id = $2 returning {Columns}", Read, ct, userId, id, note, isIgnored, time.GetUtcNow());
-        return booking is null ? Error.NotFound() : booking;
-    }
-
-    /// <summary>
-    /// Deletes a booking a person may delete: one made by hand, and a pending row of a bank that the bank no longer reports or that a booking replaced (its mark <c>ended_at</c>; owner question 8). Any other stays,
-    /// because the next import or sync would only bring it back; it can be ignored. The id is remembered as gone (<see cref="ResolveAsync"/>).
-    /// </summary>
-    public async Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default)
-    {
-        var outcome = await DeleteManyAsync(userId, [id], ct);
-        return outcome.Changed == 1 ? Result.Success
-            : outcome.NotFound == 1 ? Error.NotFound()
-            : Error.Conflict("booking.not_manual", "Only a booking made by hand, or a pending row the bank no longer reports, can be deleted; ignore this one instead.");
-    }
-
-    /// <summary>
-    /// <see cref="DeleteAsync"/> for several at once, ALL in one transaction (all or nothing): the locks of the accounts the rows are on first, in the order of their ids (an import holds the lock and then touches rows, so taking
-    /// them in the other order could make two wait for each other), then the rows, then the deletion in one statement. What cannot be deleted is counted as kept, what is not the person's as not found, and never named.
-    /// </summary>
-    public Task<BulkOutcome> DeleteManyAsync(Guid userId, Guid[] ids, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            var accounts = new List<Guid>();
-            await using (var owners = conn.Cmd(tx, "select distinct account_id from bookings where user_id = $1 and id = any($2) order by 1", userId, ids))
-            await using (var r = await owners.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) accounts.Add(r.GetGuid(0));
-            foreach (var account in accounts) await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-            var rows = new List<(Guid Id, Guid Account, string Key, string Status, bool Ended)>();
-            await using (var find = conn.Cmd(tx, "select id, account_id, key, status, ended_at is not null from bookings where user_id = $1 and id = any($2) order by id for update", userId, ids))
-            await using (var r = await find.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) rows.Add((r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)));
-            var deletable = rows.Where(x => x.Key.StartsWith(ManualPrefix, StringComparison.Ordinal) || (x.Status == "pending" && x.Ended)).ToList();
-            if (deletable.Count > 0)
-            {
-                var now = time.GetUtcNow();
-                await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = any($2)", ct, userId, deletable.Select(x => x.Id).ToArray());
-                await conn.ExecAsync(tx,
-                    """
-                    insert into booking_successors (user_id, old_id, new_id, account_id, old_key, at)
-                    select $1, x.id, null, x.account, case when x.status = 'pending' then x.key end, $2 from unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[]) as x(id, account, key, status)
-                    on conflict (user_id, old_id) do nothing
-                    """, ct, userId, now, deletable.Select(x => x.Id).ToArray(), deletable.Select(x => x.Account).ToArray(), deletable.Select(x => x.Key).ToArray(), deletable.Select(x => x.Status).ToArray());
-                foreach (var gone in deletable) await audit.AddAsync(conn, tx, userId, "booking.deleted", gone.Id, new Dictionary<string, string> { ["account"] = gone.Account.ToString() }, ct);
-            }
-            return new BulkOutcome(deletable.Count, rows.Count - deletable.Count, ids.Length - rows.Count);
-        }, ct);
-
-    /// <summary>One note for several bookings in one statement, all in one transaction under the locks of their accounts (like <see cref="BookingCategories.BulkAsync"/>): the rows that already say it are left as they are.</summary>
-    public Task<BulkOutcome> SetNotesAsync(Guid userId, Guid[] ids, string note, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            var owned = new List<Guid>();
-            var accounts = new List<Guid>();
-            await using (var find = conn.Cmd(tx, "select id, account_id from bookings where user_id = $1 and id = any($2)", userId, ids))
-            await using (var r = await find.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) { owned.Add(r.GetGuid(0)); accounts.Add(r.GetGuid(1)); }
-            foreach (var account in accounts.Distinct().Order()) await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-            var changed = await conn.ExecAsync(tx, "update bookings set note = $3, updated_at = $4 where user_id = $1 and id = any($2) and note <> $3", ct, userId, owned.ToArray(), note, time.GetUtcNow());
-            return new BulkOutcome(changed, owned.Count - changed, ids.Length - owned.Count);
-        }, ct);
 
     /// <summary>
     /// What a booking id is (ARCHITECTURE 3.2, 6.6): the booking, or the booking that replaced it (the chain is followed, at most 5 links), or gone

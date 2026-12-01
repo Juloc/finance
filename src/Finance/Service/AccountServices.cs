@@ -3,6 +3,7 @@ using Base.Service;
 using Base.Web.Settings;
 using Finance.Accounts;
 using Finance.Balances;
+using Finance.Audit;
 using Finance.Shares;
 using Finance.Transfers;
 
@@ -33,44 +34,48 @@ public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
     protected override async ValueTask<Result<AccountFormView>> Run(Call<AccountLookup> c) => await AccountsRead.FormAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts and their groups become Logic with the import)
-public sealed class CreateGroup(AccountGroupStore groups) : StoreWrite<GroupRequest, AccountGroup>
+public sealed class CreateGroup : Service<GroupRequest, AccountGroup>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(GroupRequest input) => input.Check(out _);
 
-    protected override async ValueTask<Result<AccountGroup>> Write(Call<GroupRequest> c)
+    protected override async ValueTask<Result<AccountGroup>> Run(Call<GroupRequest> c)
     {
         c.In.Check(out var name);
-        return await groups.CreateAsync(c.UserId, name, c.Ct);
+        return await AccountsWrite.CreateGroupAsync(c.Tx, c.UserId, name, c.Ct);
     }
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts and their groups become Logic with the import)
-public sealed class RenameGroup(AccountGroupStore groups) : StoreWrite<GroupRename, AccountGroup>
+public sealed class RenameGroup : Service<GroupRename, AccountGroup>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(GroupRename input) => new GroupRequest(input.Name).Check(out _);
 
-    protected override async ValueTask<Result<AccountGroup>> Write(Call<GroupRename> c)
+    protected override async ValueTask<Result<AccountGroup>> Run(Call<GroupRename> c)
     {
         new GroupRequest(c.In.Name).Check(out var name);
-        return await groups.RenameAsync(c.UserId, c.In.Id, name, c.Ct) is { } group ? group : Error.NotFound();
+        return await AccountsWrite.RenameGroupAsync(c.Tx, c.UserId, c.In.Id, name, c.Ct) is { } group ? group : Error.NotFound();
     }
 }
 
 /// <summary>Deletes a group that is not the default one; its accounts move to the default group in the same transaction.</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts and their groups become Logic with the import)
-public sealed class DeleteGroup(AccountGroupStore groups) : StoreWrite<ById, None>
+public sealed class DeleteGroup : Service<ById, None>
 {
-    protected override async ValueTask<Result<None>> Write(Call<ById> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
-        var done = await groups.DeleteAsync(c.UserId, c.In.Id, c.Ct);
+        var done = await AccountsWrite.DeleteGroupAsync(c.Tx, c.UserId, c.In.Id, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts become Logic with the import)
-public sealed class CreateAccount(AccountStore accounts, AccountGroupStore groups) : StoreWrite<AccountRequest, AccountDto>
+public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanToken tokens) : Service<AccountRequest, AccountDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(AccountRequest input)
     {
         var v = new Validator();
@@ -79,12 +84,12 @@ public sealed class CreateAccount(AccountStore accounts, AccountGroupStore group
         return v.Error;
     }
 
-    protected override async ValueTask<Result<AccountDto>> Write(Call<AccountRequest> c)
+    protected override async ValueTask<Result<AccountDto>> Run(Call<AccountRequest> c)
     {
         var v = new Validator();
         var currency = MoneyJson.Currency(v, c.In.Currency);
-        var fields = c.In.Fields(v, (await groups.DefaultAsync(c.UserId, c.Ct)).Id)!;
-        var made = await accounts.CreateManualAsync(c.UserId, fields, currency, c.Ct);
+        var fields = c.In.Fields(v, (await AccountsWrite.DefaultGroupAsync(c.Tx, c.UserId, c.Ct)).Id)!;
+        var made = await AccountsWrite.CreateManualAsync(c.Tx, audit, time, tokens, c.UserId, fields, currency, c.Ct);
         return made.Ok ? AccountDto.Of(made.Value, new(null, [])) : made.Error!;
     }
 }
@@ -113,28 +118,31 @@ public sealed class UpdateAccount(AccountStore accounts, AccountGroupStore group
 }
 
 /// <summary>Hides an account or shows it again (an owner field): a hidden one keeps everything and can still be given a balance.</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts become Logic with the import)
-public sealed class SetAccountActive(AccountStore accounts) : StoreWrite<AccountActive, AccountDto>
+public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive, AccountDto>
 {
-    protected override async ValueTask<Result<AccountDto>> Write(Call<AccountActive> c) =>
-        await accounts.SetActiveAsync(c.UserId, c.In.Id, c.In.Active, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<AccountDto>> Run(Call<AccountActive> c) =>
+        await AccountsWrite.SetActiveAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Active, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
 }
 
 /// <summary>Deletes a manual account that has no bookings and that no budget's scope names; one that came from a file or a bank is hidden instead.</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts become Logic with the import)
-public sealed class DeleteAccount(AccountStore accounts) : StoreWrite<ById, None>
+public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 {
-    protected override async ValueTask<Result<None>> Write(Call<ById> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
-        var done = await accounts.DeleteManualAsync(c.UserId, c.In.Id, c.Ct);
+        var done = await AccountsWrite.DeleteManualAsync(c.Tx, audit, c.UserId, c.In.Id, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
 /// <summary>A figure the person enters, on any of their accounts: an import that cannot know a balance must never leave the account without one (P0-4).</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the balances become Logic with the import)
-public sealed class AddBalance(BalanceStore balances, TimeProvider time) : StoreWrite<BalanceEntry, BalanceDto>
+public sealed class AddBalance(TimeProvider time) : Service<BalanceEntry, BalanceDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(BalanceEntry input) => Check(input.Balance, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _);
 
     internal static Error? Check(BalanceRequest b, DateOnly today, out Money? money, out string note)
@@ -147,10 +155,10 @@ public sealed class AddBalance(BalanceStore balances, TimeProvider time) : Store
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BalanceDto>> Write(Call<BalanceEntry> c)
+    protected override async ValueTask<Result<BalanceDto>> Run(Call<BalanceEntry> c)
     {
         Check(c.In.Balance, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var note);
-        var added = await balances.AddEnteredAsync(c.UserId, c.In.Id, money!, c.In.Balance.AsOf!.Value, note, c.Ct);
+        var added = await AccountsWrite.AddBalanceAsync(c.Tx, time, c.UserId, c.In.Id, money!, c.In.Balance.AsOf!.Value, note, c.Ct);
         return added.Ok ? BalanceDto.Of(added.Value) : added.Error!;
     }
 }
