@@ -35,7 +35,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
         "GET /api/bank/profile", "PUT /api/bank/profile", "POST /api/bank/profile/verify", "DELETE /api/bank/profile", "GET /api/bank/institutions?country",
         "POST /api/bank/connect", "POST /api/bank/connect/finish", "GET /api/bank/connections?limit&cursor", "GET /api/bank/connections/{id:guid}",
-        "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}", "GET /bank/callback",
+        "PUT /api/bank/connections/{id:guid}/accounts", "DELETE /api/bank/connections/{id:guid}",
         "POST /api/bank/connections/{id:guid}/sync", "GET /api/bank/connections/{id:guid}/runs?limit", "POST /api/accounts/{id:guid}/refresh",
         "GET /api/categories", "POST /api/categories", "PUT /api/categories/{id:guid}", "DELETE /api/categories/{id:guid}", "POST /api/categories/{id:guid}/merge", "POST /api/categories/{id:guid}/move",
         "GET /api/rules", "POST /api/rules", "PUT /api/rules/{id:guid}", "DELETE /api/rules/{id:guid}", "POST /api/rules/{id:guid}/move", "POST /api/rules/preview", "POST /api/rules/reapply",

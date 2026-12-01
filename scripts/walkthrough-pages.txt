@@ -1,0 +1,23 @@
+# More pages for the walkthrough, one path per line (base/tools/walkthrough.sh). The places of the menu, the door and an unknown address are walked by themselves.
+# "{{select ...}}" is replaced by the first value of that query against the throwaway database, so a page of one entry needs no id written here.
+# The addresses of the pages of Finanzen that have not moved to base 1.0 yet answer with "this part is being moved" (docs/MOVE-1.0.md); each step of the move adds its own pages here.
+/bookings/review
+/bookings/transfers
+/bookings/{{select id from accounts order by id limit 1}}
+/categories
+/rules
+/merchants
+/collections
+/forecast
+/tax
+/analysis
+/settings/sharing
+/settings/banks
+/settings/data
+/settings/tax
+/settings/import
+# the base's own pages
+/account
+/settings/appearance
+/settings/installation
+/base/catalog

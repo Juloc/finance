@@ -3,7 +3,7 @@ name: test
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, migrate-1.0]
   pull_request:
 
 permissions:

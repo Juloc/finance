@@ -208,7 +208,7 @@ public class TaxRulesTests
         Assert.NotEqual(Money.Percent(Money.Of(0.09m, "EUR").Value, 50m).Amount, each.Amount * 3);
     }
 
-    private static string Texts(string language) => File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "i18n", language + ".js"));
+    private static string Texts(string language) => File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Texts", language + ".txt"));
 
     [Fact]
     public void Every_code_reason_strength_and_checklist_line_has_a_text_in_both_languages_and_the_german_names_are_the_pages()
@@ -220,13 +220,11 @@ public class TaxRulesTests
             var wanted = GermanyTax.Catalogue.SelectMany(e => new[] { $"tax.code.{e.Code}", $"tax.code.{e.Code}.sub" })
                 .Concat(TaxRules.Reasons.Select(r => "tax.reason." + r)).Concat(["tax.strength.strong", "tax.strength.check"]).Concat(checks.Select(c => "tax.check." + c))
                 .Concat(["tax.status.suggested", "tax.status.confirmed", "tax.status.rejected", "hint.tax.year", "data.kind.tax_candidates", "data.kind.tax_mappings"]);
-            Assert.All(wanted, key => Assert.Contains($"'{key}':", texts));
+            Assert.All(wanted, key => Assert.Matches($"(?m)^{System.Text.RegularExpressions.Regex.Escape(key)} = ", texts));
         }
         // the file for the tax return speaks German, and says what the page says
         var de = Texts("de");
-        Assert.All(GermanyTax.Catalogue, e => Assert.Contains($"'tax.code.{e.Code}': '{e.Name}',", de));
-        // and the page's list of codes is the catalogue
-        var list = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "pages", "tax.js")), @"const CODES = \[(.*?)\];", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
-        Assert.Equal(GermanyTax.Catalogue.Select(e => e.Code), System.Text.RegularExpressions.Regex.Matches(list, "'([a-z_.]+)'").Select(m => m.Groups[1].Value));
+        Assert.All(GermanyTax.Catalogue, e => Assert.Contains($"\ntax.code.{e.Code} = {e.Name}\n", de));
+        // the page's own list of codes (wwwroot/pages/tax.js) was a second copy of the catalogue and went with the 0.x frontend; the page of M6 reads GermanyTax.Catalogue itself
     }
 }

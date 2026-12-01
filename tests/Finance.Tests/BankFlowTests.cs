@@ -388,25 +388,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     // --- the callback page and the secrets
 
-    [Fact]
-    public async Task The_callback_page_changes_nothing_and_posts_only_to_finish()
-    {
-        FinanceApp.SkipIfMissing();
-        var person = await PersonWithProfileAsync();
-        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
-        var before = await app.Db.ScalarAsync<string>("select (select count(*) from bank_callbacks where used_at is not null) || '/' || (select count(*) from bank_connections where state <> 'connecting')", None);
-        var page = await person.RawGetAsync("/bank/callback?code=c&state=s", withCookie: false);       // the bank's redirect: no session cookie arrives
-        Assert.Equal((HttpStatusCode.OK, "text/html; charset=utf-8", "no-cache"), (page.StatusCode, page.Content.Headers.ContentType!.ToString(), page.Headers.CacheControl!.ToString()));
-        Assert.False(page.Headers.Contains("Set-Cookie"));
-        Assert.Contains("/bank/callback.js", await page.Content.ReadAsStringAsync());
-        var html = await File.ReadAllTextAsync(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "bank", "callback.html"));
-        var js = await File.ReadAllTextAsync(Path.Combine(Repository.Root, "src", "Finance", "wwwroot", "bank", "callback.js"));
-        Assert.DoesNotContain("<script>", html);                                                      // no inline script (SEC-02)
-        Assert.Contains("src=\"/bank/callback.js\"", html);
-        Assert.True(js.IndexOf("history.replaceState", StringComparison.Ordinal) < js.IndexOf("api('POST', '/api/bank/connect/finish'", StringComparison.Ordinal));
-        Assert.Contains("/api/bank/connect/finish", js);
-        Assert.Equal(before, await app.Db.ScalarAsync<string>("select (select count(*) from bank_callbacks where used_at is not null) || '/' || (select count(*) from bank_connections where state <> 'connecting')", None));
-    }
+    // The callback page of the bank was a file of the 0.x frontend (wwwroot/bank/callback.html); its test goes with it and comes back with the page in M3 (docs/MOVE-1.0.md).
 
     [Fact]
     public async Task No_secret_is_in_any_answer_the_audit_the_database_or_a_log()

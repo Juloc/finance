@@ -5,10 +5,12 @@ namespace Finance.Tests;
 /// <summary>I18N-02: every code the server of this app can answer with has a text in German and in English, in the app's texts or the base's.</summary>
 public class ErrorTextTests
 {
+    /// <summary>The keys of the app's texts and the base's, in one language (the files Texts/de.txt and Texts/en.txt of every module).</summary>
     private static HashSet<string> Keys(string language) =>
     [
-        .. new[] { Path.Combine("src", "Finance", "wwwroot", "i18n"), Path.Combine("base", "ui", "i18n") }
-            .SelectMany(folder => Regex.Matches(File.ReadAllText(Path.Combine(Repository.Root, folder, language + ".js")), @"^\s*'([a-z0-9_.]+)':", RegexOptions.Multiline))
+        .. Directory.EnumerateFiles(Repository.Root, language + ".txt", SearchOption.AllDirectories)
+            .Where(f => f.Contains(Path.Combine("src", "Finance", "Texts")) || f.Contains(Path.Combine("base", "src")) && f.Contains($"{Path.DirectorySeparatorChar}Texts{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"^([a-z0-9_.-]+)\s*=", RegexOptions.Multiline))
             .Select(m => m.Groups[1].Value),
     ];
 

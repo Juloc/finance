@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Base.Accounts;
 using Base.Data;
+using Base.Service;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -25,6 +26,7 @@ public sealed class FinanceApp : IAsyncLifetime
     private const string SetupCode = "TEST-CODE-0000";
     public const string Password = "correct horse battery";
 
+    private static readonly Lazy<Task<string>> PasswordHash = new(() => new PasswordHasher().HashAsync(Password));
     private readonly string _schema = "t_" + Guid.NewGuid().ToString("N");
     private Factory? _factory;
 
@@ -64,18 +66,13 @@ public sealed class FinanceApp : IAsyncLifetime
         await admin.ExecAsync($"drop schema {_schema} cascade", CancellationToken.None);
     }
 
+    /// <summary>The base tests its own sign-in and setup (pages of 1.0); here the first person only needs a row (an administrator, as the first account is) and a session.</summary>
     private async Task<Person> FirstPersonAsync(string name)
     {
-        var http = Client();
-        var begin = await http.SendAsync(Person.Request(HttpMethod.Post, "/api/setup/begin", new { code = SetupCode, user = name, password = Password }, null));
-        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
-        var secret = JsonDocument.Parse(await begin.Content.ReadAsStringAsync()).RootElement.GetProperty("secret").GetString()!;
-        // the test passes the code of this moment, as an authenticator app would; the server checks it with its own clock
-        var totp = Totp.Hotp(Base32.Decode(secret), TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / Totp.StepSeconds);
-        var finish = await http.SendAsync(Person.Request(HttpMethod.Post, "/api/setup/finish", new { code = SetupCode, user = name, totp }, null));
-        Assert.Equal(HttpStatusCode.OK, finish.StatusCode);
-        var id = await Db.ScalarAsync<Guid>("select id from users where name = $1", CancellationToken.None, name);
-        return new Person(http, id, finish.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+        // with the real password: the steps that ask "confirm it is you" (the bank key, the export) take it
+        var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, await PasswordHash.Value, Totp.NewSecret(), confirmed: true, [], ["admin"], replacePending: false);
+        var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
+        return new Person(Client(), user.Id, Cookies.SessionName(new AppId(FinanzenHost.AppIdValue), https: false) + "=" + token, Settings);
     }
 
     /// <summary>The base tests its own sign-in; here the second person only needs a row and a session.</summary>
@@ -85,7 +82,43 @@ public sealed class FinanceApp : IAsyncLifetime
     {
         var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], ["member"], replacePending: false);
         var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
-        return new Person(Client(), user.Id, cookieName + "=" + token);
+        return new Person(Client(), user.Id, cookieName + "=" + token, Settings);
+    }
+
+    /// <summary>
+    /// What <c>PUT /api/settings/{key}</c>, <c>PUT /api/instance-settings/{key}</c> and <c>GET /api/instance-settings</c> were in 0.x, as the services of the base the pages of 1.0 call: a person's own settings (any signed-in person) and the
+    /// installation's (the permission of the settings). Null when the address is none of these.
+    /// </summary>
+    private Task<(HttpStatusCode Status, JsonElement Body)>? Settings(string cookie, HttpMethod method, string url, object? body)
+    {
+        var instance = url == "/api/instance-settings" || url.StartsWith("/api/instance-settings/", StringComparison.Ordinal);
+        if (!instance && !url.StartsWith("/api/settings/", StringComparison.Ordinal)) return null;
+        return CallSettingsAsync(cookie, method, url, body, instance);
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> CallSettingsAsync(string cookie, HttpMethod method, string url, object? body, bool instance)
+    {
+        await using var scopeOfRequest = Services.CreateAsyncScope();
+        var scope = scopeOfRequest.ServiceProvider.GetRequiredService<RequestScope>();
+        await scope.ResolveCallerAsync(cookie[(cookie.IndexOf('=') + 1)..], CancellationToken.None);
+        var rules = Services.GetRequiredService<Base.Web.Settings.SettingRules>();
+        if (method == HttpMethod.Get)
+        {
+            var read = await scope.Run(Services.GetRequiredService<Base.Web.Settings.ReadInstallationSettings>(), new Base.Service.None(), CancellationToken.None);
+            if (!read.Ok) return (HttpStatusCode.Forbidden, default);
+            var settings = read.Value.ToDictionary(p => p.Key, p => JsonDocument.Parse(p.Value).RootElement.Clone());
+            return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new { settings }));
+        }
+        var key = url[(url.LastIndexOf('/') + 1)..];
+        var scopeKind = instance ? Base.Web.Settings.SettingScope.Instance : Base.Web.Settings.SettingScope.Person;
+        if (scope.Caller is null) return (HttpStatusCode.Unauthorized, default);
+        if (rules.Find(scopeKind, key) is null) return (HttpStatusCode.NotFound, default);
+        var json = JsonSerializer.SerializeToElement(body).GetProperty("value").GetRawText();
+        var input = new Base.Web.Settings.SaveSettingsInput([new Base.Web.Settings.SettingChange(key, json)]);
+        var saved = instance
+            ? await scope.Run(Services.GetRequiredService<Base.Web.Settings.SaveInstallationSettings>(), input, CancellationToken.None)
+            : await scope.Run(Services.GetRequiredService<Base.Web.Settings.SaveSettings>(), input, CancellationToken.None);
+        return saved.Ok ? (HttpStatusCode.NoContent, default) : ((HttpStatusCode)saved.Error!.Status, JsonSerializer.SerializeToElement(new { error = saved.Error.Code }));
     }
 
     private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
@@ -116,7 +149,7 @@ public sealed class FinanceApp : IAsyncLifetime
 }
 
 /// <summary>A person with a session, sending what the app's page sends: the own header and origin on everything that changes something (SEC-04).</summary>
-public sealed class Person(HttpClient http, Guid id, string cookie)
+public sealed class Person(HttpClient http, Guid id, string cookie, Func<string, HttpMethod, string, object?, Task<(HttpStatusCode Status, JsonElement Body)>?>? settings = null)
 {
     public Guid Id { get; } = id;
     public string Cookie { get; } = cookie;
@@ -132,9 +165,12 @@ public sealed class Person(HttpClient http, Guid id, string cookie)
 
     public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string url, object? body = null)
     {
+        // the settings of the base had JSON addresses in 0.x (/api/settings, /api/instance-settings); in 1.0 they are services of the base and pages. The test host calls the same services as a person.
+        if (settings?.Invoke(Cookie, method, url, body) is { } viaServices) return await viaServices;
         var res = await http.SendAsync(Request(method, url, body, Cookie));
         var text = await res.Content.ReadAsStringAsync();
-        return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+        try { return (res.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone()); }
+        catch (JsonException e) { throw new InvalidOperationException($"{method} {url} answered {(int)res.StatusCode} with something that is not JSON: {text[..Math.Min(text.Length, 200)]}", e); }
     }
 
     /// <summary>A file sent to <c>POST /api/imports</c> as the page sends it: multipart, with the form fields beside it.</summary>

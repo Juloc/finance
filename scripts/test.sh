@@ -18,4 +18,6 @@ if [ -z "${FINANCE_TEST_DB:-}" ]; then
   export FINANCE_TEST_DB="Host=127.0.0.1;Port=$port;Database=finance;Username=finance;Password=test-throwaway"
 fi
 
+# the page budget test and the app kit of the base ask for BASE_TEST_DB (TEST-01); the older tests of this app for FINANCE_TEST_DB: one database serves both
+export BASE_TEST_DB="${BASE_TEST_DB:-$FINANCE_TEST_DB}"
 dotnet test --project tests/Finance.Tests/Finance.Tests.csproj "$@"

@@ -14,6 +14,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Finance\Finance.csproj" />
+    <!-- the guard of the database tests (TEST-01) lies one folder up, as new-app.sh writes it -->
+    <Compile Include="..\TestDbGuard.cs" Link="TestDbGuard.cs" />
+    <!-- the rows of the page budget test: made-up data, in bulk -->
+    <None Include="budget-seed.sql" CopyToOutputDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>

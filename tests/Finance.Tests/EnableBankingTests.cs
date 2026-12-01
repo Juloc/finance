@@ -343,8 +343,8 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         await new SettingsStore(app.Db).SetInstanceAsync(BankSettings.BaseUrl, JsonSerializer.Serialize($"http://127.0.0.1:{port}"));
         // the handler of the app's own registration, not a fake
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
-        // the registration lives in Program.cs: the line that turns following off is there, and this handler is built the same way
-        Assert.Contains("AllowAutoRedirect = false", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Program.cs")));
+        // the registration lives in FinanzenHost.cs: the line that turns following off is there, and this handler is built the same way
+        Assert.Contains("AllowAutoRedirect = false", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "FinanzenHost.cs")));
         using var key = RSA.Create(2048);
         var client = new EbClient(new HttpClient(handler), new EbPace(TimeProvider.System), new BankConfig(new SettingsStore(app.Db), true), TimeProvider.System);
         var reply = await client.GetApplicationAsync(Guid.NewGuid(), new EbApp("a", key.ExportPkcs8PrivateKeyPem()), default);

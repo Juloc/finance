@@ -115,7 +115,7 @@ public class BankSettingsTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var bad in new object[] { 359, 10081, "360", 0, -1 })
         {
             var (status, body) = await anna.Put("/api/instance-settings/bank.min_interval_minutes", new { value = bad });
-            Assert.Equal((HttpStatusCode.BadRequest, "setting.invalid"), (status, body.GetProperty("error").GetString()));
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid"), (status, body.GetProperty("error").GetString()));   // the base's service says "invalid" with the key as the field (0.x said setting.invalid)
         }
         Assert.Equal(720, (await anna.OkAsync(anna.Get("/api/instance-settings"))).GetProperty("settings").GetProperty("bank.min_interval_minutes").GetInt32());
         // an address that is not allowed is not stored either, and a person cannot reach an installation's setting at all
