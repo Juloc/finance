@@ -78,3 +78,11 @@ The hint of the start page and the card of offers in Buchungen read the same win
 ## Live progress is a small in-memory job registry, polled by the page
 
 A long request names a job (`?job=<guid>`), reports its step and how far it is into `JobRegistry` (`Finance.Jobs`, per person, in memory, dropped a minute after it ended) and the page asks `GET /api/jobs/{id}` every half second; the answer of the work stays the answer of its own request, so no route changed its shape, nothing is stored, and an id that is not the person's is "not found" like an unknown one. A queue or push channel would be a new moving part for numbers that are only shown; a restart loses the progress of a job that the restart killed anyway.
+
+## Konten is paged by cursor with infinite load
+
+The owner decided (2026-12-01) that Konten pages like every list (LIST-01): twenty accounts to a page in the order of the groups, the next page added in place with script and a real "Mehr" link without, a group that goes on being the same card with no second sum, because a silent cap of 500 rows is the one thing a list may not do.
+
+## The selection of Buchungen posts its ids in the body and asks before it acts
+
+Each chosen row posts its id in the body of one form (never in the address, which held at most 60), a repeated id counts once and a text that is no id is dropped; what needs a choice or cannot be undone is asked on a page that posts the same ids again with `confirm=1`, then one service does it in one transaction (at most 500, refused beyond, never cut) and the answer says the counts, because a page that says only "Erledigt" hides that rows were kept.

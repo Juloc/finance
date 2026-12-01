@@ -1,6 +1,8 @@
 // Konten with script. 1. Remembers which groups are folded: the browser folds a group by itself (a details element), this only tells the server, so every device shows the same (without script the button of each group does it).
 // 2. Adds the next page of accounts in place when the end of the list comes near: the "Mehr" link carries the address of the part that answers it (data-part); a group that goes on joins the card that stands. A failure leaves
 // the real link, which still works.
+import { fragment } from '../c/dom.js';
+
 const template = document.querySelector('.group-tools form');
 
 function bind(group) {
@@ -31,9 +33,7 @@ async function more(link, fallback) {
     if (address.origin !== location.origin) throw new Error('accounts come from this server only');
     const answer = await fetch(address, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' }, signal: AbortSignal.timeout(20000) });
     if (!answer.ok) throw new Error('status ' + answer.status);
-    const piece = document.createElement('template');
-    piece.innerHTML = await answer.text();
-    put(link.closest('.acc-more'), piece.content);
+    put(link.closest('.acc-more'), fragment(await answer.text()));
   } catch {
     watch?.disconnect();
     if (fallback && link.isConnected) location.assign(link.href);
