@@ -42,11 +42,15 @@ public partial class PageBudgetTests
         var account = await db.ScalarAsync<Guid>("select id from accounts where user_id = $1 order by name limit 1", CancellationToken.None, admin.Id);
         var booking = await db.ScalarAsync<Guid>("select id from bookings where user_id = $1 and status = 'booked' and category_id is not null limit 1", CancellationToken.None, admin.Id);
         var pending = await db.ScalarAsync<Guid>("select id from bookings where user_id = $1 and status = 'pending' limit 1", CancellationToken.None, admin.Id);
+        var run = await db.ScalarAsync<Guid>("select id from import_runs where user_id = $1 and state = 'applied' limit 1", CancellationToken.None, admin.Id);
+        var upload = await db.ScalarAsync<Guid>("select upload_id from import_runs where id = $1", CancellationToken.None, run);
         var cursor = Uri.EscapeDataString(Base.Core.Cursor.Encode("0", "0", Guid.Empty.ToString("N"), Guid.Empty.ToString("N")));
         string[] withIds =
         [
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts/more?after={cursor}", $"/accounts?after={cursor}",
             $"/bookings/{booking}", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
+            // the import (M2): its runs, the page of an upload that is no longer open (a plan that is gone), the question before a rollback, a job that is gone (its panel as a part and as the page of an export)
+            "/settings/import", $"/settings/import/{upload}", $"/settings/import/runs/{run}/rollback", $"/jobs/panel?job={Guid.NewGuid()}", $"/settings/data/export/{Guid.NewGuid()}",
             "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;

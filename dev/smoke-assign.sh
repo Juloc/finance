@@ -32,13 +32,12 @@ cat_id() { api GET /api/categories | jq -r --arg k "$1" '.items[] | select(.key 
 snapshot() { sql "select coalesce(jsonb_agg(jsonb_build_object('id', id, 'categoryId', category_id, 'categorySource', category_source, 'merchantId', merchant_id, 'isTransfer', is_transfer, 'transferId', transfer_id) order by id)::text, '[]') from bookings"; }
 
 echo "== the Finanzguru fixture: its categories and its transfer mark are the person's"
-dry=$(upload "$work/finanzguru.xlsx")
-run=$(jq -r '.accounts[0].runId' <<<"$dry"); digest=$(jq -r '.accounts[0].digest' <<<"$dry")
-api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}" | jq -e 'has("new")' >/dev/null && pass "applied" || fail "apply"
+up1=$(import_dry "$work/finanzguru.xlsx")
+apply_all "$up1" >/dev/null && pass "applied" || fail "apply"
 check "four bookings from the file" 4 "$(sql 'select count(*) from bookings')"
 check "all categorised, by the file (import)" 4 "$(sql "select count(*) from bookings where category_source = 'import'")"
 check "the transfer row is marked as one, by the file" 1 "$(sql "select count(*) from bookings where is_transfer and transfer_source = 'import'")"
-dry2=$(upload "$work/finanzguru.xlsx")
+dry2=$(dry_json "$(import_dry "$work/finanzguru.xlsx")")
 check "the file again: nothing new, four the same" "0 4" "$(jq -r '"\(.counts.new) \(.counts.same)"' <<<"$dry2")"
 
 echo "== a rule, its preview, and recategorising with the gate"
@@ -95,7 +94,7 @@ before=$(snapshot)
 api POST /api/rules/reapply '{"dryRun": false}' >/dev/null
 [ "$before" = "$(snapshot)" ] && pass "recategorising again changes nothing" || fail "recategorising changed a booking"
 check "looking for transfers again links nothing" 0 "$(api POST /api/transfers/detect '{"apply": true}' | jq -r .linked)"
-check "importing the file again changes nothing" "0" "$(upload "$work/finanzguru.xlsx" | jq -r .counts.new)"
+check "importing the file again changes nothing" "0" "$(dry_json "$(import_dry "$work/finanzguru.xlsx")" | jq -r .counts.new)"
 check "the collection's sum is the same" "-80" "$(api GET "/api/collections/$trip" | jq -r '.sums[0].out')"
 
 echo "== done: $fails failure(s); removing the stack and its volumes"

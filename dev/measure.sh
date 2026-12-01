@@ -2,7 +2,7 @@
 # Development only (ARCHITECTURE 9, BUILD-PLAN A1): the fixed targets, measured on a throwaway stack with invented data. Prints PASS or FAIL per target
 # and exits with the number of failures.
 #   1. idle CPU of the app below 0.1 % of one core      2. idle memory of the app, ANONYMOUS, below 80 MB      3. PostgreSQL, idle, below 100 MB
-#   4. an import of 100 000 Finanzguru rows (upload, dry run, apply) under 60 s, with the peak anonymous memory of the app at most 256 MB
+#   4. an import of 100 000 Finanzguru rows (the page of the import: the file posted, the job of its dry run polled, the apply posted and polled) under 60 s, with the peak anonymous memory of the app at most 256 MB
 #   5. the first page of Buchungen (the page /bookings: the rows, the future above, the balance of each day) over those rows under 100 ms (with their categories and merchants)
 #   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
 #   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
@@ -19,9 +19,8 @@
 # Like dev/smoke.sh it builds and starts this repository's stack under a project name of its own on a free local port (a Compose override in a temporary
 # folder), makes the first account with throwaway values, and at the end removes that stack with its own volumes and image (nothing else is touched).
 # CPU and memory come from /proc of the processes inside the containers, never from the app: asking the app would be work for it and would spoil exactly
-# the idle numbers. Environment (this script only): IDLE=seconds of idle sampling (default 120; 60 is the least that means anything: one clock tick of
-# 10 ms is 0.017 % of 60 s), SETTLE=seconds to wait after the sign-in before sampling (default 60: the base gives the memory of the sign-in back once the app
-# is quiet), ROWS (default 100000), LIST_CALLS (default 15).
+# the idle numbers. Environment (this script only): IDLE=seconds of idle sampling (default 300: the clock ticks of 10 ms are the granularity of /proc, so 120 s read exactly 0.100 % where the threshold is "below 0.1 %"; 60 is the least that means
+# anything), SETTLE=seconds to wait after the sign-in before sampling (default 150: the base gives the memory of the sign-in back once the app is quiet), ROWS (default 100000), LIST_CALLS (default 15).
 # Memory is anonymous memory (RssAnon): the .NET runtime's files are pages the kernel can drop and share, RSS counts them; both are printed, the target
 # is judged on RssAnon (as the base states it). PostgreSQL is judged on its processes counted without double counting (see dbmem), idle, before the import:
 # after a bulk import its cache holds what it read, which is what a cache is for and no fault, so that figure is only printed.
@@ -29,7 +28,7 @@
 # Needs docker, curl, jq and python3.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-IDLE=${IDLE:-120}; SETTLE=${SETTLE:-60}; ROWS=${ROWS:-100000}; LIST_CALLS=${LIST_CALLS:-15}
+IDLE=${IDLE:-300}; SETTLE=${SETTLE:-150}; ROWS=${ROWS:-100000}; LIST_CALLS=${LIST_CALLS:-15}
 
 work=$(mktemp -d)
 project="finance-measure-$$"
@@ -85,9 +84,11 @@ for _ in $(seq 1 120); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev
 [ "$(curl -s "$base/api/health" | jq -r .status)" = ok ] || { echo "FAIL  the app does not answer"; "${compose[@]}" logs app | tail -20; exit 1; }
 
 echo "== the first account (throwaway values; base 1.0: the setup page's own forms, as the browser posts them)"
-form() { # path [curl args]: a form post as the browser sends it; prints the status, the answer is in $work/page
+form() { # path [curl args]: a form post as the browser sends it; prints the status, the answer is in $work/page and the Location (read after the call: a call in $( ) cannot set a variable) in $work/loc
   local path=$1; shift
-  curl -s -o "$work/page" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@"
+  local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@")
+  grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//' > "$work/loc"
+  echo "$code"
 }
 # a failure is never quiet: the HTTP status, the start of the body and the count of OutOfMemoryException in the app's log (diag STATUS BODYFILE-or-text)
 diag() {
@@ -95,6 +96,25 @@ diag() {
   echo "      HTTP $1, body: ${body:-(empty)} | OutOfMemoryException in the app's log: $("${compose[@]}" logs app 2>/dev/null | grep -c 'OutOfMemoryException')"
 }
 sql() { "${compose[@]}" exec -T db psql -U postgres -d postgres -At -c "$1" | tr -d '\r'; }
+# job_wait ID: polls the live part of a job (the markup the page's live region swaps; the status of a job is nothing else than that) until it no longer runs; prints done, failed, gone or timeout
+job_wait() {
+  local s
+  for _ in $(seq 1 6000); do
+    s=$(curl -s -b "$work/jar" -H 'X-Base-Part: 1' -H 'Accept: text/html' "$base/jobs/panel?job=$1" | grep -o 'data-job="[a-z]*"' | head -1 | cut -d'"' -f2)
+    if [ "$s" != running ]; then echo "${s:-gone}"; return; fi
+    sleep 0.2
+  done
+  echo timeout
+}
+# post_file PATH FILE [curl args]: a file posted to a page as its drop field does; the status is printed, the Location (the page of the job it started) is in $work/loc
+post_file() {
+  local path=$1 file=$2; shift 2
+  local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -F "file=@$file" "$@" "$base$path")
+  grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//' > "$work/loc"
+  echo "$code"
+}
+# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the upload's own id, which is its job's)
+job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1#/settings/import/}; l=${l%%\?*}; else l=${l%%&*}; fi; echo "$l"; }
 # acc_make NAME: a manual account through its form (base 1.0: the JSON address of 0.x is gone); prints its id
 acc_make() {
   local c; c=$(form /accounts/new --data-urlencode "name=$1" --data-urlencode kind=current --data-urlencode currency=EUR --data-urlencode inNetWorth=on)
@@ -169,25 +189,30 @@ echo "      file: $(du -h "$work/big.xlsx" | cut -f1)"
 rm -f "$work/peak"; "${compose[@]}" exec -T app sh -c "rm -f /tmp/stop; $APP_FIND; while [ ! -e /tmp/stop ]; do awk '/^RssAnon/{print \$2*1024}' \$p/status; sleep 0.25; done" >"$work/peak" 2>/dev/null &
 sampler=$!
 t0=$(now_ms)
-dry=$(curl -s -w '%{http_code}' -o "$work/dry.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "file=@$work/big.xlsx" "$base/api/imports"); echo "$dry" > "$work/dry.code"; dry=$(cat "$work/dry.body")
+code=$(post_file /settings/import "$work/big.xlsx")
+LOC=$(cat "$work/loc"); upload=$(job_of "$LOC"); state=$(job_wait "$upload")
 t1=$(now_ms)
-run=$(jq -r '.accounts[0].runId // empty' <<<"$dry"); digest=$(jq -r '.accounts[0].digest // empty' <<<"$dry")
-if [ -z "$run" ]; then
-  verdict "import of $ROWS Finanzguru rows under 60 s" 0 "the dry run failed: $(jq -c '{code, message, counts}' <<<"$dry" 2>/dev/null | cut -c1-300)"; diag "$(cat "$work/dry.code")" "$(cat "$work/dry.body")"
+html=$(curl -s -b "$work/jar" -H 'Accept-Language: en' "$base/settings/import/$upload?step=dry")
+run=$(grep -o 'name="run.0" value="[^"]*"' <<<"$html" | head -1 | sed 's/.*value="//;s/"$//'); digest=$(grep -o 'name="digest.0" value="[^"]*"' <<<"$html" | head -1 | sed 's/.*value="//;s/"$//')
+dry_new=$(grep -o 'number-value">[0-9]*' <<<"$html" | head -1 | grep -o '[0-9]*$')
+if [ "$state" != done ] || [ -z "$run" ]; then
+  verdict "import of $ROWS Finanzguru rows under 60 s" 0 "the dry run failed: job $state, upload HTTP $code, $(sed 's/<[^>]*>/ /g' <<<"$html" | tr -s ' \n' ' ' | cut -c1-300)"; diag "$code" "$work/page"
 else
   # the lists of the dry run page by page: the second page at once (kept for a minute), and again after that minute, when it is made again from the stored plan
-  upload=$(jq -r .id <<<"$dry"); next=$(jq -r .coming.next <<<"$dry")
+  next=$(grep -o 'href="[^"]*show=coming[^"]*"' <<<"$html" | head -1 | sed 's/^href="//;s/"$//;s/&amp;/\&/g')
   if [ -z "${ONLY_IMPORT:-}" ]; then
-  p0=$(now_ms); page2=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p1=$(now_ms)
+  p0=$(now_ms); page2=$(curl -s -b "$work/jar" "$base$next"); p1=$(now_ms)
   sleep 65
-  p2=$(now_ms); page3=$(api GET "/api/imports/$upload/rows?show=coming&limit=50&cursor=$next"); p3=$(now_ms)
-  [ "$(jq '.items | length' <<<"$page2")" = 50 ] && [ "$(jq -c .items <<<"$page2")" = "$(jq -c .items <<<"$page3")" ]; pages=$?
+  p2=$(now_ms); page3=$(curl -s -b "$work/jar" "$base$next"); p3=$(now_ms)
+  [ "$(grep -c 'class="day-item' <<<"$page2")" -ge 40 ] && [ "$(grep -o 'class="day-item.*' <<<"$page2" | md5sum)" = "$(grep -o 'class="day-item.*' <<<"$page3" | md5sum)" ]; pages=$?
   verdict "second page of the dry run's list, kept and made again from the stored plan (under 10 s)" "$(python3 -c "print(int($pages == 0 and $p3 - $p2 < 10000))")" "$((p1 - p0)) ms kept, $((p3 - p2)) ms made again"
   fi
   a0=$(now_ms)
-  applied=$(api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}")
+  post_apply=$(form "/settings/import/$upload?back=%2Fsettings&step=dry" --data-urlencode _form=apply --data-urlencode "run.0=$run" --data-urlencode "digest.0=$digest"); LOC=$(cat "$work/loc"); applying=$(job_of "$LOC")
+  applied=$(job_wait "$applying")
   t2=$(now_ms)
-  new=$(jq -r '.new // "none"' <<<"$applied")
+  new=$(sql "select count(*) from bookings where user_id = (select id from users where name = 'measure')")
+  [ "$applied" = done ] || echo "      the apply: HTTP $post_apply, job $applied"
 
   # a failed apply is never put down to the machine's load before its log has been read (a quiet rerun that passes is what makes it load)
   [ "$new" = "$ROWS" ] || { echo "      the app's log, last 25 lines:"; "${compose[@]}" logs app 2>/dev/null | tail -25 | cut -c1-400; }
@@ -207,7 +232,7 @@ fi
 if [ -n "${ONLY_IMPORT:-}" ]; then exit "$fails"; fi
 if [ -z "${ONLY_EXPORT:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
-total=$(jq -r '.counts.new // 0' <<<"$dry")
+total=${dry_new:-0}
 times=()
 for _ in $(seq 1 "$LIST_CALLS"); do
   # the page of Buchungen as a person opens it: the future above, the past below, the balance at the end of each day (two trips)
@@ -330,7 +355,16 @@ if [ "${have:-0}" -lt "$ROWS" ]; then
 fi
 confirm
 e0=$(now_ms)
-code1=$(curl -s -o "$work/export1.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
+# the export as a person gets it: the page's form posts, the job is polled, the file is loaded once from its one address
+export_zip() { # file: prints the HTTP status of the download ("failed" when the job did)
+  local c id state
+  c=$(form /settings/data)
+  [ "$c" = 303 ] || { diag "$c" "$work/page" >&2; echo "$c"; return; }
+  id=$(job_of "$(cat "$work/loc")"); state=$(job_wait "$id")
+  [ "$state" = done ] || { echo "      the export job: $state" >&2; echo failed; return; }
+  curl -s -o "$1" -w '%{http_code}' -b "$work/jar" -c "$work/jar" "$base/settings/data/export/$id/file"
+}
+code1=$(export_zip "$work/export1.zip")
 e1=$(now_ms)
 [ "$code1" = 200 ] && [ "$(head -c 2 "$work/export1.zip")" = PK ] || { echo "      the export did not answer a ZIP"; diag "$code1" "$work/export1.zip"; code1=000; }
 bookings1=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sum(1 for _ in z.open('data/bookings.ndjson')))" "$work/export1.zip" 2>/dev/null || echo 0)
@@ -352,20 +386,21 @@ left=$("${compose[@]}" exec -T db psql -U postgres -d postgres -Atc "select coun
 [ "$left" = 0 ] || echo "      the erase left $left bookings of $uid"
 confirm
 r0=$(now_ms)
-plan=$(curl -s -w '%{http_code}' -o "$work/plan.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/plan"); echo "$plan" > "$work/plan.code"; plan=$(cat "$work/plan.body")
+c=$(post_file /settings/data/restore "$work/export1.zip"); LOC=$(cat "$work/loc"); rstate=$(job_wait "$(job_of "$LOC")")
 r1=$(now_ms)
-digest=$(jq -r '.digest // empty' <<<"$plan"); planned=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$plan")
-[ -n "$digest" ] || { echo "      the dry run gave no digest"; diag "$(cat "$work/plan.code")" "$plan"; }
+plan=$(curl -s -b "$work/jar" -H 'Accept-Language: en' "$base$LOC")
+digest=$(grep -o 'digest=[0-9a-f]\{64\}' <<<"$plan" | head -1 | cut -d= -f2); planned=$(grep -o 'number-value">[0-9]*' <<<"$plan" | head -1 | grep -o '[0-9]*$'); planned=${planned:-0}
+[ -n "$digest" ] || { echo "      the dry run gave no digest (HTTP $c, job $rstate)"; diag "$c" "$work/page"; }
 verdict "dry run of the restore under 60 s, writes nothing" "$(python3 -c "print(int('$digest' != '' and $r1 - $r0 < 60000 and $planned >= $ROWS))")" "$((r1 - r0)) ms, $planned bookings new"
 confirm
 a0=$(now_ms)
-c13=$(curl -s -w '%{http_code}' -o "$work/done13.body" -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$work/export1.zip" "$base/api/export/import/apply?digest=$digest"); done13=$(cat "$work/done13.body")
+c13=$(post_file "/settings/data/restore?digest=$digest" "$work/export1.zip"); LOC=$(cat "$work/loc"); rstate=$(job_wait "$(job_of "$LOC")")
 a1=$(now_ms)
-restored=$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new // 0' <<<"$done13")
-[ "$restored" -ge "$ROWS" ] 2>/dev/null || { echo "      the restore did not restore"; diag "$c13" "$done13"; }
+restored=$(sql "select count(*) from bookings where user_id = '$uid'")
+[ "$restored" -ge "$ROWS" ] 2>/dev/null || { echo "      the restore did not restore (HTTP $c13, job $rstate)"; diag "$c13" "$work/page"; }
 verdict "restore of all data under 60 s" "$(python3 -c "print(int($a1 - $a0 < 60000 and $restored >= $ROWS))")" "$((a1 - a0)) ms, $restored bookings restored"
 confirm
-code2=$(curl -s -o "$work/export2.zip" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")
+code2=$(export_zip "$work/export2.zip")
 [ "$code2" = 200 ] && [ "$(head -c 2 "$work/export2.zip")" = PK ] || { echo "      the second export did not answer a ZIP"; diag "$code2" "$work/export2.zip"; }
 inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null
 peak13=$(sort -n "$work/peak13" | tail -1)

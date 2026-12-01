@@ -16,23 +16,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[2], "xl/worksheets/sheet1.xml")
 PY
 
-# the dry run of a file; a CSV goes through its column step with the proposed roles
-dry_run() { # file [account]
-  local file=$1 extra=() answer
-  if [ -n "${2:-}" ]; then extra=(--form-string "accountId=$2"); fi
-  answer=$(upload "$file" "${extra[@]}")
-  if [ "$(jq -r .step <<<"$answer")" = columns ]; then
-    answer=$(upload "$file" "${extra[@]}" --form-string "roles=$(jq -r '.roles | join(",")' <<<"$answer")")
-  fi
-  echo "$answer"
-}
-# applies every account of a dry run as shown and prints the runs
-apply_all() {
-  jq -r '.accounts[] | "\(.runId) \(.digest)"' <<<"$1" | while read -r run digest; do
-    api POST "/api/imports/$run/apply" "{\"digest\": \"$digest\"}" | jq -e 'has("new")' >/dev/null || echo "apply refused: $run" >&2
-    echo "$run"
-  done
-}
+# the dry run of a file through the page of the import (a CSV goes through its column step with the proposed roles): prints the upload's id; dry_json and apply_all are in smoke-lib.sh
 # what a person sees of an account: the rows of its list (id, day, amount) and its balances on Konten; headline is in smoke-lib.sh
 state() { bk_rows "$1"; acc_line "$1" | cut -f3-; }
 
@@ -41,20 +25,20 @@ checked=()
 import_twice() { # file, bookings it holds, the balance it anchors ("none"), [the account a CSV goes to]
   local file=$1 rows=$2 want=$3 chosen=${4:-} first second account before
   echo "== $(basename "$file")"
-  first=$(dry_run "$file" "$chosen")
+  firstid=$(import_dry "$file" "$chosen"); first=$(dry_json "$firstid")
   echo "      dry run: $(jq -c '.counts' <<<"$first")"
   [ "$(jq -r .counts.new <<<"$first")" = "$rows" ] && pass "first run: $rows new" || fail "first run: $first"
-  mapfile -t applied < <(apply_all "$first")
+  mapfile -t applied < <(apply_all "$firstid")
   runs+=("${applied[@]}")
-  account=${chosen:-$(api GET '/api/imports?limit=200' | jq -r --arg r "${applied[0]}" '.items[] | select(.id == $r) | .accountId')}
+  account=${chosen:-$(sql "select account_id from import_runs where id = '${applied[0]}'")}
   [ "$(headline "$account")" = "$want" ] && pass "balance after the first run: $want" || fail "balance after the first run: $(headline "$account"), expected $want"
   before=$(state "$account")
 
-  second=$(dry_run "$file" "$chosen")
+  secondid=$(import_dry "$file" "$chosen"); second=$(dry_json "$secondid")
   echo "      dry run again: $(jq -c '.counts' <<<"$second")"
   [ "$(jq -r '.accounts[0].accountId' <<<"$second")" = "$account" ] && pass "the account is remembered for the file's source" || fail "mapping: $(jq -c .accounts <<<"$second")"
   [ "$(jq -r '"\(.counts.new) \(.counts.same) \(.counts.balances)"' <<<"$second")" = "0 $rows 0" ] && pass "second run: nothing new, $rows the same" || fail "second run: $(jq -c .counts <<<"$second")"
-  mapfile -t applied < <(apply_all "$second")
+  mapfile -t applied < <(apply_all "$secondid")
   runs+=("${applied[@]}")
   [ "$(state "$account")" = "$before" ] && pass "applying it again changed nothing" || fail "the second apply changed the account"
   checked+=("$account ${chosen:-made}")
@@ -69,7 +53,7 @@ import_twice "$work/finanzguru.xlsx" 4 2336.40
 
 echo "== roll every run back, the newest first"
 for ((i = ${#runs[@]} - 1; i >= 0; i--)); do
-  api POST "/api/imports/${runs[i]}/rollback" | jq -e 'has("deleted")' >/dev/null || fail "rollback of ${runs[i]}"
+  [ "$(rollback_run "${runs[i]}")" = done ] || fail "rollback of ${runs[i]}"
 done
 for entry in "${checked[@]}"; do
   read -r account how <<<"$entry"

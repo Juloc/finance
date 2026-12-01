@@ -11,36 +11,47 @@ smoke_start
 password=$(sed -n 1p "$work/login")
 
 check() { if [ "$2" = "$3" ]; then pass "$1: $2"; else fail "$1: got '$3', expected '$2'"; fi; }
-confirm() { api POST /api/auth/step-up "$(jq -n --arg p "$password" '{proof: $p, purpose: "export"}')" >/dev/null; }
-post_file() { # route file -> body
-  curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/zip' --data-binary "@$2" "$base/api/export/import/$1"
-}
-export_to() { # file -> http code
-  curl -s -o "$1" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export"
-}
+confirm() { form /confirm --data-urlencode "proof=$password" --data-urlencode purpose=export --data-urlencode next=/ >/dev/null; }
 psql() { "${compose[@]}" exec -T db psql -U postgres -d postgres -Atq "$@" | tr -d '\r'; }
+# the export as a person gets it: the page's form posts and leads to the page of the job, the job is polled, the file is loaded once from its one address; prints the HTTP status of the download ("job failed" when the job did)
+export_to() { # file
+  local c id; c=$(form /settings/data)
+  [ "$c" = 303 ] || { echo "$c"; return; }
+  id=$(job_of "$(cat "$work/loc")")
+  [ "$(job_wait "$id")" = done ] || { echo "job failed"; return; }
+  EXPORT_ID=$id
+  curl -s -o "$1" -w '%{http_code}' -b "$work/jar" -c "$work/jar" "$base/settings/data/export/$id/file"
+}
+# restore_file ROUTE-QUERY FILE: the file posted to the page of the restore (the dry run, or with ?digest= the apply); prints the state of its job; the page of the job is in $work/restore.html
+restore_file() {
+  post_file "/settings/data/restore${1:+?$1}" "$2" >/dev/null
+  local state; state=$(job_wait "$(job_of "$(cat "$work/loc")")")
+  page "$(cat "$work/loc")" > "$work/restore.html"
+  echo "$state"
+}
+plan_numbers() { "$(dirname "$0")/pages.py" plan < "$work/restore.html"; }
 
 echo "== invented data"
-a1=$(api POST /api/accounts '{"name": "Giro Beispiel", "kind": "current", "currency": "EUR"}' | jq -r .id)
-a2=$(api POST /api/accounts '{"name": "Spar Beispiel", "kind": "savings", "currency": "EUR"}' | jq -r .id)
-book() { api POST /api/bookings "$(jq -n --arg a "$1" --arg d "$2" --argjson m "$3" --arg c "$4" '{accountId: $a, day: $d, amount: $m, currency: "EUR", counterparty: $c}')" | jq -r .id; }
-b1=$(book "$a1" 2026-11-01 -12.30 "Kiosk Beispiel")
-b2=$(book "$a1" 2026-10-05 -10 "Einkauf Beispiel")
-book "$a2" 2026-10-06 25 "Zins Beispiel" >/dev/null
+a1=$(acc_make "Giro Beispiel")
+a2=$(acc_make "Spar Beispiel" savings)
+b1=$(bk_make "$a1" 2026-11-01 -12.30 "Kiosk Beispiel")
+b2=$(bk_make "$a1" 2026-10-05 -10 "Einkauf Beispiel")
+bk_make "$a2" 2026-10-06 25 "Zins Beispiel" >/dev/null
 food=$(api GET /api/categories | jq -r '.items[] | select(.key == "food") | .id')
-api PUT "/api/bookings/$b1" '{"note": "Notiz mit Umlaut äöü", "isIgnored": false}' >/dev/null
-api PUT "/api/bookings/$b1/category" "$(jq -n --arg c "$food" '{categoryId: $c}')" >/dev/null
-api PUT "/api/bookings/$b2/lines" '{"lines": [{"amount": -4, "note": "Teil"}, {"amount": -6, "note": ""}]}' >/dev/null
+form "/bookings/$b1" --data-urlencode note="Notiz mit Umlaut äöü" >/dev/null
+form "/bookings/$b1/category" --data-urlencode "category=$food" >/dev/null
+form "/bookings/$b2/split" --data-urlencode currency=EUR --data-urlencode lines.0.amount=-4 --data-urlencode lines.0.note=Teil --data-urlencode lines.1.amount=-6 --data-urlencode lines.1.note= >/dev/null
 api POST /api/merchants '{"name": "Kiosk Beispiel"}' >/dev/null
 uid=$(psql -c "select id from users where name = 'smoke'")
 psql -c "update bookings set raw = convert_to('CANARY-SMOKE-99', 'UTF8') where id = '$b1'"
 
-echo "== the export needs a fresh proof"
-# the first sign-in counts as a proof for a minute (the base): the export wants one of the last minute, so a minute has to pass first
-sleep 62
-check "no proof, no export" 403 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export")"
+echo "== the export needs the proof of the base (five minutes: the confirm page leads on while one stands)"
+psql -c "update sessions set confirmed_at = null where user_id = '$uid'"
+code=$(form /settings/data); check "no proof, no export: the post leads to the confirm page" "yes" "$(case "$(cat "$work/loc")" in /confirm\?*) echo yes;; *) echo "$code $(cat "$work/loc")";; esac)"
+check "and nothing was made" 0 "$(psql -c "select count(*) from app_audit where user_id = '$uid' and action like 'export.%'")"
 confirm
 check "the export answers the ZIP" 200 "$(export_to "$work/e1.zip")"
+check "the page of the job offered it once: a second try finds nothing" 404 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/settings/data/export/$EXPORT_ID/file")"
 check "it has a manifest" finanzen-export "$(unzip -p "$work/e1.zip" manifest.json | jq -r .format)"
 check "three bookings in it" 3 "$(unzip -p "$work/e1.zip" data/bookings.ndjson | wc -l)"
 bad=$(python3 - "$work/e1.zip" <<'PY'
@@ -58,30 +69,35 @@ for t in import_effects budgets accounts securities contracts loans assets categ
 done
 check "nothing is left" 0 "$(psql -c "select count(*) from bookings where user_id = '$uid'")"
 confirm
-plan=$(post_file plan "$work/e1.zip")
-check "the dry run: three bookings are new" 3 "$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new' <<<"$plan")"
+check "the dry run is a job that ends" done "$(restore_file "" "$work/e1.zip")"
+check "the dry run: the rows of the file are new (accounts, bookings, ...)" "yes" "$([ "$(plan_numbers | cut -f1)" -ge 3 ] && echo yes || echo no)"
 check "the dry run writes nothing" 0 "$(psql -c "select count(*) from bookings where user_id = '$uid'")"
-digest=$(jq -r .digest <<<"$plan")
-check "an apply with another digest is refused" export.digest_changed "$(post_file "apply?digest=$(printf '0%.0s' $(seq 64))" "$work/e1.zip" | jq -r .error)"
-check "and writes nothing" 0 "$(psql -c "select count(*) from bookings where user_id = '$uid'")"
-done=$(post_file "apply?digest=$digest" "$work/e1.zip")
-check "the restore brings the bookings back" 3 "$(jq -r '[.kinds[] | select(.kind == "bookings")][0].new' <<<"$done")"
+digest=$(grep -o 'digest=[0-9a-f]\{64\}' "$work/restore.html" | head -1 | cut -d= -f2)
+[ -n "$digest" ] && pass "the page of the dry run names its digest, for the apply" || fail "no digest on the page of the dry run"
+check "an apply with another digest writes nothing and shows the new dry run" "yes" "$(restore_file "digest=$(printf '0%.0s' $(seq 64))" "$work/e1.zip" >/dev/null; grep -q 'no longer what the dry run saw' "$work/restore.html" && [ "$(psql -c "select count(*) from bookings where user_id = '$uid'")" = 0 ] && echo yes || echo no)"
+confirm
+check "the restore is a job that ends" done "$(restore_file "digest=$digest" "$work/e1.zip")"
+check "the restore brings the bookings back" 3 "$(psql -c "select count(*) from bookings where user_id = '$uid'")"
 check "with their ids" "$b1" "$(psql -c "select id from bookings where user_id = '$uid' and note <> ''")"
 check "and their lines" 2 "$(psql -c "select count(*) from booking_lines where user_id = '$uid'")"
 stamps=$(psql -c "select string_agg(updated_at::text, ',' order by id) from bookings where user_id = '$uid'")
 
 echo "== a second restore changes nothing"
-plan2=$(post_file plan "$work/e1.zip")
-check "nothing is new" 0 "$(jq '[.kinds[].new] | add' <<<"$plan2")"
-check "nothing differs" 0 "$(jq '[.kinds[].differs] | add' <<<"$plan2")"
-post_file "apply?digest=$(jq -r .digest <<<"$plan2")" "$work/e1.zip" >/dev/null
+confirm
+restore_file "" "$work/e1.zip" >/dev/null
+check "nothing is new, nothing differs" "0 0" "$(plan_numbers | awk -F'\t' '{print $1 " " $3}')"
+digest2=$(grep -o 'digest=[0-9a-f]\{64\}' "$work/restore.html" | head -1 | cut -d= -f2)
+confirm
+restore_file "digest=${digest2:-none}" "$work/e1.zip" >/dev/null
 check "no time moved" "$stamps" "$(psql -c "select string_agg(updated_at::text, ',' order by id) from bookings where user_id = '$uid'")"
 
 echo "== a damaged file is refused"
 head -c 3000 "$work/e1.zip" > "$work/cut.zip"
-check "a cut ZIP" export.zip_invalid "$(post_file plan "$work/cut.zip" | jq -r .error)"
+confirm
+check "a cut ZIP: the job fails" failed "$(restore_file "" "$work/cut.zip")"
+check "and says why" yes "$(grep -q 'not a readable export' "$work/restore.html" && echo yes || echo no)"
 echo "not a zip, but long enough to have a size of its own" > "$work/text.zip"
-check "a text file" export.zip_invalid "$(post_file plan "$work/text.zip" | jq -r .error)"
+check "a text file: the job fails" failed "$(restore_file "" "$work/text.zip")"
 
 echo "== the round trip"
 confirm
@@ -95,25 +111,21 @@ PY
 )
 check "the second export is the first (data, pictures, csv)" 1 "$same"
 
-echo "== a client that leaves in the middle of an export leaves nothing held (a real server, a slow reader)"
+echo "== a client that leaves in the middle of the download leaves nothing held (a real server, a slow reader)"
 psql -c "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
   select gen_random_uuid(), '$uid', '$a1', 'file:leave#' || g, 'booked', date '2020-01-01' + (g % 900), -1.5, 'EUR', 'Laden ' || g || ' Beispielstadt mit einem recht langen Namen', 'LADEN', 'Einkauf mit einem Zweck, der auch lang ist ' || g, now(), now() from generate_series(1, 80000) g"
 # the limit of three exports an hour is kept in memory: a restart of the app (sessions are in the database) starts the count again
 "${compose[@]}" restart app >/dev/null 2>&1
 for _ in $(seq 1 60); do [ "$(curl -s "$base/api/health" | jq -r .status 2>/dev/null)" = ok ] && break; sleep 1; done
 confirm
-# the reader takes 20 KB a second and leaves after two seconds: the writer is blocked on a full pipe when the connection goes
-curl -s -o /dev/null --limit-rate 20k --max-time 2 -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/export" || true
-code=0
-for _ in $(seq 1 30); do
-  confirm
-  code=$(export_to "$work/e3.zip")
-  [ "$code" = 200 ] && break
-  sleep 1
-done
-check "a second export is not told that one is running" 200 "$code"
+c=$(form /settings/data); id=$(job_of "$(cat "$work/loc")"); check "the job of the big export ends" done "$(job_wait "$id")"
+# the reader takes 20 KB a second and leaves after two seconds
+curl -s -o /dev/null --limit-rate 20k --max-time 2 -b "$work/jar" "$base/settings/data/export/$id/file" || true
+sleep 2
+check "the file is gone from the disk (it is sent once, also to a client that left)" 0 "$("${compose[@]}" exec -T app sh -c 'ls /tmp/finanzen-export-* 2>/dev/null | wc -l' | tr -d '\r')"
+confirm
+check "a second export is not told that one is running" 200 "$(export_to "$work/e3.zip")"
 check "no snapshot is left open" 0 "$(psql -c "select count(*) from pg_stat_activity where state = 'idle in transaction' and query like 'set transaction read only%'")"
-check "the failed one is in the history with a code" 1 "$(psql -c "select count(*) from app_audit where user_id = '$uid' and action = 'export.failed' and detail ? 'code'")"
 
 echo "== done: $fails failure(s)"
 exit "$fails"

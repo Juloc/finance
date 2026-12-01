@@ -29,10 +29,6 @@ api() {    # method path [json body]
   if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' -d "$3"); fi
   curl "${args[@]}"
 }
-upload() { # file [more form fields as curl arguments]
-  local file=$1; shift
-  curl -s -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "file=@$file" "$@" "$base/api/imports"
-}
 totp() { python3 - "$1" <<'PY'
 import base64, hashlib, hmac, struct, sys, time
 secret = sys.argv[1].upper()
@@ -50,6 +46,7 @@ form() {
   local path=$1; shift
   local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -X POST "$base$path" --data-urlencode _=1 "$@")
   LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//')
+  printf '%s' "$LOC" > "$work/loc"      # a call in $( ) cannot set $LOC: the file can be read after it
   echo "$code"
 }
 page() { curl -s -b "$work/jar" -H 'Accept-Language: en' "$base$1"; }
@@ -65,6 +62,61 @@ acc_line() { page /accounts | "$(dirname "${BASH_SOURCE[0]}")/pages.py" accounts
 acc_exists() { [ -n "$(acc_line "$1")" ]; }
 headline() { local v; v=$(acc_line "$1" | cut -f3); echo "${v:-none}"; }
 
+
+# ---- the import and the export as the pages do them (M2): a file is posted to a page, the job it starts is polled (its live part is the status), the next step is a page ----
+# job_wait ID: polls the live part of a job (the markup the page's live region swaps) until it no longer runs; prints done, failed, gone or timeout
+job_wait() {
+  local s
+  for _ in $(seq 1 6000); do
+    s=$(curl -s -b "$work/jar" -H 'X-Base-Part: 1' -H 'Accept: text/html' "$base/jobs/panel?job=$1" | grep -o 'data-job="[a-z]*"' | head -1 | cut -d'"' -f2)
+    if [ "$s" != running ]; then echo "${s:-gone}"; return; fi
+    sleep 0.2
+  done
+  echo timeout
+}
+# post_file PATH FILE [curl args]: a file posted to a page as its drop field does; the status is printed, the Location (the page of the job it started) is in $LOC when called without $( )
+post_file() {
+  local path=$1 file=$2; shift 2
+  local code; code=$(curl -s -o "$work/page" -D "$work/hdr" -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -H 'Accept-Language: en' -F "file=@$file" "$@" "$base$path")
+  LOC=$(grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//')
+  printf '%s' "$LOC" > "$work/loc"      # a call in $( ) cannot set $LOC: the file can be read after it
+  echo "$code"
+}
+# job_of LOC: the id of the job a redirect leads to (the job= of the address, else the upload's own id, which is its job's)
+job_of() { local l=${1#*job=}; if [ "$l" = "$1" ]; then l=${1#/settings/import/}; l=${l%%\?*}; else l=${l%%&*}; fi; echo "$l"; }
+# import_dry FILE [ACCOUNT]: the file to the page of the import, the job waited for; a CSV goes through its column step with the proposed roles and the account; prints the upload's id (its dry run is /settings/import/ID?step=dry)
+import_dry() {
+  local file=$1 account=${2:-} id state html args=()
+  post_file "/settings/import${account:+?account=$account}" "$file" >/dev/null
+  id=$(job_of "$LOC"); state=$(job_wait "$id")
+  [ "$state" = done ] || { echo "the upload's job: $state" >&2; return 1; }
+  html=$(page "/settings/import/$id")
+  if grep -q 'name="role.0"' <<<"$html"; then
+    while IFS= read -r line; do args+=(--data-urlencode "$line"); done < <("$(dirname "${BASH_SOURCE[0]}")/pages.py" columns <<<"$html")
+    form "/settings/import/$id" --data-urlencode _form=columns "${args[@]}" --data-urlencode "account=$account" >/dev/null
+    id=$(job_of "$LOC"); state=$(job_wait "$id")
+    [ "$state" = done ] || { echo "the job of the columns: $state" >&2; return 1; }
+  fi
+  echo "$id"
+}
+# dry_json ID: what the dry run of an upload says, as JSON: the counts of all its runs (from the runs themselves), and per account its run, its digest (the hidden fields of the page) and the account it goes to
+dry_json() {
+  local id=$1 runs counts accounts
+  runs=$(page "/settings/import/$id?step=dry" | "$(dirname "${BASH_SOURCE[0]}")/pages.py" runs)
+  counts=$(sql "select coalesce(jsonb_build_object('new', sum((counts->>'new')::int), 'enriched', sum((counts->>'enriched')::int), 'same', sum((counts->>'same')::int), 'balances', sum((counts->>'balances')::int))::text, '{}') from import_runs where upload_id = '$id'")
+  accounts=$(while IFS=$'\t' read -r run digest; do [ -n "$run" ] && jq -n --arg r "$run" --arg d "$digest" --arg a "$(sql "select coalesce(account_id::text, '') from import_runs where id = '$run'")" '{runId: $r, digest: $d, accountId: $a}'; done <<<"$runs" | jq -s .)
+  jq -n --argjson c "${counts:-{\}}" --argjson a "${accounts:-[]}" '{counts: $c, accounts: $a}'
+}
+# apply_all ID: applies every account of a dry run as shown, waits for the job, prints the runs (one a line); an apply that did not end well says so on stderr
+apply_all() {
+  local id=$1 args=() i=0 run digest state
+  while IFS=$'\t' read -r run digest; do args+=(--data-urlencode "run.$i=$run" --data-urlencode "digest.$i=$digest"); i=$((i + 1)); echo "$run"; done < <(page "/settings/import/$id?step=dry" | "$(dirname "${BASH_SOURCE[0]}")/pages.py" runs)
+  form "/settings/import/$id?step=dry" --data-urlencode _form=apply "${args[@]}" >/dev/null
+  state=$(job_wait "$(job_of "$LOC")")
+  [ "$state" = done ] || echo "apply refused: job $state" >&2
+}
+# rollback_run RUN: takes a run back (the question's page posts a job), waits for it; prints the state of the job
+rollback_run() { form "/settings/import/runs/$1/rollback" >/dev/null; job_wait "$(job_of "$LOC")"; }
 
 smoke_start() {
   echo "== build and start ($project on port $port)"
