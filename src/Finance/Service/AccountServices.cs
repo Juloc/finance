@@ -16,13 +16,21 @@ public sealed record AccountChange(Guid Id, AccountRequest Fields);
 public sealed record AccountActive(Guid Id, bool Active);
 public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 
-/// <summary>Konten: the groups, the accounts with their balances per currency, the accounts shared with the person, and the groups the person folded. One trip.</summary>
+/// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what each group holds, the accounts shared with the person, and the groups the person folded. One trip.</summary>
 [GuestMay(SharedAction.Read)]
-public sealed class ReadAccounts(SettingRules rules) : Service<None, AccountsView>
+public sealed class ReadAccounts(SettingRules rules) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountsView>> Run(Call<None> c) => await AccountsRead.LoadAsync(c.Sql, rules, c.UserId, c.Ct);
+    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, rules, c.UserId, c.In, c.Ct);
+}
+
+/// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>
+public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<AccountFormView>> Run(Call<AccountLookup> c) => await AccountsRead.FormAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M2 (the accounts and their groups become Logic with the import)

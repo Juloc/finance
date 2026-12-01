@@ -1768,3 +1768,5 @@ bulk.result_title = Erledigt
 bulk.result = {changed} geändert, {kept} behalten, {other} nicht möglich.
 bulk.result_delete = {changed} gelöscht, {kept} nicht löschbar, {other} nicht möglich.
 bulk.delete_kept = Buchungen, die von der Bank oder aus einer Datei kommen, lassen sich nicht löschen: der nächste Abruf würde sie zurückbringen. Ignoriere sie stattdessen.
+accounts.next_page = Mehr
+accounts.first = Zum Anfang

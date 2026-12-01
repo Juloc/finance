@@ -118,24 +118,41 @@ public class AccountApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(fallback, Find(await anna.OkAsync(anna.Get("/api/accounts")), account).GetProperty("groupId").GetGuid());
     }
 
-    [Theory]
-    [InlineData("/api/groups")]
-    [InlineData("/api/accounts")]
-    public async Task The_groups_and_accounts_come_whole_in_the_order_they_were_made_and_are_bounded(string list)
+    [Fact]
+    public async Task The_groups_come_whole_and_the_accounts_in_pages_that_continue_after_the_cursor_in_the_order_of_their_groups()
     {
         FinanceApp.SkipIfMissing();
         var anna = app.Anna;
-        // the list of Konten is read whole in one trip (a person's accounts are few, so the page has no cursor of its own) and bounded by a cap, which is the part of LIST-01 that still protects the page
-        Guid[] made = list == "/api/groups"
-            ? [(await anna.OkAsync(anna.Post("/api/groups", new { name = "Erste" }))).GetProperty("id").GetGuid(), (await anna.OkAsync(anna.Post("/api/groups", new { name = "Zweite" }))).GetProperty("id").GetGuid()]
-            : [await anna.AccountAsync("Erstes"), await anna.AccountAsync("Zweites"), await anna.AccountAsync("Drittes")];
-        var page = await anna.OkAsync(anna.Get(list));
-        var ids = page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
-        Assert.Equal(made, ids.Where(made.Contains));
-        Assert.True(ids.Length <= Finance.Accounts.AccountsRead.MaxRows);
-        Assert.False(page.TryGetProperty("next", out var next) && next.ValueKind == System.Text.Json.JsonValueKind.String);
-        // a size or a cursor of the address changes nothing: there is no page to continue
-        Assert.Equal(ids, (await anna.OkAsync(anna.Get($"{list}?limit=1&cursor=x"))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()));
+        var first = (await anna.OkAsync(anna.Post("/api/groups", new { name = "Erste" }))).GetProperty("id").GetGuid();
+        var second = (await anna.OkAsync(anna.Post("/api/groups", new { name = "Zweite" }))).GetProperty("id").GetGuid();
+        var made = new[] { await anna.AccountAsync("Drittes", groupId: second), await anna.AccountAsync("Erstes", groupId: first), await anna.AccountAsync("Zweites", groupId: first), await anna.AccountAsync("Viertes", groupId: second) };
+        var hidden = await anna.AccountAsync("Versteckt", groupId: first);
+        await anna.OkAsync(anna.Post($"/api/accounts/{hidden}/hide"));
+
+        var groups = (await anna.OkAsync(anna.Get("/api/groups"))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
+        Assert.Contains(first, groups);
+        Assert.True(groups.ToList().IndexOf(first) < groups.ToList().IndexOf(second));
+        Assert.True(groups.Length <= Finance.Accounts.AccountsRead.MaxRows);
+
+        // the whole list, then the same list walked one account at a time: nothing twice, nothing missed
+        var whole = (await anna.OkAsync(anna.Get("/api/accounts?limit=200"))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
+        var walked = new List<Guid>();
+        string? cursor = null;
+        do
+        {
+            var page = await anna.OkAsync(anna.Get("/api/accounts?limit=1" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor))));
+            Assert.Single(page.GetProperty("items").EnumerateArray());
+            walked.AddRange(page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()));
+            cursor = page.TryGetProperty("next", out var next) && next.ValueKind == System.Text.Json.JsonValueKind.String ? next.GetString() : null;
+        }
+        while (cursor is not null);
+        Assert.Equal(whole, walked);
+        // the group order, then the accounts in theirs; the hidden ones come last
+        Assert.Equal([made[1], made[2], made[0], made[3], hidden], whole.Where(x => x == hidden || made.Contains(x)).OrderBy(x => whole.ToList().IndexOf(x)));
+        Assert.Equal(hidden, whole[^1]);
+        // a size beyond what the server allows is clamped, not refused and not obeyed (LIST-01); a cursor that is none starts at the start
+        Assert.Equal(whole, (await anna.OkAsync(anna.Get("/api/accounts?limit=100000"))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).Take(whole.Length));
+        Assert.Equal(whole.Take(1), (await anna.OkAsync(anna.Get("/api/accounts?limit=1&cursor=x"))).GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()));
     }
 
     [Fact]

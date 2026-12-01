@@ -10,23 +10,27 @@ namespace Finance.Pages;
 
 /// <summary>A booking by hand, on a manual account of the person's own or on a manual account that was shared with them for change. The day may not be in the future (what is to come is expected by contracts and budgets), and an expense has a minus.</summary>
 [Page("/bookings/new", FinanzenHost.Perm.Write)]
-public sealed class BookingNewPage(ReadAccounts read, CreateBooking create, TimeProvider time) : Page
+public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, TimeProvider time) : Page
 {
-    private List<(Guid Id, string Name)> _accounts = [];
+    private List<(Guid Id, string Name, string Currency)> _accounts = [];
+    private string? _preset;
 
-    private static List<(Guid Id, string Name, string Currency)> Manual(AccountsView v) =>
-        [.. v.Accounts.Where(a => a.Source == "manual" && a.IsActive).Select(a => (a.Id, a.Name, a.Currency)), .. v.Shared.Where(a => a.Mode == "editor" && a.Source == "manual" && a.IsActive).Select(a => (a.Id, a.Owner + " · " + a.Name, a.Currency))];
+    /// <summary>The accounts a booking by hand can go on: the person's own manual ones that are shown, and the manual ones shared with them for change.</summary>
+    private static List<(Guid Id, string Name, string Currency)> Manual(BookingChoices v) =>
+        [.. v.Accounts.Where(a => a.Extra == "manual").Select(a => (a.Id, a.Name, a.Currency ?? "EUR")),
+            .. (v.Shared ?? []).Where(a => a.Extra == "editor:manual").Select(a => (a.Id, a.Name, a.Currency ?? "EUR"))];
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(choices, new ChoiceQuery());
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _accounts = [.. Manual(r.Value).Select(a => (a.Id, a.Name))];
+        _accounts = Manual(r.Value);
+        _preset = c.Query("account");
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(choices, new ChoiceQuery());
         if (!r.Ok) return PageResult.Fail(r.Error!);
         var account = Guid.TryParse(form.Get("accountId"), out var id) ? Manual(r.Value).FirstOrDefault(a => a.Id == id) : default;
         var currency = account.Currency ?? "EUR";
@@ -43,7 +47,7 @@ public sealed class BookingNewPage(ReadAccounts read, CreateBooking create, Time
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd");
         if (_accounts.Count == 0) { page.Title("booking.new").AddDialog(new DialogCard("booking.new", "/bookings", [new Notice("", new T("booking.no_manual_account"))], [], [new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary)], 's')); return; }
-        var start = _accounts.FirstOrDefault().Id.ToString();
+        var start = _accounts.Where(a => a.Id.ToString() == _preset).Concat(_accounts).First().Id.ToString();
         page.Title("booking.new").AddDialog(new DialogCard("booking.new", "/bookings", [new Form("/bookings/new",
             new FormSelect("accountId", "booking.account", Form, [.. _accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], start),
             new FormControl("day", "booking.day", Form, ControlKind.Date, start: today).Required().Range(null, today),

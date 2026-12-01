@@ -1768,3 +1768,5 @@ bulk.result_title = Done
 bulk.result = {changed} changed, {kept} kept, {other} not possible.
 bulk.result_delete = {changed} deleted, {kept} cannot be deleted, {other} not possible.
 bulk.delete_kept = Bookings that come from the bank or from a file cannot be deleted: the next fetch would bring them back. Ignore them instead.
+accounts.next_page = More
+accounts.first = To the start

@@ -79,11 +79,11 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         var key = $"{method.Method} {m.Groups[1].Value}{(id is null ? "" : "/{id}")}{(tail == "" ? "" : "/" + tail)}";
         return key switch
         {
-            "GET groups" => Call<ReadAccounts, None, AccountsView>(cookie, new None(), v => new { items = v.Groups, next = (string?)null }),
+            "GET groups" => Call<ReadAccounts, AccountsQuery, AccountsView>(cookie, new(null, 1), v => new { items = v.Groups, next = (string?)null }),
             "POST groups" => Call<CreateGroup, GroupRequest, AccountGroup>(cookie, In<GroupRequest>(), g => g),
             "PUT groups/{id}" => Call<RenameGroup, GroupRename, AccountGroup>(cookie, new(id!.Value, In<GroupRequest>().Name), g => g),
             "DELETE groups/{id}" => Call<DeleteGroup, ById, None>(cookie, new(id!.Value), null),
-            "GET accounts" => Call<ReadAccounts, None, AccountsView>(cookie, new None(), v => new { items = v.Accounts, next = (string?)null, shared = v.Shared }),
+            "GET accounts" => Call<ReadAccounts, AccountsQuery, AccountsView>(cookie, new(query["cursor"], int.TryParse(query["limit"], out var accountLimit) ? accountLimit : null), v => new { items = v.Accounts, next = v.Next, shared = v.Shared }),
             "GET accounts/totals" => RunAsync(cookie, async (scope, sp) =>
             {
                 var currency = query["currency"];

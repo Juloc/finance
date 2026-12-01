@@ -37,13 +37,13 @@ internal static class AccountForm
 
 /// <summary>A manual account (a wallet, a bank that cannot be connected): the form as a dialog page (DIALOG-01).</summary>
 [Page("/accounts/new", FinanzenHost.Perm.Write)]
-public sealed class AccountNewPage(ReadAccounts read, CreateAccount create) : Page
+public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) : Page
 {
-    private AccountsView _view = new([], [], [], []);
+    private AccountFormView _view = new(null, []);
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
     }
@@ -59,18 +59,17 @@ public sealed class AccountNewPage(ReadAccounts read, CreateAccount create) : Pa
 }
 
 [Page("/accounts/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class AccountEditPage(ReadAccounts read, UpdateAccount update) : Page
+public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update) : Page
 {
-    private AccountsView _view = new([], [], [], []);
+    private AccountFormView _view = new(null, []);
     private AccountDto? _account;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _account = _view.Accounts.FirstOrDefault(a => a.Id == c.RouteGuid("id"));
-        if (_account is null) c.Fail(Error.NotFound());
+        _account = _view.Account;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -87,16 +86,15 @@ public sealed class AccountEditPage(ReadAccounts read, UpdateAccount update) : P
 
 /// <summary>The question before a manual account is deleted (an account with bookings, or in a budget's scope, is refused by the service and the page says so).</summary>
 [Page("/accounts/{id:guid}/delete", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class AccountDeletePage(ReadAccounts read, DeleteAccount delete) : Page
+public sealed class AccountDeletePage(ReadAccountForm read, DeleteAccount delete) : Page
 {
     private AccountDto? _account;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _account = r.Value.Accounts.FirstOrDefault(a => a.Id == c.RouteGuid("id"));
-        if (_account is null) c.Fail(Error.NotFound());
+        _account = r.Value.Account;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -112,16 +110,15 @@ public sealed class AccountDeletePage(ReadAccounts read, DeleteAccount delete) :
 
 /// <summary>A figure the person enters: what the bank or the wallet says, for a day that is not in the future.</summary>
 [Page("/accounts/{id:guid}/balance", FinanzenHost.Perm.Write)]
-public sealed class AccountBalancePage(ReadAccounts read, AddBalance add, TimeProvider time) : Page
+public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, TimeProvider time) : Page
 {
     private AccountDto? _account;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _account = r.Value.Accounts.FirstOrDefault(a => a.Id == c.RouteGuid("id"));
-        if (_account is null) c.Fail(Error.NotFound());
+        _account = r.Value.Account;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -174,13 +171,13 @@ public sealed class GroupNewPage(CreateGroup create) : Page
 }
 
 [Page("/accounts/groups/{id:guid}", FinanzenHost.Perm.Write)]
-public sealed class GroupEditPage(ReadAccounts read, RenameGroup rename) : Page
+public sealed class GroupEditPage(ReadAccountForm read, RenameGroup rename) : Page
 {
     private AccountGroup? _group;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _group = r.Value.Groups.FirstOrDefault(g => g.Id == c.RouteGuid("id"));
         if (_group is null) c.Fail(Error.NotFound());
@@ -197,13 +194,13 @@ public sealed class GroupEditPage(ReadAccounts read, RenameGroup rename) : Page
 }
 
 [Page("/accounts/groups/{id:guid}/delete", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class GroupDeletePage(ReadAccounts read, DeleteGroup delete) : Page
+public sealed class GroupDeletePage(ReadAccountForm read, DeleteGroup delete) : Page
 {
     private AccountGroup? _group;
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new None());
+        var r = await c.Run(read, new AccountLookup(null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _group = r.Value.Groups.FirstOrDefault(g => g.Id == c.RouteGuid("id"));
         if (_group is null) c.Fail(Error.NotFound());

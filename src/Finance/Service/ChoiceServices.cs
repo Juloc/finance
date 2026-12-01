@@ -5,7 +5,7 @@ using Finance.Shares;
 namespace Finance.Services;
 
 public sealed record ChoiceCategory(Guid Id, Guid? ParentId, string Name, int? Color, string? Icon, bool Archived);
-public sealed record ChoiceName(Guid Id, string Name, string? Extra = null);
+public sealed record ChoiceName(Guid Id, string Name, string? Extra = null, string? Currency = null);
 
 /// <summary>
 /// What the pages of Buchungen offer to choose from: the categories (the tree the picker shows), the accounts, the collections and the contracts. Names only; the person's own, in the order a list shows them.
@@ -34,12 +34,14 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
         var batch = c.Sql.Batch();
         var cats = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id limit $2",
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, Most);
-        var accounts = batch.Add("select id, name, source, is_active from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden")), c.UserId, Most);
+        var accounts = batch.Add("select id, name, source, is_active, currency from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)), c.UserId, Most);
         var collections = batch.Add(
             "select id, name from collections where user_id = $1 order by case status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(starts_on, created_at::date) desc, id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
         var contracts = batch.Add("select id, name from contracts where user_id = $1 order by lower(name), id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
-        var shared = batch.Add("select id, name from shared_accounts where person_id = $1 order by name, id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
+        var shared = batch.Add(
+            "select x.id, u.name || ' · ' || x.name, x.access || ':' || x.source || case when x.is_active then '' else ':hidden' end, x.currency from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit $2",
+            r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.UserId, Most);
         // the owner's categories of the booking's shared account, only when the booking is not the person's own
         var guest = c.In.Booking is { } booking
             ? batch.Add(

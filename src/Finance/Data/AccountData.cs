@@ -56,8 +56,26 @@ public sealed record AccountDto(
         current.Headline is { } headline ? BalanceDto.Of(headline) : null, [.. current.PerCurrency.Select(BalanceDto.Of)]);
 }
 
-/// <summary>What Konten shows: the groups in the person's order, every account with its balances (hidden ones too, the page sorts them), the accounts shared with the person, and the groups the person folded.</summary>
-public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyList<AccountDto> Accounts, IReadOnlyList<SharedAccountDto> Shared, IReadOnlyList<string> Folded);
+/// <summary>What the accounts of a group hold and how many there are: of ALL the group's shown accounts, not only of the page (the head of a group card says it on the page the group starts).</summary>
+public sealed record GroupInfo(Guid? GroupId, int Count, IReadOnlyList<(string Currency, decimal Amount)> Sums);
+
+/// <summary>Which accounts of Konten: the page after a cursor, <paramref name="Limit"/> of them (null: the page of the list, 20; more than 200 is cut to 200, LIST-01).</summary>
+public sealed record AccountsQuery(string? After = null, int? Limit = null);
+
+/// <summary>
+/// What Konten shows, one page of it (LIST-01): the groups in the person's order (all of them, a person has a handful), the page of accounts with their balances (the shown ones in the order of their groups, then the hidden ones, which are a
+/// group of their own at the end), <see cref="Next"/> to continue, what each group holds as a whole, the accounts shared with the person (on the last page) and the groups the person folded.
+/// </summary>
+public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyList<AccountDto> Accounts, IReadOnlyList<SharedAccountDto> Shared, IReadOnlyList<string> Folded, string? Next = null, IReadOnlyList<GroupInfo>? Infos = null, AccountsPlace? Place = null);
+
+/// <summary>Where the page is in the list: the group of the last row of the page before (null on the first page), whether the first group of this page is the rest of that one, and how many accounts are hidden in all.</summary>
+public sealed record AccountsPlace(Guid? AfterGroup, bool Continues, int Hidden);
+
+/// <summary>An account for its form (edit, balance, delete) with the groups to choose from; for a new account only the groups.</summary>
+public sealed record AccountFormView(AccountDto? Account, IReadOnlyList<AccountGroup> Groups);
+
+/// <summary>Which account a form is about: none for a new one.</summary>
+public sealed record AccountLookup(Guid? Id);
 
 public sealed record DayEndDto(DateOnly Day, string? Amount, bool Complete);
 public sealed record DayEndsDto(string Currency, IReadOnlyList<DayEndDto> Days);

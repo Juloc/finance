@@ -169,4 +169,44 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
             Assert.Contains("Gemeinsam 0<", above);
         }
     }
+
+    [GeneratedRegex(@"href=""(/accounts\?after=[^""]+)""")]
+    private static partial Regex MoreAccounts();
+
+    [Fact]
+    public async Task Konten_comes_in_pages_with_a_Mehr_link_and_a_group_that_goes_on_is_the_same_group_without_a_second_sum()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("seiten" + Guid.NewGuid().ToString("N")[..6]);
+        for (var i = 0; i < 45; i++) await p.AccountAsync("Konto " + (100 + i).ToString());
+        var (status, first) = await GetAsync(p, "/accounts");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(20, Regex.Matches(first, @"class=""acc-row""").Count);
+        var more = MoreAccounts().Match(first);
+        Assert.True(more.Success, "no Mehr link");
+        Assert.Contains("data-part=\"/accounts/more?after=", first);                       // with script the next page is added in place
+        Assert.Single(Regex.Matches(first, @"class=""group-sum"""));
+        var seen = Regex.Matches(first, @"Konto 1\d\d").Select(m => m.Value).ToList();
+        var address = System.Net.WebUtility.HtmlDecode(more.Groups[1].Value);
+        string html = first;
+        while (true)
+        {
+            (_, html) = await GetAsync(p, address);
+            seen.AddRange(Regex.Matches(html, @"Konto 1\d\d").Select(m => m.Value));
+            Assert.DoesNotContain("class=\"group-sum\"", html);                            // the group started on the first page and has its sum there
+            Assert.Contains("group-card continued", html);                                  // and goes on as the same group, with its name shown quietly
+            var next = MoreAccounts().Match(html);
+            if (!next.Success) break;
+            address = System.Net.WebUtility.HtmlDecode(next.Groups[1].Value);
+        }
+        Assert.Equal(45, seen.Distinct().Count());                                         // every account once
+        // the part script asks for answers the same accounts as cards and the way on
+        var cursor = System.Web.HttpUtility.ParseQueryString(new Uri("http://x" + System.Net.WebUtility.HtmlDecode(more.Groups[1].Value)).Query)["after"]!;
+        var (partStatus, part) = await GetAsync(p, "/accounts/more?after=" + Uri.EscapeDataString(cursor));
+        Assert.Equal(HttpStatusCode.OK, partStatus);
+        Assert.Contains("group-card continued", part);
+        // an account's form does not depend on the page of the list it stands on
+        var last = await app.Db.ScalarAsync<Guid>("select id from accounts where user_id = $1 and name = 'Konto 144'", None, p.Id);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/accounts/{last}/edit")).Status);
+    }
 }
