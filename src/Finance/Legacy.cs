@@ -60,7 +60,6 @@ internal static class LegacyApi
         api.MapHints();
         api.MapStart();
         api.MapTransfers();
-        api.MapBank();
         api.MapRates();
         api.MapLoans();
         api.MapAssets();

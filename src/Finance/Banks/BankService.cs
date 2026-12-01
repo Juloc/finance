@@ -5,7 +5,7 @@ using Finance.Banks.EnableBanking;
 
 namespace Finance.Banks;
 
-public sealed record ProfileRequest(string? AppId, string? PrivateKey, string? Environment, string? Current);
+public sealed record ProfileRequest(string? AppId, string? PrivateKey, string? Environment);
 public sealed record ConnectRequest(string? Institution, string? Country, string? PsuType, Guid? Renews = null);
 public sealed record FinishRequest(string? State, string? Code, string? Error);
 public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId);
@@ -45,10 +45,23 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
     }
 
     /// <summary>
-    /// Sets or changes the application. The key must be a private key, the person must confirm (AUTH-15, asked by the endpoint), and the provider must know the
+    /// Sets or changes the application. The key must be a private key, the person must confirm (AUTH-15, declared by the service), and the provider must know the
     /// application under this id and environment, with the address of this installation registered: only then it is stored, sealed.
     /// </summary>
     public async Task<Result<ProfileView>> SetProfileAsync(Guid userId, ProfileRequest r, CancellationToken ct)
+    {
+        var (appId, pem, environment, invalid) = CheckProfile(r);
+        if (invalid is not null) return invalid;
+
+        var app = new EbApp(appId, pem);
+        var found = await CheckApplicationAsync(userId, app, environment, ct);
+        if (!found.Ok) return found.Error!;
+        await store.SaveProfileAsync(userId, appId, pem, environment, found.Value.Active, ct);
+        return await GetProfileAsync(userId, ct);
+    }
+
+    /// <summary>What the application of a form must be before anything of it is read: an id without spaces, a private key in PEM, one of the two environments. Every wrong field at once (FORM-02).</summary>
+    public static (string AppId, string Pem, string Environment, Error? Error) CheckProfile(ProfileRequest r)
     {
         var v = new Validator();
         var appId = v.Text("appId", r.AppId, 100);
@@ -56,13 +69,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         var pem = v.Text("privateKey", r.PrivateKey, EbJwt.MaxPemLength, multiline: true);
         var environment = v.OneOf("environment", r.Environment, Environments);
         if (pem.Length > 0) { using var key = EbJwt.ParsePrivateKey(pem); if (key is null) v.Fail("privateKey", Validator.NotValid); }
-        if (v.Error is { } invalid) return invalid;
-
-        var app = new EbApp(appId, pem);
-        var found = await CheckApplicationAsync(userId, app, environment, ct);
-        if (!found.Ok) return found.Error!;
-        await store.SaveProfileAsync(userId, appId, pem, environment, found.Value.Active, ct);
-        return await GetProfileAsync(userId, ct);
+        return (appId, pem, environment, v.Error);
     }
 
     /// <summary>Asks the provider again about the stored application (a production application becomes active only after the person has linked their own accounts there).</summary>

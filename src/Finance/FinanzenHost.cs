@@ -117,6 +117,9 @@ public static class FinanzenHost
         // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
         app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
         app.MapExportDownload();
+        // the streams the pages of the banks follow: a read a person started and the wait for an approval (the topic holds the person, so nobody can listen to another's)
+        app.MapLiveStream("/api/live/bank/read/{job}", Perm.Read, call => BankReads.Topic(call.Caller.UserId, Guid.ParseExact(call["job"], "D")), [LiveValue.Id("job", optional: false)]);
+        app.MapLiveStream("/api/live/bank/tan/{id}", Perm.Read, call => ApprovalWaits.Topic(call.Caller.UserId, Guid.ParseExact(call["id"], "D")), [LiveValue.Id("id", optional: false)]);
         return app;
     }
 
@@ -258,6 +261,9 @@ public static class FinanzenHost
         services.AddSingleton<BankService>();
         services.AddSingleton<BankSyncStore>();
         services.AddSingleton<BankSyncService>();
+        // a read a person asked for runs beside the request and is followed live (ARCHITECTURE 6.5), and the wait for an approval in the bank's app is kept by the server (6.9)
+        services.AddSingleton<BankReads>();
+        services.AddSingleton<ApprovalWaits>();
         // the key for the tokens of accounts in files: derived from the server key, which is the same one the base resolves for its own secrets
         var serverKey = SecretBox.ResolveKey(builder.Configuration["BASE_SECRET_KEY"], builder.Configuration["BASE_DATA"] ?? "data");
         services.AddSingleton(new IbanToken(serverKey));

@@ -207,7 +207,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
 
     // ---- reading
 
-    private const string ConnectionColumns = "id, provider, institution, country, psu_type, state, valid_until, next_run_at, rest_until, failures, error_code, last_ok_at";
+    public const string ConnectionColumns = "id, provider, institution, country, psu_type, state, valid_until, next_run_at, rest_until, failures, error_code, last_ok_at";
 
     /// <summary>
     /// The person's connections, oldest first, page by page (LIST-01): ids are UUID version 7, so the id alone is the cursor. One that is only being
@@ -222,6 +222,15 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
 
     public async Task<BankConnection?> FindAsync(Guid userId, Guid id, CancellationToken ct) => (await LoadAsync(userId, id, null, 1, ct)).FirstOrDefault();
 
+    /// <summary>The bank accounts of connections of the person (<c>$2</c> the connections' ids), the way <see cref="ReadAccount"/> reads them; the page of Bankverbindungen asks for them in its one batch.</summary>
+    public const string AccountsSql = "select connection_id, id, display_name, iban_last4, currency, account_id, sync from bank_accounts where user_id = $1 and connection_id = any($2) order by display_name, id";
+
+    public static (Guid Connection, BankAccountView Account) ReadAccount(NpgsqlDataReader r) =>
+        (r.GetGuid(0), new BankAccountView(r.GetGuid(1), r.GetString(2), r.TextOrNull(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6)));
+
+    /// <summary>The connections of the person that are theirs to see: not one that is only being made, nor one being removed.</summary>
+    public const string ListSql = $"select {ConnectionColumns} from bank_connections where user_id = $1 and state not in ('connecting','removed') order by id limit 50";
+
     private async Task<List<BankConnection>> LoadAsync(Guid userId, Guid? only, Guid? after, int limit, CancellationToken ct)
     {
         var connections = await db.QueryAsync(
@@ -230,13 +239,11 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
              where user_id = $1 and state not in ('connecting','removed') and ($2::uuid is null or id = $2) and ($3::uuid is null or id > $3) order by id limit $4
              """, ReadConnection, ct, userId, only, after, limit);
         var ids = connections.Select(c => c.Id).ToArray();
-        var accounts = (await db.QueryAsync("select connection_id, id, display_name, iban_last4, currency, account_id, sync from bank_accounts where user_id = $1 and connection_id = any($2) order by display_name, id",
-            r => (Connection: r.GetGuid(0), Account: new BankAccountView(r.GetGuid(1), r.GetString(2), r.TextOrNull(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6))), ct, userId, ids))
-            .ToLookup(x => x.Connection, x => x.Account);
+        var accounts = (await db.QueryAsync(AccountsSql, ReadAccount, ct, userId, ids)).ToLookup(x => x.Connection, x => x.Account);
         return [.. connections.Select(c => c with { Accounts = [.. accounts[c.Id]] })];
     }
 
-    private static BankConnection ReadConnection(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5),
+    public static BankConnection ReadConnection(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5),
         r.IsDBNull(6) ? null : r.Time(6), r.IsDBNull(7) ? null : r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.GetInt32(9), r.TextOrNull(10), r.IsDBNull(11) ? null : r.Time(11), []);
 
     // ---- the choice

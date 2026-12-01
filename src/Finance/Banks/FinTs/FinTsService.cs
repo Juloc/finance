@@ -4,9 +4,9 @@ using Base.Web;
 
 namespace Finance.Banks.FinTs;
 
-public sealed record FinTsConnectRequest(string? Login, string? Pin, string? TanMedium, string? Current);
+public sealed record FinTsConnectRequest(string? Login, string? Pin, string? TanMedium);
 public sealed record TanRequest(string? Tan);
-public sealed record PinRequest(string? Pin, string? Current);
+public sealed record PinRequest(string? Pin);
 
 /// <summary>What the person is asked to do at the bank: the bank's text, the medium it announced, whether the answer is an approval in the bank's app (to be polled), and how long to wait before the first poll.</summary>
 public sealed record ChallengeView(string Text, string? Medium, bool Decoupled, int? PollSeconds);
@@ -36,11 +36,8 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     /// </summary>
     public async Task<Result<FinTsAnswer>> ConnectAsync(Guid userId, FinTsConnectRequest r, CancellationToken ct)
     {
-        var v = new Validator();
-        var login = v.Text("login", r.Login, 100);
-        var pin = Pin(v, "pin", r.Pin);
-        var medium = v.OptionalText("tanMedium", r.TanMedium, 100);
-        if (v.Error is { } invalid) return invalid;
+        var (login, pin, medium, invalid) = CheckConnect(r);
+        if (invalid is not null) return invalid;
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
         if (await fints.ExistsAsync(userId, ct)) return Error.Conflict(FinTsFailure.Exists, "A FinTS bank is connected already.");
         // three wrong PINs lock the access at the bank, so a person cannot press this faster than a few times a minute
@@ -65,6 +62,24 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (opened.IsOpen) await client.EndAsync(bank, credentials, opened.Session, ct);
         log.LogInformation("Bank: a FinTS connection was made with {Accounts} account(s)", accounts.Length);
         return await AnswerAsync(userId, added.Value, ct);
+    }
+
+    /// <summary>The login, the PIN and the TAN medium of a form before anything is asked of the bank (and before the person is asked for a proof): every wrong field at once.</summary>
+    public static (string Login, string Pin, string Medium, Error? Error) CheckConnect(FinTsConnectRequest r)
+    {
+        var v = new Validator();
+        var login = v.Text("login", r.Login, 100);
+        var pin = Pin(v, "pin", r.Pin);
+        var medium = v.OptionalText("tanMedium", r.TanMedium, 100);
+        return (login, pin, medium, v.Error);
+    }
+
+    /// <summary>The new PIN of a form.</summary>
+    public static Error? CheckPin(PinRequest r)
+    {
+        var v = new Validator();
+        Pin(v, "pin", r.Pin);
+        return v.Error;
     }
 
     /// <summary>The IBAN, or a depot's number, becomes its token and its last four characters here, in memory, and is not stored in the clear anywhere (1.3).</summary>
@@ -161,14 +176,13 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     // ---- the PIN
 
     /// <summary>
-    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the person's confirmation (AUTH-15, ARCHITECTURE 1.3, asked by the endpoint): a session alone is
+    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the person's confirmation (AUTH-15, ARCHITECTURE 1.3, declared by the service): a session alone is
     /// not enough to change what lets the app into a bank. It asks the bank nothing: the connection is due at once, and a wrong PIN shows there.
     /// </summary>
     public async Task<Result<FinTsAnswer>> ChangePinAsync(Guid userId, Guid id, PinRequest r, CancellationToken ct)
     {
-        var v = new Validator();
-        var pin = Pin(v, "pin", r.Pin);
-        if (v.Error is { } invalid) return invalid;
+        if (CheckPin(r) is { } invalid) return invalid;
+        var pin = r.Pin!;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
         await using var lease = await syncStore.TryLockAsync(id, ct);
         if (lease is null) return Running;
