@@ -29,9 +29,14 @@
 /analysis
 /settings/sharing
 /settings/banks
-/settings/data
 /settings/tax
+# Import and Daten (M2): the page of the files, the page of an upload that is no longer open, the question before a rollback, the export's page of a job that is gone and the live part of one
 /settings/import
+/settings/import/{{select upload_id from import_runs where state = 'applied' order by id limit 1}}
+/settings/import/runs/{{select id from import_runs where state = 'applied' order by id limit 1}}/rollback
+/settings/data
+/settings/data/export/00000000-0000-7000-8000-000000000999
+/jobs/panel?job=00000000-0000-7000-8000-000000000999
 # the base's own pages
 /account
 /settings/appearance

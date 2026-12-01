@@ -16,6 +16,9 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     public const int MaxFile = 20 * 1024 * 1024;
     private const int PreviewRows = 10, MaxFileName = 200;
 
+    /// <summary>The plan changed since the person looked: nothing was written, the new dry run is shown and applied again with its digest (409).</summary>
+    public static readonly Error Changed = Error.Conflict("import.changed", "The account changed since the dry run; look at the new plan.");
+
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <summary>One role per column, a known one, exactly one amount, at least one day, and every role but the purpose and "not used" once.</summary>

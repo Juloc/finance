@@ -31,3 +31,9 @@ from generate_series(1, 3) n, (select id from users order by created_at limit 1)
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
 select ('00000000-0000-7000-8000-0000000006' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkp' || n, 'pending', current_date + n * 3, -(20 * n) - 0.5, 'EUR', 'Vorgemerkt Beispiel ' || n, 'VORGEMERKT BEISPIEL ' || n, 'Zahlung ' || n, now(), now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- M2: the runs of the import ("Bisher": two applied, one taken back), each with an upload of its own; no plan is kept (the page of an upload that is no longer open is walked)
+insert into import_runs (id, user_id, upload_id, account_id, format, file_name, file_sha256, plan, plan_digest, state, counts, created_at, applied_at)
+select ('00000000-0000-7000-8000-0000000007' || lpad(n::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-0000000008' || lpad(n::text, 2, '0'))::uuid, '00000000-0000-7000-8000-000000000201', 'csv', 'Umsätze Beispiel ' || n || '.csv', '\x00'::bytea, null, null,
+       case when n = 3 then 'rolled_back' else 'applied' end, '{"new": 12, "enriched": 1, "same": 0, "probably_same": 0, "kept": 0, "balances": 0, "refused": {}}'::jsonb, now() - n * interval '1 day', now() - n * interval '1 day'
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;

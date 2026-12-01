@@ -201,7 +201,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private void Dry(PageBody page, string here)
     {
         var d = _dry!;
-        if (_changed) page.Add(new Notice("warn", new T("err.import.changed")));
+        if (_changed) page.Add(new Notice("warn", new ProblemText(ImportFlow.Changed)));
         if (_list is not null)
         {
             // one list further on: its own page of rows, back to the dry run
@@ -274,7 +274,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 }),
                 new("import.col.row", static (ref Html h, ImportRowDto r) => h.Text(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose.Length > 0 ? r.Purpose : "")),
                 new("import.col.day", static (ref Html h, ImportRowDto r) => { if (r.Day is { } day) h.Text(ImportAddress.Day(day)); }) { PhoneHide = true },
-                new("import.col.amount", static (ref Html h, ImportRowDto r) => { if (r.Amount is { } amount) MoneyText.Write(ref h, decimal.Parse(amount, CultureInfo.InvariantCulture), r.Currency ?? ""); }) { End = true },
+                new("import.col.amount", static (ref Html h, ImportRowDto r) => { if (r.Amount is { } amount) MoneyText.Write(ref h, ImportNumber.Parse(amount, ImportNumber.ThreeDigitTail.Decimal), r.Currency ?? ""); }) { End = true },
             ];
         var table = new Table<ImportRowDto>(rows, columns, "import.none_coming.title") { LabelKey = kind == DryRunView.Refused ? "import.refused" : "import.probably_same" };
         if (next is null) return table;
@@ -288,7 +288,7 @@ internal sealed class ComingRow(ImportRowDto row)
     public ImportRowDto Row => row;
     public DateOnly Day => row.Day ?? DateOnly.MinValue;
     public string Name => row.Counterparty.Length > 0 ? row.Counterparty : row.Purpose;
-    public decimal Amount => row.Amount is { } a ? decimal.Parse(a, CultureInfo.InvariantCulture) : 0m;
+    public decimal Amount => row.Amount is { } a ? ImportNumber.Parse(a, ImportNumber.ThreeDigitTail.Decimal) : 0m;
 
     public string Title(ref Html h) => Name.Length > 0 ? Name : "";
 

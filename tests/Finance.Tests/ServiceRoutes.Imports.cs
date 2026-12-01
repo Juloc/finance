@@ -52,8 +52,8 @@ public sealed partial class ServiceRoutes
             "GET jobs/{id}" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadJob>(), new ById(id!.Value), CancellationToken.None), v => new { v.State, v.Step, v.Done, v.Total })),
             "GET export/info" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadExportInfo>(), default, CancellationToken.None))),
             "POST export" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<StartExport>(), default, CancellationToken.None), jobId => new { id = jobId })),
-            "POST export/import/plan" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, ((RestoreBody)body!).Zip, null)),
-            "POST export/import/apply" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, ((RestoreBody)body!).Zip, query["digest"] ?? "")),
+            "POST export/import/plan" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], null)),
+            "POST export/import/apply" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], query["digest"] ?? "")),
             _ => null,
         };
     }
@@ -129,7 +129,7 @@ public sealed partial class ServiceRoutes
         {
             // a plan that changed is answered with the new dry run of its file, as it was
             var plan = await scope.Run(sp.GetRequiredService<ReadImportDryRun>(), new ById(upload), CancellationToken.None);
-            return plan.Ok ? ((HttpStatusCode)409, JsonSerializer.SerializeToElement(new { error = "import.changed", message = "The account changed since the dry run; look at the new plan.", plan = plan.Value }, Json)) : Fail(plan.Error!);
+            return plan.Ok ? ((HttpStatusCode)409, JsonSerializer.SerializeToElement(new { error = "import.changed", message = ImportFlow.Changed.Message, plan = plan.Value }, Json)) : Fail(plan.Error!);
         }
         return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(((ApplyResult)view.Result!).Counts, Json));
     }

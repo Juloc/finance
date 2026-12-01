@@ -211,7 +211,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
             page.Add(new DayList<ComingBooking>(plan.Coming, static r => r.Day ?? DateOnly.MinValue, "data.coming", static (ref Html h, ComingBooking r) => { if (r.Counterparty.Length > 0) h.Text(r.Counterparty); else if (r.Purpose.Length > 0) h.Text(r.Purpose); else h.T("booking.no_name"); })
             {
                 Sub = static (ref Html h, ComingBooking r) => { if (r.Counterparty.Length > 0 && r.Purpose.Length > 0) { h.Text(r.Purpose); h.Text(" · "); } h.T("import.count.new"); },
-                Amount = static (ref Html h, ComingBooking r) => MoneyText.Write(ref h, decimal.Parse(r.Amount, CultureInfo.InvariantCulture), r.Currency),
+                Amount = static (ref Html h, ComingBooking r) => MoneyText.Write(ref h, ImportNumber.Parse(r.Amount, ImportNumber.ThreeDigitTail.Decimal), r.Currency),
                 Lead = static (ref Html h, ComingBooking r) => new Avatar(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose).Write(ref h),
                 Today = _today, Id = "coming",
             });

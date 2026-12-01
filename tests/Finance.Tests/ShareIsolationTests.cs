@@ -179,7 +179,8 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
         var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
         var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
-        Assert.True(withBody.Length >= 30, "the second pass found a body with ids in only " + withBody.Length + " routes");
+        // M2 moved the five routes of the import with a body to services (docs/MOVE-1.0.md, decision 9: the probe is rebuilt around services in M7); Ben and Anna hold them in IsolationTests
+        Assert.True(withBody.Length >= 25, "the second pass found a body with ids in only " + withBody.Length + " routes");
         var before = await SnapshotAsync(anna.Id);
         var bad = new List<string>();
         var notFound = 0;

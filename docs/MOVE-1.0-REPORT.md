@@ -150,21 +150,21 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | POST | `/api/securities/{id:guid}/prices` | Depot/DepotEndpoints.cs | M6 |  |
 | POST | `/api/depots/prices/refresh` | Depot/DepotEndpoints.cs | M6 |  |
 | GET | `/api/bookings/ahead` | Expected/ExpectedEndpoints.cs | M5 | the expected future in Buchungen |
-| GET | `/api/export/info` | Export/ExportEndpoints.cs | M2 |  |
-| POST | `/api/export` | Export/ExportEndpoints.cs | M2 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| POST | `/api/export/import/plan` | Export/ExportEndpoints.cs | M2 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| POST | `/api/export/import/apply` | Export/ExportEndpoints.cs | M2 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
+| GET | `/api/export/info` | Export/ExportEndpoints.cs | M2 done | service ReadExportInfo (Op.Read, one trip) |
+| POST | `/api/export` | Export/ExportEndpoints.cs | M2 done | service StartExport (`StepUp: "export"`, a job; the file is offered once at `GET /settings/data/export/{id}/file`) |
+| POST | `/api/export/import/plan` | Export/ExportEndpoints.cs | M2 done | service StartRestoreCheck (`StepUp: "export.import"`, a job) |
+| POST | `/api/export/import/apply` | Export/ExportEndpoints.cs | M2 done | service StartRestoreApply (`StepUp: "export.import"`, a job; the same file again with the digest) |
 | GET | `/api/forecast` | Forecast/ForecastEndpoints.cs | M5 |  |
 | GET | `/api/forecast/day` | Forecast/ForecastEndpoints.cs | M5 |  |
 | GET | `/api/hints` | Hints/HintEndpoints.cs | M7 | the start page (M7) |
 | POST | `/api/hints/dismiss` | Hints/HintEndpoints.cs | M7 | the start page (M7) |
-| GET | `/api/imports` | Imports/ImportEndpoints.cs | M2 |  |
-| POST | `/api/imports` | Imports/ImportEndpoints.cs | M2 |  |
-| PUT | `/api/imports/{id:guid}/accounts` | Imports/ImportEndpoints.cs | M2 |  |
-| GET | `/api/imports/{id:guid}/rows` | Imports/ImportEndpoints.cs | M2 |  |
-| POST | `/api/imports/{id:guid}/apply` | Imports/ImportEndpoints.cs | M2 |  |
-| POST | `/api/imports/{id:guid}/rollback` | Imports/ImportEndpoints.cs | M2 |  |
-| GET | `/api/jobs/{id:guid}` | Jobs/JobEndpoints.cs | M2 |  |
+| GET | `/api/imports` | Imports/ImportEndpoints.cs | M2 done | service ReadImportRuns (Op.Read) |
+| POST | `/api/imports` | Imports/ImportEndpoints.cs | M2 done | service StartImportUpload (a job; the CSV waits for its columns in memory) |
+| PUT | `/api/imports/{id:guid}/accounts` | Imports/ImportEndpoints.cs | M2 done | service StartImportMap (a job) |
+| GET | `/api/imports/{id:guid}/rows` | Imports/ImportEndpoints.cs | M2 done | service ReadImportRows (paged, cursor) |
+| POST | `/api/imports/{id:guid}/apply` | Imports/ImportEndpoints.cs | M2 done | service StartImportApply (a job, the digest of each run) |
+| POST | `/api/imports/{id:guid}/rollback` | Imports/ImportEndpoints.cs | M2 done | service StartImportRollback (a job) |
+| GET | `/api/jobs/{id:guid}` | Jobs/JobEndpoints.cs | M2 done | service ReadJob (the live part `/jobs/panel` is the page's view of it) |
 | GET | `/api/loans` | Loans/LoanEndpoints.cs | M6 |  |
 | GET | `/api/loans/{id:guid}` | Loans/LoanEndpoints.cs | M6 |  |
 | POST | `/api/loans` | Loans/LoanEndpoints.cs | M6 |  |
@@ -260,14 +260,14 @@ Count per step: M1 25, M2 11, M3 20, M4 43, M5 24, M6 49, M7 13 (together 185).
 | `/analysis/:q` | `/analysis/{q}` | M6 |  |
 | `/budgets` | `/budgets` | M5 |  |
 | `/budgets/:id` | `/budgets/{id:guid}` | M5 | a page of its own (DIALOG-01) |
-| `/settings` | `/settings` | M2 | the index with Daten and Import; every later step adds its card |
+| `/settings` | `/settings` | M2 done | the index with Daten and Import and the appearance card of the base; every later step adds its card |
 | `/settings/sharing` | `/settings/sharing` | M7 | Teilen |
 | `/settings/banks` | `/settings/banks` | M3 |  |
 | `/settings/banks/choose/:chooseId` | `/settings/banks/choose/{chooseId:guid}` | M3 | choice of the accounts |
-| `/settings/data` | `/settings/data` | M2 | export and restore |
+| `/settings/data` | `/settings/data` | M2 done | export (page, job page, the file at `/settings/data/export/{id}/file`) and restore (`/settings/data/restore`) |
 | `/settings/tax` | `/settings/tax` | M6 | Einstellungen › Steuern |
-| `/settings/import` | `/settings/import` | M2 |  |
-| `/settings/import/:accountId` | `/settings/import/{accountId:guid}` | M2 |  |
+| `/settings/import` | `/settings/import` | M2 done | the file and "Bisher"; the upload is `/settings/import/{id}` (columns, accounts, dry run, apply), the rollback `/settings/import/runs/{id}/rollback` |
+| `/settings/import/:accountId` | `/settings/import/{accountId:guid}` | M2 done | `/settings/import?account={id}` (the id of a page of the upload is the upload's) |
 
 ## Texts: the renamed keys (the mapping note)
 
@@ -720,7 +720,7 @@ Inline sizes and styles:
 
 | File of 0.x | Line | Where it is decided |
 |---|---|---|
-| `feedback.js` | 104 | M2: the progress bar of a job is the base's live part (`LiveRegion`/`Meter`), no script of ours |
+| `feedback.js` | 104 | M2 done: the progress of a job is the base's `LiveRegion` and `Meter` (`Components/JobPanel.cs`); the one script of ours (`Pages/JobPanel.js`) reads the page again when the job is done and asks the part every three seconds, so a lost stream costs nothing |
 | `lib.js` | 159 | M1: the account row's button for "refresh" is a link on the page (PAGE-01) |
 | `wealth-chart.js` | 29 | M6: the wealth chart is the base's `Chart` (a gap, a band and a dashed future are checked there; if it lacks them the chart is a marked component of Finanzen, decision 12); the percentages of the tooltip are a class, never a style |
 | `wealth-chart.js` | 52 | M6: the wealth chart is the base's `Chart` (a gap, a band and a dashed future are checked there; if it lacks them the chart is a marked component of Finanzen, decision 12); the percentages of the tooltip are a class, never a style |
@@ -735,7 +735,7 @@ Script tricks:
 | File of 0.x | Line | Where it is decided |
 |---|---|---|
 | `bank/dialogs.js` | 235 | M3: the poll of a bank approval is a live part (`LiveRegion`) with a plain refresh link |
-| `feedback.js` | 126 | M2: the progress bar of a job is the base's live part (`LiveRegion`/`Meter`), no script of ours |
+| `feedback.js` | 126 | M2 done: the progress of a job is the base's `LiveRegion` and `Meter` (`Components/JobPanel.cs`); the one script of ours (`Pages/JobPanel.js`) reads the page again when the job is done and asks the part every three seconds, so a lost stream costs nothing |
 | `pages/banks.js` | 17 | M3: a dialog after a dialog is a page after a page (DIALOG-01) |
 | `pages/bookings.js` | 263 | M1/M4: the offers of transfers are a page of their own (`/bookings/transfers`) |
 | `pages/budgets.js` | 155 | M5: a budget opens on its own address (`/budgets/{id}`) |
