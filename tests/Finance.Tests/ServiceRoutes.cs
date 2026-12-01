@@ -20,7 +20,7 @@ namespace Finance.Tests;
 /// </summary>
 /// <summary>The bodies of the two addresses of 0.x that the services of the pages took over.</summary>
 public sealed record SetCategoryBody(Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt);
-public sealed record BulkBody(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
+public sealed record BulkBody(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId, string? Note = null);
 
 public sealed partial class ServiceRoutes(IServiceProvider services)
 {
@@ -114,7 +114,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             "PUT bookings/{id}/lines" => Call<SetBookingLines, LinesChange, None>(cookie, new(id!.Value, In<LinesRequest>().Lines, In<LinesRequest>().UpdatedAt), null, id),
             "PUT bookings/{id}/note" => Call<SetBookingNote, NoteChange, BookingDto>(cookie, new(id!.Value, In<NoteRequest>().Note, In<NoteRequest>().UpdatedAt), x => x, id),
             "PUT bookings/{id}/category" => Call<SetBookingCategory, CategoryChange, CategorySet>(cookie, new(id!.Value, In<SetCategoryBody>().CategoryId, In<SetCategoryBody>().Learn, In<SetCategoryBody>().UpdatedAt), v => new { booking = v.Booking, learned = v.Learned, changed = v.Changed }, id),
-            "POST bookings/bulk" => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, null), o => o),
+            "POST bookings/bulk" => Call<BulkBookings, BulkChange, BulkOutcome>(cookie, new(In<BulkBody>().Ids, In<BulkBody>().Action, In<BulkBody>().CategoryId, In<BulkBody>().CollectionId, In<BulkBody>().Note), o => o),
             "PUT bookings/{id}/collections" => Call<SetBookingCollections, CollectionsChange, None>(cookie, new(id!.Value, In<CollectionsRequest>().Ids), null),
             "PUT bookings/{id}/transfer" => Call<MarkTransfer, TransferChange, None>(cookie, new(id!.Value, In<TransferMarkRequest>().Mark, In<TransferMarkRequest>().TargetAccountId), null),
             "PUT bookings/{id}/refund-of" => Call<SetRefundOf, RefundChange, None>(cookie, new(id!.Value, In<RefundOfRequest>().Id), null),

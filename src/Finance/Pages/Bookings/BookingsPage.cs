@@ -71,20 +71,25 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     {
         var ends = _view.DayEnds.ToDictionary(e => e.Day);
         var all = new List<BRow>(_view.Ahead.Count + _view.Rows.Count);
-        foreach (var b in _view.Ahead.Concat(_view.Rows)) all.Add(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, !_account));
+        // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
+        var anchored = _query.After is not null || _query.Before is not null;
+        foreach (var b in _view.Ahead.Concat(_view.Rows))
+        {
+            var today = !anchored && b.Day is { } day && day <= _today;
+            anchored |= today;
+            all.Add(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, !_account, today));
+        }
         return all;
     }
 
     public override void Define(PageBody page)
     {
-        if (_account) { page.TitleOf(_view.Account?.Name ?? "").Back("/accounts"); }
-        else page.Title("bookings.label").WithoutHead().Add(new HiddenHeading("bookings.label"));
+        // an account's list is the list of Buchungen with the account as an active filter, not a page with the account as its title (PAGES.md)
+        page.Title("bookings.label").WithoutHead().Add(new HiddenHeading("bookings.label"));
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href(_path, _query, after: o, account: false), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href(_path, _query, before: n), BookingsAddress.Href("/bookings/days", _query, before: n, account: true))
             : _query.Before is not null || _query.After is not null ? new DayMore(BookingsAddress.Href(_path, _query)) : (DayMore?)null;
-        var selection = _guest ? null : new TableSelection<BRow>("/bookings/bulk?back=" + Uri.EscapeDataString(_here), "ids", static (ref Html h, BRow r) => h.SetValue(Attr.Value, r.B.Id),
-            new BulkAction("bulk.category", "category", Ic.Bookmark), new BulkAction("bulk.confirm", "confirm_category", Ic.Check), new BulkAction("bulk.collection", "collection", Ic.Bookmark),
-            new BulkAction("bulk.note", "note", Ic.Edit), new BulkAction("bulk.ignore", "ignore", Sym.EyeOff), new BulkAction("bulk.unignore", "unignore", Ic.Eye), new BulkAction("bulk.delete", "delete", Ic.Trash, ButtonKind.QuietDanger));
+        var selection = _guest ? null : BookingRows.Selection(_here);
         var bar = Bar();
         page.Add(bar.Toolbar);
         page.Add(new FilterChips(bar.Chips));
@@ -104,7 +109,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         string Without(string name) => BookingsAddress.Href(_path, _query, except: name);
         void Chip(string key, string name) => chips.Add(new FilterChip(key, null, Without(name)));
         void Named(string? text, string name) => chips.Add(new FilterChip(null, text ?? "?", Without(name)));
-        if (!_account && _query.AccountId is not null) Named(_view.Account?.Name, "accountId");
+        if (_query.AccountId is not null) chips.Add(new FilterChip(null, _view.Account?.Name ?? "?", BookingsAddress.Href("/bookings", _query, except: "accountId")));
         if (_query.Direction is { } d) Chip("filter." + d, "direction");
         if (_query.From is not null || _query.To is not null) chips.Add(new FilterChip(null, (_query.From?.ToString("dd.MM.yyyy") ?? "…") + " – " + (_query.To?.ToString("dd.MM.yyyy") ?? "…"), BookingsAddress.Href(_path, _query with { From = null, To = null })));
         foreach (var category in _query.CategoryIds ?? []) chips.Add(new FilterChip(null, _view.Named?.Categories.GetValueOrDefault(category) ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
@@ -133,7 +138,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         return (new Toolbar("bookings.label", _path)
         {
             SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
-            Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, except: "q"), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
+            Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
             Menu = _guest ? null : new Menu("bookings.more", [.. menu]),
         }, chips);
     }

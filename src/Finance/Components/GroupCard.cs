@@ -67,7 +67,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
     private void Row(ref Html h, AccountDto a)
     {
         h.Open(Tag.Li); h.Class("acc-row"u8); if (!a.IsActive) h.Class("off"u8);
-        h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/accounts/", a.Id);
+        h.Open(Tag.A); h.Class("acc-main"u8); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "#today");
         new Avatar(a.Name) { IconName = a.Kind switch { "savings" => "piggy", "credit_card" => "card", "wallet" or "cash" => "wallet", "depot" => "chart", "loan" => "debt", _ => "bank" }, Cat = (a.Id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
         h.Open(Tag.Span); h.Class("acc-text"u8);
         h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(a.Name); h.Close(Tag.Span);
@@ -101,7 +101,7 @@ public sealed class SharedCard(IReadOnlyList<SharedAccountDto> accounts) : IComp
         foreach (var a in accounts)
         {
             h.Open(Tag.Li); h.Class("acc-row"u8);
-            h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/accounts/", a.Id);
+            h.Open(Tag.A); h.Class("acc-main"u8); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "#today");
             new Avatar(a.Name) { IconName = "bank", Cat = (a.Id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
             h.Open(Tag.Span); h.Class("acc-text"u8);
             h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(a.Name); h.Close(Tag.Span);

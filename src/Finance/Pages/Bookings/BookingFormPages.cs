@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -68,10 +69,15 @@ public sealed class BookingsFilterDialog(ReadBookingChoices choices) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private BookingsQuery _query = new();
+    private string _at = "/bookings";
+
+    /// <summary>The list the filter was opened from and returns to: Buchungen, or the list of one account (the address of an account's list stays an account's).</summary>
+    private static string At(string? at) => at is not null && Regex.IsMatch(at, @"^/(bookings|accounts/[0-9a-fA-F-]{36})$") ? at : "/bookings";
 
     public override async ValueTask Load(PageContext c)
     {
         _query = BookingsAddress.Read(c, null);
+        _at = At(c.Query("at"));
         var all = await c.Run(choices, new ChoiceQuery());
         if (!all.Ok) { c.Fail(all.Error!); return; }
         _choices = all.Value;
@@ -90,23 +96,29 @@ public sealed class BookingsFilterDialog(ReadBookingChoices choices) : Page
         collections.AddRange(_choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)));
         var contracts = new List<Choice> { new("", "filter.any_contract") };
         contracts.AddRange(_choices.Contracts.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)));
-        List<IComponent> fields =
+        // on the list of an account the account is not asked (the address says it); the categories more than one stay as they are, and each is taken out with its chip
+        var onAccount = _at != "/bookings";
+        var manyCategories = q.CategoryIds is { Length: > 1 };
+        List<IComponent> fields = [];
+        if (!onAccount) fields.Add(new FormSelect("accountId", "booking.account", Form, [.. accounts], q.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 });
+        fields.AddRange(
         [
-            new FormSelect("accountId", "booking.account", Form, [.. accounts], q.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 },
             new FormSelect("direction", "filter.direction", Form, [new Choice("", "filter.any_direction"), new Choice("in", "filter.in"), new Choice("out", "filter.out")], q.Direction ?? ""),
             new FormControl("from", "filter.from", Form, ControlKind.Date, start: q.From?.ToString("yyyy-MM-dd") ?? ""),
             new FormControl("to", "filter.to", Form, ControlKind.Date, start: q.To?.ToString("yyyy-MM-dd") ?? ""),
-            new FormSelect("categoryIds", "filter.category", Form, [.. categories], q.CategoryIds is { Length: 1 } one ? one[0].ToString() : "") { Search = true },
-            new FormSelect("collectionId", "filter.collection", Form, [.. collections], q.CollectionId?.ToString() ?? "") { Search = collections.Count > 10 },
-        ];
+        ]);
+        if (manyCategories) fields.Add(new Notice("", new Say("filter.categories_many", ("n", q.CategoryIds!.Length.ToString(CultureInfo.InvariantCulture)))));
+        else fields.Add(new FormSelect("categoryIds", "filter.category", Form, [.. categories], q.CategoryIds is { Length: 1 } one ? one[0].ToString() : "") { Search = true });
+        fields.Add(new FormSelect("collectionId", "filter.collection", Form, [.. collections], q.CollectionId?.ToString() ?? "") { Search = collections.Count > 10 });
         if (_choices.Contracts.Count > 0) fields.Add(new FormSelect("contractId", "filter.contract", Form, [.. contracts], q.ContractId?.ToString() ?? "") { Search = contracts.Count > 10 });
         fields.Add(new FormSwitch("noFuture", "filter.no_future", Form, q.NoFuture, "filter.no_future_hint"));
         fields.Add(new FormSwitch("unconfirmed", "filter.review", Form, q.Unconfirmed, "filter.review_hint"));
         fields.Add(new FormSwitch("transfers", "filter.transfers", Form, q.Transfers));
         // what the form has no field for, and the words searched, stay
-        foreach (var (name, value) in BookingsAddress.Pairs(q).Where(p => p.Name is "q" or "merchantId" or "counted" or "uncategorised" or "accountIds" or "notSavings")) fields.Add(new HiddenField(name, value));
-        page.Title("filter.title").AddDialog(new DialogCard("filter.title", "/bookings", [new Form("/bookings", [.. fields]) { Id = id, Get = true }],
-            [new LinkButton("/bookings", "filter.reset", ButtonKind.Quiet)],
-            [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet), new Button("filter.apply", ButtonKind.Primary) { FormId = id }]));
+        foreach (var (name, value) in BookingsAddress.Pairs(q).Where(p => p.Name is "q" or "merchantId" or "counted" or "uncategorised" or "accountIds" or "notSavings" || (manyCategories && p.Name == "categoryIds"))) fields.Add(new HiddenField(name, value));
+        var back = BookingsAddress.Href(_at, q, account: !onAccount);
+        page.Title("filter.title").AddDialog(new DialogCard("filter.title", back, [new Form(_at, [.. fields]) { Id = id, Get = true }],
+            [new LinkButton(BookingsAddress.Href(_at, new BookingsQuery { Q = q.Q }), "filter.reset", ButtonKind.Quiet)],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("filter.apply", ButtonKind.Primary) { FormId = id }]));
     }
 }

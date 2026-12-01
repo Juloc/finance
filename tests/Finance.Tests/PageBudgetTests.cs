@@ -2,7 +2,10 @@
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Base.Data;
 using Base.Ui;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Finance.Tests;
 
@@ -34,11 +37,23 @@ public partial class PageBudgetTests
         var admin = await kit.AddPersonAsync("Test Admin", "admin");
         await kit.SeedAsync("budget-seed.sql", admin.Id);
 
+        // the pages with an id in their address, asked with the ids of the seed: an account, a booked row with its category, and the page of Konten after its first page
+        var db = kit.App.Services.GetRequiredService<NpgsqlDataSource>();
+        var account = await db.ScalarAsync<Guid>("select id from accounts where user_id = $1 order by name limit 1", CancellationToken.None, admin.Id);
+        var booking = await db.ScalarAsync<Guid>("select id from bookings where user_id = $1 and status = 'booked' and category_id is not null limit 1", CancellationToken.None, admin.Id);
+        var pending = await db.ScalarAsync<Guid>("select id from bookings where user_id = $1 and status = 'pending' limit 1", CancellationToken.None, admin.Id);
+        var cursor = Uri.EscapeDataString(Base.Core.Cursor.Encode("0", "0", Guid.Empty.ToString("N"), Guid.Empty.ToString("N")));
+        string[] withIds =
+        [
+            $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts/more?after={cursor}", $"/accounts?after={cursor}",
+            $"/bookings/{booking}", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
+            "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
+        ];
         var asked = 0;
-        foreach (var route in routes)
+        foreach (var route in routes.Concat(withIds))
         {
             var response = await kit.Client.SendAsync(kit.Get(route, admin.Token));
-            if (response.StatusCode != HttpStatusCode.OK) continue;       // an address that only takes a form (a post) or leads on: the walkthrough sees it
+            if (response.StatusCode != HttpStatusCode.OK) { Assert.False(withIds.Contains(route), $"{route} answered {(int)response.StatusCode}"); continue; }       // an address that only takes a form (a post) or leads on: the walkthrough sees it
             asked++;
             var counts = Counts().Match(response.Headers.GetValues("X-Base-Counts").Single());
             var budget = Budget().Match(response.Headers.GetValues("X-Base-Budget").Single());

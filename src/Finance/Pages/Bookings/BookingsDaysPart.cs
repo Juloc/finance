@@ -31,6 +31,7 @@ public sealed class BookingsDaysPart(ReadBookings read, TimeProvider time) : Par
         foreach (var b in _view.Rows) rows.Add(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, _query.AccountId is null));
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href("/bookings", _query, after: o, account: true), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href("/bookings", _query, before: n, account: true), BookingsAddress.Href("/bookings/days", _query, before: n, account: true)) : (DayMore?)null;
-        return BookingRows.List(rows, _today, "bk", older, newer, true, null, null);
+        // the rows that come in place get the same check boxes as the page's, joined to its form through form= (a guest has none)
+        return BookingRows.List(rows, _today, "bk", older, newer, true, _view.SharedMode is null ? BookingRows.Selection("/bookings") : null, null);
     }
 }

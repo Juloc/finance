@@ -45,7 +45,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Girokonto Seite", html);
         Assert.Contains("Franken Seite", html);
-        Assert.Contains($"href=\"/accounts/{giro}\"", html);                  // the account's page is its list of bookings
+        Assert.Contains($"href=\"/accounts/{giro}#today\"", html);                  // the account's page is its list of bookings
         Assert.Contains("class=\"group-sum\"", html);
         // hiding goes through the page's own form and ends in a redirect; the account is then in the group that is folded at first
         var hidden = await PostAsync(p, "/accounts", ("do", "hide"), ("id", franc.ToString()));

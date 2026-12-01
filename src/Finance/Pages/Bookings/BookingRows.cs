@@ -3,8 +3,8 @@ using Finance.Bookings;
 
 namespace Finance.Pages;
 
-/// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), and whether the list shows the account of each row.</summary>
-public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount)
+/// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), whether the list shows the account of each row, and whether its day is the one the list opens at (the first day that is not in the future: its head holds the anchor <c>#today</c>).</summary>
+public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount, bool Today = false)
 {
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
 }
@@ -87,8 +87,15 @@ public static class BookingRows
         avatar.Write(ref h);
     }
 
+    /// <summary>The choosing of rows: the check box of every row posts its id in the body of the one form of the list (<c>form=</c> names it, so rows that script adds later belong to it too) and the buttons are the actions of Buchungen.</summary>
+    public static TableSelection<BRow> Selection(string back) =>
+        new("/bookings/bulk?back=" + Uri.EscapeDataString(back), "ids", static (ref Html h, BRow r) => h.SetValue(Attr.Value, r.B.Id),
+            new BulkAction("bulk.category", "category", Ic.Bookmark), new BulkAction("bulk.confirm", "confirm_category", Ic.Check), new BulkAction("bulk.collection", "collection", Ic.Bookmark),
+            new BulkAction("bulk.note", "note", Ic.Edit), new BulkAction("bulk.ignore", "ignore", Sym.EyeOff), new BulkAction("bulk.unignore", "unignore", Ic.Eye), new BulkAction("bulk.delete", "delete", Ic.Trash, ButtonKind.QuietDanger));
+
     private static void EndOfDay(ref Html h, BRow first)
     {
+        if (first.Today) { h.Open(Tag.Span); h.Set(Attr.Id, "today"); h.Close(Tag.Span); }
         if (first.End is not { Amount: { } amount } end) return;
         h.Open(Tag.Span); h.Class("bk-balance"u8);
         MoneyText.Write(ref h, amount, first.Currency);

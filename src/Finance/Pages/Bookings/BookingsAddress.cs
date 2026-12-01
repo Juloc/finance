@@ -43,9 +43,10 @@ public static class BookingsAddress
     }
 
     /// <summary>The address with the query of <paramref name="q"/> (the account is in the path when the page is the account's, not in the query).</summary>
-    public static string Href(string path, BookingsQuery q, string? except = null, string? after = null, string? before = null, bool account = false)
+    public static string Href(string path, BookingsQuery q, string? except = null, string? after = null, string? before = null, bool account = false, (string Name, string Value)? also = null)
     {
         var pairs = Pairs(q, except).Where(x => account || x.Name != "accountId").Select(x => x.Name + "=" + Uri.EscapeDataString(x.Value)).ToList();
+        if (also is { } extra) pairs.Add(extra.Name + "=" + Uri.EscapeDataString(extra.Value));
         if (after is not null) pairs.Add("after=" + Uri.EscapeDataString(after));
         if (before is not null) pairs.Add("before=" + Uri.EscapeDataString(before));
         return pairs.Count == 0 ? path : path + "?" + string.Join('&', pairs);

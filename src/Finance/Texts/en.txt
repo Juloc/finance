@@ -1770,3 +1770,4 @@ bulk.result_delete = {changed} deleted, {kept} cannot be deleted, {other} not po
 bulk.delete_kept = Bookings that come from the bank or from a file cannot be deleted: the next fetch would bring them back. Ignore them instead.
 accounts.next_page = More
 accounts.first = To the start
+filter.categories_many = {n} categories are chosen. Take them out one by one with the chips above the list.

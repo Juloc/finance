@@ -1770,3 +1770,4 @@ bulk.result_delete = {changed} gelöscht, {kept} nicht löschbar, {other} nicht 
 bulk.delete_kept = Buchungen, die von der Bank oder aus einer Datei kommen, lassen sich nicht löschen: der nächste Abruf würde sie zurückbringen. Ignoriere sie stattdessen.
 accounts.next_page = Mehr
 accounts.first = Zum Anfang
+filter.categories_many = {n} Kategorien sind gewählt. Nimm sie mit den Chips über der Liste einzeln heraus.
