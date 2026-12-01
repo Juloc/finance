@@ -31,10 +31,10 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
     }
 
     /// <summary>The temporary files an export leaves when the server stops in the middle of one: any older than an hour is gone at the next start.</summary>
-    public static void SweepOld()
+    public static void SweepOld(TimeProvider time)
     {
         foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), "finanzen-export-*.zip"))
-            try { if (File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
+            try { if (File.GetLastWriteTimeUtc(file) < time.GetUtcNow().UtcDateTime.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
     }
 }
 

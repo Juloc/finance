@@ -123,7 +123,7 @@ public static class FinanzenHost
     /// <summary>Brings the schema up to date, writes the setup code to the log while there is no account, then starts.</summary>
     public static async Task StartAsync(WebApplication app)
     {
-        ExportDownload.SweepOld();
+        ExportDownload.SweepOld(app.Services.GetRequiredService<TimeProvider>());
         await app.StartBaseAsync();
         await app.StartAsync();
     }

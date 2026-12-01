@@ -91,6 +91,8 @@ public sealed class JobPart(ReadJob read) : Part
     }
 
     public override IComponent Define() => new JobPanel(_job, _then, _retry);
+
+    public override string? TitleKey => "job.title";
 }
 
 /// <summary>The live region that holds a job's panel on its page, and the address of the part that answers it.</summary>
