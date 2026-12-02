@@ -58,26 +58,26 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | POST | `/api/accounts/{id:guid}/balances` | Accounts/AccountEndpoints.cs | M1 done | service AddBalance |
 | GET | `/api/analysis` | Analysis/AnalysisEndpoints.cs | M6 |  |
 | GET | `/api/balances/day-ends` | Balances/BalanceEndpoints.cs | M1 done | service folded into ReadBookings (Logic/DayEnds, the second trip of the page) |
-| GET | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 |  |
-| PUT | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| POST | `/api/bank/profile/verify` | Banks/BankEndpoints.cs | M3 |  |
-| DELETE | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 |  |
-| GET | `/api/bank/institutions` | Banks/BankEndpoints.cs | M3 |  |
-| POST | `/api/bank/connect` | Banks/BankEndpoints.cs | M3 |  |
-| POST | `/api/bank/connect/finish` | Banks/BankEndpoints.cs | M3 |  |
-| GET | `/api/bank/connections` | Banks/BankEndpoints.cs | M3 |  |
-| GET | `/api/bank/connections/{id:guid}` | Banks/BankEndpoints.cs | M3 |  |
-| PUT | `/api/bank/connections/{id:guid}/accounts` | Banks/BankEndpoints.cs | M3 |  |
-| POST | `/api/bank/connections/{id:guid}/sync` | Banks/BankEndpoints.cs | M3 |  |
-| GET | `/api/bank/connections/{id:guid}/runs` | Banks/BankEndpoints.cs | M3 |  |
-| POST | `/api/accounts/{id:guid}/refresh` | Banks/BankEndpoints.cs | M3 |  |
-| DELETE | `/api/bank/connections/{id:guid}` | Banks/BankEndpoints.cs | M3 |  |
-| POST | `/api/bank/fints/connect` | Banks/FinTs/FinTsEndpoints.cs | M3 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| GET | `/api/bank/connections/{id:guid}/challenge` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
-| POST | `/api/bank/connections/{id:guid}/tan` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
-| POST | `/api/bank/connections/{id:guid}/poll` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
-| POST | `/api/bank/connections/{id:guid}/cancel` | Banks/FinTs/FinTsEndpoints.cs | M3 |  |
-| PUT | `/api/bank/connections/{id:guid}/pin` | Banks/FinTs/FinTsEndpoints.cs | M3 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
+| GET | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 done | folded into ReadBanks (the application is one statement of the page's one trip) |
+| PUT | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 done | service SaveBankProfile, step-up `bank.key` declared on it (the proof is the confirm page, not a field) |
+| POST | `/api/bank/profile/verify` | Banks/BankEndpoints.cs | M3 done | service VerifyBankProfile |
+| DELETE | `/api/bank/profile` | Banks/BankEndpoints.cs | M3 done | service DeleteBankProfile (its question is a page: `/settings/banks/profile/delete`) |
+| GET | `/api/bank/institutions` | Banks/BankEndpoints.cs | M3 done | service ReadBankInstitutions (the page of choosing a bank filters the provider's list) |
+| POST | `/api/bank/connect` | Banks/BankEndpoints.cs | M3 done | service ConnectBank, step-up `bank.connect` declared on it (renewing is the same service with the connection it replaces) |
+| POST | `/api/bank/connect/finish` | Banks/BankEndpoints.cs | M3 done | service FinishBankConnection; the callback page `/bank/callback` posts it from a form (the page changes nothing by being opened) |
+| GET | `/api/bank/connections` | Banks/BankEndpoints.cs | M3 done | folded into ReadBanks (connections, bank accounts and the last runs, one trip) |
+| GET | `/api/bank/connections/{id:guid}` | Banks/BankEndpoints.cs | M3 done | folded into ReadBankChoice (the choice of accounts) and ReadBanks |
+| PUT | `/api/bank/connections/{id:guid}/accounts` | Banks/BankEndpoints.cs | M3 done | service ChooseBankAccounts (page `/settings/banks/choose/{id}`) |
+| POST | `/api/bank/connections/{id:guid}/sync` | Banks/BankEndpoints.cs | M3 done | service StartBankRead: the read runs beside the request (`BankReads`), the page `/settings/banks/read/{job}` follows it live |
+| GET | `/api/bank/connections/{id:guid}/runs` | Banks/BankEndpoints.cs | M3 done | service ReadBankRuns (page `/settings/banks/{id}/runs`; the last five are in ReadBanks) |
+| POST | `/api/accounts/{id:guid}/refresh` | Banks/BankEndpoints.cs | M3 done | service StartBankRead for the account; page `/accounts/{id}/refresh` |
+| DELETE | `/api/bank/connections/{id:guid}` | Banks/BankEndpoints.cs | M3 done | service RemoveBankConnection (its question is a page: `/settings/banks/{id}/remove`) |
+| POST | `/api/bank/fints/connect` | Banks/FinTs/FinTsEndpoints.cs | M3 done | service ConnectFinTs, step-up `bank.key` declared on it |
+| GET | `/api/bank/connections/{id:guid}/challenge` | Banks/FinTs/FinTsEndpoints.cs | M3 done | folded into ReadFinTsTan (page `/settings/banks/{id}/tan` and its live part) |
+| POST | `/api/bank/connections/{id:guid}/tan` | Banks/FinTs/FinTsEndpoints.cs | M3 done | service SubmitFinTsTan |
+| POST | `/api/bank/connections/{id:guid}/poll` | Banks/FinTs/FinTsEndpoints.cs | M3 done | service PollFinTs (the server asks the bank itself meanwhile, `ApprovalWaits`) |
+| POST | `/api/bank/connections/{id:guid}/cancel` | Banks/FinTs/FinTsEndpoints.cs | M3 done | service CancelFinTs |
+| PUT | `/api/bank/connections/{id:guid}/pin` | Banks/FinTs/FinTsEndpoints.cs | M3 done | service ChangeFinTsPin, step-up `bank.key` declared on it (page `/settings/banks/{id}/pin`) |
 | GET | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 done | service ReadBookings (two trips) |
 | POST | `/api/bookings` | Bookings/BookingEndpoints.cs | M1 done | service CreateBooking (GuestMay Book) |
 | PUT | `/api/bookings/{id:guid}` | Bookings/BookingEndpoints.cs | M1 done | service UpdateBooking |
@@ -262,8 +262,8 @@ Count per step: M1 25, M2 11, M3 20, M4 43, M5 24, M6 49, M7 13 (together 185).
 | `/budgets/:id` | `/budgets/{id:guid}` | M5 | a page of its own (DIALOG-01) |
 | `/settings` | `/settings` | M2 done | the index with Daten and Import and the appearance card of the base; every later step adds its card |
 | `/settings/sharing` | `/settings/sharing` | M7 | Teilen |
-| `/settings/banks` | `/settings/banks` | M3 |  |
-| `/settings/banks/choose/:chooseId` | `/settings/banks/choose/{chooseId:guid}` | M3 | choice of the accounts |
+| `/settings/banks` | `/settings/banks` | M3 done | the connections, the application, the switch, the installation's settings (`SettingsBanksPage`); the way there: `/profile`, `/profile/delete`, `/connect`, `/fints`, `/{id}/renew`, `/{id}/remove`, `/{id}/pin`, `/{id}/tan`, `/{id}/runs`, `/{id}/refresh`, `/read/{job}`; the callback page is `/bank/callback` |
+| `/settings/banks/choose/:chooseId` | `/settings/banks/choose/{chooseId:guid}` | M3 done | choice of the accounts |
 | `/settings/data` | `/settings/data` | M2 done | export (page, job page, the file at `/settings/data/export/{id}/file`) and restore (`/settings/data/restore`) |
 | `/settings/tax` | `/settings/tax` | M6 | Einstellungen › Steuern |
 | `/settings/import` | `/settings/import` | M2 done | the file and "Bisher"; the upload is `/settings/import/{id}` (columns, accounts, dry run, apply), the rollback `/settings/import/runs/{id}/rollback` |
@@ -734,9 +734,9 @@ Script tricks:
 
 | File of 0.x | Line | Where it is decided |
 |---|---|---|
-| `bank/dialogs.js` | 235 | M3: the poll of a bank approval is a live part (`LiveRegion`) with a plain refresh link |
+| `bank/dialogs.js` | 235 | M3 done: the poll of a bank approval is a live part (`LiveRegion`) with a plain refresh link |
 | `feedback.js` | 126 | M2 done: the progress of a job is the base's `LiveRegion` and `Meter` (`Components/JobPanel.cs`); the one script of ours (`Pages/JobPanel.js`) reads the page again when the job is done and asks the part every three seconds, so a lost stream costs nothing |
-| `pages/banks.js` | 17 | M3: a dialog after a dialog is a page after a page (DIALOG-01) |
+| `pages/banks.js` | 17 | M3 done: a dialog after a dialog is a page after a page (DIALOG-01) |
 | `pages/bookings.js` | 263 | M1/M4: the offers of transfers are a page of their own (`/bookings/transfers`) |
 | `pages/budgets.js` | 155 | M5: a budget opens on its own address (`/budgets/{id}`) |
 | `pages/collections.js` | 125 | M4: the search of the picker is the base's `CategoryPicker`/`Dropdown` with a form behind it |

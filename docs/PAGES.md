@@ -554,3 +554,12 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 - **While a job runs** the page shows the step in words and the bar (Datei wird gelesen, Konto k von n wird geprüft, Buchungen werden geschrieben n von m) and takes over by itself when it is done; a failed job says why and offers "Erneut versuchen".
 - **Daten** (`/settings/data`) has the two cards of the draft; the export is a job whose page offers the file once, the restore (`/settings/data/restore`) has the steps Datei · Probelauf · Fertig and asks for the same file again to apply.
 - **Einstellungen** (`/settings`) is the index: a card "Finanzen" (Import, Daten; every later step adds its row), the appearance card of the base and the way to the account.
+## Bankverbindungen on base 1.0 (M3, 2026-12-02): where the built page differs from the decided look, and why
+
+- **Every dialog of 0.x is a page of its own** (DIALOG-01): the application `/settings/banks/profile`, choosing a bank `/connect`, FinTS `/fints`, renewing `/{id}/renew`, the choice of accounts `/choose/{id}`, TAN `/{id}/tan`, PIN `/{id}/pin`, and the questions `/{id}/remove` and `/profile/delete`.
+- **A step that needs a proof says so first**: a quiet notice with a link to the confirm page while the session's proof is older than five minutes; the service decides in the end.
+- **The way to the bank is a page**, not a redirect (the content policy refuses a form's redirect to another server): a link, followed at once with script. A base gap.
+- **The read is live without a bar on the row**: after "Jetzt aktualisieren" the person lands on a page that shows "Verbindung zur Bank", then "Konto k von n", then how it ended; it holds its room from the start. The row itself keeps its facts.
+- **The approval in the bank's app is waited for by the server** (it asks every fifteen seconds) and the page follows live; without script "Jetzt prüfen" asks once.
+- **Konten**: a row of an account a bank fills ends "aktualisiert {date}", warns in a line of its own, and has an icon button that refreshes it.
+- **Dates read as date and time** ("gelesen 30.11.2026 14:05") where 0.x said "vor 5 Minuten": a text with a moment inside takes the base's string, not its relative element.
