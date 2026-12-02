@@ -27,6 +27,11 @@ fakeapi() { # method path [json body]: the control calls and the log of the fake
 for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$fake/fake/log")" = 200 ] && break; sleep 1; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$fake/fake/log")" = 200 ] && pass "the fake provider answers" || { fail "the fake provider does not answer"; exit 1; }
 
+loc() { grep -i '^location:' "$work/hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//'; }      # the Location of the last form (form runs in a subshell, so it cannot set a variable)
+
+# SMOKE_HOLD=<after-connect|after-choose|after-read|after-consent|after-rate> keeps the stack there until $work/held is removed, so a person can look at it in a browser (the sign-in values are in $work/login)
+hold() { if [ "${SMOKE_HOLD:-}" = "$1" ]; then echo "HELD at $1: $base (sign-in values in $work/login, release by removing $work/held)"; : > "$work/held"; while [ -e "$work/held" ]; do sleep 2; done; fi; }
+
 echo "== a key for this run only: public half to the fake, private half to the profile"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/key.pem" 2>/dev/null
 openssl pkey -in "$work/key.pem" -pubout -out "$work/pub.pem"
@@ -43,11 +48,11 @@ confirm() { # the proof a step asks for: the confirm page, as a person sends it 
 }
 # a form with no proof is led to the confirm page, and nothing happens
 sql "update sessions set confirmed_at = null" >/dev/null
-[ "$(form /settings/banks/profile --data-urlencode "appId=$app_id" --data-urlencode "privateKey@$work/key.pem" --data-urlencode environment=sandbox)" = 303 ] && [[ "$LOC" == /confirm\?purpose=bank.key* ]] \
-  && [ "$(sql "select count(*) from bank_profiles")" = 0 ] && pass "the key without a proof leads to the confirm page and stores nothing" || fail "profile without proof: $LOC"
+[ "$(form /settings/banks/profile --data-urlencode "appId=$app_id" --data-urlencode "privateKey@$work/key.pem" --data-urlencode environment=sandbox)" = 303 ] && [[ "$(loc)" == /confirm\?purpose=bank.key* ]] \
+  && [ "$(sql "select count(*) from bank_profiles")" = 0 ] && pass "the key without a proof leads to the confirm page and stores nothing" || fail "profile without proof: $(loc)"
 confirm
-[ "$(form /settings/banks/profile --data-urlencode "appId=$app_id" --data-urlencode "privateKey@$work/key.pem" --data-urlencode environment=sandbox)" = 303 ] && [ "$LOC" = /settings/banks ] \
-  && [ "$(sql "select active from bank_profiles")" = t ] && pass "the profile is set: the fake checked the signature and the redirect address" || fail "profile: $LOC $(head -c 300 "$work/page")"
+[ "$(form /settings/banks/profile --data-urlencode "appId=$app_id" --data-urlencode "privateKey@$work/key.pem" --data-urlencode environment=sandbox)" = 303 ] && [ "$(loc)" = /settings/banks ] \
+  && [ "$(sql "select active from bank_profiles")" = t ] && pass "the profile is set: the fake checked the signature and the redirect address" || fail "profile: $(loc) $(head -c 300 "$work/page")"
 page /settings/banks | grep -q 'BEGIN' && fail "the list of banks holds a key" || pass "no page holds the key"
 [ "$(sql "select position('BEGIN' in encode(private_key, 'escape')) from bank_profiles")" = 0 ] && pass "the key is sealed in its row" || fail "the key is not sealed"
 
@@ -68,26 +73,28 @@ callback="/bank/callback?state=$(python3 -c 'import sys, urllib.parse as u; prin
 [ "$(sql "select count(*) from bank_callbacks where used_at is not null")" = 0 ] && pass "a wrong state is refused and leaves the real one untouched" || fail "wrong state used the real one"
 code=$(form /bank/callback --data-urlencode "state=$state" --data-urlencode "code=$bank_code" --data-urlencode error=)
 connection_id=$(sql "select id from bank_connections where state = 'active'")
-[ "$code" = 303 ] && [ "$LOC" = "/settings/banks/choose/$connection_id" ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id'")" = 2 ] && [ "$(sql "select next_run_at is null from bank_connections where id = '$connection_id'")" = t ] \
-  && pass "connected: two bank accounts, nothing due before the choice" || fail "finish: $code $LOC"
+[ "$code" = 303 ] && [ "$(loc)" = "/settings/banks/choose/$connection_id" ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id'")" = 2 ] && [ "$(sql "select next_run_at is null from bank_connections where id = '$connection_id'")" = t ] \
+  && pass "connected: two bank accounts, nothing due before the choice" || fail "finish: $code $(loc)"
 [ "$(form /bank/callback --data-urlencode "state=$state" --data-urlencode "code=$bank_code" --data-urlencode error=)" != 303 ] && pass "the state works once" || fail "the state was used twice"
 grep -q "$bank_code" "$work/page" && fail "the page after the second try shows the code" || pass "no answer shows the code or the session"
 
+hold after-connect
 echo "== choose the accounts"
 choice=(); for b in $(sql "select replace(id::text, '-', '') from bank_accounts where connection_id = '$connection_id'"); do choice+=(--data-urlencode "a.$b=new"); done
 [ "$(page "/settings/banks/choose/$connection_id" | grep -c 'name="a\.')" = 2 ] && pass "the choice page offers both bank accounts" || fail "choice page"
 code=$(form "/settings/banks/choose/$connection_id" "${choice[@]}")
 [ "$code" = 303 ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id' and account_id is not null")" = 2 ] && [ "$(sql "select next_run_at is not null from bank_connections where id = '$connection_id'")" = t ] \
-  && pass "both accounts are made and the first read is due" || fail "choice: $code $LOC"
+  && pass "both accounts are made and the first read is due" || fail "choice: $code $(loc)"
 [ "$(sql "select count(*) from accounts where source = 'enable_banking'")" = 2 ] && pass "two accounts of the source enable_banking" || fail "accounts"
 
+hold after-choose
 giro=$(sql "select id from accounts where name = 'Girokonto Beispiel'")
 runs() { sql "select count(*) from bank_sync_runs where connection_id = '$connection_id'"; }
 sync() {   # "Jetzt aktualisieren": the post answers at once with the page that follows the read; the page is asked until it ends; the answer is the run it wrote, or the page's words
   local before; before=$(runs)
   local code; code=$(form "/settings/banks/$connection_id/refresh")
-  [ "$code" = 303 ] && [[ "$LOC" == /settings/banks/read/* ]] || { echo "{\"error\": \"post $code\"}"; return; }
-  local read=$LOC
+  [ "$code" = 303 ] && [[ "$(loc)" == /settings/banks/read/* ]] || { echo "{\"error\": \"post $code\"}"; return; }
+  local read=$(loc)
   for _ in $(seq 1 120); do page "$read" > "$work/read.html"; grep -q 'bank-reading' "$work/read.html" || break; sleep 0.5; done
   if [ "$(runs)" -gt "$before" ]; then sql "select json_build_object('result', result, 'errorCode', error_code, 'counts', counts)::text from bank_sync_runs where connection_id = '$connection_id' order by started_at desc, id desc limit 1"
   else echo '{"error": "no run"}'; fi
@@ -113,9 +120,10 @@ grep -q "/accounts/$giro/refresh" <(page /accounts) && pass "Konten has the refr
 first_window=$(fakeapi GET /fake/log | jq -r '.[]' | grep transactions | head -1)
 [[ "$first_window" == *"strategy=longest"* && "$first_window" != *date_from* ]] && pass "the first read asked for the whole history, no dates" || fail "first window: $first_window"
 
+hold after-read
 echo "== a read by hand runs beside the request and is found again by its id"
-code=$(form "/settings/banks/$connection_id/refresh"); read_page=$LOC
-[ "$code" = 303 ] && [[ "$read_page" == /settings/banks/read/* ]] && pass "the post answers at once with the page of the read" || fail "refresh post: $code $LOC"
+code=$(form "/settings/banks/$connection_id/refresh"); read_page=$(loc)
+[ "$code" = 303 ] && [[ "$read_page" == /settings/banks/read/* ]] && pass "the post answers at once with the page of the read" || fail "refresh post: $code $(loc)"
 for _ in $(seq 1 120); do page "$read_page" > "$work/read.html"; grep -q 'bank-reading' "$work/read.html" || break; sleep 0.5; done
 sync_says "Refreshed" && pass "the page says how the read ended" || fail "read page: $(head -c 400 "$work/read.html")"
 grep -q 'data-stream="/api/live/bank/read/' "$work/read.html" && pass "the page holds a live region with its stream, so with script it follows the read by itself" || fail "live region"
@@ -165,6 +173,7 @@ page /settings/banks | grep -q 'Renew access' && pass "the list says so in one l
 r=$(sync)
 [ "$(jq -r '.error' <<<"$r")" = "no run" ] && sync_says "access to this bank has ended" && pass "a refresh by hand says so before it asks anything" || fail "refresh after the end: $r"
 
+hold after-consent
 echo "== a renewal keeps the accounts and does not read the history again"
 old_connection=$connection_id
 confirm bank.connect
@@ -176,8 +185,8 @@ state=$(python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlparse(s
 bank_code=$(python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)["code"][0])' "$location")
 code=$(form /bank/callback --data-urlencode "state=$state" --data-urlencode "code=$bank_code" --data-urlencode error=)
 connection_id=$(sql "select id from bank_connections where state = 'active'")
-[ "$code" = 303 ] && [ "$LOC" = /settings/banks ] && [ "$connection_id" != "$old_connection" ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id' and account_id is not null")" = 2 ] && [ "$(sql "select next_run_at is not null from bank_connections where id = '$connection_id'")" = t ] \
-  && pass "the new connection has both accounts already linked and is due, with no choice" || fail "renewal: $code $LOC"
+[ "$code" = 303 ] && [ "$(loc)" = /settings/banks ] && [ "$connection_id" != "$old_connection" ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id' and account_id is not null")" = 2 ] && [ "$(sql "select next_run_at is not null from bank_connections where id = '$connection_id'")" = t ] \
+  && pass "the new connection has both accounts already linked and is due, with no choice" || fail "renewal: $code $(loc)"
 [ "$(sql "select count(*) from bank_connections where id = '$old_connection'")" = 0 ] && [ "$(sql "select count(*) from accounts where source = 'enable_banking'")" = 2 ] && pass "the old connection is gone, and no account was made twice" || fail "old connection or accounts"
 r=$(sync)
 [ "$(count same <<<"$r")" -gt 0 ] && [ "$(count new <<<"$r")" = 0 ] && pass "the renewed connection read the window and found every row it had" || fail "after renewal: $r"
@@ -193,6 +202,7 @@ r=$(sync)
 [ "$(jq -r '.error' <<<"$r")" = "no run" ] && sync_says "left alone for a while" && [ "$(fake_calls "")" = "$asked" ] && pass "a refresh by hand is refused while it rests, and the bank was not asked" || fail "resting: $r"
 [ "$(sql "select rest_until is not null and failures = 0 from bank_connections where id = '$connection_id'")" = t ] && pass "it rests until a time, and no failure was counted" || fail "rest_until"
 
+hold after-rate
 echo "== the application can be taken away once nothing lives by it, and a connection is removed by its question"
 [ "$(form /settings/banks/profile/delete)" = 303 ] && [ "$(sql "select count(*) from bank_profiles")" = 1 ] && pass "the application stays while a bank is connected through it" || fail "profile removed too early"
 code=$(form "/settings/banks/$connection_id/remove")
