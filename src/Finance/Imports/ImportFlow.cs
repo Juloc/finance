@@ -175,6 +175,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// <summary>The dry run as a page shows it: the totals, per account the mapping and the balance check, and the first page of each list.</summary>
     public async Task<Result<DryRunDto>> DryRunAsync(Guid userId, Guid uploadId, CancellationToken ct)
     {
+        // the kept lists hold every row of the file: let go of them before they are made again, so the two never stand together in memory (the heap ceiling)
+        lists.Forget(userId, uploadId);
         var upload = await imports.ViewAsync(userId, uploadId, ct);
         if (!upload.Ok) return upload.Error!;
         lists.Keep(userId, uploadId, upload.Value.View);
