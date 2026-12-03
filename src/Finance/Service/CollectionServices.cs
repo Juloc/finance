@@ -18,7 +18,7 @@ public sealed record CollectionInput(string? Name, string? Note, int? Color, str
         var v = new Validator();
         var name = v.Text("name", Name, MaxName);
         var note = v.OptionalText("note", Note, MaxNote, multiline: true);
-        var status = v.OneOf("status", Status ?? "active", CollectionLimits.States);
+        var status = v.OneOf("status", string.IsNullOrEmpty(Status) ? "active" : Status, CollectionLimits.States);
         if (Color is { } c && c is < 0 or > 9) v.Fail("color", Validator.OutOfRange);
         if (!string.IsNullOrEmpty(Icon) && !CategoryDefaults.Symbols.Contains(Icon)) v.Fail("icon", Validator.NotValid);
         if (StartsOn is { } from && EndsOn is { } to && to < from) v.Fail("endsOn", "collection.dates");

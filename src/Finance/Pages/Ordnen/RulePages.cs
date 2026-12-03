@@ -297,11 +297,11 @@ internal sealed class ReapplyBody(ReapplyOutcome o) : IComponent
     public void Write(ref Html h)
     {
         if (o.Applied) { new Notice("ok", new Say("reapply.done", ("n", o.Changes.ToString(CultureInfo.InvariantCulture)))).Write(ref h); return; }
-        if (o.Changes == 0) { new Notice("", new T("reapply.nothing")).Write(ref h); return; }
+        if (o.Changes == 0 && o.Protected == 0) { new Notice("", new T("reapply.nothing")).Write(ref h); return; }
         new Notice("", new Say("reapply.summary", ("changes", o.Changes.ToString(CultureInfo.InvariantCulture)), ("protected", o.Protected.ToString(CultureInfo.InvariantCulture)))).Write(ref h);
         if (o.Examples.Count > 0)
             new OrderRows([.. o.Examples.Select(e => new OrderRow(null, e.Counterparty.Length > 0 ? e.Counterparty : "–", e.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), Sym.Tag, 0, null, new MoneyAmount(e.Amount, e.Currency)))]).Write(ref h);
-        PostButton.Write(ref h, "/rules/reapply", "reapply.apply", ButtonKind.Primary, null, false, [("do", "apply")]);
+        if (o.Changes > 0) PostButton.Write(ref h, "/rules/reapply", "reapply.apply", ButtonKind.Primary, null, false, [("do", "apply")]);
     }
 }
 
