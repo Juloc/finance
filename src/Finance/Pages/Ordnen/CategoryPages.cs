@@ -10,23 +10,12 @@ namespace Finance.Pages;
 /// <summary>How a category looks as a row and as a choice: the round mark (its own symbol and colour, else its parent's) and the name under its parent's.</summary>
 internal static class CategoryLook
 {
-    public static OrderRow Row(Category c, IReadOnlyDictionary<Guid, Category> all, bool write, bool first, bool last)
+    public static OrderRow Row(Category c, IReadOnlyDictionary<Guid, Category> all, bool write)
     {
         var parent = c.ParentId is { } p && all.TryGetValue(p, out var found) ? found : null;
         var icon = c.Icon ?? parent?.Icon;
-        List<MenuItem> menu = [MenuItem.Link("common.edit", "/categories/" + c.Id, Ic.Edit)];
-        if (write)
-        {
-            menu.Add(MenuItem.Link("category.add_child", "/categories/new?parent=" + c.Id, Ic.Plus));
-            if (!first) menu.Add(MenuItem.Post("category.up", "/categories", Sym.Up, false, ("do", "move"), ("id", c.Id.ToString()), ("direction", "up")));
-            if (!last) menu.Add(MenuItem.Post("category.down", "/categories", Ic.Down, false, ("do", "move"), ("id", c.Id.ToString()), ("direction", "down")));
-            menu.Add(MenuItem.Link("category.merge", $"/categories/{c.Id}/merge", Sym.Arrows));
-            menu.Add(MenuItem.Post(c.ArchivedAt is null ? "category.archive" : "category.unarchive", "/categories", Sym.Folder, false, ("do", "archive"), ("id", c.Id.ToString()), ("archived", c.ArchivedAt is null ? "1" : "0")));
-            menu.Add(MenuItem.Separator());
-            menu.Add(MenuItem.Link("common.delete", $"/categories/{c.Id}/delete", Ic.Trash, danger: true));
-        }
-        return new(write ? "/categories/" + c.Id : null, c.Name, null, icon is not null && IconSprite.Has(icon) ? icon : null, c.Color ?? parent?.Color ?? 0, null,
-            c.ArchivedAt is null ? null : new T("category.archived_mark"), write ? [.. menu] : null, c.ArchivedAt is not null, "categories.bookings", c.Bookings);
+        return new("/categories/" + c.Id, c.Name, null, icon is not null && IconSprite.Has(icon) ? icon : null, c.Color ?? parent?.Color ?? 0, null,
+            c.ArchivedAt is null ? null : new T("category.archived_mark"), null, c.ArchivedAt is not null, "categories.bookings", c.Bookings);
     }
 
     /// <summary>The categories to choose a parent among: "Hauptkategorie" first, then the tree with a child named under its parent.</summary>
@@ -92,9 +81,8 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         foreach (var root in shown.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).OrderBy(x => x.Sort).ThenBy(x => x.Name))
         {
             var children = shown.Where(x => x.ParentId == root.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
-            var siblings = shown.Where(x => x.ParentId == root.ParentId || x.ParentId is null && root.ParentId is null).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
-            var rows = new List<OrderRow> { CategoryLook.Row(root, byId, _write, siblings[0].Id == root.Id, siblings[^1].Id == root.Id) };
-            rows.AddRange(children.Select((x, i) => CategoryLook.Row(x, byId, _write, i == 0, i == children.Count - 1)));
+            var rows = new List<OrderRow> { CategoryLook.Row(root, byId, _write) };
+            rows.AddRange(children.Select(x => CategoryLook.Row(x, byId, _write)));
             page.Add(new OrderCard(children.Count + 1, false, new OrderRows(rows)) { Title = root.Name });
         }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
@@ -103,7 +91,7 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
 
 internal static class CategoryForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, Category? c, IReadOnlyList<ChoiceCategory> all, Guid? parent, string? deleteHref)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, Category? c, IReadOnlyList<ChoiceCategory> all, Guid? parent, string? deleteHref, params IComponent[] more)
     {
         const string id = "dialog-form";
         return new DialogCard(titleKey, "/categories",
@@ -111,7 +99,7 @@ internal static class CategoryForm
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
                 new FormSelect("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { Search = true },
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
-                new Hint("category.color_hint")) { Id = id }],
+                new Hint("category.color_hint")) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
     }
@@ -167,8 +155,15 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
         return done.Ok ? PageResult.Redirect("/categories", "category.saved") : PageResult.From(done.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write && !_category.IsDefault ? $"/categories/{_category.Id}/delete" : null));
+    public override void Define(PageBody page)
+    {
+        IComponent[] more = _write ? [new Card(null,
+                new LinkRow("category.add_child", null, "/categories/new?parent=" + _category.Id), new LinkRow("category.merge", null, $"/categories/{_category.Id}/merge"),
+                new PostButton("/categories", "category.up") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/categories", "category.down") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
+                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
+        page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write ? $"/categories/{_category.Id}/delete" : null, more));
+    }
 }
 
 /// <summary>"Alles aus „Kaffee“ nach …": the picker of the base chooses where everything goes; the first is deleted, or archived with the check box.</summary>

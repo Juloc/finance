@@ -84,39 +84,29 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
         if (_rules.Rules.Count == 0 && _rules.Memory.Count == 0)
             page.Add(new EmptyState(Ic.List, "rules.empty.title", "rules.empty.text", _write ? "/rules/new" : null, "rule.new"));
         var shownOwn = own.Where(r => _showOff || r.IsEnabled).ToList();
-        if (shownOwn.Count > 0) page.Add(new OrderCard(shownOwn.Count, false, new OrderRows([.. shownOwn.Select((r, i) => Row(r, names, i == 0, i == shownOwn.Count - 1, true))])) { TitleKey = "rules.mine" });
-        if (learned.Count > 0) page.Add(new OrderCard(learned.Count, true, new OrderRows([.. learned.Select(r => Row(r, names, true, true, false))])) { TitleKey = "rules.learned" });
+        if (shownOwn.Count > 0) page.Add(new OrderCard(shownOwn.Count, false, new OrderRows([.. shownOwn.Select(r => Row(r, names, true))])) { TitleKey = "rules.mine" });
+        if (learned.Count > 0) page.Add(new OrderCard(learned.Count, true, new OrderRows([.. learned.Select(r => Row(r, names, false))])) { TitleKey = "rules.learned" });
         if (_rules.Memory.Count > 0)
         {
             var accounts = _choices.Accounts.ToDictionary(x => x.Id, x => x.Name);
             page.Add(new OrderCard(_rules.Memory.Count, true, new OrderRows([.. _rules.Memory.Select(m => new OrderRow(null, $"{accounts.GetValueOrDefault(m.AccountId, "?")} · „{m.CounterpartyNorm}“ · {(m.Direction == "in" ? "+" : "−")}", null, Sym.Arrows, 0, null,
-                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : "")), _write ? [MenuItem.Link("common.delete", $"/rules/memory/{m.Id}/delete", Ic.Trash, danger: true)] : null))])) { TitleKey = "rules.memory" });
+                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : "")), null) { Href = _write ? $"/rules/memory/{m.Id}/delete" : null })])) { TitleKey = "rules.memory" });
         }
         if (_write)
             page.Add(new ActionBar(null, null, new LinkButton("/rules/new", "rule.new", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/rules/reapply", "rules.reapply", ButtonKind.Quiet) { IconName = Ic.Refresh }));
     }
 
-    private OrderRow Row(RuleRecord r, Dictionary<Guid, string> names, bool first, bool last, bool editable)
+    private OrderRow Row(RuleRecord r, Dictionary<Guid, string> names, bool editable)
     {
         var target = r.MarkTransfer ? null : r.CategoryId is { } c && names.TryGetValue(c, out var n) ? n : "?";
-        List<MenuItem> menu = [];
-        if (_write)
-        {
-            if (editable) menu.Add(MenuItem.Link("common.edit", "/rules/" + r.Id, Ic.Edit));
-            if (editable) menu.Add(MenuItem.Post(r.IsEnabled ? "rule.turn_off" : "rule.turn_on", "/rules", Ic.Eye, false, ("do", "toggle"), ("id", r.Id.ToString()), ("on", r.IsEnabled ? "0" : "1")));
-            if (editable && !first) menu.Add(MenuItem.Post("category.up", "/rules", Sym.Up, false, ("do", "move"), ("id", r.Id.ToString()), ("direction", "up")));
-            if (editable && !last) menu.Add(MenuItem.Post("category.down", "/rules", Ic.Down, false, ("do", "move"), ("id", r.Id.ToString()), ("direction", "down")));
-            if (editable) menu.Add(MenuItem.Separator());
-            menu.Add(MenuItem.Link("common.delete", $"/rules/{r.Id}/delete", Ic.Trash, danger: true));
-        }
-        return new(_write && editable ? "/rules/" + r.Id : null, "", null, r.MarkTransfer ? Sym.Arrows : _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Icon ?? Sym.Tag, _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Color ?? 0, null,
-            null, [.. menu], !r.IsEnabled) { TitleBody = new RuleSentence(r, _rules.Merchants, target) };
+        return new(!_write ? null : editable ? "/rules/" + r.Id : $"/rules/{r.Id}/delete", "", null, r.MarkTransfer ? Sym.Arrows : _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Icon ?? Sym.Tag, _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Color ?? 0, null,
+            null, null, !r.IsEnabled) { TitleBody = new RuleSentence(r, _rules.Merchants, target) };
     }
 }
 
 internal static class RuleForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, RuleRecord? r, BookingChoices choices, IReadOnlyDictionary<Guid, string> merchantNames, string? deleteHref)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, RuleRecord? r, BookingChoices choices, IReadOnlyDictionary<Guid, string> merchantNames, string? deleteHref, params IComponent[] more)
     {
         const string id = "dialog-form";
         var fields = CategoryRule.Fields.Select(f => new Choice(f, "rule.field." + f)).ToArray();
@@ -133,7 +123,7 @@ internal static class RuleForm
                 new FormControl("pattern", "rule.text", state, maxLength: 200, start: r?.Pattern ?? "").Hint("rule.text_hint"),
                 new FormSelect("merchantId", "rule.pick_merchant", state, [.. merchants], r?.MerchantId?.ToString() ?? "") { Search = true },
                 new FormControl("iban", "rule.field.iban", state, maxLength: 40, start: "").Hint("rule.iban_hint").Hints("off").Raw("characters"),
-                .. r?.IbanLast4 is { } last ? new IComponent[] { new Notice("", new Say("rule.iban_kept", ("last4", last))) } : [],
+                r?.IbanLast4 is { } last ? new Notice("", new Say("rule.iban_kept", ("last4", last))) : new El(Tag.Span),
                 new FormSelect("direction", "rule.direction", state, directions, r?.Direction ?? "any"),
                 new FormControl("minAmount", "rule.min_amount", state, maxLength: 30, start: r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
                 new FormControl("maxAmount", "rule.max_amount", state, maxLength: 30, start: r?.MaxAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
@@ -141,7 +131,7 @@ internal static class RuleForm
                 new FormSelect("categoryId", "rule.target", state, [.. categories], r?.CategoryId?.ToString() ?? "") { Search = true },
                 new FormSwitch("markTransfer", "rule.mark_transfer", state, r?.MarkTransfer ?? false),
                 new FormSwitch("more", "rule.more_rules", state, !(r?.Stop ?? true)),
-                new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true)) { Id = id }],
+                new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true)) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new Button("rule.preview", ButtonKind.Quiet) { FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l');
     }
@@ -200,7 +190,11 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
     }
 
     public override void Define(PageBody page) =>
-        page.Title("rule.edit").AddDialog(RuleForm.Dialog("rule.edit", "/rules/" + _rule.Id, Form, _rule, _choices, _rules.Merchants, $"/rules/{_rule.Id}/delete"));
+        page.Title("rule.edit").AddDialog(RuleForm.Dialog("rule.edit", "/rules/" + _rule.Id, Form, _rule, _choices, _rules.Merchants, $"/rules/{_rule.Id}/delete",
+            new Card(null,
+                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
+                new PostButton("/rules", "category.up") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/rules", "category.down") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
 }
 
 /// <summary>"Passt auf n von m": the rule as the form describes it is counted over the person's bookings, with three examples; nothing is saved.</summary>
@@ -298,7 +292,7 @@ public sealed class ReapplyPage(StartReapply start) : Page
 }
 
 /// <summary>What a run shows: the progress while it works, then what it found (or did) and, after a check, the button that applies it.</summary>
-internal sealed class ReapplyBody(Guid job, ReapplyView view) : IComponent
+internal sealed class ReapplyBody(ReapplyView view) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -335,7 +329,7 @@ public sealed class ReapplyRunPage(ReadReapply read) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [new LiveRegion(ReapplyRuns.Region, $"/rules/reapply/{_job}/state", "/api/live/jobs", new ReapplyBody(_job, _view))], [],
+        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [new LiveRegion(ReapplyRuns.Region, $"/rules/reapply/{_job}/state", "/api/live/jobs", new ReapplyBody(_view))], [],
             [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
 }
 
@@ -353,5 +347,5 @@ public sealed class ReapplyRunPart(ReadReapply read) : Part
         _view = r.Value;
     }
 
-    public override IComponent Define() => new ReapplyBody(_job, _view);
+    public override IComponent Define() => new ReapplyBody(_view);
 }

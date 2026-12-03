@@ -1855,6 +1855,22 @@ collection.added_bookings = The bookings are in the collection.
 mark.color = Colour
 mark.symbol = Symbol
 mark.none = None
+err.transfer.too_many_dismissed = Too many pairs were marked as no transfer.
+category.merge_archive = Archive the category instead of deleting it
+reapply.check = Check
+reapply.step = {done} of {total}
+err.reapply.failed = The check of the rules failed.
+err.reapply.timeout = The check took too long.
+rule.turn_off = Switch off
+rule.turn_on = Switch on
+rule.preview = Preview
+rules.memory_to = to {target}
+rules.memory_forget = Forget what the transfer taught
+rules.memory_forget_text = The assignment is deleted. Future bookings are judged afresh.
+merchant.no_file = No file was chosen.
+merchant.picture_hint = PNG, JPEG, GIF or WebP, up to 256 KB.
+offers.dismiss = Not a transfer
+offers.dismissed = The pair will not be offered again.
 # end ordnen
 
 # Konten and Buchungen (M1)

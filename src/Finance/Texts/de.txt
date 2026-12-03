@@ -1855,6 +1855,22 @@ collection.added_bookings = Die Buchungen sind in der Sammlung.
 mark.color = Farbe
 mark.symbol = Symbol
 mark.none = Keine
+err.transfer.too_many_dismissed = Zu viele Paare sind als „Keine Umbuchung“ markiert.
+category.merge_archive = Die Kategorie archivieren statt löschen
+reapply.check = Prüfen
+reapply.step = {done} von {total}
+err.reapply.failed = Die Prüfung der Regeln ist fehlgeschlagen.
+err.reapply.timeout = Die Prüfung hat zu lange gedauert.
+rule.turn_off = Ausschalten
+rule.turn_on = Einschalten
+rule.preview = Vorschau
+rules.memory_to = nach {target}
+rules.memory_forget = Umbuchungs-Gedächtnis löschen
+rules.memory_forget_text = Die Zuordnung wird gelöscht. Künftige Buchungen werden wieder neu beurteilt.
+merchant.no_file = Es wurde keine Datei gewählt.
+merchant.picture_hint = PNG, JPEG, GIF oder WebP, bis 256 KB.
+offers.dismiss = Keine Umbuchung
+offers.dismissed = Das Paar wird nicht mehr angeboten.
 # end ordnen
 
 # Konten and Buchungen (M1)
