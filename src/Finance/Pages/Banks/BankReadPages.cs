@@ -43,7 +43,7 @@ internal sealed class BankReadBody(BankReadView view, string back) : IComponent
             return;
         }
         var tan = view.Summary?.ErrorCode == "bank.tan_needed" || view.Error?.Code == "bank.tan_pending";
-        if (view.Summary is { } summary) Summary(ref h, summary); else new Notice("danger", new ProblemText(view.Error!)).Write(ref h);
+        if (view.Summary is { } summary) Summary(ref h, summary); else new Notice("danger", new ErrorWords(view.Error!.Code)).Write(ref h);
         h.Open(Tag.Div); h.Class("form-actions"u8);
         if (tan && view.ConnectionId is { } id) new LinkButton($"/settings/banks/{id}/tan", "banks.action.tan", ButtonKind.Primary) { IconName = Ic.Lock }.Write(ref h);
         new LinkButton(back, "banks.read.back", tan ? ButtonKind.Quiet : ButtonKind.Primary).Write(ref h);
@@ -54,7 +54,7 @@ internal sealed class BankReadBody(BankReadView view, string back) : IComponent
     private static void Summary(ref Html h, SyncSummary s)
     {
         var added = s.Counts.ValueKind == System.Text.Json.JsonValueKind.Object && s.Counts.TryGetProperty("new", out var n) && n.TryGetInt32(out var count) ? count : 0;
-        if (s.Result == "failed") { new Notice("danger", new Text(""), new ErrorWords(s.ErrorCode ?? "bank.sync_failed")).Write(ref h); return; }
+        if (s.Result == "failed") { new Notice("danger", new ErrorWords(s.ErrorCode ?? "bank.sync_failed")).Write(ref h); return; }
         if (s.Result == "partial") { new Notice("warn", new Partial(s.Counts)).Write(ref h); return; }
         new Notice("ok", added > 0 ? new Plural("banks.refreshed", added) : new T("banks.refreshed_none")).Write(ref h);
     }

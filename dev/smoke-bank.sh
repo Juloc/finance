@@ -81,7 +81,7 @@ grep -q "$bank_code" "$work/page" && fail "the page after the second try shows t
 hold after-connect
 echo "== choose the accounts"
 choice=(); for b in $(sql "select replace(id::text, '-', '') from bank_accounts where connection_id = '$connection_id'"); do choice+=(--data-urlencode "a.$b=new"); done
-[ "$(page "/settings/banks/choose/$connection_id" | grep -c 'name="a\.')" = 2 ] && pass "the choice page offers both bank accounts" || fail "choice page"
+[ "$(page "/settings/banks/choose/$connection_id" | grep -o 'name="a\.' | wc -l)" = 2 ] && pass "the choice page offers both bank accounts" || fail "choice page"
 code=$(form "/settings/banks/choose/$connection_id" "${choice[@]}")
 [ "$code" = 303 ] && [ "$(sql "select count(*) from bank_accounts where connection_id = '$connection_id' and account_id is not null")" = 2 ] && [ "$(sql "select next_run_at is not null from bank_connections where id = '$connection_id'")" = t ] \
   && pass "both accounts are made and the first read is due" || fail "choice: $code $(loc)"
