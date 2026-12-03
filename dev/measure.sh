@@ -206,7 +206,7 @@ else
   p2=$(now_ms); page3=$(curl -s -b "$work/jar" "$base$next"); p3=$(now_ms)
   rows2=$(grep -o 'class="day-item' <<<"$page2" | wc -l)
   [ "$rows2" -ge 40 ] && [ "$(grep -o 'class="money [^"]*">[^<]*' <<<"$page2" | md5sum)" = "$(grep -o 'class="money [^"]*">[^<]*' <<<"$page3" | md5sum)" ]; pages=$?
-  verdict "second page of the dry run's list, kept and made again from the stored plan (under 10 s)" "$(python3 -c "print(int($pages == 0 and $p3 - $p2 < 10000))")" "$((p1 - p0)) ms kept, $((p3 - p2)) ms made again"
+  verdict "second page of the dry run's list, kept and made again from the stored plan (under 10 s)" "$(python3 -c "print(int($pages == 0 and $p3 - $p2 < 10000))")" "$((p1 - p0)) ms kept, $((p3 - p2)) ms made again, $rows2 rows on the page, amounts equal: $([ "$(grep -o 'class="money [^"]*">[^<]*' <<<"$page2" | md5sum)" = "$(grep -o 'class="money [^"]*">[^<]*' <<<"$page3" | md5sum)" ] && echo yes || echo no) (next: ${next:0:90})"
   fi
   a0=$(now_ms)
   post_apply=$(form "/settings/import/$upload?back=%2Fsettings&step=dry" --data-urlencode _form=apply --data-urlencode "run.0=$run" --data-urlencode "digest.0=$digest"); LOC=$(cat "$work/loc"); applying=$(job_of "$LOC")

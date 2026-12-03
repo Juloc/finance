@@ -99,7 +99,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             if (!planned.Ok) return JobEnd.Failed(planned.Error!);
             runs.Add(planned.Value);
         }
-        lists.Keep(userId, uploadId, DryRunView.Of(runs));
+        var view = lists.Keep(userId, uploadId, DryRunView.Of(runs));
+        lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(format, [.. runs.Select(RunSummary.Of)], view)));
         return new JobEnd("dry");
     }
 
@@ -118,7 +119,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         lists.Forget(userId, uploadId);
         var mapped = await imports.MapAsync(userId, uploadId, targets, ct);
         if (!mapped.Ok) return JobEnd.Failed(mapped.Error!);
-        lists.Keep(userId, uploadId, DryRunView.Of(mapped.Value));
+        var view = lists.Keep(userId, uploadId, DryRunView.Of(mapped.Value));
+        lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(mapped.Value[0].Plan.Format, [.. mapped.Value.Select(RunSummary.Of)], view)));
         return new JobEnd("dry");
     }
 
@@ -175,12 +177,19 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// <summary>The dry run as a page shows it: the totals, per account the mapping and the balance check, and the first page of each list.</summary>
     public async Task<Result<DryRunDto>> DryRunAsync(Guid userId, Guid uploadId, CancellationToken ct)
     {
+        // the common case: the page that follows the job reads what the job made (the digests of the stored plans say whether it is still the current one, without opening a plan)
+        var open = await imports.OpenDigestsAsync(userId, uploadId, ct);
+        if (!open.Ok) return open.Error!;
+        var digest = DryRunView.DigestOf(open.Value);
+        if (open.Value.Count > 0 && lists.FindSummary(userId, uploadId, digest) is { } kept) return kept;
         // the kept lists hold every row of the file: let go of them before they are made again, so the two never stand together in memory (the heap ceiling)
         lists.Forget(userId, uploadId);
         var upload = await imports.ViewAsync(userId, uploadId, ct);
         if (!upload.Ok) return upload.Error!;
-        lists.Keep(userId, uploadId, upload.Value.View);
-        return DryRun(uploadId, upload.Value);
+        var view = lists.Keep(userId, uploadId, upload.Value.View);
+        var dto = DryRun(uploadId, upload.Value);
+        lists.KeepSummary(userId, uploadId, view.Digest, dto);
+        return dto;
     }
 
     public async Task<Result<Page<ImportRowDto>>> RowsAsync(Guid userId, Guid uploadId, string list, PageRequest page, CancellationToken ct)

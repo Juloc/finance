@@ -162,6 +162,7 @@ public sealed class DryRunLists(TimeProvider time)
     {
         lock (_kept)
         {
+            _summaries.Remove((userId, uploadId));
             if (_kept.Remove((userId, uploadId))) Arm();
         }
     }
@@ -170,6 +171,31 @@ public sealed class DryRunLists(TimeProvider time)
     public DryRunView? Find(Guid userId, Guid uploadId, string digest)
     {
         lock (_kept) return _kept.TryGetValue((userId, uploadId), out var kept) && kept.View.Digest == digest && time.GetUtcNow() - kept.At < Lifetime ? kept.View : null;
+    }
+
+    private readonly Dictionary<(Guid User, Guid Upload), (string Digest, DryRunDto Dto, DateTimeOffset At)> _summaries = [];
+
+    /// <summary>
+    /// The dry run as the page shows it (the counts, the accounts, the first page of each list: a few kilobytes) while the plans are the ones it was made from, for a quarter of an hour: the page that follows the job needs no second opening
+    /// of the stored plans (they are sealed in pieces and a plan of 100 000 rows is the largest thing the app holds). A new plan has a new digest.
+    /// </summary>
+    public void KeepSummary(Guid userId, Guid uploadId, string digest, DryRunDto dto)
+    {
+        lock (_kept)
+        {
+            _summaries[(userId, uploadId)] = (digest, dto, time.GetUtcNow());
+            while (_summaries.Count > Kept) _summaries.Remove(_summaries.MinBy(k => k.Value.At).Key);
+        }
+    }
+
+    public DryRunDto? FindSummary(Guid userId, Guid uploadId, string digest)
+    {
+        lock (_kept)
+        {
+            if (!_summaries.TryGetValue((userId, uploadId), out var found)) return null;
+            if (found.Digest != digest || time.GetUtcNow() - found.At > TimeSpan.FromMinutes(15)) { _summaries.Remove((userId, uploadId)); return null; }
+            return found.Dto;
+        }
     }
 
     /// <summary>One timer, only while something is kept: an idle app has none.</summary>
