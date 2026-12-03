@@ -20,4 +20,8 @@ public sealed class AppAuditStore(TimeProvider time)
     public ValueTask<int> AddAsync(SqlTx tx, Guid userId, string action, Guid? subject, IReadOnlyDictionary<string, string>? detail, CancellationToken ct) =>
         tx.ExecAsync("insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, $4, $5, $6::jsonb)", ct,
             Ids.New(), userId, time.GetUtcNow(), action, subject, JsonSerializer.Serialize(detail ?? new Dictionary<string, string>()));
+
+    public ValueTask<int> AddAsync(Finance.Logic.IWriteDb db, Guid userId, string action, Guid? subject, IReadOnlyDictionary<string, string>? detail, CancellationToken ct) =>
+        db.ExecAsync("insert into app_audit (id, user_id, at, action, subject, detail) values ($1, $2, $3, $4, $5, $6::jsonb)", ct,
+            Ids.New(), userId, time.GetUtcNow(), action, subject, JsonSerializer.Serialize(detail ?? new Dictionary<string, string>()));
 }

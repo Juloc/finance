@@ -1,0 +1,49 @@
+using System.Globalization;
+using Base.Ui;
+using Finance.Contracts;
+
+namespace Finance.Pages;
+
+/// <summary>Planung is one place with three pages: the capsule on top of each says which one this is (PAGES.md).</summary>
+public sealed class PlanCapsule(string current) : IComponent
+{
+    public void Write(ref Html h) =>
+        new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
+}
+
+/// <summary>The words and figures the pages of Planung share: a day as the lists write it, a rhythm in words, a mark that sits in the second line of a row.</summary>
+public static class PlanText
+{
+    public static string Day(DateOnly day) => day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>"monatlich" for every month, "alle 3 Monate" for every third.</summary>
+    public static void Cycle(ref Html h, string cycle, int interval)
+    {
+        if (interval == 1) h.T("cycle." + cycle); else h.T("cycle.every." + cycle, "n", interval.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The next part of a second line: a middle dot between the parts.</summary>
+    public static void Dot(ref Html h, ref bool first)
+    {
+        if (!first) h.Text(" · ");
+        first = false;
+    }
+
+    /// <summary>The round mark of a contract or a budget: its first letter on a colour taken from its id, so the same one always looks the same.</summary>
+    public static void Mark(ref Html h, string name, Guid id, string? icon = null) =>
+        new Avatar(name) { IconName = icon, Cat = (id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
+
+    /// <summary>The amount of a payment with its sign: a payment that comes in with a plus.</summary>
+    public static decimal Signed(string direction, string amount) => (direction == "income" ? 1m : -1m) * decimal.Parse(amount, CultureInfo.InvariantCulture);
+
+    private static readonly NumberFormatInfo German = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "." }, English = NumberFormatInfo.InvariantInfo;
+
+    /// <summary>An amount as a sentence says it ("1.234,56 €"): two decimals, the sign of the currency after it, in the language of the request (written by hand: the app may run without globalization data).</summary>
+    public static string Money(in Html h, decimal amount, string currency) => amount.ToString("#,##0.00", h.Texts.Language == "de" ? German : English) + " " + MoneyText.Sign(currency);
+
+    /// <summary>A period of a budget as a line says it: "01.12. – 31.12.2026".</summary>
+    public static string Period(DateOnly from, DateOnly to) => from.ToString("dd.MM.", CultureInfo.InvariantCulture) + " – " + to.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>A day field as the forms of the app post it, or null.</summary>
+    public static DateOnly? ReadDay(string? text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+}

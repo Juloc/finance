@@ -273,7 +273,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var contract = await MakeAsync(p, Contract());
         var (old, fresh) = (await p.BookingAsync(account, Ago(40), -9.99m, "Streaming Beispiel"), await p.BookingAsync(account, Ago(5), -11.99m, "Streaming Beispiel"));
         var clock = new ManualTime(DateTimeOffset.UtcNow);
-        var store = new ContractStore(app.Db, new AppAuditStore(clock), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
+        var store = new ContractStore(app.Services.GetRequiredService<Base.Data.DataSources>(), new AppAuditStore(clock), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
         var runner = new BankRunner(app.Db, new JobStateStore(app.Db), [RunnerJobs.Contracts(store)], new RunnerWake(), new Base.Web.HealthState(), clock, app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<BankRunner>.Instance);
 

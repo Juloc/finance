@@ -22,13 +22,14 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     /// <summary>The routes that also work on a shared account, and what each needs. Nothing else may be marked.</summary>
     private static readonly Dictionary<string, SharedAction> SharedRoutesOfTheApp = new()
     {
-        ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read, ["GET /api/budgets"] = SharedAction.Read, ["GET /api/contracts"] = SharedAction.Read,
+        ["GET /api/merchants/{id:guid}/picture"] = SharedAction.Read,
     };
 
     /// <summary>The services of Konten and Buchungen (M1) that also work on a shared account (<c>[GuestMay]</c>, what <c>.SharedAction()</c> said of their routes in 0.x), and what each needs. Nothing else may be marked.</summary>
     private static readonly Dictionary<string, SharedAction> SharedServicesOfTheApp = new()
     {
         ["ReadAccounts"] = SharedAction.Read, ["ReadBookings"] = SharedAction.Read, ["ReadBooking"] = SharedAction.Read,
+        ["ReadBudgets"] = SharedAction.Read, ["ReadContracts"] = SharedAction.Read,
         ["CreateBooking"] = SharedAction.Book, ["SetBookingLines"] = SharedAction.Split, ["SetBookingNote"] = SharedAction.Note, ["SetBookingCategory"] = SharedAction.Categorise,
     };
 
@@ -58,7 +59,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var parameters = type.GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToArray();
             if (Narrowing.Writes.Contains(declared[type.Name])) Assert.Contains(typeof(SharedWrites), parameters);
-            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || type.Name is "ReadAccounts" or "ReadBookings" or "ReadBooking", type.Name + " reads a shared account without the shared views");
+            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || parameters.Contains(typeof(SharedPlanning)) || type.Name is "ReadAccounts" or "ReadBookings" or "ReadBooking", type.Name + " reads a shared account without the shared views");
         }
         Assert.Contains("shared_accounts", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Shares", "SharedReadStore.cs")));
         Assert.Contains("SharedReadStore.AccountsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "AccountsRead.cs")));
@@ -171,6 +172,55 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 var (status, answer) = await person.SendAsync(new HttpMethod(method), url, body);
                 var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
                 if ((int)status is >= 200 and < 400 && !(method == "GET" && url.StartsWith("/api/accounts/totals", StringComparison.Ordinal)) && !url.Contains("day-ends", StringComparison.Ordinal)) bad.Add($"{role} {method} {url} answered {(int)status}");
+                if ((int)status >= 500) bad.Add($"{role} {method} {url} answered {(int)status}");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {method} {url} shows {secret}");
+            }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
+        Assert.Equal(before, await SnapshotAsync(anna.Id));
+    }
+
+    /// <summary>
+    /// The own services of Planung (M5: budgets, contracts, the future and the forecast; the routes of 0.x that were not marked) in four roles, with the owner's real ids in the address and in every field of the body. Each answers "not found" or refuses, shows
+    /// nothing of hers, and her rows stay byte for byte. The reads that a guest may call (the lists of budgets and contracts) are held by the first test of this class.
+    /// </summary>
+    [Fact]
+    public async Task Every_own_service_of_Planung_refuses_the_owners_ids_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_as_they_were()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var anna = w.Owner;
+        var ids = await ProbeIdsAsync(w);
+        var herIds = await IdsOfAsync(anna.Id);
+        var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
+        var (account, category, merchant, collection, contract, budget, change, booking) = (ids["accounts"], ids["categories"], ids["merchants"], ids["collections"], ids["contracts"], ids["budgets"], ids["price-changes"], ids["bookings"]);
+        object Budget(string kind, object scope) => kind switch
+        {
+            "categories" => new { name = "Probe", amount = 1m, currency = "EUR", period = "monthly", categories = new[] { new { id = (Guid)scope, includeChildren = true } } },
+            "accounts" => new { name = "Probe", amount = 1m, currency = "EUR", period = "monthly", accounts = new[] { (Guid)scope } },
+            "merchants" => new { name = "Probe", amount = 1m, currency = "EUR", period = "monthly", merchants = new[] { (Guid)scope } },
+            _ => new { name = "Probe", amount = 1m, currency = "EUR", period = "monthly", collections = new[] { (Guid)scope } },
+        };
+        var plan = new { name = "Probe", amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = "2026-11-01" };
+        (string Method, string Url, object? Body)[] own =
+        [
+            ("GET", $"/api/budgets/{budget}", null), ("GET", $"/api/budgets/{budget}?at=2026-11-15", null), ("GET", $"/api/budgets/{budget}/bookings", null), ("PUT", $"/api/budgets/{budget}", Budget("accounts", account)), ("DELETE", $"/api/budgets/{budget}", null),
+            ("POST", "/api/budgets", Budget("categories", category)), ("POST", "/api/budgets", Budget("accounts", account)), ("POST", "/api/budgets", Budget("merchants", merchant)), ("POST", "/api/budgets", Budget("collections", collection)),
+            ("POST", "/api/budgets/suggest", new { currency = "EUR", period = "monthly", accounts = new[] { account } }), ("POST", "/api/budgets/suggest", new { currency = "EUR", period = "monthly", categories = new[] { new { id = category, includeChildren = true } } }),
+            ("GET", $"/api/contracts/{contract}", null), ("PUT", $"/api/contracts/{contract}", plan), ("DELETE", $"/api/contracts/{contract}", null), ("POST", "/api/contracts", new { plan.name, plan.amount, plan.currency, plan.cycle, plan.anchorOn, accountId = account }),
+            ("POST", "/api/contracts", new { plan.name, plan.amount, plan.currency, plan.cycle, plan.anchorOn, categoryId = category }), ("PUT", $"/api/contracts/{contract}", new { plan.name, plan.amount, plan.currency, plan.cycle, plan.anchorOn, accountId = account }),
+            ("POST", "/api/contracts/merge", new { survivorId = contract, absorbedIds = new[] { Guid.NewGuid() }, preview = false }), ("POST", "/api/contracts/merge", new { survivorId = Guid.NewGuid(), absorbedIds = new[] { contract }, preview = true }),
+            ("POST", $"/api/contracts/price-changes/{change}/confirm", null), ("POST", $"/api/contracts/price-changes/{change}/ignore", null), ("PUT", $"/api/bookings/{booking}/contract", new { contractId = contract }),
+            ("GET", $"/api/bookings/ahead?accountId={account}", null), ("GET", $"/api/bookings/ahead?contractId={contract}", null), ("GET", $"/api/bookings/ahead?categoryIds={category}", null),
+            ("GET", $"/api/forecast?accounts={account}", null), ("GET", $"/api/forecast?skip={contract}", null), ("GET", $"/api/forecast/day?accounts={account}", null), ("GET", $"/api/forecast/day?skip={contract}", null),
+        ];
+        var before = await SnapshotAsync(anna.Id);
+        var bad = new List<string>();
+        foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+            foreach (var (method, url, body) in own)
+            {
+                var (status, answer) = await person.SendAsync(new HttpMethod(method), url, body);
+                var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
+                if ((int)status is >= 200 and < 400) bad.Add($"{role} {method} {url} answered {(int)status}");
                 if ((int)status >= 500) bad.Add($"{role} {method} {url} answered {(int)status}");
                 foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {method} {url} shows {secret}");
             }

@@ -76,6 +76,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         if (path == "/api/balances/day-ends") return RunAsync(cookie, (scope, _) => DayEndsAsync(scope, query));
         if (TryM2(cookie, method, path, query, body) is { } m2) return m2;
         if (BankTry(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } bank) return bank;
+        if (TryPlan(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } planned) return planned;
         var m = Path().Match(path);
         if (!m.Success) return null;
         var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;

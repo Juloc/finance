@@ -87,8 +87,9 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
             body.Add(new LinkRow("booking.transfer_label", _view.TransferPartner is { } p ? (_names.Accounts.FirstOrDefault(a => a.Id == p.AccountId)?.Name ?? "") : null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none"));
             if (amount > 0 || b.RefundOfId is not null) body.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
             if (_view.Refunds.Count > 0) body.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
-            if (_view.Contract is { } contract) body.Add(new LinkRow("booking.contract_label", contract.Name, null));
-            if (_budgets.Count > 0) body.Add(new LinkRow("booking.counts_toward", string.Join(", ", _budgets.Select(x => x.Name)), null));
+            if (b.Status != "pending" || _view.Contract is not null || b.ContractSource is not null)
+                body.Add(new LinkRow("booking.contract_label", _view.Contract?.Name, _write ? $"/bookings/{b.Id}/contract" : _view.Contract is { } linked ? $"/contracts/{linked.Id}" : null, b.ContractSource == "none" ? "booking.contract_none" : "booking.contract_auto_none"));
+            foreach (var hit in _budgets) body.Add(new LinkRow("booking.counts_toward", hit.Name + ", " + PlanText.Period(hit.PeriodStart, hit.PeriodEnd), $"/budgets/{hit.Id}"));
         }
         if (b.Status == "pending" && b.EndedAt is not null) body.Add(new Notice("warn", new T("booking.gone_hint")));
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));

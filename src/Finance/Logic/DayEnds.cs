@@ -42,6 +42,9 @@ public static class DayEnds
         return pending.Compose(currency);
     }
 
+    /// <summary>Adds the statements to a batch of the caller's (the second trip of Buchungen asks for more than the balances); the answer is <see cref="Pending.Compose"/> after the batch ran.</summary>
+    public static Pending AddTo(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days) => Add(batch, userId, accountId, currency, days);
+
     /// <summary>Adds the three statements to a batch; <see cref="Compose"/> reads their rows after it ran.</summary>
     private static Pending Add(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days)
     {
@@ -52,7 +55,7 @@ public static class DayEnds
             batch.Add(DailySql, r => (Account: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Sum: r.GetDecimal(2)), args), days);
     }
 
-    private sealed record Pending(
+    public sealed record Pending(
         SqlBatch.Rows<Guid> Scope, SqlBatch.Rows<(DateOnly Day, Balance Balance)> Anchors, SqlBatch.Rows<(Guid Account, DateOnly Day, decimal Sum)> Daily, IReadOnlyList<DateOnly> Days)
     {
         public IReadOnlyList<DayBalance> Compose(string currency)

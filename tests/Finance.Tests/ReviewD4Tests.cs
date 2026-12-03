@@ -311,7 +311,7 @@ public class ReviewD4Tests(FinanceApp app) : IClassFixture<FinanceApp>
         await p.BookingAsync(account, Ago(65), -9.99m, "Streaming Beispiel GmbH");
         var first = await p.BookingAsync(account, Ago(40), -11.99m, "Streaming Beispiel GmbH");
         var clock = new ManualTime(DateTimeOffset.UtcNow);
-        var store = new ContractStore(app.Db, new AppAuditStore(clock), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
+        var store = new ContractStore(app.Services.GetRequiredService<Base.Data.DataSources>(), new AppAuditStore(clock), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
         await store.DetectPriceChangesAsync(None);
         Assert.Equal(first, await app.Db.ScalarAsync<Guid?>("select evidence_id from contract_price_changes where contract_id = $1", None, contract));
 

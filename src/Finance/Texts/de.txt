@@ -1844,6 +1844,36 @@ job.restoring = Daten werden geprüft
 tax.dialog.never = Nicht mehr vorschlagen
 reapply.nothing = Es gibt nichts zu ändern.
 
+# planung (M5: Verträge, Budgets, Prognose and the future in Buchungen)
+budget.counted_none = In diesem Zeitraum zählt noch keine Buchung.
+budget.meter = Ausgegeben im Zeitraum
+budget.of = {spent} von {effective}
+budget.per_day = Höchstens {amount} am Tag
+budget.scope_hint = Was angekreuzt ist, zählt für das Budget; ohne Kreuz zählt alles, was ausgegeben wird. Eine Kategorie zählt mit ihren Unterkategorien.
+budget.suggest_hint = Aus den abgeschlossenen Zeiträumen
+budget.suggest_take = Übernehmen
+budget.suggest_taken = Der Vorschlag ist übernommen.
+contract.absorb = Dieselben Verträge (gehen im anderen auf)
+contract.ended_hint = Der Vertrag ist beendet.
+contract.keep = Dieser Vertrag bleibt
+contract.merge_count = Zahlungen, die umziehen: {n}
+contract.merge_keep = „{name}“ bleibt und bekommt die Zahlungen der anderen.
+contract.merge_preview = Weiter
+contract.merge_with_hint = Mit einem anderen Vertrag
+contract.no_payments = Noch keine Zahlung zugeordnet.
+contract.reactivated = Der Vertrag läuft wieder.
+contracts.none_here = Hier ist kein Vertrag.
+forecast.chart_summary = Prognose vom {from} bis {to}: von {start} {currency} auf {end} {currency}.
+forecast.day = Tag
+forecast.show_day = Tag zeigen
+share.partial_plan = Teilzugriff: Zahlen nur für geteilte Konten
+plan.apply = Übernehmen
+plan.remove = Entfernen
+booking.income_mark = Einkommen
+booking.contract_auto_option = Automatisch
+booking.contract_saved = Der Vertrag ist gespeichert.
+bookings.expected_title = Kommt noch
+
 # the pages that have not moved to base 1.0 yet (Components/Moving.cs)
 moving.title = Dieser Teil zieht gerade um
 moving.text = Finanzen zieht auf eine neue Grundlage um. Diese Seite kommt in einem der nächsten Schritte zurück; deine Daten bleiben unverändert.

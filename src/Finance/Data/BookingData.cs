@@ -85,7 +85,8 @@ public sealed record DayBalance(DateOnly Day, decimal? Amount, bool Complete);
 /// day of the page in <see cref="Currency"/>. <see cref="SharedMode"/> is the person's mode on the account when the list is of one that was shared with them.
 /// </summary>
 public sealed record BookingsView(
-    IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode, BookingsAccount? Account = null, BookingsNames? Named = null);
+    IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode, BookingsAccount? Account = null, BookingsNames? Named = null,
+    IReadOnlyList<Finance.Expected.ExpectedItem>? Plan = null, IReadOnlyList<DayBalance>? ExpectedEnds = null);
 
 /// <summary>The account the list is of (its page names it, offers its actions): its name, whether it is shown, whether it is made by hand. Read in the list's own first trip.</summary>
 public sealed record BookingsAccount(string Name, bool Active, bool Manual, bool Bank = false);

@@ -1,8 +1,11 @@
+using System.Text.Json;
+using Base.Data;
 using Finance.Accounts;
 using Finance.Balances;
 using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Expected;
+using Finance.Services;
 using Finance.Rates;
 using Finance.Wealth;
 
@@ -24,13 +27,17 @@ public sealed record DayMove(string Source, Guid RefId, string Label, string Amo
 /// <summary>What the start page has read before it asks for a forecast: <see cref="Coming"/> holds the rows of <b>all</b> accounts, the forecast keeps those of the accounts it looks at.</summary>
 public sealed record ForecastShared(IReadOnlyList<Account> Accounts, string Currency, BudgetStore.Snapshot Budgets, List<BookingStore.Coming> Coming, ExpectedRows? Rows = null);
 
-public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, IReadOnlyList<StartFigure> Starts, IReadOnlyList<Move> Moves, RateBook Book, IReadOnlyList<AssumptionDto> Assumptions);
+/// <param name="All">Every account of the person (the page names the accounts of its chips and its choice).</param>
+/// <param name="Contracts">The contracts the future knows (active, counting as fixed costs): what a scenario may leave out.</param>
+/// <param name="AccountsOwned">Whether every account the question names is the person's own (a stranger's account is "not found").</param>
+public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, IReadOnlyList<StartFigure> Starts, IReadOnlyList<Move> Moves, RateBook Book, IReadOnlyList<AssumptionDto> Assumptions,
+    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned);
 
 /// <summary>
 /// The forecast (ARCHITECTURE 16.3): the booked balance of the accounts plus what is coming, as the one generator of 14.4 gives it. Nothing here is stored. The starting figure is the <b>booked</b> balance, never an
 /// available one that already holds the pending rows (they would count twice); an account whose only figure is an available one starts from it and its pending rows are left out, and the answer says so.
 /// </summary>
-public sealed class ForecastService(AccountStore accounts, BalanceStore balances, BookingStore bookings, ExpectedStore expected, RateStore rates, ReportCurrency report, TimeProvider time)
+public sealed class ForecastService(ExpectedStore expected, DataSources sources, TimeProvider time)
 {
     public static readonly string[] Steps = ["day", "week", "month"];
     public const int MaxExtra = 20;
@@ -41,29 +48,74 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
     /// <summary>The accounts that are liquid by default: current, savings, cash and wallet accounts that are active and counted in the net worth. A credit card is settled by a transfer from the current account (it would count twice); depots and loans are no cash.</summary>
     public static bool Liquid(Account a) => WealthSources.Counts(a) && a.Kind is "current" or "savings" or "cash" or "wallet";
 
+    // the balance each account has on a day, as the booked figures say (the rule of BalanceStore.BookedOnAsync), asked for every account of the person at once; $1 person, $2 the day, $3 the booked types
+    private const string BookedSql =
+        """
+        with a as (
+          select account_id, currency, min(as_of) as first_figure, coalesce(min(as_of) filter (where as_of >= $2), max(as_of)) as anchor_day
+          from balances where user_id = $1 and type = any($3) group by account_id, currency)
+        select b.id, b.account_id, b.amount, b.currency, b.type, b.source, b.as_of, b.captured_at,
+          (select coalesce(sum(x.amount), 0) from bookings x where x.user_id = $1 and x.account_id = a.account_id and x.currency = a.currency and x.status = 'booked' and x.day is not null
+             and x.day > least(a.anchor_day, $2) and x.day <= greatest(a.anchor_day, $2)),
+          a.first_figure <= $2 or exists (select 1 from bookings y where y.user_id = $1 and y.account_id = a.account_id and y.currency = a.currency and y.status = 'booked' and y.day <= $2)
+        from balances b join a on a.account_id = b.account_id and a.currency = b.currency and b.as_of = a.anchor_day
+        where b.user_id = $1 and b.type = any($3)
+        """;
+
+    // the rows that have not moved the booked balance yet (BookingStore.ComingAsync) for every account; $1 person, $2 today, $3 the most
+    private const string ComingSql =
+        """
+        select id, account_id, day, amount, currency, label, pending from (
+          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
+           where user_id = $1 and not is_ignored and status = 'pending')
+          union all
+          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
+           where user_id = $1 and not is_ignored and status = 'booked' and day > $2)) c
+        order by day nulls first, id limit $3
+        """;
+
     /// <summary>
     /// <paramref name="shared"/>: what a caller that asks several things of the same person at once has read already (the start page): the accounts, the report currency, the budgets and the rows that are coming. Without it
-    /// the forecast reads them itself.
+    /// the forecast reads them itself: in two trips (the inputs and the contracts and budgets, then the rows the budgets count and the rates), and a third only when a row or a budget is in a currency other than EUR.
     /// </summary>
-    public async Task<ForecastPlan> PlanAsync(Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null)
+    public async Task<ForecastPlan> PlanAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null)
     {
         var today = Today;
         var to = q.To is { } t ? (t < today ? today : t > Cap ? Cap : t) : today.AddDays(90);
-        var currency = q.Currency is null && shared is not null ? shared.Currency : await report.ResolveAsync(userId, q.Currency, ct);
-        var all = shared?.Accounts ?? await accounts.AllAsync(userId, ct);
-        var chosen = (q.Accounts is { } ids ? all.Where(a => ids.Contains(a.Id)) : all.Where(Liquid)).ToList();
-        var chosenIds = chosen.Select(a => a.Id).ToArray();
         var assumptions = new List<AssumptionDto>();
 
-        // the three reads do not depend on each other: each takes a connection of its own
-        var booked = balances.BookedOnAsync(userId, chosenIds, today, ct);
-        var rowsTask = shared?.Rows is { } known && q.Skip is null ? Task.FromResult(known) : expected.RowsAsync(userId, today, to, q.Skip is { } s ? new HashSet<Guid>(s) : null, ct, shared?.Budgets);
-        var comingTask = shared?.Coming is { } given ? Task.FromResult(given) : bookings.ComingAsync(userId, chosenIds, today, ct);
+        var first = sql.Batch();
+        var accountRows = shared is null ? first.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId) : null;
+        var bookedRows = first.Add(BookedSql, r => (Balance: BalanceStore.Read(r), Moved: r.GetDecimal(8), Started: r.GetBoolean(9)), userId, today, BalanceStore.BookedTypes);
+        var latestRows = first.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)", BalanceStore.Read, userId);
+        var comingRows = shared?.Coming is null ? first.Add(ComingSql, r => new BookingStore.Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)), userId, today, BookingStore.AheadLimit) : null;
+        var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
+        var needRows = !(shared?.Rows is not null && q.Skip is null);
+        var contracts = needRows ? ExpectedStore.AddContracts(first, userId, today) : null;
+        var basics = needRows && shared?.Budgets is null ? BudgetStore.AddSnapshot(first, userId) : null;
+        await first.RunAsync(ct);
+
+        var all = shared?.Accounts ?? accountRows!.Items;
+        var currency = q.Currency ?? shared?.Currency ?? ReportOf(setting!.Items, all, latestRows.Items);
+        var chosen = (q.Accounts is { } ids ? all.Where(a => ids.Contains(a.Id)) : all.Where(Liquid)).ToList();
+        var chosenIds = chosen.Select(a => a.Id).ToArray();
+
+        // the second trip: the counted rows of the budgets and the rates of today (every currency of the table: a few hundred rows, so no currency has to be known first)
+        var second = sql.Batch();
+        var asked = basics is null ? null : BudgetStore.AddSnapshotLedger(second, userId, basics, today, to);
+        var fx = second.Add("select day, currency, rate from fx_rates where day between $1 and $2 and currency <> 'EUR'", r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), today.AddDays(-RateBook.LookbackDays), today);
+        await second.RunAsync(ct);
+        var snapshot = shared?.Budgets ?? (asked is null ? null : await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct));
+
         var starts = new List<StartFigure>();
         var availableOnly = new HashSet<Guid>();
-        var bookedList = (await booked).ToLookup(b => b.AccountId);
-        var unbooked = chosen.Where(a => !bookedList.Contains(a.Id)).ToList();
-        var latest = unbooked.Count == 0 ? Enumerable.Empty<Balance>().ToLookup(b => b.AccountId) : (await balances.LatestDayAsync(userId, [.. unbooked.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
+        var bookedList = bookedRows.Items.Where(x => x.Started && chosenIds.Contains(x.Balance.AccountId)).GroupBy(x => (x.Balance.AccountId, x.Balance.Currency))
+            .Select(g =>
+            {
+                var anchor = CurrentBalance.Choose(g.Select(x => x.Balance), g.Key.Currency).Headline!;
+                return (g.Key.AccountId, g.Key.Currency, Amount: anchor.AsOf >= today ? anchor.Amount - g.First().Moved : anchor.Amount + g.First().Moved);
+            }).ToLookup(b => b.AccountId);
+        var latest = latestRows.Items.ToLookup(b => b.AccountId);
         foreach (var a in chosen)
         {
             if (bookedList.Contains(a.Id))
@@ -78,7 +130,7 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
             assumptions.Add(new("account_available_only", a.Id.ToString()));
         }
 
-        var rows = await rowsTask;
+        var rows = shared?.Rows is { } known && q.Skip is null ? known : expected.Compose(contracts!, snapshot!, q.Skip is { } s ? new HashSet<Guid>(s) : null, today);
         var moves = new List<Move>();
         // a contract with no account and a budget that covers accounts that are not chosen stay in, as the person's plan; the answer says so, and only when there is another account they could belong to
         var others = all.Any(a => a.IsActive && a.Kind is not ("depot" or "loan") && !chosenIds.Contains(a.Id));      // a depot and a loan account hold no spending
@@ -98,7 +150,7 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
                 assumptions.Add(new("budget_other_accounts", r.RefId.ToString(), r.Label));
             moves.Add(new(r.Source, r.RefId, r.Day, r.Label, r.Amount, r.Currency, false, true, false, r.PeriodStart, r.AccountId));
         }
-        foreach (var c in await comingTask)
+        foreach (var c in shared?.Coming ?? comingRows!.Items.Where(c => chosenIds.Contains(c.AccountId)).ToList())
         {
             if (!chosenIds.Contains(c.AccountId) || c.Pending && availableOnly.Contains(c.AccountId)) continue;
             moves.Add(new(ExpectedGenerator.PendingSource, c.Id, c.Day is { } d && d > today ? d : today, c.Label, c.Amount, c.Currency, false, true, true, null, c.AccountId));
@@ -106,30 +158,60 @@ public sealed class ForecastService(AccountStore accounts, BalanceStore balances
         foreach (var (day, amount) in q.Extra ?? [])
             moves.Add(new("extra", Guid.Empty, day, "", amount, currency, false, true, true));
 
-        var book = await rates.LoadAsync(starts.Select(x => x.Currency).Concat(moves.Select(m => m.Currency)).Append(currency), today, today, ct);
-        return new(currency, today, to, starts, moves, book, assumptions);
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)));
     }
 
+    /// <summary>The currency the person's figures are reported in: the one they chose, else the one most of their accounts are in (ties by what they hold there), else EUR.</summary>
+    private static string ReportOf(IReadOnlyList<string> chosen, IReadOnlyList<Account> all, IReadOnlyList<Balance> latestRows)
+    {
+        if (chosen.Count > 0 && JsonSerializer.Deserialize<string>(chosen[0]) is { Length: 3 } own) return own;
+        if (all.Count == 0) return "EUR";
+        var latest = latestRows.ToLookup(b => b.AccountId);
+        var held = all.SelectMany(a => CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency).GroupBy(b => b.Currency).ToDictionary(g => g.Key, g => g.Sum(b => b.Amount));
+        return all.GroupBy(a => a.Currency).OrderByDescending(g => g.Count()).ThenByDescending(g => held.GetValueOrDefault(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
+    }
+
+    /// <summary><see cref="ForecastAsync(SqlScope, Guid, ForecastQuery, CancellationToken, ForecastShared?)"/> for a part that has not moved yet (the start page, the hints): on a scope of its own.</summary>
     public async Task<ForecastAnswer> ForecastAsync(Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null)
     {
-        var plan = await PlanAsync(userId, q, ct, shared);
-        var step = ForecastSeries.StepFor(plan.Today, plan.To, q.Step);
-        var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, step);
+        await using var sql = new SqlScope(sources.Read);
+        return await ForecastAsync(sql, userId, q, ct, shared);
+    }
+
+    public async Task<ForecastAnswer> ForecastAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null) =>
+        Answer(await PlanAsync(sql, userId, q, ct, shared), q.Step);
+
+    /// <summary>
+    /// What the page of the forecast shows, from one plan: the series, the moves of the day (<paramref name="day"/>, or the first day that has any) and the names of the accounts and contracts a chip or a choice speaks of. The horizon grows to the day asked for.
+    /// </summary>
+    public async Task<ForecastView> ViewAsync(SqlScope sql, Guid userId, ForecastQuery q, DateOnly? day, CancellationToken ct)
+    {
+        var plan = await PlanAsync(sql, userId, day is { } d && d > (q.To ?? Today.AddDays(90)) ? q with { To = d } : q, ct);
+        if (!plan.AccountsOwned) return new(null, null, [], [], []);
+        var answer = Answer(plan, q.Step);
+        var (chosen, moves) = Moves(plan, day);
+        return new(answer, chosen, moves, [.. plan.All.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, Liquid(a), a.IsActive))], [.. plan.Contracts.Select(c => new ChoiceName(c.Id, c.Name))]);
+    }
+
+    private static ForecastAnswer Answer(ForecastPlan plan, string? step)
+    {
+        var granularity = ForecastSeries.StepFor(plan.Today, plan.To, step);
+        var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, granularity);
         string Text(decimal v) => MoneyJson.Text(new Derived(v, plan.Currency).Rounded);
         var start = plan.Starts.Select(s => new StartDto(s.AccountId, MoneyJson.Text(s.Amount), s.Currency, s.Available ? "available" : "booked")).ToList();
-        return new(plan.Currency, Text(result.Start), plan.Today, plan.To, step, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
+        return new(plan.Currency, Text(result.Start), plan.Today, plan.To, granularity, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
             result.FirstNegative is { } n ? new(n.Day, Text(n.Plan)) : null, [.. result.Missing], plan.Assumptions);
     }
 
-    /// <summary>
-    /// The moves of <paramref name="day"/>, or, without one, of the first day that has any (the page opens on it): under the same accounts and scenario as the chart, and a horizon of at least that day. <c>Day</c> is
-    /// null when nothing is coming.
-    /// </summary>
-    public async Task<(DateOnly? Day, List<DayMove> Moves)> DayAsync(Guid userId, DateOnly? day, ForecastQuery q, CancellationToken ct)
+    private static (DateOnly? Day, List<DayMove> Moves) Moves(ForecastPlan plan, DateOnly? day)
     {
-        var plan = await PlanAsync(userId, day is { } d && d > (q.To ?? Today.AddDays(90)) ? q with { To = d } : q, ct);
         if ((day ?? ForecastSeries.FirstMoveDay(plan.Today, plan.To, plan.Moves)) is not { } chosen) return (null, []);
         return (chosen, [.. ForecastSeries.MovesOn(chosen, plan.Today, plan.Moves).OrderBy(m => m.Move.Source, StringComparer.Ordinal).ThenBy(m => m.Move.RefId)
             .Select(m => new DayMove(m.Move.Source, m.Move.RefId, m.Move.Label, MoneyJson.Text(m.Move.SpreadFrom is null ? m.Amount : new Derived(m.Amount, m.Move.Currency).Rounded), m.Move.Currency, m.Move.Late, m.Move.SpreadFrom is not null, m.Move.InPlan, m.Move.InFixed, m.Move.AccountId))]);
     }
 }
+
+public sealed record ForecastAccount(Guid Id, string Name, string Kind, bool Liquid, bool Active);
+
+/// <summary>The forecast for a page: the answer (null when an account of the question is not the person's), the day whose moves are listed and its moves, the accounts and the contracts that can be named.</summary>
+public sealed record ForecastView(ForecastAnswer? Answer, DateOnly? Day, IReadOnlyList<DayMove> Moves, IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<Services.ChoiceName> Contracts);

@@ -77,3 +77,12 @@ form.asking .bank-asking { visibility: visible; }
 .offer-foot .muted { flex: 1 1 auto; }
 .search-row { display: flex; gap: var(--s2); align-items: center; }
 .search-row input { flex: 1 1 auto; min-width: 0; }
+/* the future of Buchungen: what contracts and budgets expect is no booking, so it cannot be chosen; the balance expected at the end of a day is a sentence, in the quiet text */
+.day-item:has(.day-plan) .day-check { display: none; }
+.bk-expected { color: var(--text-2); font-weight: 400; }
+/* the tiles of Planung: a meter inside a row, and the figures of a budget in its page */
+.budget-row .meter { margin-block: var(--s1); }
+.budget-total { margin: 0; padding: var(--s2) var(--s4); color: var(--text-2); font-size: var(--text-s); }
+.budget-figures { display: flex; flex-direction: column; gap: var(--s2); }
+.budget-spent { font-size: var(--text-l); }
+.row-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }

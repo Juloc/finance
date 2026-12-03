@@ -49,11 +49,7 @@ internal static class LegacyApi
     {
         app.UseMiddleware<LegacyGuard>();
         var api = app.MapGroup("").WithMetadata(new LegacyEndpoint());
-        api.MapContracts();
-        api.MapBudgets();
-        api.MapExpected();
         api.MapAnalysis();
-        api.MapForecast();
         api.MapHints();
         api.MapStart();
         api.MapRates();

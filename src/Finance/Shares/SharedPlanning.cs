@@ -18,18 +18,23 @@ public sealed record SharedContractDto(Guid Id, string Owner, string Visibility,
 /// a budget counts, and every booking a contract is paid by in the last year, lies in accounts shared with the person); the figure of a full one is the owner's own, computed by his own stores,
 /// so it cannot differ from what he sees. Always read-only.
 /// </summary>
-public sealed class SharedPlanning(NpgsqlDataSource db, BudgetStore budgets, ContractStore contracts)
+public sealed class SharedPlanning
 {
-    private Task<List<(Guid Id, Guid Owner, string OwnerName, string Visibility)>> VerdictsAsync(string view, Guid me, CancellationToken ct) =>
-        db.QueryAsync($"select s.id, s.owner_id, u.name, s.visibility from {view} s join users u on u.id = s.owner_id where s.person_id = $1 order by u.name, s.id limit 500",
-            r => (r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3)), ct, me);
+    /// <summary>Who may see what: the verdict of a view (<c>shared_budgets</c> or <c>shared_contracts</c>) about one budget or contract of somebody else.</summary>
+    public sealed record Verdict(Guid Id, Guid Owner, string OwnerName, string Visibility);
 
-    public async Task<List<SharedBudgetDto>> BudgetsAsync(Guid me, DateOnly? at, CancellationToken ct = default)
+    /// <summary>The statement of the verdicts of a view for the person (<c>$1</c>): the first trip of a page that lists them.</summary>
+    public static string VerdictSql(string view) => $"select s.id, s.owner_id, u.name, s.visibility from {view} s join users u on u.id = s.owner_id where s.person_id = $1 order by u.name, s.id limit 500";
+
+    public static Verdict ReadVerdict(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3));
+
+    /// <summary>The budgets of other people the person may see; the figure of a full one is the owner's own, computed by the same code, so it cannot differ from what he sees.</summary>
+    public async Task<List<SharedBudgetDto>> BudgetsAsync(SqlScope sql, BudgetStore budgets, IReadOnlyList<Verdict> verdicts, DateOnly? at, CancellationToken ct = default)
     {
         var list = new List<SharedBudgetDto>();
-        foreach (var (id, owner, ownerName, visibility) in await VerdictsAsync("shared_budgets", me, ct))
+        foreach (var (id, owner, ownerName, visibility) in verdicts)
         {
-            if (await budgets.GetAsync(owner, id, at, ct) is not { } b) continue;
+            if (await budgets.GetAsync(sql, owner, id, at, ct) is not { } b) continue;
             list.Add(visibility == "full"
                 ? new SharedBudgetDto(id, ownerName, visibility, b.Name, b.Period, b.Amount, b.Currency, b.PeriodStart, b.PeriodEnd, b.Effective, b.Spent, b.Left, b.Percent, b.State, b.DaysLeft)
                 : new SharedBudgetDto(id, ownerName, visibility, b.Name, b.Period, null, null, null, null, null, null, null, null, null, null));
@@ -37,12 +42,12 @@ public sealed class SharedPlanning(NpgsqlDataSource db, BudgetStore budgets, Con
         return [.. list.OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 
-    public async Task<List<SharedContractDto>> ContractsAsync(Guid me, CancellationToken ct = default)
+    public async Task<List<SharedContractDto>> ContractsAsync(SqlScope sql, ContractStore contracts, IReadOnlyList<Verdict> verdicts, CancellationToken ct = default)
     {
         var list = new List<SharedContractDto>();
-        foreach (var (id, owner, ownerName, visibility) in await VerdictsAsync("shared_contracts", me, ct))
+        foreach (var (id, owner, ownerName, visibility) in verdicts)
         {
-            if (await contracts.GetAsync(owner, id, ct) is not { } c) continue;
+            if (await contracts.GetAsync(sql, owner, id, ct) is not { } c) continue;
             list.Add(visibility == "full"
                 ? new SharedContractDto(id, ownerName, visibility, c.Name, c.Cycle, c.Interval, c.Direction, c.Amount, c.Currency, c.NextDay, c.CancelBy, c.IsActive)
                 : new SharedContractDto(id, ownerName, visibility, c.Name, c.Cycle, c.Interval, null, null, null, null, null, null));

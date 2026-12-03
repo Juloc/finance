@@ -1,6 +1,8 @@
 using Base.Core;
 using Base.Data;
 using Finance.Accounts;
+using Finance.Budgets;
+using Finance.Expected;
 using Finance.Shares;
 
 namespace Finance.Bookings;
@@ -13,6 +15,9 @@ public static class BookingsRead
 {
     /// <summary>The future above today: the real rows, at most this many (the expected ones of contracts and budgets come with the plan, M5).</summary>
     public const int AheadRows = 40;
+
+    /// <summary>The real rows of the future the first trip reads (the pending ones and those dated after today): more than are shown, so the balance of a day that is shown counts every row before it.</summary>
+    private const int AheadRead = 400;
 
     private const string Joined =
         """
@@ -27,6 +32,9 @@ public static class BookingsRead
           left join contracts k on k.user_id = $1 and k.id = p.contract_id
         """;
 
+    private const string CursorOlder = "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))";
+    private const string CursorNewer = "($3::uuid is not null and (($4::date is not null and (day > $4 or (day = $4 and id > $3))) or ($4::date is null and (day is not null or id > $3))))";
+
     private static BookingDto ReadRow(Npgsql.NpgsqlDataReader r)
     {
         var b = BookingStore.Read(r);
@@ -36,7 +44,7 @@ public static class BookingsRead
         };
     }
 
-    public static async Task<Result<BookingsView>> LoadAsync(SqlScope sql, Guid userId, BookingsQuery q, DateOnly today, CancellationToken ct)
+    public static async Task<Result<BookingsView>> LoadAsync(SqlScope sql, ExpectedStore expected, Guid userId, BookingsQuery q, DateOnly today, CancellationToken ct)
     {
         if (q.Check() is { } wrong) return wrong;
         var filter = q.Filter(today);
@@ -54,12 +62,10 @@ public static class BookingsRead
         var collection = q.CollectionId is { } col ? batch.Add("select name from collections where user_id = $1 and id = $2", r => r.GetString(0), userId, col) : null;
         var contract = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
         // the person's own rows, and (when the address names an account somebody shared with them) the rows of the shared view; whichever the account is, the other statement finds nothing
-        var cursorOlder = "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))";
-        var cursorNewer = "($3::uuid is not null and (($4::date is not null and (day > $4 or (day = $4 and id > $3))) or ($4::date is null and (day is not null or id > $3))))";
         var args = BookingStore.Arguments(userId, q.AccountId, afterId, afterDay, limit + 1, filter);
         var rows = batch.Add(
             $"""
-             {BookingStore.With}, page as (select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and {(newer ? cursorNewer : cursorOlder)}
+             {BookingStore.With}, page as (select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and {(newer ? CursorNewer : CursorOlder)}
                order by {(newer ? "day asc nulls first, id asc" : "day desc nulls last, id desc")} limit $5)
              {Joined} order by p.day {(newer ? "asc nulls first" : "desc nulls last")}, p.id {(newer ? "asc" : "desc")}
              """, ReadRow, args);
@@ -71,7 +77,10 @@ public static class BookingsRead
                  {BookingStore.With}, page as (select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and $3::uuid is null and $4::date is null
                    order by day asc, id asc limit $5)
                  {Joined} order by p.day asc, p.id asc
-                 """, ReadRow, BookingStore.Arguments(userId, q.AccountId, null, null, AheadRows + 1, filter with { Part = "ahead", Today = today })) : null;
+                 """, ReadRow, BookingStore.Arguments(userId, q.AccountId, null, null, AheadRead, filter with { Part = "ahead", Today = today })) : null;
+        // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
+        var contracts = ahead is null ? null : ExpectedStore.AddContracts(batch, userId, today);
+        var basics = ahead is null ? null : BudgetStore.AddSnapshot(batch, userId);
         await batch.RunAsync(ct);
 
         // an account, category, merchant, collection or contract that is not the person's own is "not found", never an empty list (DATA-03)
@@ -98,17 +107,85 @@ public static class BookingsRead
         var older = list.Count > 0 && (newer || more) ? BookingCursor.Of(list[^1].Day, list[^1].Id) : null;
         var newerCursor = list.Count > 0 && (newer ? more : afterId is not null) ? BookingCursor.Of(list[0].Day, list[0].Id) : null;
         // a page that came by "after" always has newer rows (the page before it); one that came by "before" has newer rows only when the page was cut
-        // the future nearest to today first in the query; the list shows the farthest day on top, so today follows it
-        var coming = ahead is null ? [] : ahead.Items.Take(AheadRows).Reverse().ToList();
         var currencyCode = own is { Items.Count: > 0 } ? own.Items[0].Currency : currency.Items.FirstOrDefault() ?? "EUR";
-        IReadOnlyList<DayBalance> ends = [];
-        if (sharedMode is null)
+        var scopeAccount = own is { Items.Count: > 0 } ? q.AccountId : null;
+        var days = list.Where(b => b.Day is { } d && d <= today).Select(b => b.Day!.Value).Distinct().ToList();
+        var future = ahead is not null && sharedMode is null;
+        if (future && !days.Contains(today)) days.Add(today);      // the balance of today is where the expected balances of the days after it start
+        days.Sort();
+        // the second trip: the balance at the end of each day, and for the future the rows the budgets count
+        var second = sql.Batch();
+        var ends = sharedMode is null && days.Count > 0 ? DayEnds.AddTo(second, userId, scopeAccount, currencyCode, days) : null;
+        var asked = future ? BudgetStore.AddSnapshotLedger(second, userId, basics!, today, today.AddDays(364)) : null;
+        await second.RunAsync(ct);
+        var dayEnds = ends?.Compose(currencyCode) ?? [];
+        var plan = new List<ExpectedItem>();
+        var shown = ahead is null ? [] : ahead.Items;
+        IReadOnlyList<DayBalance> expectedEnds = [];
+        if (future)
         {
-            var days = list.Where(b => b.Day is { } d && d <= today).Select(b => b.Day!.Value).Distinct().Order().ToArray();
-            if (days.Length > 0) ends = await DayEnds.ReadAsync(sql, userId, own is { Items.Count: > 0 } ? q.AccountId : null, currencyCode, days, ct);
+            var snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked!, today, ct);
+            var expectedRows = expected.Compose(contracts!, snapshot, null, today);
+            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId);
+            var keeps = ExpectedStore.Keeps(aheadFilter, expectedRows.Scopes, q.CategoryIds is { } categoryIds ? ExpectedStore.WithChildren(categoryIds, snapshot.Tree) : null);
+            var horizon = today.AddDays(364);
+            // a late payment stands on today (it is still to come, the forecast counts it today too); nothing before the day filter's start or after its end
+            var items = expectedRows.Contracts.Concat(expectedRows.Budgets).Where(r => r.Day <= horizon && keeps(r) && (q.From is null || r.Day >= q.From) && (q.To is null || r.Day <= q.To))
+                .Select(r => r.Day < today ? r with { Day = today } : r).ToList();
+            var order = items.Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, Item: (ExpectedItem?)r, Booking: (BookingDto?)null))
+                .Concat(shown.Select(b => (Day: b.Day ?? today, Rank: 0, Id: b.Id, Item: (ExpectedItem?)null, Booking: (BookingDto?)b))).OrderBy(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).ToList();
+            // the nearest rows, whole days: the cut falls at the end of a day, so the balance of the last day shown is the balance of that day
+            var take = Math.Min(order.Count, AheadRows);
+            while (take < order.Count && order[take].Day == order[take - 1].Day) take++;
+            var kept = order.Take(take).ToList();
+            plan = [.. kept.Where(x => x.Item is not null).Select(x => x.Item!)];
+            shown = [.. kept.Where(x => x.Booking is not null).Select(x => x.Booking!)];
+            // the balance expected at the end of each future day: today's balance and every row (real or expected, in this currency) up to the day; only when nothing narrows the list but the account
+            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings;
+            var start = dayEnds.FirstOrDefault(e => e.Day == today);
+            if (plain && start?.Amount is { } balance)
+            {
+                var complete = start.Complete;
+                decimal Moves(IEnumerable<(DateOnly Day, int Rank, Guid Id, ExpectedItem? Item, BookingDto? Booking)> of)
+                {
+                    var sum = 0m;
+                    foreach (var x in of)
+                    {
+                        var (amount, cur) = x.Item is { } i ? (i.Amount, i.Currency) : (x.Booking!.Value, x.Booking.Currency);
+                        if (cur == currencyCode) sum += amount; else complete = false;
+                    }
+                    return sum;
+                }
+                var running = balance + Moves(kept.Where(x => x.Day <= today));
+                var ahead2 = new List<DayBalance>();
+                foreach (var d in kept.Select(x => x.Day).Where(d => d > today).Distinct().Order())
+                {
+                    running += Moves(kept.Where(x => x.Day == d));
+                    ahead2.Add(new DayBalance(d, running, complete));
+                }
+                expectedEnds = ahead2;
+            }
         }
+        // the future nearest to today first in the query; the list shows the farthest day on top, so today follows it
+        var coming = shown.OrderBy(b => b.Day).ToList();
+        coming.Reverse();
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
-        return new BookingsView(coming, list, older, newerCursor, ends, currencyCode, sharedMode, account, named);
+        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds);
+    }
+
+    /// <summary>
+    /// The bookings with these ids (the rows a budget counts) as a page of the list, newest day first, with their names, in one trip: ids that are not the person's are simply not found, since every statement names the owner.
+    /// </summary>
+    public static async Task<Page<BookingDto>> ByIdsAsync(SqlScope sql, Guid userId, Guid[] ids, PageRequest page, CancellationToken ct)
+    {
+        var (afterDay, afterId) = BookingCursor.Parse(page.Cursor);
+        var rows = await sql.QueryAsync(
+            $"""
+             {BookingStore.With}, page as (select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and {CursorOlder}
+               order by day desc nulls last, id desc limit $5)
+             {Joined} order by p.day desc nulls last, p.id desc
+             """, ReadRow, ct, BookingStore.Arguments(userId, null, afterId, afterDay, page.Limit + 1, new BookingFilter(Ids: ids)));
+        return Page<BookingDto>.From(rows, page.Limit, b => BookingCursor.Of(b.Day, b.Id));
     }
 }

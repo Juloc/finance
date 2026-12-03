@@ -1,12 +1,19 @@
 using Base.Ui;
+using Base.Core;
 using Finance.Bookings;
+using Finance.Expected;
 
 namespace Finance.Pages;
 
 /// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), whether the list shows the account of each row, and whether its day is the one the list opens at (the first day that is not in the future: its head holds the anchor <c>#today</c>).</summary>
-public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount, bool Today = false)
+public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount, bool Today = false, ExpectedItem? Plan = null, DayBalance? Expected = null)
 {
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
+
+    /// <summary>A row of what contracts and budgets expect: the booking it stands for is drawn from the item (nothing is stored of it), and it opens its contract or budget.</summary>
+    public static BRow OfPlan(ExpectedItem i, bool showAccount, DayBalance? expected) => new(
+        new BookingDto(i.RefId, i.AccountId ?? Guid.Empty, "expected", i.Day, null, null, MoneyJson.Text(i.Amount), i.Currency, i.Label, "", "", false, null, null, false, null, i.CategoryId, null, null, false, null, [], false, null, null) { Value = i.Amount },
+        null, i.Currency, showAccount, false, i, expected);
 }
 
 /// <summary>
@@ -22,8 +29,8 @@ public static class BookingRows
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
-            Link = static (ref Html h, BRow r) => h.SetUrl(Attr.Href, "/bookings/", r.B.Id),
-            Quiet = static r => r.B.IsIgnored,
+            Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); h.Class("day-plan"u8); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
+            Quiet = static r => r.B.IsIgnored || r.Plan is not null,
             DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
             Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id,
         };
@@ -31,6 +38,7 @@ public static class BookingRows
     public static void Title(ref Html h, BRow r)
     {
         var b = r.B;
+        if (r.Plan is { Source: ExpectedGenerator.BudgetSource } budget) { h.T("booking.budget_of", ("name", budget.Label), ("left", PlanText.Money(h, -budget.Amount, budget.Currency))); return; }
         if (b.Counterparty.Length > 0) h.Text(b.Counterparty);
         else if (b.Purpose.Length > 0) h.Text(b.Purpose);
         else h.T("booking.no_name");
@@ -40,6 +48,14 @@ public static class BookingRows
     {
         var b = r.B;
         var first = true;
+        if (r.Plan is { } plan)
+        {
+            // what comes by itself: its source in one word, and "überfällig" when its day has passed
+            Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
+            if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
+            if (r.ShowAccount && plan.AccountId is not null && b.Names?.Account is { } planAccount) { Dot(ref h, ref first); h.Text(planAccount); }
+            return;
+        }
         if (b.Counterparty.Length > 0 && b.Purpose.Length > 0) { Dot(ref h, ref first); h.Text(b.Purpose); }
         if (r.ShowAccount && b.Names?.Account is { } account) { Dot(ref h, ref first); h.Text(account); }
         if (b.Status == "pending") { Dot(ref h, ref first); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); }
@@ -60,6 +76,7 @@ public static class BookingRows
     private static void Amount(ref Html h, BRow r)
     {
         var b = r.B;
+        if (r.Plan is not null) { MoneyText.Write(ref h, b.Value, b.Currency); return; }
         h.Open(Tag.Span); h.Class("bk-meta"u8);
         if (b.Names?.Category is { } category)
         {
@@ -76,6 +93,7 @@ public static class BookingRows
     /// <summary>The round mark of a booking, for a list or the page of one booking.</summary>
     public static void Lead(ref Html h, BookingDto b)
     {
+        if (b.Status == "expected") { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
         var n = b.Names;
         var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
         var avatar = new Avatar(name)
@@ -96,6 +114,15 @@ public static class BookingRows
     private static void EndOfDay(ref Html h, BRow first)
     {
         if (first.Today) { h.Open(Tag.Span); h.Set(Attr.Id, "today"); h.Close(Tag.Span); }
+        if (first.Expected is { Amount: { } expected } coming)
+        {
+            // a day that is still to come: what the balance is expected to be at its end, as a sentence (never the figure alone, so it cannot be read as measured)
+            h.Open(Tag.Span); h.Class("bk-balance"u8); h.Class("bk-expected"u8);
+            h.T("bookings.expected_balance", "amount", PlanText.Money(h, expected, first.Currency));
+            if (!coming.Complete) { h.Open(Tag.Span); h.Class("bk-incomplete"u8); h.AttrT(Attr.Title, "bookings.incomplete"); h.AttrT(Attr.AriaLabel, "bookings.incomplete"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Alert); h.Close(Tag.Span); }
+            h.Close(Tag.Span);
+            return;
+        }
         if (first.End is not { Amount: { } amount } end) return;
         h.Open(Tag.Span); h.Class("bk-balance"u8);
         MoneyText.Write(ref h, amount, first.Currency);

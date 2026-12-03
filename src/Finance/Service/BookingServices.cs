@@ -30,14 +30,14 @@ public sealed record ContractName(Guid Id, string Name);
 
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
-public sealed class ReadBookings(TimeProvider time) : Service<BookingsQuery, BookingsView>
+public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
     protected override async ValueTask<Result<BookingsView>> Run(Call<BookingsQuery> c) =>
-        await BookingsRead.LoadAsync(c.Sql, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
 }
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
@@ -116,13 +116,6 @@ public sealed class ReadBooking : Service<ById, BookingView>
             return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
         return new BookingView(BookingDto.Of(own.Items[0]), lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null);
     }
-}
-
-/// <summary>The budgets a booking of the person's own counts toward ("Zählt zu: Lebensmittel, Dezember 2026").</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M5 (Planung: the budget ledger becomes Logic)
-public sealed class ReadBookingBudgets(BudgetStore budgets) : StoreRead<ById, IReadOnlyList<BudgetHit>>
-{
-    protected override async ValueTask<Result<IReadOnlyList<BudgetHit>>> Run(Call<ById> c) => await budgets.CountsTowardAsync(c.UserId, c.In.Id, c.Ct);
 }
 
 [GuestMay(SharedAction.Split)]

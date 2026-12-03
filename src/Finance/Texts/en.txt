@@ -1844,6 +1844,36 @@ job.restoring = Checking the data
 tax.dialog.never = Stop suggesting
 reapply.nothing = Nothing to change.
 
+# planung (M5: Verträge, Budgets, Prognose and the future in Buchungen)
+budget.counted_none = No booking counts in this period yet.
+budget.meter = Spent in the period
+budget.of = {spent} of {effective}
+budget.per_day = At most {amount} a day
+budget.scope_hint = What is ticked counts for the budget; with nothing ticked everything that is spent counts. A category counts with its subcategories.
+budget.suggest_hint = From the closed periods
+budget.suggest_take = Take it
+budget.suggest_taken = The suggestion is taken.
+contract.absorb = The same contracts (merged into the other)
+contract.ended_hint = The contract is ended.
+contract.keep = This contract stays
+contract.merge_count = Payments that move: {n}
+contract.merge_keep = "{name}" stays and takes the payments of the others.
+contract.merge_preview = Next
+contract.merge_with_hint = With another contract
+contract.no_payments = No payment is linked yet.
+contract.reactivated = The contract runs again.
+contracts.none_here = There is no contract here.
+forecast.chart_summary = Forecast from {from} to {to}: from {start} {currency} to {end} {currency}.
+forecast.day = Day
+forecast.show_day = Show day
+share.partial_plan = Partial access: figures only for shared accounts
+plan.apply = Apply
+plan.remove = Remove
+booking.income_mark = Income
+booking.contract_auto_option = Automatic
+booking.contract_saved = The contract is saved.
+bookings.expected_title = Still to come
+
 # the pages that have not moved to base 1.0 yet (Components/Moving.cs)
 moving.title = This part is being moved
 moving.text = Finanzen is moving to a new base. This page comes back in one of the next steps; your data stays as it is.

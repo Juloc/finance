@@ -17,7 +17,7 @@ public sealed class LoanService(LoanStore loans, ContractStore contracts)
         var fields = new ContractFields("expense", raw.Fields.Name, plan.Payment, raw.Fields.Currency, plan.Cycle, plan.Interval, plan.FirstPaymentOn, raw.Fields.EndsOn, null, null, true, true, null, null, null, false, "none", null, null, "", "", "");
         var made = await contracts.CreateAsync(userId, fields, ct);
         if (!made.Ok) return made.Error!;
-        await loans.SetContractAsync(userId, id, made.Value.Id, ct);
+        await loans.SetContractAsync(userId, id, made.Value, ct);
         return (await loans.GetAsync(userId, id, ct))!;
     }
 }

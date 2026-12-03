@@ -20,23 +20,6 @@ public abstract class MovingPage(string titleKey) : Page
 [Page("/", FinanzenHost.Perm.Read)]
 public sealed class StartMovingPage() : MovingPage("nav.start");
 
-[Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsMovingPage() : MovingPage("nav.plan");
-
-[Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class ContractMovingPage() : MovingPage("nav.plan");
-
-[Page("/budgets", FinanzenHost.Perm.Read)]
-public sealed class BudgetsMovingPage() : MovingPage("nav.plan");
-
-[Page("/budgets/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class BudgetMovingPage() : MovingPage("nav.plan");
-
-[Page("/forecast", FinanzenHost.Perm.Read)]
-public sealed class ForecastMovingPage() : MovingPage("forecast.title");
-
-[Page("/forecast/{q}", FinanzenHost.Perm.Read)]
-public sealed class ForecastOfMovingPage() : MovingPage("forecast.title");
 
 [Page("/wealth", FinanzenHost.Perm.Read)]
 public sealed class WealthMovingPage() : MovingPage("nav.wealth");

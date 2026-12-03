@@ -14,6 +14,8 @@ public static class PersonLock
 
     public static Task TakeAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct) => conn.ExecAsync(tx, Sql, ct, userId);
 
+    public static ValueTask<int> TakeAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct) => db.ExecAsync(Sql, ct, userId);
+
     /// <summary>The longest one statement of an in-request scan (a rule preview, a recategorising) may run; PostgreSQL then cancels it (SQLSTATE 57014), whatever the driver's own limit is.</summary>
     public static Task LimitStatementsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct) => conn.ExecAsync(tx, "set local statement_timeout = '30s'", ct);
 

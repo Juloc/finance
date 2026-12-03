@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Core;
 using Base.Data;
 using Finance.Bookings;
+using Finance.Services;
 using Finance.Budgets;
 using Finance.Contracts;
 using Npgsql;
@@ -27,64 +28,107 @@ public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOn
 /// The expected future in the same list as the real bookings (ARCHITECTURE 14.4): the pending and future-dated bookings, the contracts' expected payments and the rest of
 /// every budget, ascending by day, then by source (pending, contract, budget), then by id. The first answer looks a year ahead from today (or from <c>from</c>); the
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
+/// A read asks in the batches of its caller (<see cref="AddContracts"/>, then <see cref="BudgetStore.AddSnapshot"/> and <see cref="BudgetStore.AddSnapshotLedger"/>), so a page that shows the future costs no trip of its own.
 /// </summary>
-public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, BudgetStore budgets, TimeProvider time)
+public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, TimeProvider time)
 {
     public const int Years = 10;
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    private async Task<List<ExpectedContract>> ContractsAsync(Guid userId, DateOnly today, CancellationToken ct)
+    /// <summary>The contracts the generator reads and the payments linked to them in the last weeks: statements of a batch of the caller's.</summary>
+    public sealed class ContractsRead(SqlBatch.Rows<(Guid Contract, Payment Payment)> payments, SqlBatch.Rows<ExpectedContract> contracts)
     {
-        var payments = (await db.QueryAsync("select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2",
-            r => (Contract: r.GetGuid(0), Payment: new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2))), ct, userId, today.AddDays(-30))).ToLookup(p => p.Contract, p => p.Payment);
-        return await db.QueryAsync(
+        /// <summary>The contracts with the payments met to them (call after the batch ran).</summary>
+        public List<ExpectedContract> Contracts()
+        {
+            var by = payments.Items.ToLookup(p => p.Contract, p => p.Payment);
+            return [.. contracts.Items.Select(c => c with { Payments = [.. by[c.Id]] })];
+        }
+    }
+
+    public static ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(
+        batch.Add("select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2",
+            r => (Contract: r.GetGuid(0), Payment: new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2))), userId, today.AddDays(-30)),
+        batch.Add(
             """
             select id, name, direction, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, created_at from contracts
             where user_id = $1 and is_active and counts_as_fixed_cost and (ends_on is null or ends_on >= $2)
             """, r => new ExpectedContract(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetFieldValue<DateOnly>(7),
-                r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), DateOnly.FromDateTime(r.Time(11).UtcDateTime), [.. payments[r.GetGuid(0)]]), ct, userId, today.AddDays(-7));
-    }
+                r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), DateOnly.FromDateTime(r.Time(11).UtcDateTime), []), userId, today.AddDays(-7)));
 
     /// <summary>
-    /// What the generator gives from the first late day to <paramref name="to"/>, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
-    /// before the budgets are worked out, as if they did not exist (a scenario of the forecast). The rows go on to the end of the budget period that holds <paramref name="to"/> (the snapshot's last day), so a budget
-    /// row that closes after the horizon still spreads its share inside it; a caller that lists the rows cuts them at <paramref name="to"/>. A caller that has read the budgets already passes its <paramref name="snapshot"/>.
+    /// What the generator gives from the first late day to the snapshot's last day, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
+    /// before the budgets are worked out, as if they did not exist (a scenario of the forecast). The rows go on to the end of the budget period that holds the day the snapshot was made for, so a budget
+    /// row that closes after the horizon still spreads its share inside it; a caller that lists the rows cuts them at its own horizon.
     /// </summary>
-    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
+    public ExpectedRows Compose(ContractsRead contracts, BudgetStore.Snapshot snapshot, ISet<Guid>? skip, DateOnly today)
     {
-        snapshot ??= await budgets.SnapshotAsync(userId, today, to, ct);
-        var contractRows = ExpectedGenerator.Contracts(await ContractsAsync(userId, today, ct), today, snapshot.Until);
+        var contractRows = ExpectedGenerator.Contracts(contracts.Contracts(), today, snapshot.Until);
         if (skip is { Count: > 0 }) contractRows = [.. contractRows.Where(r => !skip.Contains(r.RefId))];
         // a budget needs the contract rows of its whole current period, which may begin before today
         var plans = budgets.Plans(snapshot);
         return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
     }
 
-    public async Task<AheadPage> AheadAsync(Guid userId, DateOnly? from, AheadFilter filter, PageRequest page, CancellationToken ct = default)
+    /// <summary>The rows from today to <paramref name="to"/>, on a read of their own (two trips): the forecast and the future of a part that has not moved yet.</summary>
+    public async Task<ExpectedRows> RowsAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
+    {
+        var first = sql.Batch();
+        var contracts = AddContracts(first, userId, today);
+        var basics = snapshot is null ? BudgetStore.AddSnapshot(first, userId) : null;
+        await first.RunAsync(ct);
+        if (snapshot is null)
+        {
+            var second = sql.Batch();
+            var asked = BudgetStore.AddSnapshotLedger(second, userId, basics!, today, to);
+            await second.RunAsync(ct);
+            snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct);
+        }
+        return Compose(contracts, snapshot, skip, today);
+    }
+
+    /// <summary><see cref="RowsAsync(SqlScope, Guid, DateOnly, DateOnly, ISet{Guid}?, CancellationToken, BudgetStore.Snapshot?)"/> for a part that has not moved yet (the start page): on a scope of its own.</summary>
+    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
+    {
+        await using var sql = new SqlScope(sources.Read);
+        return await RowsAsync(sql, userId, today, to, skip, ct, snapshot);
+    }
+
+    /// <summary>The rows that stay after a filter (the account, words, the direction, categories with their subcategories, one contract): what the future of a list narrowed by the person shows.</summary>
+    public static Func<ExpectedItem, bool> Keeps(AheadFilter filter, IReadOnlyDictionary<Guid, ScopeSet> scopes, Guid[]? categories) => r =>
+    {
+        if (filter.ContractId is { } contract && (r.Source != ExpectedGenerator.ContractSource || r.RefId != contract)) return false;
+        if (filter.AccountId is { } account)
+        {
+            var ok = r.Source == ExpectedGenerator.BudgetSource ? scopes[r.RefId].Accounts.Length == 0 || scopes[r.RefId].Accounts.Contains(account) : r.AccountId == account;
+            if (!ok) return false;
+        }
+        if (categories is not null && !(r.CategoryId is { } c && categories.Contains(c))) return false;
+        if (filter.Direction == "in" && r.Amount <= 0 || filter.Direction == "out" && r.Amount >= 0) return false;
+        return filter.Text is not { Length: > 0 } text || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+    };
+
+    /// <summary>The categories of a filter with their subcategories (a category of the filter and everything under it).</summary>
+    public static Guid[] WithChildren(Guid[] ids, ILookup<Guid, Guid> tree) =>
+        [.. BudgetStore.Expand(new([.. ids.Select(i => new ScopeCategory(i, true))], [], [], []), tree).Categories];
+
+    /// <summary>The day the answer for <paramref name="from"/> starts and ends: a year from the day, never later than ten years from today; null when the day lies beyond.</summary>
+    public (DateOnly Start, DateOnly To, DateOnly CapDay)? Window(DateOnly? from)
     {
         var today = Today;
         var start = from is { } f && f > today ? f : today;
         var capDay = today.AddDays(Years * 365);
-        if (start > capDay) return new([], null, capDay, false, [], false);      // before any AddDays: a day near the end of the calendar must not overflow
-        var to = start.AddDays(364) < capDay ? start.AddDays(364) : capDay;
+        if (start > capDay) return null;      // before any AddDays: a day near the end of the calendar must not overflow
+        return (start, start.AddDays(364) < capDay ? start.AddDays(364) : capDay, capDay);
+    }
 
-        var categories = filter.CategoryIds is { } ids ? (await budgets.ExpandAsync(userId, new BudgetScope([.. ids.Select(i => new ScopeCategory(i, true))], [], [], []), ct)).Categories : null;
-        var (contractRows, budgetRows, scopes) = await RowsAsync(userId, today, to, null, ct);
-
-        bool Keeps(ExpectedItem r)
-        {
-            if (filter.ContractId is { } contract && (r.Source != ExpectedGenerator.ContractSource || r.RefId != contract)) return false;
-            if (filter.AccountId is { } account)
-            {
-                var ok = r.Source == ExpectedGenerator.BudgetSource ? scopes[r.RefId].Accounts.Length == 0 || scopes[r.RefId].Accounts.Contains(account) : r.AccountId == account;
-                if (!ok) return false;
-            }
-            if (categories is not null && !(r.CategoryId is { } c && categories.Contains(c))) return false;
-            if (filter.Direction == "in" && r.Amount <= 0 || filter.Direction == "out" && r.Amount >= 0) return false;
-            return filter.Text is not { Length: > 0 } text || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase);
-        }
-
-        var (real, truncated) = await bookings.AheadAsync(userId, filter.AccountId, new BookingFilter(filter.Text, filter.Direction, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId), today, to, ct);
+    /// <summary>
+    /// One page of what is coming from the rows read (<paramref name="contractRows"/>, <paramref name="budgetRows"/> and the real rows <paramref name="real"/> of the window): sorted by day, source and id, after the cursor, cut to a page, with the sum per day.
+    /// </summary>
+    public AheadPage Page(DateOnly start, DateOnly to, DateOnly capDay, bool truncated, IReadOnlyList<Booking> real, IReadOnlyList<ExpectedItem> contractRows, IReadOnlyList<ExpectedItem> budgetRows,
+        Func<ExpectedItem, bool> keeps, PageRequest page)
+    {
+        var today = Today;
         if (truncated && real[^1].Day is { } cut && cut > start)
         {
             to = cut.AddDays(-1);      // the cut day may be half there: this answer ends before it and the next one starts on it
@@ -92,7 +136,7 @@ public sealed class ExpectedStore(NpgsqlDataSource db, BookingStore bookings, Bu
         }
         // the first answer (from today) also holds the late rows: unmet and within their window of the past
         var lower = start == today ? DateOnly.MinValue : start;
-        var rows = contractRows.Concat(budgetRows).Where(r => r.Day >= lower && r.Day <= to && Keeps(r))
+        var rows = contractRows.Concat(budgetRows).Where(r => r.Day >= lower && r.Day <= to && keeps(r))
             .Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, r.Amount, Row: new AheadRow(r.Source, r.RefId, r.Day, MoneyJson.Text(r.Amount), r.Currency, r.AccountId, r.CategoryId, r.Label, r.Late, null)))
             .Concat(real.Where(b => b.Day is { } d && d >= start).Select(b => (Day: b.Day!.Value, Rank: 0, Id: b.Id, b.Amount,
                 Row: new AheadRow(ExpectedGenerator.PendingSource, b.Id, b.Day!.Value, MoneyJson.Text(b.Amount), b.Currency, b.AccountId, b.CategoryId, b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose, false, BookingDto.Of(b)))))

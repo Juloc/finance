@@ -70,14 +70,19 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     private IReadOnlyList<BRow> Rows()
     {
         var ends = _view.DayEnds.ToDictionary(e => e.Day);
-        var all = new List<BRow>(_view.Ahead.Count + _view.Rows.Count);
+        var expected = (_view.ExpectedEnds ?? []).ToDictionary(e => e.Day);
+        var all = new List<BRow>(_view.Ahead.Count + _view.Rows.Count + (_view.Plan?.Count ?? 0));
+        // the future: the real rows that are pending or dated after today and what contracts and budgets expect, the farthest day on top and within a day by what it is (pending, contract, budget)
+        var future = _view.Ahead.Select(b => (Day: b.Day ?? DateOnly.MinValue, Rank: 0, Id: b.Id, Row: new BRow(b, null, _view.Currency, !_account, false, null, b.Day is { } d && expected.TryGetValue(d, out var x) ? x : null)))
+            .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !_account, expected.GetValueOrDefault(i.Day)))))
+            .OrderByDescending(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).Select(x => x.Row).ToList();
         // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
         var anchored = _query.After is not null || _query.Before is not null;
-        foreach (var b in _view.Ahead.Concat(_view.Rows))
+        foreach (var r in future.Concat(_view.Rows.Select(b => new BRow(b, null, _view.Currency, !_account))))
         {
-            var today = !anchored && b.Day is { } day && day <= _today;
+            var today = !anchored && r.B.Day is { } day && day <= _today;
             anchored |= today;
-            all.Add(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, !_account, today));
+            all.Add(r with { Today = today, End = r.Day <= _today && ends.TryGetValue(r.Day, out var e) ? e : null });
         }
         return all;
     }

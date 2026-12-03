@@ -1,6 +1,9 @@
 using Base.Core;
 using Base.Data;
 using Finance.Accounts;
+using Finance.Logic;
+using Finance.Services;
+using Finance.Shares;
 using Finance.Audit;
 using Finance.Rates;
 using Npgsql;
@@ -42,6 +45,17 @@ public sealed record BudgetRow(Guid Id, string Name, string Amount, string Curre
     DateOnly PeriodStart, DateOnly PeriodEnd, string CarriedIn, string Effective, string Spent, string Left, decimal Percent, string State, int DaysLeft, string? PerDay,
     IReadOnlyList<OtherCurrency> OtherCurrencies, IReadOnlyList<PeriodSpend>? History);
 
+/// <summary>The budgets of the person with the status of the period that holds the asked day, and beside them those of other people that count only accounts shared with the person (ARCHITECTURE 17.4).</summary>
+public sealed record BudgetsView(IReadOnlyList<BudgetRow> Items, IReadOnlyList<SharedBudgetDto> Shared);
+
+/// <summary>The words of what a budget counts, so its page can say "Lebensmittel, Konto Giro" without a second read: the names of the rows of its scope, by kind.</summary>
+public sealed record BudgetScopeNames(IReadOnlyList<string> Categories, IReadOnlyList<string> Accounts, IReadOnlyList<string> Merchants, IReadOnlyList<string> Collections);
+
+public sealed record BudgetDetail(BudgetRow Row, BudgetScopeNames Names);
+
+/// <summary>The rows a person may put in the scope of a budget (one kind: the names of what they made, at most <see cref="BudgetStore.MaxChoices"/>) and what the budget has now.</summary>
+public sealed record BudgetScopeChoices(BudgetScope Scope, IReadOnlyList<ChoiceName> Choices);
+
 public sealed record BudgetHit(Guid Id, string Name, string Period, DateOnly PeriodStart, DateOnly PeriodEnd);
 
 public sealed record SuggestionRow(string Average, string Suggested, int PeriodsUsed, int OutliersDamped, IReadOnlyList<PeriodSpend> Periods);
@@ -58,7 +72,7 @@ public sealed record BudgetPlan(Guid Id, string Name, string Currency, decimal A
 /// scope; the spend of a period is <c>max(0, −Σ signed amounts)</c> of its outgoing and refund rows. Another currency is not counted and not guessed at 1:1: the
 /// budget says how many bookings it left out. Carry-over is a calculation over the spends of the earlier periods, never written down. Every statement names the owner (DATA-03).
 /// </summary>
-public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateStore rates, TimeProvider time)
+public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimeProvider time)
 {
     public const int MaxBudgets = 200;
 
@@ -73,26 +87,43 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     private static Raw ReadRaw(NpgsqlDataReader r, BudgetScope scope) => new(r.GetGuid(0),
         new(r.GetString(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetInt32(6), Day(r, 7), Day(r, 8), r.GetString(9), r.GetString(10), Day(r, 11), r.GetBoolean(12), scope), r.Time(13));
 
-    // ---- scopes
+    // ---- scopes and the tree: the first trip of every read
 
-    private async Task<Dictionary<Guid, BudgetScope>> ScopesAsync(Guid userId, Guid? only, CancellationToken ct)
+    /// <summary>The first trip of a set of budgets: the budgets (all, the active ones, or one), the rows of their scopes and the category tree. The scopes are put together in memory.</summary>
+    internal sealed class Basics(SqlBatch.Rows<Raw> raws, SqlBatch.Rows<(Guid, ScopeCategory)> categories, SqlBatch.Rows<(Guid, Guid)> accounts, SqlBatch.Rows<(Guid, Guid)> merchants, SqlBatch.Rows<(Guid, Guid)> collections,
+        SqlBatch.Rows<(Guid Id, Guid Parent)> tree)
     {
-        var categories = await db.QueryAsync("select budget_id, category_id, include_children from budget_categories where user_id = $1 and ($2::uuid is null or budget_id = $2) order by category_id", r => (r.GetGuid(0), new ScopeCategory(r.GetGuid(1), r.GetBoolean(2))), ct, userId, only);
-        async Task<List<(Guid, Guid)>> Pairs(string table, string column) =>
-            await db.QueryAsync($"select budget_id, {column} from {table} where user_id = $1 and ($2::uuid is null or budget_id = $2) order by {column}", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, only);
-        var (accounts, merchants, collections) = (await Pairs("budget_accounts", "account_id"), await Pairs("budget_merchants", "merchant_id"), await Pairs("budget_collections", "collection_id"));
-        var ids = categories.Select(c => c.Item1).Concat(accounts.Select(a => a.Item1)).Concat(merchants.Select(a => a.Item1)).Concat(collections.Select(a => a.Item1)).Distinct();
-        return ids.ToDictionary(id => id, id => new BudgetScope([.. categories.Where(c => c.Item1 == id).Select(c => c.Item2)], [.. accounts.Where(a => a.Item1 == id).Select(a => a.Item2)],
-            [.. merchants.Where(a => a.Item1 == id).Select(a => a.Item2)], [.. collections.Where(a => a.Item1 == id).Select(a => a.Item2)]));
+        public List<Raw> Raws()
+        {
+            var scopes = new Dictionary<Guid, BudgetScope>();
+            foreach (var id in categories.Items.Select(c => c.Item1).Concat(accounts.Items.Select(a => a.Item1)).Concat(merchants.Items.Select(a => a.Item1)).Concat(collections.Items.Select(a => a.Item1)).Distinct())
+                scopes[id] = new BudgetScope([.. categories.Items.Where(c => c.Item1 == id).Select(c => c.Item2)], [.. accounts.Items.Where(a => a.Item1 == id).Select(a => a.Item2)],
+                    [.. merchants.Items.Where(a => a.Item1 == id).Select(a => a.Item2)], [.. collections.Items.Where(a => a.Item1 == id).Select(a => a.Item2)]);
+            return [.. raws.Items.Select(r => r with { Fields = r.Fields with { Scope = scopes.GetValueOrDefault(r.Id, BudgetScope.Everything) } })];
+        }
+
+        public ILookup<Guid, Guid> Tree() => tree.Items.ToLookup(p => p.Parent, p => p.Id);
     }
 
+    internal static Basics AddBasics(SqlBatch batch, Guid userId, Guid? only, bool activeOnly)
+    {
+        var raws = batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2){(activeOnly ? " and is_active" : "")}", r => ReadRaw(r, BudgetScope.Everything), userId, only);
+        var categories = batch.Add("select budget_id, category_id, include_children from budget_categories where user_id = $1 and ($2::uuid is null or budget_id = $2) order by category_id", r => (r.GetGuid(0), new ScopeCategory(r.GetGuid(1), r.GetBoolean(2))), userId, only);
+        (SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>) pairs = (
+            Pairs(batch, "budget_accounts", "account_id", userId, only), Pairs(batch, "budget_merchants", "merchant_id", userId, only), Pairs(batch, "budget_collections", "collection_id", userId, only));
+        var tree = batch.Add("select id, parent_id from categories where user_id = $1 and parent_id is not null", r => (Id: r.GetGuid(0), Parent: r.GetGuid(1)), userId);
+        return new(raws, categories, pairs.Item1, pairs.Item2, pairs.Item3, tree);
+    }
+
+    private static SqlBatch.Rows<(Guid, Guid)> Pairs(SqlBatch batch, string table, string column, Guid userId, Guid? only) =>
+        batch.Add($"select budget_id, {column} from {table} where user_id = $1 and ($2::uuid is null or budget_id = $2) order by {column}", r => (r.GetGuid(0), r.GetGuid(1)), userId, only);
+
     /// <summary>The scope with its categories expanded to their subtrees (<c>ExpandCategoryScopes</c> of FullWorth): a row without <c>include_children</c> stays alone.</summary>
-    public async Task<ScopeSet> ExpandAsync(Guid userId, BudgetScope scope, CancellationToken ct, ILookup<Guid, Guid>? tree = null)
+    public static ScopeSet Expand(BudgetScope scope, ILookup<Guid, Guid> children)
     {
         var all = new HashSet<Guid>(scope.Categories.Select(c => c.Id));
         if (scope.Categories.Any(c => c.IncludeChildren))
         {
-            var children = tree ?? await TreeAsync(userId, ct);
             var queue = new Queue<Guid>(scope.Categories.Where(c => c.IncludeChildren).Select(c => c.Id));
             while (queue.Count > 0)
                 foreach (var child in children[queue.Dequeue()])
@@ -100,10 +131,6 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
         }
         return new([.. all], [.. scope.Accounts], [.. scope.Merchants], [.. scope.Collections]);
     }
-
-    /// <summary>The children of every category of the person, read once for all the budgets of a request.</summary>
-    private async Task<ILookup<Guid, Guid>> TreeAsync(Guid userId, CancellationToken ct) =>
-        (await db.QueryAsync("select id, parent_id from categories where user_id = $1 and parent_id is not null", r => (Id: r.GetGuid(0), Parent: r.GetGuid(1)), ct, userId)).ToLookup(p => p.Parent, p => p.Id);
 
     // ---- what counts
 
@@ -154,16 +181,36 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
         }
     }
 
-    private async Task<Ledger> LedgerAsync(Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, CancellationToken ct)
+    /// <summary>The counted rows of the person over a range and the members of the collections a scope names, asked in a batch of the caller's (the second trip of a read, beside what else that trip asks); <see cref="FinishAsync"/> then adds the rates.</summary>
+    internal sealed class LedgerRead(SqlBatch.Rows<Row> rows, SqlBatch.Rows<(Guid, Guid)>? members, string[] targets, DateOnly from, DateOnly to)
     {
-        var rows = await db.QueryAsync(
+        /// <summary>The rates are a further trip, and only when a row or a budget is in a currency other than EUR.</summary>
+        public async Task<Ledger> FinishAsync(SqlScope sql, CancellationToken ct)
+        {
+            var wanted = rows.Items.Select(r => r.Currency).Concat(targets).Where(c => c != "EUR").Distinct().ToArray();
+            var book = wanted.Length == 0 ? RateBook.Empty
+                : new RateBook(await sql.QueryAsync("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3", r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), ct, wanted, from.AddDays(-RateBook.LookbackDays), to));
+            return new([.. rows.Items], members?.Items.GroupBy(m => m.Item1).ToDictionary(g => g.Key, g => g.Select(m => m.Item2).ToHashSet()) ?? [], book);
+        }
+    }
+
+    internal static LedgerRead AddLedger(SqlBatch batch, Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets)
+    {
+        var rows = batch.Add(
             """
             select cr.booking_id, cr.day, cr.status, cr.amount, cr.currency, cr.category_id, cr.merchant_id, coalesce(cr.original_account_id, cr.account_id) from counted_rows cr
             where cr.user_id = $1 and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null)
-            """, r => new Row(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.IsDBNull(6) ? null : r.GetGuid(6), r.GetGuid(7)), ct, userId, from, to);
-        var members = collections.Length == 0 ? [] : (await db.QueryAsync("select collection_id, booking_id from booking_collections where user_id = $1 and collection_id = any($2)", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, collections))
-            .GroupBy(m => m.Item1).ToDictionary(g => g.Key, g => g.Select(m => m.Item2).ToHashSet());
-        return new([.. rows], members, await rates.LoadAsync(rows.Select(r => r.Currency).Concat(targets), from, to, ct));
+            """, r => new Row(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.IsDBNull(6) ? null : r.GetGuid(6), r.GetGuid(7)), userId, from, to);
+        var members = collections.Length == 0 ? null : batch.Add("select collection_id, booking_id from booking_collections where user_id = $1 and collection_id = any($2)", r => (r.GetGuid(0), r.GetGuid(1)), userId, collections);
+        return new(rows, members, [.. targets.Distinct()], from, to);
+    }
+
+    private static async Task<Ledger> LedgerAsync(SqlScope sql, Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var read = AddLedger(batch, userId, from, to, collections, targets);
+        await batch.RunAsync(ct);
+        return await read.FinishAsync(sql, ct);
     }
 
     /// <summary>The spend of a period: <c>max(0, −Σ)</c> of the days inside it and inside the budget's own start and end.</summary>
@@ -224,19 +271,18 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
     }
 
     /// <summary>Reads what a set of budgets needs and expands their scopes: the frames, one ledger over the widest range, one tree.</summary>
-    private async Task<(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, Ledger Ledger)> LoadAsync(Guid userId, List<Raw> raws, DateOnly at, bool withHistory, CancellationToken ct, DateOnly? until = null)
+    private static async Task<(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, Ledger Ledger)> LoadAsync(SqlScope sql, Guid userId, Basics basics, DateOnly at, bool withHistory, CancellationToken ct, DateOnly? until = null)
     {
-        var tree = await TreeAsync(userId, ct);
+        var tree = basics.Tree();
         var items = new List<(Raw, Frame, ScopeSet)>();
-        foreach (var raw in raws) items.Add((raw, FrameOf(raw, at, withHistory), await ExpandAsync(userId, raw.Fields.Scope, ct, tree)));
+        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, at, withHistory), Expand(raw.Fields.Scope, tree)));
         if (items.Count == 0) return (items, new Ledger([], [], RateBook.Empty));
-        return (items, await LedgerAsync(userId, items.Min(i => i.Item2.First), new[] { items.Max(i => i.Item2.Current.End), until ?? DateOnly.MinValue }.Max(), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
+        return (items, await LedgerAsync(sql, userId, items.Min(i => i.Item2.First), new[] { items.Max(i => i.Item2.Current.End), until ?? DateOnly.MinValue }.Max(), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
     }
 
     /// <summary>
     /// The budgets of a person and the counted rows they need, read <b>once</b> for everything one request asks of them: the status of each (<see cref="BudgetStore.Statuses"/>) and the plans of the expected future
-    /// (<see cref="BudgetStore.Plans"/>). The start page used to read the rows four times. <see cref="Until"/> is the last day the rows were read to: the end of the period that holds the day asked for, so a
-    /// budget row that closes after a horizon still has its days inside it.
+    /// (<see cref="BudgetStore.Plans"/>). <see cref="Until"/> is the last day the rows were read to: the end of the period that holds the day asked for, so a budget row that closes after a horizon still has its days inside it.
     /// </summary>
     public sealed class Snapshot
     {
@@ -245,24 +291,51 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
         public DateOnly Until { get; }
         internal List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items { get; }
         internal Ledger Ledger { get; }
+        /// <summary>The category tree of the person, kept for what filters by a category with its subcategories (the future of Buchungen).</summary>
+        public ILookup<Guid, Guid> Tree { get; internal init; } = Enumerable.Empty<Guid>().ToLookup(_ => Guid.Empty);
     }
+
+    /// <summary>The first trip of a snapshot, asked in a batch of the caller's: the budgets, their scopes and the category tree.</summary>
+    internal static Basics AddSnapshot(SqlBatch batch, Guid userId) => AddBasics(batch, userId, null, false);
+
+    /// <summary>What the second trip of a snapshot asks (add it to a batch of the caller's with <see cref="AddSnapshotLedger"/>), until <see cref="FinishSnapshotAsync"/> composes the snapshot.</summary>
+    internal sealed record SnapshotLedger(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, ILookup<Guid, Guid> Tree, DateOnly Until, LedgerRead? Read);
+
+    internal static SnapshotLedger AddSnapshotLedger(SqlBatch batch, Guid userId, Basics basics, DateOnly today, DateOnly through)
+    {
+        var tree = basics.Tree();
+        var items = new List<(Raw, Frame, ScopeSet)>();
+        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, today, false), Expand(raw.Fields.Scope, tree)));
+        if (items.Count == 0) return new(items, tree, through, null);
+        var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
+        return new(items, tree, until, AddLedger(batch, userId, items.Min(i => i.Item2.First), until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
+    }
+
+    internal static async Task<Snapshot> FinishSnapshotAsync(SqlScope sql, SnapshotLedger asked, DateOnly today, CancellationToken ct) =>
+        new(today, asked.Until, asked.Items, asked.Read is null ? new Ledger([], [], RateBook.Empty) : await asked.Read.FinishAsync(sql, ct)) { Tree = asked.Tree };
 
     /// <param name="through">The day the expected future is asked for; each budget is read to the end of its period that holds it.</param>
-    public async Task<Snapshot> SnapshotAsync(Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
+    public async Task<Snapshot> SnapshotAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
     {
-        var tree = await TreeAsync(userId, ct);
-        var items = new List<(Raw, Frame, ScopeSet)>();
-        foreach (var raw in await RawsAsync(userId, "", ct)) items.Add((raw, FrameOf(raw, today, false), await ExpandAsync(userId, raw.Fields.Scope, ct, tree)));
-        if (items.Count == 0) return new(today, through, items, new Ledger([], [], RateBook.Empty));
-        var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
-        return new(today, until, items, await LedgerAsync(userId, items.Min(i => i.Item2.First), until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
+        var first = sql.Batch();
+        var basics = AddSnapshot(first, userId);
+        await first.RunAsync(ct);
+        return await SnapshotOfAsync(sql, userId, basics, today, through, ct);
     }
 
-    /// <summary><see cref="ListAsync"/> for the day the snapshot was made for.</summary>
+    private static async Task<Snapshot> SnapshotOfAsync(SqlScope sql, Guid userId, Basics basics, DateOnly today, DateOnly through, CancellationToken ct)
+    {
+        var second = sql.Batch();
+        var asked = AddSnapshotLedger(second, userId, basics, today, through);
+        await second.RunAsync(ct);
+        return await FinishSnapshotAsync(sql, asked, today, ct);
+    }
+
+    /// <summary><see cref="ViewAsync"/> for the day the snapshot was made for.</summary>
     public List<BudgetRow> Statuses(Snapshot s) =>
         [.. s.Items.OrderBy(i => Array.IndexOf(BudgetCycle.Periods, i.Raw.Fields.Period)).ThenBy(i => i.Raw.Fields.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Raw.Id).Select(i => StatusOf(i.Raw, i.Frame, s.Today, false, i.Scope, s.Ledger))];
 
-    /// <summary><see cref="PlansAsync"/> up to <see cref="Snapshot.Until"/>.</summary>
+    /// <summary>The plans of the expected future up to <see cref="Snapshot.Until"/>: the active budgets that have not ended.</summary>
     public List<PlanFigures> Plans(Snapshot s) => [.. s.Items.Where(i => i.Raw.Fields.IsActive && (i.Raw.Fields.EndsOn is not { } end || end >= s.Today)).Select(i => PlanOf(i.Raw, i.Frame, i.Scope, s.Ledger, s.Until))];
 
     private static PlanFigures PlanOf(Raw raw, Frame frame, ScopeSet scope, Ledger ledger, DateOnly until)
@@ -274,133 +347,186 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
             period => Spend(figures.Days, period, f.StartsOn, f.EndsOn, f.Currency));
     }
 
-    private async Task<List<Raw>> RawsAsync(Guid userId, string where, CancellationToken ct, params object?[] args)
+    /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged), and beside them the budgets shared with the person. Two trips.</summary>
+    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default)
     {
-        var scopes = await ScopesAsync(userId, null, ct);
-        return [.. (await db.QueryAsync($"select {Columns} from budgets where user_id = $1 {where}", r => ReadRaw(r, BudgetScope.Everything), ct, [userId, .. args])).Select(r => r with { Fields = r.Fields with { Scope = scopes.GetValueOrDefault(r.Id, BudgetScope.Everything) } })];
+        var day = at ?? Today;
+        var batch = sql.Batch();
+        var basics = AddBasics(batch, userId, null, false);
+        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId);
+        await batch.RunAsync(ct);
+        return new(Statuses(await SnapshotOfAsync(sql, userId, basics, day, day, ct)), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct));
     }
 
-    /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged).</summary>
+    /// <summary><see cref="ViewAsync"/> for a part that has not moved yet (the start page, the hints): the person's own budgets on a scope of their own.</summary>
     public async Task<List<BudgetRow>> ListAsync(Guid userId, DateOnly? at, CancellationToken ct = default)
     {
+        await using var sql = new SqlScope(sources.Read);
         var day = at ?? Today;
-        return Statuses(await SnapshotAsync(userId, day, day, ct));
+        return Statuses(await SnapshotAsync(sql, userId, day, day, ct));
     }
 
-    private async Task<Raw?> FindRawAsync(Guid userId, Guid id, CancellationToken ct) => (await RawsAsync(userId, "and id = $2", ct, id)).FirstOrDefault();
-
-    /// <summary>One budget with the spends of its last six periods for the small line.</summary>
-    public async Task<BudgetRow?> GetAsync(Guid userId, Guid id, DateOnly? at, CancellationToken ct = default)
+    /// <summary>The snapshot for a part that has not moved yet (the start page): on a scope of its own.</summary>
+    public async Task<Snapshot> SnapshotAsync(Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
     {
-        if (await FindRawAsync(userId, id, ct) is not { } raw) return null;
-        var day = at ?? Today;
-        var (items, ledger) = await LoadAsync(userId, [raw], day, true, ct);
-        return StatusOf(raw, items[0].Frame, day, true, items[0].Scope, ledger);
+        await using var sql = new SqlScope(sources.Read);
+        return await SnapshotAsync(sql, userId, today, through, ct);
     }
 
-    public async Task<bool> ExistsAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.ScalarAsync<bool>("select exists (select 1 from budgets where user_id = $1 and id = $2)", ct, userId, id);
+    /// <summary>One budget with the spends of its last six periods for the small line. Two trips.</summary>
+    public async Task<BudgetRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default) => (await DetailAsync(sql, userId, id, at, false, ct))?.Row;
+
+    /// <summary>One budget with its figures and the names of its scope: the names are statements of the first trip, so they cost none of their own.</summary>
+    public async Task<BudgetDetail?> DetailAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, bool withNames = true, CancellationToken ct = default)
+    {
+        var batch = sql.Batch();
+        var basics = AddBasics(batch, userId, id, false);
+        List<SqlBatch.Rows<string>> names = [];
+        if (withNames)
+            foreach (var (table, column, from) in new[] { ("budget_categories", "category_id", "categories"), ("budget_accounts", "account_id", "accounts"), ("budget_merchants", "merchant_id", "merchants"), ("budget_collections", "collection_id", "collections") })
+                names.Add(batch.Add($"select x.name from {table} b join {from} x on x.user_id = b.user_id and x.id = b.{column} where b.user_id = $1 and b.budget_id = $2 order by lower(x.name), x.id", r => r.GetString(0), userId, id));
+        await batch.RunAsync(ct);
+        if (basics.Raws() is not [var raw]) return null;
+        var day = at ?? Today;
+        var (items, ledger) = await LoadAsync(sql, userId, basics, day, true, ct);
+        return new(StatusOf(raw, items[0].Frame, day, true, items[0].Scope, ledger), withNames ? new(names[0].Items, names[1].Items, names[2].Items, names[3].Items) : new([], [], [], []));
+    }
+
+    public const int MaxChoices = 500;
+
+    /// <summary>What a budget counts now and the rows of one kind (<c>categories</c>, <c>accounts</c>, <c>merchants</c>, <c>collections</c>) it could count: one trip. Null when the budget is not the person's.</summary>
+    public async Task<BudgetScopeChoices?> ScopeChoicesAsync(SqlScope sql, Guid userId, Guid id, string kind, CancellationToken ct = default)
+    {
+        var batch = sql.Batch();
+        var basics = AddBasics(batch, userId, id, false);
+        var choices = batch.Add(kind switch
+        {
+            "categories" => $"select c.id, case when p.name is null then c.name else p.name || ' › ' || c.name end from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1 and c.archived_at is null order by 2, c.id limit {MaxChoices}",
+            "accounts" => $"select id, name from accounts where user_id = $1 order by lower(name), id limit {MaxChoices}",
+            "merchants" => $"select id, name from merchants where user_id = $1 order by lower(name), id limit {MaxChoices}",
+            _ => $"select id, name from collections where user_id = $1 order by lower(name), id limit {MaxChoices}",
+        }, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId);
+        await batch.RunAsync(ct);
+        return basics.Raws() is [var raw] ? new(raw.Fields.Scope, choices.Items) : null;
+    }
 
     /// <summary>The ids of the bookings a budget counts in the period that holds <paramref name="at"/>, pending rows left out; null when it is not the person's.</summary>
-    public async Task<Guid[]?> BookingIdsAsync(Guid userId, Guid id, DateOnly? at, CancellationToken ct = default)
+    public async Task<Guid[]?> BookingIdsAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default)
     {
-        if (await FindRawAsync(userId, id, ct) is not { } raw) return null;
+        var batch = sql.Batch();
+        var basics = AddBasics(batch, userId, id, false);
+        await batch.RunAsync(ct);
+        if (basics.Raws() is not [var raw]) return null;
         var f = raw.Fields;
         var current = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays).Current(f.EndsOn is { } end && (at ?? Today) > end ? end : at ?? Today);
-        var scope = await ExpandAsync(userId, f.Scope, ct);
+        var scope = Expand(f.Scope, basics.Tree());
         var (from, to) = (f.StartsOn is { } s && s > current.Start ? s : current.Start, f.EndsOn is { } e && e < current.End ? e : current.End);
-        return [.. (await LedgerAsync(userId, from, to, scope.Collections, [f.Currency], ct)).Matching(scope, f.Currency, from, to, false).Select(r => r.BookingId).Distinct()];
+        return [.. (await LedgerAsync(sql, userId, from, to, scope.Collections, [f.Currency], ct)).Matching(scope, f.Currency, from, to, false).Select(r => r.BookingId).Distinct()];
     }
 
     // ---- one budget
 
     private static bool Owned(Exception e) => e is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
-    private async Task WriteScopeAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, BudgetScope s, CancellationToken ct)
+    private static async Task WriteScopeAsync(IWriteDb db, Guid userId, Guid id, BudgetScope s, CancellationToken ct)
     {
         foreach (var table in new[] { "budget_categories", "budget_accounts", "budget_merchants", "budget_collections" })
-            await conn.ExecAsync(tx, $"delete from {table} where user_id = $1 and budget_id = $2", ct, userId, id);
-        foreach (var c in s.Categories.DistinctBy(c => c.Id)) await conn.ExecAsync(tx, "insert into budget_categories (user_id, budget_id, category_id, include_children) values ($1, $2, $3, $4)", ct, userId, id, c.Id, c.IncludeChildren);
-        foreach (var a in s.Accounts.Distinct()) await conn.ExecAsync(tx, "insert into budget_accounts (user_id, budget_id, account_id) values ($1, $2, $3)", ct, userId, id, a);
-        foreach (var m in s.Merchants.Distinct()) await conn.ExecAsync(tx, "insert into budget_merchants (user_id, budget_id, merchant_id) values ($1, $2, $3)", ct, userId, id, m);
-        foreach (var c in s.Collections.Distinct()) await conn.ExecAsync(tx, "insert into budget_collections (user_id, budget_id, collection_id) values ($1, $2, $3)", ct, userId, id, c);
+            await db.ExecAsync($"delete from {table} where user_id = $1 and budget_id = $2", ct, userId, id);
+        foreach (var c in s.Categories.DistinctBy(c => c.Id)) await db.ExecAsync("insert into budget_categories (user_id, budget_id, category_id, include_children) values ($1, $2, $3, $4)", ct, userId, id, c.Id, c.IncludeChildren);
+        foreach (var a in s.Accounts.Distinct()) await db.ExecAsync("insert into budget_accounts (user_id, budget_id, account_id) values ($1, $2, $3)", ct, userId, id, a);
+        foreach (var m in s.Merchants.Distinct()) await db.ExecAsync("insert into budget_merchants (user_id, budget_id, merchant_id) values ($1, $2, $3)", ct, userId, id, m);
+        foreach (var c in s.Collections.Distinct()) await db.ExecAsync("insert into budget_collections (user_id, budget_id, collection_id) values ($1, $2, $3)", ct, userId, id, c);
     }
 
-    public async Task<Result<BudgetRow>> CreateAsync(Guid userId, BudgetFields f, CancellationToken ct = default)
+    /// <summary>Makes the budget in the call's transaction; the id of it, or "not found" for a scope that names a row of somebody else.</summary>
+    public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct = default)
     {
         var id = Ids.New();
         try
         {
-            var made = await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                await PersonLock.TakeAsync(conn, tx, userId, ct);       // the cap is counted under the person's lock (ARCHITECTURE 13.11)
-                if (await conn.Cmd(tx, "select count(*) from budgets where user_id = $1", userId).ExecuteScalarAsync(ct) is long n && n >= MaxBudgets) return Error.Conflict("budget.too_many", "There are too many budgets.");
-                await conn.ExecAsync(tx,
-                    """
-                    insert into budgets (id, user_id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, updated_at)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
-                    """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
-                await WriteScopeAsync(conn, tx, userId, id, f.Scope, ct);
-                await audit.AddAsync(conn, tx, userId, "budget.created", id, null, ct);
-                return Result.Success;
-            }, ct);
-            return made.Ok ? (await GetAsync(userId, id, null, ct))! : made.Error!;
+            if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
+            await PersonLock.TakeAsync(db, userId, ct);       // the cap is counted under the person's lock (ARCHITECTURE 13.11)
+            if ((await db.QueryAsync("select count(*) from budgets where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxBudgets) return Error.Conflict("budget.too_many", "There are too many budgets.");
+            await db.ExecAsync(
+                """
+                insert into budgets (id, user_id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, updated_at)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
+                """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
+            await WriteScopeAsync(db, userId, id, f.Scope, ct);
+            await audit.AddAsync(db, userId, "budget.created", id, null, ct);
+            return id;
         }
         catch (PostgresException e) when (Owned(e)) { return Error.NotFound(); }
     }
 
-    public async Task<Result<BudgetRow>> UpdateAsync(Guid userId, Guid id, BudgetFields f, CancellationToken ct = default)
+    public async Task<Result> UpdateAsync(IWriteDb db, Guid userId, Guid id, BudgetFields f, CancellationToken ct = default)
     {
         try
         {
-            var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                var changed = await conn.ExecAsync(tx,
-                    """
-                    update budgets set name = $3, amount = $4, currency = $5, period = $6, anchor_on = $7, length_days = $8, starts_on = $9, ends_on = $10, carry = $11, carry_start = $12, carry_from = $13,
-                      is_active = $14, updated_at = $15 where user_id = $1 and id = $2
-                    """, ct, userId, id, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
-                if (changed == 0) return Error.NotFound();
-                await WriteScopeAsync(conn, tx, userId, id, f.Scope, ct);
-                return Result.Success;
-            }, ct);
-            return done.Ok ? (await GetAsync(userId, id, null, ct))! : done.Error!;
+            if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
+            var changed = await db.ExecAsync(
+                """
+                update budgets set name = $3, amount = $4, currency = $5, period = $6, anchor_on = $7, length_days = $8, starts_on = $9, ends_on = $10, carry = $11, carry_start = $12, carry_from = $13,
+                  is_active = $14, updated_at = $15 where user_id = $1 and id = $2
+                """, ct, userId, id, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
+            if (changed == 0) return Error.NotFound();
+            await WriteScopeAsync(db, userId, id, f.Scope, ct);
+            return Result.Success;
         }
         catch (PostgresException e) when (Owned(e)) { return Error.NotFound(); }
     }
 
-    public Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            if (await conn.ExecAsync(tx, "delete from budgets where user_id = $1 and id = $2", ct, userId, id) == 0) return false;
-            await audit.AddAsync(conn, tx, userId, "budget.deleted", id, null, ct);
-            return true;
-        }, ct);
-
-    /// <summary>Whether every id of a scope is the person's own: a scope that names another person's row is "not found" before anything is read with it.</summary>
-    public async Task<bool> ScopeOwnedAsync(Guid userId, BudgetScope s, CancellationToken ct = default)
+    public async Task<Result> DeleteAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct = default)
     {
-        async Task<bool> All(string table, Guid[] ids) => ids.Length == 0 || await db.ScalarAsync<long>($"select count(*) from {table} where user_id = $1 and id = any($2)", ct, userId, ids) == ids.Length;
-        return await All("categories", [.. s.Categories.Select(c => c.Id).Distinct()]) && await All("accounts", [.. s.Accounts.Distinct()]) && await All("merchants", [.. s.Merchants.Distinct()]) && await All("collections", [.. s.Collections.Distinct()]);
+        if (await db.ExecAsync("delete from budgets where user_id = $1 and id = $2", ct, userId, id) == 0) return Error.NotFound();
+        await audit.AddAsync(db, userId, "budget.deleted", id, null, ct);
+        return Result.Success;
     }
+
+    /// <summary>The statement that counts how many ids of a scope are the person's own, per kind: a scope that names another person's row is "not found" before anything is read or written with it.</summary>
+    private const string OwnedSql =
+        """
+        select (select count(*) from categories where user_id = $1 and id = any($2)), (select count(*) from accounts where user_id = $1 and id = any($3)),
+               (select count(*) from merchants where user_id = $1 and id = any($4)), (select count(*) from collections where user_id = $1 and id = any($5))
+        """;
+
+    private static object?[] OwnedArguments(Guid userId, BudgetScope s) =>
+        [userId, s.Categories.Select(c => c.Id).Distinct().ToArray(), s.Accounts.Distinct().ToArray(), s.Merchants.Distinct().ToArray(), s.Collections.Distinct().ToArray()];
+
+    private static bool AllOwned(BudgetScope s, (long Categories, long Accounts, long Merchants, long Collections) counts) =>
+        counts.Categories == s.Categories.Select(c => c.Id).Distinct().Count() && counts.Accounts == s.Accounts.Distinct().Count()
+        && counts.Merchants == s.Merchants.Distinct().Count() && counts.Collections == s.Collections.Distinct().Count();
+
+    private static (long, long, long, long) Counts(NpgsqlDataReader r) => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3));
+
+    public async Task<bool> ScopeOwnedAsync(IWriteDb db, Guid userId, BudgetScope s, CancellationToken ct = default) =>
+        s.IsEmpty || AllOwned(s, (await db.QueryAsync(OwnedSql, Counts, ct, OwnedArguments(userId, s)))[0]);
+
+    public async Task<bool> ScopeOwnedAsync(SqlScope sql, Guid userId, BudgetScope s, CancellationToken ct = default) =>
+        s.IsEmpty || AllOwned(s, (await sql.QueryAsync(OwnedSql, Counts, ct, OwnedArguments(userId, s)))[0]);
 
     // ---- the suggestion
 
     /// <summary>
     /// The amount a budget could have, from the closed periods before today (ARCHITECTURE 14.2): only periods that begin after the person's first booking in that currency
-    /// (the first one is a part), at most as many as the period's window says. The periods it used come back with their spends.
+    /// (the first one is a part), at most as many as the period's window says. The periods it used come back with their spends. Null when the scope is not the person's.
     /// </summary>
-    public async Task<SuggestionRow> SuggestAsync(Guid userId, string currency, string period, DateOnly? anchorOn, int? lengthDays, BudgetScope scope, CancellationToken ct = default)
+    public async Task<SuggestionRow?> SuggestAsync(SqlScope sql, Guid userId, string currency, string period, DateOnly? anchorOn, int? lengthDays, BudgetScope scope, CancellationToken ct = default)
     {
+        if (!await ScopeOwnedAsync(sql, userId, scope, ct)) return null;
         var cycle = BudgetCycle.Resolve(period, anchorOn, lengthDays);
         var window = BudgetSuggestion.HistoryWindow(period);
-        var firstDay = await db.ScalarAsync<DateOnly?>("select min(day) from bookings where user_id = $1 and currency = $2 and day is not null", ct, userId, currency);
+        var batch = sql.Batch();
+        var first = batch.Add("select min(day) from bookings where user_id = $1 and currency = $2 and day is not null", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId, currency);
+        var tree = batch.Add("select id, parent_id from categories where user_id = $1 and parent_id is not null", r => (Id: r.GetGuid(0), Parent: r.GetGuid(1)), userId);
+        await batch.RunAsync(ct);
+        var firstDay = first.Items[0];
         var periods = new List<BudgetPeriod>();
         var cursor = cycle.Previous(Today);
-        while (periods.Count < window && firstDay is { } first && cursor.Start >= first && periods.Count < 400) { periods.Insert(0, cursor); cursor = cycle.Previous(cursor.Start); }
+        while (periods.Count < window && firstDay is { } begin && cursor.Start >= begin && periods.Count < 400) { periods.Insert(0, cursor); cursor = cycle.Previous(cursor.Start); }
         if (periods.Count == 0) return new(MoneyJson.Text(0m), MoneyJson.Text(0m), 0, 0, []);
-        var set = await ExpandAsync(userId, scope, ct);
-        var days = (await LedgerAsync(userId, periods[0].Start, periods[^1].End, set.Collections, [currency], ct)).DaySums(set, currency, periods[0].Start, periods[^1].End, false);
+        var set = Expand(scope, tree.Items.ToLookup(p => p.Parent, p => p.Id));
+        var days = (await LedgerAsync(sql, userId, periods[0].Start, periods[^1].End, set.Collections, [currency], ct)).DaySums(set, currency, periods[0].Start, periods[^1].End, false);
         var spends = periods.Select(p => Spend(days, p, null, null, currency)).ToList();
         var proposal = BudgetSuggestion.Propose(spends, period);
         return new(MoneyJson.Text(proposal.Average), MoneyJson.Text(proposal.Suggested), proposal.PeriodsUsed, proposal.OutliersDamped, [.. periods.Select((p, i) => new PeriodSpend(p.Start, p.End, MoneyJson.Text(spends[i])))]);
@@ -408,20 +534,20 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
 
     // ---- what a booking counts toward
 
-    /// <summary>The active budgets a booking counts toward, with the period that holds its day ("Zählt zu: Lebensmittel, Dezember 2026"); only a booked outgoing row or a refund counts.</summary>
-    public async Task<List<BudgetHit>> CountsTowardAsync(Guid userId, Guid bookingId, CancellationToken ct = default)
+    /// <summary>The active budgets a booking counts toward, with the period that holds its day ("Zählt zu: Lebensmittel, Dezember 2026"); only a booked outgoing row or a refund counts. Two trips.</summary>
+    public async Task<List<BudgetHit>> CountsTowardAsync(SqlScope sql, Guid userId, Guid bookingId, CancellationToken ct = default)
     {
-        var booking = (await db.QueryAsync("select day, currency, status from bookings where user_id = $1 and id = $2", r => (Day: Day(r, 0), Currency: r.GetString(1), Status: r.GetString(2)), ct, userId, bookingId)).FirstOrDefault();
-        if (booking.Day is not { } day || booking.Status != "booked") return [];
-        var hits = new List<BudgetHit>();
-        var scopes = await ScopesAsync(userId, null, ct);
+        var batch = sql.Batch();
+        var booking = batch.Add("select day, currency, status from bookings where user_id = $1 and id = $2", r => (Day: Day(r, 0), Currency: r.GetString(1), Status: r.GetString(2)), userId, bookingId);
+        var basics = AddBasics(batch, userId, null, true);
+        await batch.RunAsync(ct);
+        if (booking.Items.Count == 0 || booking.Items[0].Day is not { } day || booking.Items[0].Status != "booked") return [];
+        var tree = basics.Tree();
         // every active budget: a booking of another currency counts toward it when a rate for its day exists, as it does in the budget's spend (ARCHITECTURE 15.2)
-        var raws = await db.QueryAsync($"select {Columns} from budgets where user_id = $1 and is_active", r => ReadRaw(r, BudgetScope.Everything), ct, userId);
-        var tree = await TreeAsync(userId, ct);
-        var sets = new List<(Raw Raw, ScopeSet Set)>();
-        foreach (var raw in raws) sets.Add((raw, await ExpandAsync(userId, scopes.GetValueOrDefault(raw.Id, BudgetScope.Everything), ct, tree)));
-        var ledger = await LedgerAsync(userId, day, day, [.. sets.SelectMany(x => x.Set.Collections).Distinct()], sets.Select(x => x.Raw.Fields.Currency), ct);
+        var sets = basics.Raws().Select(raw => (Raw: raw, Set: Expand(raw.Fields.Scope, tree))).ToList();
+        var ledger = await LedgerAsync(sql, userId, day, day, [.. sets.SelectMany(x => x.Set.Collections).Distinct()], sets.Select(x => x.Raw.Fields.Currency), ct);
         var mine = ledger.Only(bookingId);
+        var hits = new List<BudgetHit>();
         foreach (var (raw, set) in sets)
         {
             var f = raw.Fields;
@@ -434,12 +560,4 @@ public sealed class BudgetStore(NpgsqlDataSource db, AppAuditStore audit, RateSt
         }
         return hits;
     }
-
-    // ---- the expected future
-
-    /// <summary>
-    /// The active budgets that have not ended, in the form the expected future needs, and, for the current period of each, what has been spent including pending rows (they are on the list
-    /// on their own days). <see cref="PlanFigures.SpentIn"/> says the same for any period up to <paramref name="to"/>: a bank-announced debit of a later period is spent there too.
-    /// </summary>
-    public async Task<List<PlanFigures>> PlansAsync(Guid userId, DateOnly today, DateOnly to, CancellationToken ct = default) => Plans(await SnapshotAsync(userId, today, to, ct));
 }
