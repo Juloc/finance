@@ -232,7 +232,8 @@ fi
 [ -z "$run" ] && { inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null; }
 
 if [ -n "${ONLY_IMPORT:-}" ]; then exit "$fails"; fi
-if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_PLAN:-}" ]; then
+if [ -z "${ONLY_EXPORT:-}" ]; then
+if [ -z "${ONLY_PLAN:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
 total=${dry_new:-0}
 times=()
@@ -251,6 +252,7 @@ if [ "${total:-0}" -gt 0 ]; then
   applied=$(api POST /api/rules/reapply '{"dryRun": false}'); r2=$(now_ms)
   changes=$(jq -r '.changes // 0' <<<"$applied")
   verdict "recategorising $total bookings under 20 s (dry run, then apply)" "$(python3 -c "print(int($r2 - $r0 < 20000 and $changes > 0))")" "dry run $((r1 - r0)) ms ($(jq -r '.changes // "?"' <<<"$dry") would change), apply $((r2 - r1)) ms ($changes changed)"
+fi
 fi
 # the median of N timed GETs of a page, in ms (a page of the app, signed in; the answer is kept in $work/out.html)
 median_of() { local n=$1 path=$2 times=(); for _ in $(seq 1 "$n"); do times+=("$(curl -s -o "$work/out.html" -w '%{time_total}' -b "$work/jar" -H 'Accept-Language: en' "$base$path")"); done; python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}"; }
