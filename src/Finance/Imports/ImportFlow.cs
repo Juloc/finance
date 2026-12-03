@@ -49,6 +49,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     public async Task<JobEnd> UploadAsync(Guid userId, Guid uploadId, byte[] bytes, string fileName, Guid? accountId, string? rolesText, JobProgress job, CancellationToken ct)
     {
         job.Step("reading");
+        var sha = SHA256.HashData(bytes);
         var v = new Validator();
         var format = ImportFile.Detect(bytes);
         string[]? roles = null;
@@ -88,9 +89,13 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             return JobEnd.Failed(v.Error!);
         }
 
+        // the upload's form buffered the file and this job copied it (two to three copies of it stand in the heap as garbage); what is read is all that is needed from here, and the planning below is the largest thing the app holds
+        // (the heap ceiling, docs/DECISIONS.md): the garbage is let go first, while the heap is small and a collection costs a few milliseconds
+        bytes = [];
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
         // each account of the file goes where the person said, else where it went the last time, else to a new account made on apply
         var remembers = await imports.RememberedAsync(userId, format, [.. sources.Select(s => s.Key)], ct);
-        var upload = new ImportUpload(uploadId, format, FileName(fileName), SHA256.HashData(bytes), roles);
+        var upload = new ImportUpload(uploadId, format, FileName(fileName), sha, roles);
         var runs = new List<PlannedRun>();
         foreach (var source in sources)
         {

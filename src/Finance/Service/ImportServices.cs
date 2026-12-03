@@ -54,7 +54,17 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
             if (v.Error is { } wrong) return ValueTask.FromResult<Result<Guid>>(wrong);
             started = jobs.Start(userId, id, (job, ct) => flow.UploadWaitingAsync(userId, id, waiting, from, input.AccountId, input.Roles, job, ct));
         }
-        else started = jobs.Start(userId, id, (job, ct) => flow.UploadAsync(userId, id, input.File!, input.FileName ?? "", input.AccountId, input.Roles, job, ct));
+        else
+        {
+            // the job lets go of the file as soon as it has read it: nothing but this one variable (given away at the start) holds it, not the input record
+            var (file, name, account, roles) = (input.File, input.FileName ?? "", input.AccountId, input.Roles);
+            started = jobs.Start(userId, id, (job, ct) =>
+            {
+                var given = file!;
+                file = null;
+                return flow.UploadAsync(userId, id, given, name, account, roles, job, ct);
+            });
+        }
         return ValueTask.FromResult<Result<Guid>>(started ? id : JobBusy);
     }
 

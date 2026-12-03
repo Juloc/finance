@@ -207,7 +207,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             // one list further on: its own page of rows, back to the dry run
             var title = _show == DryRunView.Coming ? "import.coming" : _show == DryRunView.ProbablySame ? "import.probably_same" : "import.refused";
             page.Add(new El(Tag.H2, new T(title)).Class("section-title"));
-            page.Add(List(_show, _list.Items, d, null, _list.Next));
+            page.Add(_show == DryRunView.Coming ? Coming(_list) : List(_show, _list.Items, d, null, _list.Next));
             page.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry")), "import.back_to_dry", false)).Class("form-actions"));
             return;
         }
@@ -230,17 +230,17 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }
         var n = d.Counts.New + d.Counts.Enriched;
         page.Add(new El(Tag.H2, new T("import.coming")).Class("section-title"));
-        page.Add(Coming(d));
+        page.Add(Coming(d.Coming));
         List<IComponent> actions = [new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", _dry!.Format == ImportFile.Csv ? "dry" : "accounts")), "common.back", false)];
         if (n > 0 || d.Counts.ProbablySame > 0) actions.Add(new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] });
         else actions.Add(new Notice("", new T("import.none_coming.text")));
         page.Add(new Form(here, [.. apply, new El(Tag.Div, [.. actions]).Class("form-actions")]) { Id = "apply" });
     }
 
-    private IComponent Coming(DryRunDto d)
+    private IComponent Coming(Page<ImportRowDto> coming)
     {
-        var rows = d.Coming.Items.Select(r => new ComingRow(r)).ToArray();
-        var more = d.Coming.Next is { } next ? new DayMore(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry"), ("show", DryRunView.Coming), ("cursor", next))) : (DayMore?)null;
+        var rows = coming.Items.Select(r => new ComingRow(r)).ToArray();
+        var more = coming.Next is { } next ? new DayMore(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry"), ("show", DryRunView.Coming), ("cursor", next))) : (DayMore?)null;
         return new DayList<ComingRow>(rows, static r => r.Day, "import.coming", static (ref Html h, ComingRow r) => h.Text(r.Title(ref h)))
         {
             Sub = static (ref Html h, ComingRow r) => r.Sub(ref h),
