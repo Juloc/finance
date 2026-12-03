@@ -123,7 +123,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
         // the floor against an empty probe follows the routes that are still mapped: what moved to a service is held by IsolationTests through ServiceRoutes (M1 to M7 move them all, and M7 rebuilds this probe around services)
-        Assert.True(own.Length >= 120, "the probe covered only " + own.Length + " routes");
+        Assert.True(own.Length >= 110, "the probe covered only " + own.Length + " routes");
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
