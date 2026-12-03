@@ -254,12 +254,14 @@ fi
 # the median of N timed GETs of a page, in ms (a page of the app, signed in; the answer is kept in $work/out.html)
 median_of() { local n=$1 path=$2 times=(); for _ in $(seq 1 "$n"); do times+=("$(curl -s -o "$work/out.html" -w '%{time_total}' -b "$work/jar" -H 'Accept-Language: en' "$base$path")"); done; python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}"; }
 # a budget through its form: NAME AMOUNT PERIOD CATEGORY [extra curl form fields]; the category through the page of its scope
-budget_full() { local name=$1 amount=$2 period=$3 cat=$4; shift 4; form /budgets/new --data-urlencode "name=$name" --data-urlencode "amount=$amount" --data-urlencode currency=EUR --data-urlencode "period=$period" --data-urlencode carry=full --data-urlencode isActive=on "$@" >/dev/null; [ -z "$cat" ] || form "/budgets/${LOC##*/}/scope/categories" --data-urlencode "ids=$cat" >/dev/null; }
+budget_full() { local name=$1 amount=$2 period=$3 cat=$4; shift 4; form /budgets/new --data-urlencode "name=$name" --data-urlencode "amount=$amount" --data-urlencode currency=EUR --data-urlencode "period=$period" --data-urlencode carry=full --data-urlencode isActive=on "$@" >/dev/null; [ -z "$cat" ] || form "/budgets/$(sed 's|.*/||' "$work/loc")/scope/categories" --data-urlencode "ids=$cat" >/dev/null; }
+# a contract through its form: NAME AMOUNT ANCHOR
+contract_make() { form /contracts/new --data-urlencode "name=$1" --data-urlencode "amount=$2" --data-urlencode currency=EUR --data-urlencode direction=expense --data-urlencode cycle="${4:-monthly}" --data-urlencode interval=1 --data-urlencode "anchorOn=$3" --data-urlencode cancelState=none --data-urlencode countsAsFixedCost=on >/dev/null; sed 's|.*/||' "$work/loc"; }
 echo "== 7 and 8. 40 contracts and 20 budgets over the $total bookings: the first page of the future (Buchungen), and the status of the budgets"
 if [ "${total:-0}" -gt 0 ]; then
   cats=$(sql "select id from categories where parent_id is null order by sort, name limit 6" | tr '\n' ' ')
   for i in $(seq 1 40); do
-    contract_make "Laden $i Beispielstadt" "$((i + 5)).99" "$(date -d "+$((i % 25)) days" +%F)" >/dev/null
+    contract_make "Laden $i Beispielstadt" "$((i + 5)).99" "$(date -d "+$((i % 25)) days" +%F)" "$([ $((i % 3)) = 0 ] && echo weekly || echo monthly)" >/dev/null
   done
   n=0
   for c in $cats $cats $cats $cats; do
