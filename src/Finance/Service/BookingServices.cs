@@ -198,50 +198,6 @@ public sealed class SetBookingCollections(TimeProvider time) : Service<Collectio
     }
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: transfers become Logic)
-public sealed class MarkTransfer(TransferService transfers) : StoreWrite<TransferChange, None>
-{
-    protected override async ValueTask<Result<None>> Write(Call<TransferChange> c)
-    {
-        var done = await transfers.MarkAsync(c.UserId, c.In.Id, c.In.Mark ?? true, c.In.TargetAccountId, c.Ct);
-        return done.Ok ? new None() : done.Error!;
-    }
-}
-
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
-public sealed class SetRefundOf(RefundStore refunds) : StoreWrite<RefundChange, None>
-{
-    protected override async ValueTask<Result<None>> Write(Call<RefundChange> c)
-    {
-        var done = await refunds.LinkAsync(c.UserId, c.In.Id, c.In.OriginalId, c.Ct);
-        return done.Ok ? new None() : done.Error!;
-    }
-}
-
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
-public sealed class ReadRefundCandidates(RefundStore refunds) : StoreRead<ById, List<RefundCandidate>>
-{
-    protected override async ValueTask<Result<List<RefundCandidate>>> Run(Call<ById> c)
-    {
-        var found = await refunds.CandidatesAsync(c.UserId, c.In.Id, c.Ct);
-        if (found is null) return Error.NotFound();
-        return found.ToList();
-    }
-}
-
-/// <summary>"Nicht diese Ausgabe": the original is not offered for this refund again.</summary>
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M4 (Ordnen: refunds become Logic)
-public sealed class DismissRefundCandidate(RefundStore refunds) : StoreWrite<RefundChange, None>
-{
-    protected override Error? Validate(RefundChange input) { var v = new Validator(); if (input.OriginalId is null) v.Fail("originalId", Validator.Required); return v.Error; }
-
-    protected override async ValueTask<Result<None>> Write(Call<RefundChange> c)
-    {
-        var done = await refunds.DismissAsync(c.UserId, c.In.Id, c.In.OriginalId!.Value, c.Ct);
-        return done.Ok ? new None() : done.Error!;
-    }
-}
-
 /// <summary>Bulk, the part that is a plain write of the bookings: one note for the chosen rows, or their deletion. At most <see cref="BookingCategories.MaxBulk"/> rows (more is refused, not cut); another person's id is counted as not found, never named.</summary>
 public sealed record IdsBulk(Guid[]? Ids);
 public sealed record NoteBulk(Guid[]? Ids, string? Note);

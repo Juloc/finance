@@ -122,8 +122,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
             }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        // the floor against an empty probe follows the routes that are still mapped: what moved to a service is held by IsolationTests through ServiceRoutes (M1 to M7 move them all, and M7 rebuilds this probe around services)
-        Assert.True(own.Length >= 110, "the probe covered only " + own.Length + " routes");
+        Assert.True(own.Length >= 60, "the probe covered only " + own.Length + " routes");   // what moved to services is held by the probe of the services below
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
@@ -141,6 +140,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var herIds = await IdsOfAsync(anna.Id);
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
         var (group, account, booking, collection) = (ids["groups"], ids["accounts"], ids["bookings"], ids["collections"]);
+        var (category, merchant, rule) = (ids["categories"], ids["merchants"], ids["rules"]);
         (string Method, string Url, object? Body)[] own =
         [
             ("PUT", $"/api/groups/{group}", new { name = "Probe" }), ("DELETE", $"/api/groups/{group}", null), ("POST", "/api/accounts", new { name = "Probe", kind = "current", currency = "EUR", groupId = group, countsAsId = account }),
@@ -150,6 +150,18 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             ("PUT", $"/api/bookings/{booking}/collections", new { ids = new[] { collection } }), ("PUT", $"/api/bookings/{booking}/transfer", new { mark = true, targetAccountId = account }),
             ("PUT", $"/api/bookings/{booking}/refund-of", new { id = booking }), ("GET", $"/api/bookings/{booking}/refund-candidates", null), ("POST", $"/api/bookings/{booking}/refund-candidates/dismiss", new { originalId = booking }),
             ("GET", $"/api/bookings?accountId={account}&categoryIds={ids["categories"]}&merchantId={ids["merchants"]}&collectionId={collection}&contractId={ids["contracts"]}&accountIds={account}", null),
+            // Ordnen (M4): categories, rules, merchants, collections and transfers
+            ("POST", "/api/categories", new { name = "Probe", parentId = category }), ("PUT", $"/api/categories/{category}", new { name = "Probe", parentId = category }), ("DELETE", $"/api/categories/{category}", null),
+            ("POST", $"/api/categories/{category}/merge", new { targetId = category }), ("POST", $"/api/categories/{category}/move", new { direction = "up" }),
+            ("POST", "/api/rules", new { matchField = "merchant", merchantId = merchant, categoryId = category }), ("PUT", $"/api/rules/{rule}", new { matchField = "counterparty", pattern = "Probe", categoryId = category }),
+            ("DELETE", $"/api/rules/{rule}", null), ("POST", $"/api/rules/{rule}/move", new { direction = "up" }), ("GET", $"/api/bookings/{booking}/learn-preview?categoryId={category}", null),
+            ("GET", $"/api/merchants/{merchant}", null), ("PUT", $"/api/merchants/{merchant}", new { name = "Probe", categoryId = category }), ("DELETE", $"/api/merchants/{merchant}", null),
+            ("POST", $"/api/merchants/{merchant}/merge", new { targetId = merchant }), ("POST", $"/api/merchants/{merchant}/spellings", new { text = "Probe" }), ("DELETE", $"/api/merchants/{merchant}/spellings?spelling=probe", null),
+            ("POST", $"/api/merchants/{merchant}/proposals", new { spelling = "probe", accept = true }), ("DELETE", $"/api/merchants/{merchant}/picture", null), ("POST", $"/api/merchants/{merchant}/picture/fetch", new { domain = "probe.example" }),
+            ("GET", $"/api/collections/{collection}", null), ("PUT", $"/api/collections/{collection}", new { name = "Probe" }), ("DELETE", $"/api/collections/{collection}", null),
+            ("POST", $"/api/collections/{collection}/bookings", new { ids = new[] { booking } }), ("POST", $"/api/collections/{collection}/bookings/remove", new { ids = new[] { booking } }),
+            ("POST", "/api/transfers/link", new { firstId = booking, secondId = booking }), ("POST", "/api/transfers/unlink", new { id = booking }), ("POST", "/api/transfers/dismiss", new { firstId = booking, secondId = Guid.NewGuid() }),
+            ("DELETE", $"/api/transfers/rules/{rule}", null),
         ];
         var before = await SnapshotAsync(anna.Id);
         var bad = new List<string>();
@@ -181,7 +193,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
         var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
         // M2 moved the five routes of the import with a body to services (docs/MOVE-1.0.md, decision 9: the probe is rebuilt around services in M7); Ben and Anna hold them in IsolationTests
-        Assert.True(withBody.Length >= 25, "the second pass found a body with ids in only " + withBody.Length + " routes");
+        Assert.True(withBody.Length >= 10, "the second pass found a body with ids in only " + withBody.Length + " routes");
         var before = await SnapshotAsync(anna.Id);
         var bad = new List<string>();
         var notFound = 0;

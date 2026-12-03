@@ -49,8 +49,6 @@ internal static class LegacyApi
     {
         app.UseMiddleware<LegacyGuard>();
         var api = app.MapGroup("").WithMetadata(new LegacyEndpoint());
-        api.MapCategories();
-        api.MapMerchants();
         api.MapContracts();
         api.MapBudgets();
         api.MapExpected();
@@ -58,13 +56,13 @@ internal static class LegacyApi
         api.MapForecast();
         api.MapHints();
         api.MapStart();
-        api.MapTransfers();
         api.MapRates();
         api.MapLoans();
         api.MapAssets();
         api.MapWealth();
         api.MapDepots();
         api.MapShares();
+        api.MapPictures();
         api.MapTax();
     }
 

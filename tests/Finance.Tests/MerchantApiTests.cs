@@ -219,7 +219,7 @@ public class MerchantApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("picture.type_refused", await Code(Images.Gif));
         Assert.Equal("picture.dimensions", await Code(Images.Png(2000, 2000)));
         Assert.Equal("picture.too_large", await Code(Images.Png(100, 100, padTo: PictureCheck.MaxBytes + 1)));
-        Assert.Equal("too_large", await Code(Images.Png(100, 100, padTo: 2_000_000)));                       // over the size the route takes at all: the guard says so
+        Assert.Equal("picture.too_large", await Code(Images.Png(100, 100, padTo: 2_000_000)));               // far over the size: the service refuses it by its size alone (the page's body limit stops it before, MerchantPagesTests)
         Assert.Null(await Code(Images.Png(800, 100)));                                                       // a wide wordmark is the person's choice
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from merchant_pictures where merchant_id = $1", None, id));
     }

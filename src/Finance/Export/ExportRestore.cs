@@ -16,6 +16,7 @@ using Finance.Depot;
 using Finance.Jobs;
 using Finance.Loans;
 using Finance.Merchants;
+using Finance.Transfers;
 using Finance.Tax;
 using Npgsql;
 
@@ -69,6 +70,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("depot_trades", DepotStore.MaxTrades, "select coalesce(max(c), 0) from (select count(*) c from depot_trades where user_id = $1 group by account_id) x"),
         ("booking_lines", SplitStore.MaxLines, "select coalesce(max(c), 0) from (select count(*) c from booking_lines where user_id = $1 group by booking_id) x"),
         ("booking_collections", CollectionLimits.MaxMembers, "select coalesce(max(c), 0) from (select count(*) c from booking_collections where user_id = $1 group by collection_id) x"),
+        ("transfer_dismissals", TransferLimits.MaxDismissals, "select count(*) from transfer_dismissals where user_id = $1"),
         ("tax_candidates", TaxStore.MaxCandidates, "select count(*) from tax_candidates where user_id = $1"),
         ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
     ];

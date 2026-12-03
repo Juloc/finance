@@ -1,0 +1,147 @@
+using Base.Core;
+using Base.Service;
+using Finance.Categories;
+
+namespace Finance.Services;
+
+public sealed record CategoryInput(string? Name, Guid? ParentId, int? Color, string? Icon, bool? Archived = null)
+{
+    private const int MaxName = 100;
+
+    /// <summary>The fields this describes, or the error that names every wrong one.</summary>
+    public Error? Check(out CategoryFields fields)
+    {
+        var v = new Validator();
+        var name = v.Text("name", Name, MaxName);
+        if (Color is { } c && c is < 0 or > 9) v.Fail("color", Validator.OutOfRange);
+        if (!string.IsNullOrEmpty(Icon) && !CategoryDefaults.Symbols.Contains(Icon)) v.Fail("icon", Validator.NotValid);
+        fields = new(name, ParentId, Color, string.IsNullOrEmpty(Icon) ? null : Icon);
+        return v.Error;
+    }
+}
+public sealed record CategoryUpdate(Guid Id, CategoryInput Fields);
+public sealed record CategoryMerge(Guid Id, Guid? TargetId, bool? Archive);
+public sealed record CategoryMove(Guid Id, string? Direction);
+public sealed record LearnQuery(Guid Id, Guid? CategoryId);
+
+/// <summary>The category tree with the bookings and rules each holds, and whether the default set exists yet. One trip.</summary>
+public sealed class ReadCategories : Service<None, CategoriesRead>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<CategoriesRead>> Run(Call<None> c) => await CategoriesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
+}
+
+/// <summary>Makes the person's default categories once (a person who has them already costs nothing but the marker's check).</summary>
+public sealed class SeedCategories(TimeProvider time) : Service<None, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<None> c)
+    {
+        await CategoriesLogic.SeedAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
+    }
+}
+
+public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, Category>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(CategoryInput input) => input.Check(out _);
+
+    protected override async ValueTask<Result<Category>> Run(Call<CategoryInput> c)
+    {
+        c.In.Check(out var fields);
+        // a category made before the default set exists would be the first one: the set comes first
+        await CategoriesLogic.SeedAsync(c.Tx, time, c.UserId, c.Ct);
+        return await CategoriesLogic.CreateAsync(c.Tx, time, c.UserId, fields, c.Ct);
+    }
+}
+
+public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, Category>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(CategoryUpdate input)
+    {
+        if (input.Fields.ParentId == input.Id) { var v = new Validator(); v.Fail("parentId", "category.cycle"); return v.Error; }
+        return input.Fields.Check(out _);
+    }
+
+    protected override async ValueTask<Result<Category>> Run(Call<CategoryUpdate> c)
+    {
+        c.In.Fields.Check(out var fields);
+        return await CategoriesLogic.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, fields, c.In.Fields.Archived ?? false, c.Ct);
+    }
+}
+
+/// <summary>Deletes a category nothing uses; otherwise <c>category.in_use</c> says what does.</summary>
+public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await CategoriesLogic.DeleteAsync(c.Tx, time, c.UserId, c.In.Id, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>Everything of a category goes to another one (bookings, split lines, rules, budgets, contracts, children); the first is archived or deleted.</summary>
+public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(CategoryMerge input)
+    {
+        if (input.TargetId is not null) return null;
+        var v = new Validator();
+        v.Fail("targetId", Validator.Required);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<CategoryMerge> c)
+    {
+        var done = await CategoriesLogic.MergeAsync(c.Tx, time, c.UserId, c.In.Id, c.In.TargetId!.Value, c.In.Archive ?? false, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+public sealed class MoveCategory : Service<CategoryMove, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(CategoryMove input) { var v = new Validator(); v.OneOf("direction", input.Direction, ["up", "down"]); return v.Error; }
+
+    protected override async ValueTask<Result<None>> Run(Call<CategoryMove> c)
+    {
+        var done = await CategoriesLogic.MoveAsync(c.Tx, c.UserId, c.In.Id, c.In.Direction == "up", c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>How many other bookings "Immer so zuordnen" would give this category: those that are not protected and have the same merchant (else counterparty) and direction.</summary>
+public sealed class ReadLearnPreview : Service<LearnQuery, long>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(LearnQuery input) { var v = new Validator(); if (input.CategoryId is null) v.Fail("categoryId", Validator.Required); return v.Error; }
+
+    protected override async ValueTask<Result<long>> Run(Call<LearnQuery> c)
+    {
+        var batch = c.Sql.Batch();
+        var find = batch.Add("select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2",
+            r => (Merchant: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Norm: r.GetString(1), Amount: r.GetDecimal(2)), c.UserId, c.In.Id);
+        // the count asks for the same row's facts in the same statement, so the preview is one trip
+        var count = batch.Add(
+            """
+            select count(*) from bookings o, bookings me
+            where me.user_id = $1 and me.id = $2 and me.amount <> 0 and (me.merchant_id is not null or me.counterparty_norm <> '')
+              and o.user_id = $1 and o.id <> $2 and coalesce(o.category_source, '') not in ('manual', 'import') and o.category_id is distinct from $3
+              and ((me.merchant_id is not null and o.merchant_id = me.merchant_id) or (me.merchant_id is null and o.counterparty_norm = me.counterparty_norm)) and (o.amount > 0) = (me.amount > 0)
+            """, r => r.GetInt64(0), c.UserId, c.In.Id, c.In.CategoryId);
+        await batch.RunAsync(c.Ct);
+        return find.Items.Count == 0 ? Error.NotFound() : count.Items[0];
+    }
+}

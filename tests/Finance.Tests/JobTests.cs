@@ -1,6 +1,7 @@
 using System.Net;
 using Base.Core;
 using Finance.Jobs;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -104,8 +105,10 @@ public class JobTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_long_request_that_names_a_job_leaves_it_for_its_person_and_nobody_else()
     {
         FinanceApp.SkipIfMissing();
-        var id = Guid.NewGuid();
-        await app.Anna.OkAsync(app.Anna.Post($"/api/rules/reapply?job={id}", new { dryRun = true }));
+        // "Erneut anwenden" runs beside the request that starts it and names its job itself (ReapplyRuns): the person that started it can ask how far it is, nobody else
+        var runs = app.Services.GetRequiredService<ReapplyRuns>();
+        var id = runs.Start(app.Anna.Id, dryRun: true);
+        while (runs.Find(app.Anna.Id, id)?.State != "done") await Task.Delay(20);
         var (status, body) = await app.Anna.Get($"/api/jobs/{id}");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("done", body.GetProperty("state").GetString());

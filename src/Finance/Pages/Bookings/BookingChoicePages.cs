@@ -10,10 +10,12 @@ namespace Finance.Pages;
 /// <summary>The categories as the picker of the base takes them: the person's own, the archived ones left out, a root and its children (the tree has two levels), each with the colour and the symbol of its mark.</summary>
 internal static class Picker
 {
-    public static PickerItem[] Items(BookingChoices choices)
+    public static PickerItem[] Items(BookingChoices choices) => Items(choices.Categories);
+
+    public static PickerItem[] Items(IReadOnlyList<ChoiceCategory> categories)
     {
-        var parentOf = choices.Categories.ToDictionary(x => x.Id);
-        return [.. choices.Categories.Where(x => !x.Archived).OrderBy(x => x.ParentId is null ? 0 : 1).Select(x =>
+        var parentOf = categories.ToDictionary(x => x.Id);
+        return [.. categories.Where(x => !x.Archived).OrderBy(x => x.ParentId is null ? 0 : 1).Select(x =>
         {
             var colour = x.Color ?? (x.ParentId is { } p && parentOf.TryGetValue(p, out var parent) ? parent.Color : null) ?? -1;
             var icon = x.Icon ?? (x.ParentId is { } q && parentOf.TryGetValue(q, out var par) ? par.Icon : null);

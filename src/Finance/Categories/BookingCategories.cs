@@ -54,20 +54,6 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
         return new SetOutcome(true, (await assigner.ReassignAsync(conn, tx, userId, context, scope, false, 0, ct)).Changes);
     }
 
-    /// <summary>How many other bookings "Immer so zuordnen" would give this category: those that are not protected and have the same merchant (else counterparty) and direction.</summary>
-    public async Task<long?> LearnPreviewAsync(Guid userId, Guid bookingId, Guid categoryId, CancellationToken ct = default)
-    {
-        var find = await db.QueryAsync("select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2",
-            r => (Merchant: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Norm: r.GetString(1), Amount: r.GetDecimal(2)), ct, userId, bookingId);
-        if (find.Count == 0 || find[0].Amount == 0 || find[0].Merchant is null && find[0].Norm.Length == 0) return find.Count == 0 ? null : 0;
-        var (merchant, norm, amount) = find[0];
-        return await db.ScalarAsync<long>(
-            """
-            select count(*) from bookings where user_id = $1 and id <> $2 and coalesce(category_source, '') not in ('manual', 'import') and category_id is distinct from $3
-              and (($4::uuid is not null and merchant_id = $4) or ($4::uuid is null and counterparty_norm = $5)) and (amount > 0) = $6
-            """, ct, userId, bookingId, categoryId, merchant, norm, amount > 0);
-    }
-
     /// <summary>Takes the locks of the accounts the bookings are on, in the order of their ids (two writers that take several can then never wait for each other).</summary>
     private static async Task LockAccountsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] bookings, CancellationToken ct)
     {

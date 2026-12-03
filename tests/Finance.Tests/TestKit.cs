@@ -182,11 +182,17 @@ public sealed class Person(HttpClient http, Guid id, string cookie, Func<string,
         SendAsync(HttpMethod.Post, "/api/imports", new UploadBody(fileName, bytes, fields));
 
     /// <summary>Raw bytes sent to a route that takes a body that is not JSON (a picture), as the page sends it. The answer as it is.</summary>
-    public Task<HttpResponseMessage> PutBytesAsync(string url, byte[] bytes, string type = "image/png")
+    public async Task<HttpResponseMessage> PutBytesAsync(string url, byte[] bytes, string type = "image/png")
     {
+        // the upload of a picture is a service in 1.0 (the page reads the file and calls it): the test host calls the same one
+        if (settings?.Invoke(Cookie, HttpMethod.Put, url, bytes) is { } viaServices)
+        {
+            var (status, answer) = await viaServices;
+            return new HttpResponseMessage(status) { Content = new StringContent(answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText(), System.Text.Encoding.UTF8, "application/json") };
+        }
         var req = Request(HttpMethod.Put, url, null, Cookie);
         req.Content = new ByteArrayContent(bytes) { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type) } };
-        return http.SendAsync(req);
+        return await http.SendAsync(req);
     }
 
     /// <summary>A request as it is, with this person's cookie unless the request has one: for headers a test sets itself.</summary>

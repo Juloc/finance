@@ -47,7 +47,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/bookings/{id:guid}/refund-candidates", "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
         "GET /api/collections", "POST /api/collections", "GET /api/collections/{id:guid}", "PUT /api/collections/{id:guid}", "DELETE /api/collections/{id:guid}",
         "POST /api/collections/{id:guid}/bookings", "POST /api/collections/{id:guid}/bookings/remove",
-        "GET /api/transfers/candidates", "POST /api/transfers/link", "POST /api/transfers/unlink", "POST /api/transfers/detect", "GET /api/transfers/rules", "DELETE /api/transfers/rules/{id:guid}",
+        "GET /api/transfers/candidates", "POST /api/transfers/link", "POST /api/transfers/unlink", "POST /api/transfers/detect", "POST /api/transfers/dismiss", "GET /api/transfers/rules", "DELETE /api/transfers/rules/{id:guid}",
         "GET /api/contracts?state", "GET /api/contracts/summary", "GET /api/contracts/{id:guid}", "POST /api/contracts", "PUT /api/contracts/{id:guid}", "DELETE /api/contracts/{id:guid}",
         "GET /api/contracts/proposals", "POST /api/contracts/proposals/accept", "POST /api/contracts/proposals/dismiss", "POST /api/contracts/merge",
         "GET /api/contracts/price-changes", "POST /api/contracts/price-changes/{id:guid}/confirm", "POST /api/contracts/price-changes/{id:guid}/ignore", "PUT /api/bookings/{id:guid}/contract",

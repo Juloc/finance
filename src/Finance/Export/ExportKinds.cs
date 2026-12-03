@@ -87,6 +87,7 @@ public static class ExportKinds
         new("booking_collections", "booking_collections", [U("collection_id", "collections"), U("booking_id", "bookings"), T("added_at")], ["collection_id", "booking_id"], RidesWith: "booking_id"),
         new("booking_successors", "booking_successors", [U("old_id"), U("new_id", "bookings"), U("account_id", "accounts"), S("old_key"), T("at")], ["old_id"]),
         new("refund_dismissals", "refund_dismissals", [U("refund_id", "bookings"), U("original_id", "bookings")], ["refund_id", "original_id"]),
+        new("transfer_dismissals", "transfer_dismissals", [U("a_booking_id", "bookings"), U("b_booking_id", "bookings"), T("dismissed_at")], ["a_booking_id", "b_booking_id"]),
         new("contract_price_changes", "contract_price_changes", [U("id"), U("contract_id", "contracts"), N("old_amount"), N("new_amount"), N("percent"), D("detected_on"), U("evidence_id", "bookings"), S("status"), T("created_at")], Id),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), T("dismissed_at")], ["provider_key", "currency"]),
         new("budgets", "budgets", [U("id"), S("name"), M("amount"), S("currency"), S("period"), D("anchor_on"), I("length_days"), D("starts_on"), D("ends_on"), S("carry"), S("carry_start"), D("carry_from"), B("is_active"),

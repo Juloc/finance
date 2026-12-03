@@ -9,7 +9,7 @@ using Npgsql;
 namespace Finance.Merchants;
 
 /// <summary>A merchant for a list: its own colour and symbol (null: the page falls back to the category's), the version of its picture (null: none), how many spellings and bookings it has, and the category its rule gives.</summary>
-public sealed record MerchantRow(Guid Id, string Name, int? Color, string? Icon, string? PictureVersion, long Spellings, long Bookings, Guid? CategoryId);
+public sealed record MerchantRow(Guid Id, string Name, int? Color, string? Icon, string? PictureVersion, long Spellings, long Bookings, Guid? CategoryId, string? CategoryName = null);
 
 /// <summary>A bank text that may belong to a merchant: the spelling (normalised), one counterparty as written, and how many bookings carry it.</summary>
 public sealed record Proposal(string Spelling, string Example, long Count);
@@ -35,50 +35,20 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     /// </summary>
     public static readonly string[] MovedColumns = ["bookings.merchant_id", "budget_merchants.merchant_id", "category_rules.merchant_id", "merchant_dismissals.merchant_id", "merchant_pictures.merchant_id", "merchant_spellings.merchant_id", "tax_mappings.merchant_id"];
 
-    private const string Rows =
+    /// <summary>A merchant for a list, with the category its rule gives (id and name): shared by the page's read and the one read back after a write.</summary>
+    public const string RowsSql =
         """
         select m.id, m.name, m.color, m.icon, (select encode(substring(p.sha256 from 1 for 4), 'hex') from merchant_pictures p where p.user_id = m.user_id and p.merchant_id = m.id),
           (select count(*) from merchant_spellings s where s.user_id = m.user_id and s.merchant_id = m.id),
           (select count(*) from bookings b where b.user_id = m.user_id and b.merchant_id = m.id),
-          (select r.category_id from category_rules r where r.user_id = m.user_id and r.merchant_id = m.id and r.origin = 'own' and r.match_field = 'merchant' and r.direction = 'any'
-             and r.pattern = '' and r.min_amount is null and r.max_amount is null and r.mcc is null order by r.created_at, r.id limit 1)
-        from merchants m where m.user_id = $1
+          rc.category_id, (select c.name from categories c where c.user_id = m.user_id and c.id = rc.category_id)
+        from merchants m
+        left join lateral (select r.category_id from category_rules r where r.user_id = m.user_id and r.merchant_id = m.id and r.origin = 'own' and r.match_field = 'merchant' and r.direction = 'any'
+             and r.pattern = '' and r.min_amount is null and r.max_amount is null and r.mcc is null order by r.created_at, r.id limit 1) rc on true
+        where m.user_id = $1
         """;
 
-    private static MerchantRow Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3), r.TextOrNull(4), r.GetInt64(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetGuid(7));
-
-    public async Task<bool> ExistsAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.ScalarAsync<bool>("select exists (select 1 from merchants where user_id = $1 and id = $2)", ct, userId, id);
-
-    /// <summary>All merchants of the person by name (a list the page keeps in memory, so it is not paged).</summary>
-    public Task<List<MerchantRow>> ListAsync(Guid userId, CancellationToken ct = default) => db.QueryAsync(Rows + " order by lower(m.name), m.id", Read, ct, userId);
-
-    public async Task<MerchantDetail?> GetAsync(Guid userId, Guid id, CancellationToken ct = default)
-    {
-        var row = await db.FirstAsync(Rows + " and m.id = $2", Read, ct, userId, id);
-        if (row is null) return null;
-        var spellings = await db.QueryAsync("select spelling_norm from merchant_spellings where user_id = $1 and merchant_id = $2 order by created_at, spelling_norm", r => r.GetString(0), ct, userId, id);
-        return new(row, spellings, await ProposalsAsync(userId, id, spellings, ct));
-    }
-
-    /// <summary>
-    /// "Gehört vielleicht dazu": counterparties without a merchant that are the same provider as one of the merchant's spellings (<see cref="Counterparty.SameProvider"/>,
-    /// one function with the contracts), minus the ones the person already said no to, the most frequent first.
-    /// </summary>
-    private async Task<List<Proposal>> ProposalsAsync(Guid userId, Guid id, IReadOnlyList<string> spellings, CancellationToken ct)
-    {
-        var dismissed = (await db.QueryAsync("select spelling_norm from merchant_dismissals where user_id = $1 and merchant_id = $2", r => r.GetString(0), ct, userId, id)).ToHashSet(StringComparer.Ordinal);
-        var loose = await db.QueryAsync(
-            "select counterparty_norm, min(counterparty), count(*) from bookings where user_id = $1 and merchant_id is null and counterparty_norm <> '' group by counterparty_norm order by 3 desc, 1 limit 2000",
-            r => new Proposal(r.GetString(0), r.GetString(1), r.GetInt64(2)), ct, userId);
-        return [.. loose.Where(p => !dismissed.Contains(p.Spelling) && !spellings.Contains(p.Spelling) && spellings.Any(s => Counterparty.SameProvider(s, p.Spelling))).Take(MaxProposals)];
-    }
-
-    /// <summary>The counterparties that occur most often without a merchant, so a first visit has a start: a text, how often (at least twice), the most frequent first.</summary>
-    public Task<List<Proposal>> CommonWithoutMerchantAsync(Guid userId, CancellationToken ct = default) =>
-        db.QueryAsync(
-            "select counterparty_norm, min(counterparty), count(*) from bookings where user_id = $1 and merchant_id is null and counterparty_norm <> '' group by counterparty_norm having count(*) >= 2 order by 3 desc, 1 limit $2",
-            r => new Proposal(r.GetString(0), r.GetString(1), r.GetInt64(2)), ct, userId, CommonLimit);
+    public static MerchantRow ReadRow(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3), r.TextOrNull(4), r.GetInt64(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetGuid(7), r.TextOrNull(8));
 
     public Task<Result<MerchantDetail>> CreateAsync(Guid userId, MerchantFields f, CancellationToken ct = default)
     {
@@ -193,9 +163,9 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     private async Task<MerchantDetail?> GetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
     {
         MerchantRow? row;
-        await using (var cmd = conn.Cmd(tx, Rows + " and m.id = $2", userId, id))
+        await using (var cmd = conn.Cmd(tx, RowsSql + " and m.id = $2", userId, id))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
-            row = await r.ReadAsync(ct) ? Read(r) : null;
+            row = await r.ReadAsync(ct) ? ReadRow(r) : null;
         if (row is null) return null;
         var spellings = new List<string>();
         await using (var cmd = conn.Cmd(tx, "select spelling_norm from merchant_spellings where user_id = $1 and merchant_id = $2 order by created_at, spelling_norm", userId, id))

@@ -72,3 +72,8 @@ form.asking .bank-asking { visibility: visible; }
 .swatch-dot.none { background: var(--surface-2); }
 .swatch-dot.swatch-symbol { background: var(--surface-2); color: var(--text); }
 .swatch-dot.swatch-symbol .icon { width: 18px; height: 18px; }
+.acc-name.wrap { white-space: normal; overflow: visible; }
+.offer-foot { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); flex-wrap: wrap; }
+.offer-foot .muted { flex: 1 1 auto; }
+.search-row { display: flex; gap: var(--s2); align-items: center; }
+.search-row input { flex: 1 1 auto; min-width: 0; }
