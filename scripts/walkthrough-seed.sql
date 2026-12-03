@@ -37,3 +37,16 @@ insert into import_runs (id, user_id, upload_id, account_id, format, file_name, 
 select ('00000000-0000-7000-8000-0000000007' || lpad(n::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-0000000008' || lpad(n::text, 2, '0'))::uuid, '00000000-0000-7000-8000-000000000201', 'csv', 'Umsätze Beispiel ' || n || '.csv', '\x00'::bytea, null, null,
        case when n = 3 then 'rolled_back' else 'applied' end, '{"new": 12, "enriched": 1, "same": 0, "probably_same": 0, "kept": 0, "balances": 0, "refused": {}}'::jsonb, now() - n * interval '1 day', now() - n * interval '1 day'
 from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+-- M5: two contracts (one that runs, one with a notice deadline near), a budget over the first category with its scope row (Planung and the future in Buchungen).
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, min_term_ends_on, notice_value, notice_unit, auto_renews,
+  cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-0000000006' || lpad(n::text, 2, '0'))::uuid, u.id, 'expense', (array['Streaming Beispiel', 'Fitness Beispiel'])[n], (array['STREAMING BEISPIEL', 'FITNESS BEISPIEL'])[n], (array[11.99, 29.90])[n], 'EUR', 'monthly', 1,
+       current_date + n * 3, true, true, false, case when n = 2 then current_date + 40 end, case when n = 2 then 1 end, case when n = 2 then 'months' end, false, 'none', '', '', '', now(), now(), (array['Streaming Beispiel', 'Fitness Beispiel'])[n]
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, is_active, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000a01', u.id, 'Lebensmittel', 350, 'EUR', 'monthly', 'off', 'first', true, now(), now() from (select id from users order by created_at limit 1) u;
+
+insert into budget_categories (user_id, budget_id, category_id, include_children)
+select u.id, '00000000-0000-7000-8000-000000000a01', '00000000-0000-7000-8000-000000000401', true from (select id from users order by created_at limit 1) u;

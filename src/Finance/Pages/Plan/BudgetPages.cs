@@ -342,7 +342,9 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Upd
 }
 
 /// <summary>"Vorschlag aus meinen Ausgaben": what the budget could have been, from the closed periods before today, and a button that takes it. The periods it used are listed, so the figure can be judged.</summary>
+// the budget (2 trips: it and the rows it counts) and the suggestion over the closed periods (4: the scope is checked, then the first booking and the tree, then the rows, then the rates) with the shell: a page the person opens to ask for exactly this
 [Page("/budgets/{id:guid}/suggest", FinanzenHost.Perm.Write)]
+[Budget(Calls = 2, Trips = 7)]
 public sealed class BudgetSuggestPage(ReadBudget budget, SuggestBudget suggest, UpdateBudget update) : Page
 {
     private BudgetRow _row = null!;

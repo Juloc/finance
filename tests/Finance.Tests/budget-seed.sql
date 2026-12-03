@@ -22,6 +22,18 @@ with grp as (
   select gen_random_uuid(), $1, gen_random_uuid(), (select id from acc order by id limit 1), (array['csv', 'mt940', 'camt', 'finanzguru'])[1 + n % 4], 'Umsätze ' || n || '.csv', '\x00'::bytea, null, null,
          case when n % 12 = 0 then 'rolled_back' else 'applied' end, '{"new": 40, "enriched": 2, "same": 5, "probably_same": 0, "kept": 0, "balances": 1, "refused": {}}'::jsonb, now() - n * interval '1 day', now() - n * interval '1 day'
   from generate_series(1, 60) n returning 1
+), ctr as (
+  -- M5: 40 contracts (the cap of the measure targets: Planung and the future of Buchungen), ids c001 to c040
+  insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+  select ('00000000-0000-7000-8000-00000000c' || lpad(g::text, 3, '0'))::uuid, $1, 'expense', 'Vertrag ' || g, 'VERTRAG ' || g, g + 5.99, 'EUR', case when g % 3 = 0 then 'weekly' else 'monthly' end, 1, current_date + (g % 25), true, true, false, 'none', '', '', '', now(), now(), 'Vertrag ' || g
+  from generate_series(1, 40) g returning 1
+), bud as (
+  -- 20 budgets over the categories with a carry, ids d001 to d020
+  insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, carry_from, is_active, created_at, updated_at)
+  select ('00000000-0000-7000-8000-00000000d' || lpad(g::text, 3, '0'))::uuid, $1, 'Budget ' || g, 500, 'EUR', 'monthly', 'full', 'from_date', date '2025-01-01', true, now(), now() from generate_series(1, 20) g returning id
+), scope as (
+  insert into budget_categories (user_id, budget_id, category_id, include_children)
+  select $1, bud.id, (select id from (select id, row_number() over (order by id) rn from cat) c where rn = (right(bud.id::text, 3)::int % 10) + 1), true from bud returning 1
 )
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
 select gen_random_uuid(), $1, acc.id, 'k' || n, 'booked', date '2026-11-30' - (n % 1500), ((n % 977) - 400) / 4.0, 'EUR',

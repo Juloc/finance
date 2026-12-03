@@ -24,12 +24,30 @@
 /rules
 /merchants
 /collections
-/forecast
 /tax
 /analysis
 /settings/sharing
 /settings/banks
 /settings/tax
+# Planung (M5): Verträge with a contract's page and its forms, Budgets with a budget's page, its scope and its suggestion, Prognose with a year, a scenario and the choices
+/contracts
+/contracts/new
+/contracts/merge
+/contracts/00000000-0000-7000-8000-000000000601
+/contracts/00000000-0000-7000-8000-000000000601/delete
+/budgets
+/budgets/new
+/budgets/00000000-0000-7000-8000-000000000a01
+/budgets/00000000-0000-7000-8000-000000000a01/scope/categories
+/budgets/00000000-0000-7000-8000-000000000a01/suggest
+/budgets/00000000-0000-7000-8000-000000000a01/delete
+/forecast
+/forecast/h%3D365
+/forecast/choose/whatif
+/forecast/choose/accounts
+/forecast/choose/contracts
+/forecast/choose/once
+/bookings/{{select id from bookings where key = 'walk3'}}/contract
 # Import and Daten (M2): the page of the files, the page of an upload that is no longer open, the question before a rollback, the export's page of a job that is gone and the live part of one
 /settings/import
 /settings/import/{{select upload_id from import_runs where state = 'applied' order by id limit 1}}
