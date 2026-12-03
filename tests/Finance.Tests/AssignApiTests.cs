@@ -414,8 +414,8 @@ public class AssignApiTests(FinanceApp app) : IClassFixture<FinanceApp>
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
             .Select(f => (Name: Path.GetFileName(f), Text: File.ReadAllText(f)))
             .Where(f => System.Text.RegularExpressions.Regex.IsMatch(f.Text, @"\bsum\s*\(\s*(?!octet_length)"))
-            // the files that may: the balance code (a balance walks the booked rows of an account day by day: the store of the bookings, the store of the balances and the head of a day in Buchungen) and what reads counted_rows
-            .Where(f => f.Name is not ("BookingStore.cs" or "BalanceStore.cs" or "DayEnds.cs") && !f.Text.Contains("counted_rows", StringComparison.Ordinal))
+            // the files that may: the balance code (a balance walks the booked rows of an account day by day: the store of the bookings, the store of the balances, the head of a day in Buchungen and the forecast's start figure, which is the balance of each account on today, asked for all of them at once) and what reads counted_rows
+            .Where(f => f.Name is not ("BookingStore.cs" or "BalanceStore.cs" or "DayEnds.cs" or "ForecastService.cs") && !f.Text.Contains("counted_rows", StringComparison.Ordinal))
             .Select(f => f.Name).ToArray();
 
         Assert.True(offenders.Length == 0, "sums amounts outside counted_rows: " + string.Join(", ", offenders));

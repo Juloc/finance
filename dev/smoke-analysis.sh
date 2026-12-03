@@ -27,13 +27,13 @@ spend() { # day amount category counterparty
 spend "$(date +%F)" -40 "$food" "Markt Beispiel"
 spend "$(date +%F)" -25 "$leisure" "Kino Beispiel"
 api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(date +%F)" '{accountId: $a, day: $d, amount: 500, currency: "EUR", counterparty: "Gehalt Beispiel"}')" >/dev/null
-rent=$(api POST /api/contracts "$(jq -n --arg d "$(ahead 5)" --arg a "$account" '{name: "Miete Beispiel", amount: 400, currency: "EUR", cycle: "monthly", anchorOn: $d, accountId: $a}')" | jq -r .id)
-api POST /api/budgets "$(jq -n --arg c "$food" '{name: "Essen", amount: 45, currency: "EUR", period: "monthly", carry: "off", categories: [{id: $c, includeChildren: true}]}')" >/dev/null
+rent=$(contract_make "Miete Beispiel" 400 "$(ahead 5)" "$account")
+budget_make Essen 45 monthly "$food" >/dev/null
 
 read_all() {
   analysis=$(api GET '/api/analysis?period=month')
-  forecast=$(api GET "/api/forecast?to=$(ahead 20)")
-  scenario=$(api GET "/api/forecast?to=$(ahead 20)&skip=$rent")
+  forecast=$(page "/forecast/h%3D30" | dev/pages.py forecast)
+  scenario=$(page "/forecast/$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote('h=30&skip=$rent', safe=''))")" | dev/pages.py forecast)
   hints=$(api GET /api/hints)
   start=$(api GET /api/start)
 }
@@ -46,13 +46,13 @@ check "the list a figure opens sums to it" "-65" "$(api GET "/api/bookings?count
 check "food is the bigger row" "$food" "$(jq -r '.categories[0].id' <<<"$analysis")"
 
 echo "== the forecast is a hand sum, and a scenario is only in the address"
-# the fixed line has no budget in it: 1000 less one rent. The plan line also spreads what is left of the budget, so it is only below it
-check "the fixed line after the rent" 600 "$(jq -r '.points[-1].fixed | tonumber | floor' <<<"$forecast")"
-check "the plan is not above the fixed line" true "$(jq -r '.points[-1] | (.plan | tonumber) <= (.fixed | tonumber)' <<<"$forecast")"
-check "without the rent" 1000 "$(jq -r '.points[-1].fixed | tonumber | floor' <<<"$scenario")"
-check "the plain forecast is unchanged afterwards" "$(jq -r '.points[-1].plan' <<<"$forecast")" "$(api GET "/api/forecast?to=$(ahead 20)" | jq -r '.points[-1].plan')"
-check "the first day with a move is today's (the budget's share), when no day is asked for" "$(date +%F)" "$(api GET "/api/forecast/day?to=$(ahead 20)" | jq -r '.day')"
-check "the move of the rent's day names its contract" "$rent" "$(api GET "/api/forecast/day?day=$(ahead 5)" | jq -r '.items[] | select(.source == "contract") | .refId')"
+# the line of the plan has the rent in it and the budget's share: the end figure is below the balance of 1000 less the rent, and without the rent it is above it
+end() { cut -f2 <<<"$1" | head -1; }
+check "the plan after the rent is below 600" true "$(python3 -c "print(str(float('$(end "$forecast")') <= 600).lower())")"
+check "without the rent it is above that" true "$(python3 -c "print(str(float('$(end "$scenario")') > float('$(end "$forecast")')).lower())")"
+check "the plain forecast is unchanged afterwards" "$(end "$forecast")" "$(end "$(page '/forecast/h%3D30' | dev/pages.py forecast)")"
+check "the first day with a move lists a move" 0 "$(page '/forecast/h%3D30' | dev/pages.py forecast | tail -n +2 | grep -c . | python3 -c "print(0 if int(input()) > 0 else 1)")"
+check "the move of the rent's day names its contract" "$rent" "$(page "/forecast/$(python3 -c "import urllib.parse; print(urllib.parse.quote('h=30&day=$(ahead 5)', safe=''))")" | dev/pages.py forecast | awk -F'\t' '$1 == "contracts" {print $2}')"
 
 echo "== the hints and the start page"
 check "the budget is a hint (near: 40 of 45)" hint.budget.near "$(jq -r '.items[] | select(.code | startswith("hint.budget")) | .code' <<<"$hints")"
@@ -66,7 +66,7 @@ echo "== everything a second time: nothing changes (the hidden hint apart)"
 first_analysis=$analysis; first_forecast=$forecast
 read_all
 check "the analysis" "$(jq -S -c . <<<"$first_analysis" | sha256sum | cut -c1-12)" "$(jq -S -c . <<<"$analysis" | sha256sum | cut -c1-12)"
-check "the forecast" "$(jq -S -c . <<<"$first_forecast" | sha256sum | cut -c1-12)" "$(jq -S -c . <<<"$forecast" | sha256sum | cut -c1-12)"
+check "the forecast" "$(sha256sum <<<"$first_forecast" | cut -c1-12)" "$(sha256sum <<<"$forecast" | cut -c1-12)"
 
 if [ -n "${HOLD:-}" ]; then
   echo "== HOLD: more invented history for looking at the pages (five months, a dollar account without a rate)"
@@ -78,7 +78,7 @@ if [ -n "${HOLD:-}" ]; then
   done
   usd=$(api POST /api/accounts '{"name": "Dollar", "kind": "current", "currency": "USD"}' | jq -r .id)
   api POST /api/bookings "$(jq -n --arg a "$usd" --arg d "$(date +%F)" '{accountId: $a, day: $d, amount: -30, currency: "USD", counterparty: "Shop Beispiel"}')" >/dev/null
-  api POST /api/contracts "$(jq -n --arg d "$(ahead 12)" --arg a "$account" '{direction: "income", name: "Gehalt Beispiel", amount: 500, currency: "EUR", cycle: "monthly", anchorOn: $d, accountId: $a}')" >/dev/null
+  contract_make "Gehalt Beispiel" 500 "$(ahead 12)" "$account" income >/dev/null
   # phase E's dialogs need something to open: a loan with a plan, a depot with two trades, a bank debit that looks like a purchase (a proposal)
   api POST /api/loans "$(jq -n --arg d "$(ago 60)" --arg f "$(ago 30)" '{name: "Kredit Beispiel", kind: "installment", currency: "EUR", amount: 5000, asOf: $d, interestRate: 6, payment: 200, cycle: "monthly", firstPaymentOn: $f}')" >/dev/null
   depot=$(api POST /api/accounts '{"name": "Depot Beispiel", "kind": "depot", "currency": "EUR"}' | jq -r .id)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Base.Core;
 using Base.Ui;
 using Finance.Contracts;
 
@@ -33,8 +34,17 @@ public static class PlanText
     public static void Mark(ref Html h, string name, Guid id, string? icon = null) =>
         new Avatar(name) { IconName = icon, Cat = (id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
 
+    /// <summary>An amount as the server writes it in its answers (<c>MoneyJson.Text</c>: a point, no grouping), read with the one parser of the app.</summary>
+    public static decimal Num(string text) => ImportNumber.Parse(text, ImportNumber.ThreeDigitTail.Decimal);
+
+    public static bool TryNum(string? text, out decimal value)
+    {
+        try { var v = ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal); value = v ?? 0; return v is not null; }
+        catch (FormatException) { value = 0; return false; }
+    }
+
     /// <summary>The amount of a payment with its sign: a payment that comes in with a plus.</summary>
-    public static decimal Signed(string direction, string amount) => (direction == "income" ? 1m : -1m) * decimal.Parse(amount, CultureInfo.InvariantCulture);
+    public static decimal Signed(string direction, string amount) => (direction == "income" ? 1m : -1m) * PlanText.Num(amount);
 
     private static readonly NumberFormatInfo German = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "." }, English = NumberFormatInfo.InvariantInfo;
 

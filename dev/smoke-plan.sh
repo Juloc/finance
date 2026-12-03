@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development only (ARCHITECTURE 14.9, step D3): contracts, budgets and the expected future, against the app in Docker. Builds and starts this repository's stack under a
+# Development only (ARCHITECTURE 14.9, step D3): contracts, budgets and the expected future, against the app in Docker, through the pages of Planung and Buchungen (forms posted, pages read; the database only to look at a row). Builds and starts this repository's stack under a
 # project name of its own on a free local port (a throwaway Compose override), makes the first account with throwaway values, and then, with invented data only: makes a
 # manual account with four monthly payments of one provider, lets detection propose the contract and accepts it (the payments are linked), makes a budget over a category,
 # looks at the future before and after a booking arrives for a contract that is due in two days (the row is replaced, nothing is stored for it), and reads everything a
@@ -15,44 +15,43 @@ ago() { date -d "-$1 days" +%F; }
 ahead() { date -d "+$1 days" +%F; }
 
 echo "== four payments a month apart of one provider, and a bakery"
-account=$(api POST /api/accounts '{"name": "Giro", "kind": "current", "currency": "EUR"}' | jq -r .id)
-for n in 95 65 34 4; do
-  api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(ago $n)" '{accountId: $a, day: $d, amount: -9.99, currency: "EUR", counterparty: "Streaming Beispiel GmbH"}')" >/dev/null
-done
-api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(ago 3)" '{accountId: $a, day: $d, amount: -3, currency: "EUR", counterparty: "Baeckerei Beispiel"}')" >/dev/null
+account=$(acc_make Giro)
+for n in 95 65 34 4; do bk_make "$account" "$(ago $n)" -9.99 "Streaming Beispiel GmbH" >/dev/null; done
+bk_make "$account" "$(ago 3)" -3 "Baeckerei Beispiel" >/dev/null
 
 echo "== detection proposes, a yes makes the contract with its payments"
-proposals=$(api GET /api/contracts/proposals)
-check "one proposal" 1 "$(jq '.items | length' <<<"$proposals")"
-check "monthly, 9.99, four payments" "monthly 9.99 4" "$(jq -r '.items[0] | "\(.cycle) \(.amount) \(.payments)"' <<<"$proposals")"
-made=$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval, amount: (.amount | tonumber)}' <<<"$proposals")")
-check "the contract is made from the detection, with its four payments" "true 4" "$(jq -r '"\(.autoDetected) \(.payments)"' <<<"$made")"
-contract=$(jq -r .id <<<"$made")
-check "the same proposal a second time is gone" contract.proposal_gone "$(api POST /api/contracts/proposals/accept "$(jq -c '.items[0] | {providerKey, currency, direction, cycle, interval, amount: (.amount | tonumber)}' <<<"$proposals")" | jq -r .error)"
-check "no proposal is left" 0 "$(api GET /api/contracts/proposals | jq '.items | length')"
+proposals=$(page /contracts | dev/pages.py proposals)
+check "one proposal" 1 "$(grep -c . <<<"$proposals")"
+IFS=$'\t' read -r key currency direction cycle interval amount <<<"$proposals"
+check "monthly, 9.99" "monthly 9.99" "$cycle $amount"
+check "the accept form makes the contract" 303 "$(form /contracts --data-urlencode do=accept --data-urlencode "providerKey=$key" --data-urlencode "currency=$currency" --data-urlencode "direction=$direction" --data-urlencode "cycle=$cycle" --data-urlencode "interval=$interval" --data-urlencode "amount=$amount")"
+contract=${LOC##*/}
+check "it is detected, with its four payments" "t 4" "$(sql "select auto_detected, (select count(*) from bookings where contract_id = '$contract') from contracts where id = '$contract'" | tr '|' ' ')"
+check "the same proposal a second time is gone (the page says so)" /contracts "$(form /contracts --data-urlencode do=accept --data-urlencode "providerKey=$key" --data-urlencode "currency=$currency" --data-urlencode "direction=$direction" --data-urlencode "cycle=$cycle" --data-urlencode "interval=$interval" --data-urlencode "amount=$amount" >/dev/null; echo "${LOC%%\?*}")"
+check "no proposal is left" 0 "$(page /contracts | dev/pages.py proposals | grep -c . || true)"
 
 echo "== a budget over a category, and what the future holds"
-food=$(api GET /api/categories | jq -r '.items[] | select(.key == "food") | .id')
-budget=$(api POST /api/budgets "$(jq -n --arg c "$food" '{name: "Essen", amount: 200, currency: "EUR", period: "monthly", categories: [{id: $c, includeChildren: true}]}')" | jq -r .id)
-check "the budget has spent nothing yet" "0 200" "$(api GET "/api/budgets/$budget" | jq -r '"\(.spent) \(.left)"')"
-due=$(api POST /api/contracts "$(jq -n --arg d "$(ahead 2)" '{name: "Zeitung Beispiel", amount: 25, currency: "EUR", cycle: "monthly", anchorOn: $d}')" | jq -r .id)
-before=$(api GET '/api/bookings/ahead?limit=200')
-check "the future has the payment due in two days" "contract Zeitung Beispiel -25" "$(jq -r --arg d "$(ahead 2)" '.items[] | select(.label == "Zeitung Beispiel" and .day == $d) | "\(.source) \(.label) \(.amount)"' <<<"$before")"
-check "and the first row of the detected contract is a month after its last payment" 1 "$(jq '[.items[] | select(.label == "Streaming Beispiel GmbH")] | length > 0 | if . then 1 else 0 end' <<<"$before")"
+food=$(sql "select id from categories where key = 'food' limit 1")
+budget=$(budget_make Essen 200 monthly "$food")
+check "the budget has spent nothing yet" "200.00" "$(sql "select amount from budgets where id = '$budget'")"
+check "its page names its scope" 0 "$(page "/budgets/$budget" | dev/pages.py has Essen >/dev/null; echo $?)"
+due=$(contract_make "Zeitung Beispiel" 25 "$(ahead 2)")
+before=$(page '/bookings')
+check "the future has the payment due in two days" 0 "$(dev/pages.py has "Zeitung Beispiel" <<<"$before"; echo $?)"
+check "and says it is expected" 0 "$(dev/pages.py has expected <<<"$before"; echo $?)"
 
 echo "== the booking arrives: it takes the place of the expected row, nothing is shown twice"
-api POST /api/bookings "$(jq -n --arg a "$account" --arg d "$(date +%F)" '{accountId: $a, day: $d, amount: -25, currency: "EUR", counterparty: "Zeitung Beispiel"}')" >/dev/null
-after=$(api GET '/api/bookings/ahead?limit=200')
-check "the row of the contract due in two days is gone" 0 "$(jq --arg d "$(ahead 2)" '[.items[] | select(.label == "Zeitung Beispiel" and .day == $d)] | length' <<<"$after")"
-check "the booking is linked to it" "$due" "$(api GET '/api/bookings?q=Zeitung&limit=5' | jq -r '.items[0].contractId')"
-check "the same contract has its row in the next month" 1 "$(jq --arg d "$(date -d "$(ahead 2) +1 month" +%F)" '[.items[] | select(.label == "Zeitung Beispiel" and .day == $d)] | length' <<<"$after")"
-check "the past list is without the future and still has the booking" "true" "$(api GET '/api/bookings?past=true&limit=200' | jq -r '[.items[].counterparty] | index("Zeitung Beispiel") != null')"
+bk_make "$account" "$(date +%F)" -25 "Zeitung Beispiel" >/dev/null
+check "the booking is linked to it" "$due" "$(sql "select contract_id from bookings where counterparty = 'Zeitung Beispiel' and amount = -25")"
+after=$(page '/bookings')
+check "the row due in two days is gone, the next month has its own" 1 "$(grep -c "href=\"/contracts/$due\"" <<<"$after" || true)"
+check "the contract page shows the payment" 0 "$(page "/contracts/$due" | dev/pages.py has Zeitung >/dev/null; echo $?)"
 
 echo "== everything again: nothing changes"
-snapshot() { jq -S -c '.items | map(del(.nextDay, .perMonth))' < <(api GET /api/contracts); api GET '/api/bookings/ahead?limit=200' | jq -S -c .; api GET "/api/budgets/$budget" | jq -S -c .; }
-first=$(snapshot | md5sum); second=$(snapshot | md5sum)
-check "contracts, the future and the budget read the same twice" "$first" "$second"
-check "the contract can be read, deleted, and its bookings keep their place" 204 "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X DELETE "$base/api/contracts/$contract")"
-check "no booking points at it any more" 0 "$(api GET "/api/bookings?q=Streaming&limit=50" | jq '[.items[] | select(.contractId != null)] | length')"
+snapshot() { page /contracts | md5sum; page "/budgets/$budget" | md5sum; page /bookings | md5sum; }
+first=$(snapshot); second=$(snapshot)
+check "contracts, the budget and the future read the same twice" "$first" "$second"
+check "a contract is deleted through its question, its payments stay" 303 "$(form "/contracts/$contract/delete")"
+check "no booking points at it any more" 0 "$(sql "select count(*) from bookings where contract_id = '$contract'")"
 
 exit "$fails"

@@ -57,12 +57,12 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
         page.Add(new ScenarioChips(_address, _view));
         page.Add(new PlanChart(answer.Points, ForecastSeries.SolidDays, answer.From, _view.Day, answer.Currency, "forecast.title"));
         page.Add(new Notes(answer, _view, _address));
-        var last = answer.Points.Count > 0 ? decimal.Parse(answer.Points[^1].Plan, CultureInfo.InvariantCulture) : decimal.Parse(answer.StartTotal, CultureInfo.InvariantCulture);
+        var last = answer.Points.Count > 0 ? PlanText.Num(answer.Points[^1].Plan) : PlanText.Num(answer.StartTotal);
         page.Add(new NumberStrip("forecast.numbers",
-            new NumberBox("down", Fmt(decimal.Parse(answer.Lowest.Plan, CultureInfo.InvariantCulture), answer.Currency) + " · " + PlanText.Day(answer.Lowest.Day), "forecast.lowest"),
+            new NumberBox("down", Fmt(PlanText.Num(answer.Lowest.Plan), answer.Currency) + " · " + PlanText.Day(answer.Lowest.Day), "forecast.lowest"),
             new NumberBox("clock", Fmt(last, answer.Currency), "forecast.end")));
         if (answer.FirstNegative is { } negative)
-            page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -decimal.Parse(negative.Plan, CultureInfo.InvariantCulture), answer.Currency), new Gap(), new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Quiet)));
+            page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -PlanText.Num(negative.Plan), answer.Currency), new Gap(), new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Quiet)));
         page.Add(new Moves(_view, _address));
         page.Add(new ActionBar(null, null, new LinkButton("/forecast/choose/whatif?q=" + Uri.EscapeDataString(_address.Segment()), "forecast.what_if", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
@@ -115,7 +115,7 @@ internal sealed class ScenarioChips(ForecastAddress a, ForecastView view) : ICom
         foreach (var id in a.Skip ?? [])
             Chip(ref h, "forecast.without", ("name", view.Contracts.FirstOrDefault(c => c.Id == id)?.Name ?? "?"), (a with { Skip = a.Skip!.Where(x => x != id).ToArray() is { Length: > 0 } rest ? rest : null, Day = null }).Href());
         foreach (var (day, amount) in a.Extra ?? [])
-            Chip(ref h, "forecast.once", ("amount", PlanText.Money(h, decimal.TryParse(amount, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0, view.Answer!.Currency)), ("day", PlanText.Day(day)),
+            Chip(ref h, "forecast.once", ("amount", PlanText.Money(h, PlanText.TryNum(amount, out var v) ? v : 0, view.Answer!.Currency)), ("day", PlanText.Day(day)),
                 (a with { Extra = a.Extra!.Where(x => !(x.Day == day && x.Amount == amount)).ToList() is { Count: > 0 } left ? left : null, Day = null }).Href());
         h.Close(Tag.Div);
     }
@@ -170,12 +170,12 @@ internal sealed class Moves(ForecastView view, ForecastAddress address) : ICompo
                 h.Open(Tag.Span); h.Class("acc-name"u8); if (m.Label.Length > 0) h.Text(m.Label); else h.T("forecast.source.extra"); h.Close(Tag.Span);
                 h.Open(Tag.Span); h.Class("acc-sub"u8);
                 h.T("forecast.source." + m.Source);
-                if (m.Spread) { h.Text(" · "); h.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(h, Math.Abs(decimal.Parse(m.Amount, CultureInfo.InvariantCulture)), m.Currency))); }
+                if (m.Spread) { h.Text(" · "); h.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(h, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
                 if (m.Late) { h.Text(" · "); h.T("booking.late"); }
                 if (!m.InPlan) { h.Text(" · "); h.T("forecast.only_upper"); }
                 h.Close(Tag.Span);
                 h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("acc-balance"u8); MoneyText.Write(ref h, decimal.Parse(m.Amount, CultureInfo.InvariantCulture), m.Currency, plusSign: true); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("acc-balance"u8); MoneyText.Write(ref h, PlanText.Num(m.Amount), m.Currency, plusSign: true); h.Close(Tag.Span);
                 h.Close(href is null ? Tag.Div : Tag.A);
                 h.Close(Tag.Li);
             }

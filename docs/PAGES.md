@@ -563,3 +563,10 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 - **The approval in the bank's app is waited for by the server** (it asks every fifteen seconds) and the page follows live; without script "Jetzt prüfen" asks once.
 - **Konten**: a row of an account a bank fills ends "aktualisiert {date}", warns in a line of its own, and has an icon button that refreshes it.
 - **Dates read as date and time** ("gelesen 30.11.2026 14:05") where 0.x said "vor 5 Minuten": a text with a moment inside takes the base's string, not its relative element.
+
+## Planung on base 1.0 (M5, 2026-12-03): where the built pages differ from the decided look
+
+- **Verträge, Budgets, Prognose are server pages;** the capsule is on top of each, no title. A contract and a budget open on their own address; "Zusammenführen" is a page with a preview of how many payments move. Proposals and price changes are forms posted to `/contracts`.
+- **Budgets:** what a budget counts is chosen one kind at a time on its own page (`/budgets/{id}/scope/{kind}`, check boxes, up to 500 of a kind), not in the form; "Vorschlag" is a page of its own with the periods it used and a button that takes it; the counted rows arrive after the page in a skeleton.
+- **Prognose:** the address is one path segment (`/forecast/h=365&skip=…&extra=2027-02-03:-800&day=…`); a tap on the chart chooses the day with script, a date field does without. `Components/PlanChart.cs` draws the line, the band, the zero line and the dashed part (stopgap for the base's Chart).
+- **Buchungen:** the future shows the nearest 40 rows of real and expected rows; the expected ones are dashed, cannot be selected and open their contract or budget; the head says "voraussichtlich" with the balance (only without filters but the account).

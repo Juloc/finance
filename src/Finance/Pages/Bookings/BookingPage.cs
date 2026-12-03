@@ -12,7 +12,9 @@ namespace Finance.Pages;
 /// category, the split, the collections, the transfer, the refund; the contract it pays and the budgets it counts toward are facts. A person who has a share of the account sees only what the share allows (the category and the split
 /// for a person who may change, the note), never the owner's merchants, collections, contracts or transfers. Deleting asks first.
 /// </summary>
+// the booking (1 trip), its choices (1) and the budgets it counts toward (2: the budgets, then the rows they count) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
+[Budget(Calls = 4, Trips = 5)]
 public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
 {
     private BookingView _view = null!;

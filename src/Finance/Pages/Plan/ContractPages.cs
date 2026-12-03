@@ -36,7 +36,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
     {
         switch (form.Get("do"))
         {
-            case "accept" when decimal.TryParse(form.Get("amount"), NumberStyles.Number, CultureInfo.InvariantCulture, out var amount):
+            case "accept" when PlanText.TryNum(form.Get("amount"), out var amount):
             {
                 var made = await c.Run(accept, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), form.Get("direction"), form.Get("cycle"), int.TryParse(form.Get("interval"), out var n) ? n : null, amount));
                 return made.Ok ? PageResult.Redirect("/contracts/" + made.Value, "contract.added") : made.Error!.Code == "contract.proposal_gone" ? PageResult.Redirect("/contracts", "err.contract.proposal_gone") : PageResult.Fail(made.Error!);

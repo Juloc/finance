@@ -118,6 +118,11 @@ apply_all() {
 # rollback_run RUN: takes a run back (the question's page posts a job), waits for it; prints the state of the job
 rollback_run() { form "/settings/import/runs/$1/rollback" >/dev/null; job_wait "$(job_of "$LOC")"; }
 
+# contract_make NAME AMOUNT ANCHOR [ACCOUNT_ID] [DIRECTION]: a contract through its form; prints its id (the form redirects to the contract's page)
+contract_make() { form /contracts/new --data-urlencode "name=$1" --data-urlencode "amount=$2" --data-urlencode currency=EUR --data-urlencode "direction=${5:-expense}" --data-urlencode cycle=monthly --data-urlencode interval=1 --data-urlencode "anchorOn=$3" --data-urlencode cancelState=none --data-urlencode countsAsFixedCost=on --data-urlencode "accountId=${4:-}" >/dev/null; echo "${LOC##*/}"; }
+# budget_make NAME AMOUNT PERIOD [CATEGORY_ID]: a budget through its form, and its category through the page of its scope; prints its id
+budget_make() { form /budgets/new --data-urlencode "name=$1" --data-urlencode "amount=$2" --data-urlencode currency=EUR --data-urlencode "period=${3:-monthly}" --data-urlencode carry=off --data-urlencode carryStart=first --data-urlencode isActive=on >/dev/null; local id="${LOC##*/}"; [ -z "${4:-}" ] || form "/budgets/$id/scope/categories" --data-urlencode "ids=$4" >/dev/null; echo "$id"; }
+
 smoke_start() {
   echo "== build and start ($project on port $port)"
   "${compose[@]}" up -d --build >"$work/up.log" 2>&1 || { cat "$work/up.log"; exit 1; }

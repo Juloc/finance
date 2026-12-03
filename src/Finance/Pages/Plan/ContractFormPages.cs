@@ -26,7 +26,7 @@ internal static class ContractForm
             new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
             new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
-            new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(decimal.Parse(c.Amount, CultureInfo.InvariantCulture), currency)).Required().Hints("off", "decimal"),
+            new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal"),
             new FormControl("currency", "contract.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "cycle.unit." + x))], c?.Cycle ?? "monthly"),
             new FormControl("interval", "contract.every", state, ControlKind.Number, 2, (c?.Interval ?? 1).ToString(CultureInfo.InvariantCulture)).Range("1", "52"),
@@ -64,7 +64,7 @@ internal static class ContractForm
     }
 
     /// <summary>The request that says what a contract is now, to change one thing of it (end it, take it up again) without the person's form.</summary>
-    public static ContractRequest Of(ContractRow c, bool isActive) => new(c.Direction, c.Name, decimal.Parse(c.Amount, CultureInfo.InvariantCulture), c.Currency, c.Cycle, c.Interval, c.AnchorOn, c.EndsOn, c.AccountId, c.CategoryId, isActive,
+    public static ContractRequest Of(ContractRow c, bool isActive) => new(c.Direction, c.Name, PlanText.Num(c.Amount), c.Currency, c.Cycle, c.Interval, c.AnchorOn, c.EndsOn, c.AccountId, c.CategoryId, isActive,
         c.CountsAsFixedCost, c.MinTermEndsOn, c.NoticeValue, c.NoticeUnit, c.AutoRenews, c.CancelState, c.CancelSentOn, c.CancelConfirmedOn, c.CustomerNumber, c.Contact, c.Note, null);
 }
 

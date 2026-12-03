@@ -759,3 +759,7 @@ What changed in the test host in M0 (the guard was not weakened): the first pers
 | OPS-02 docker-compose.yml is not minimal (the `command:` of the database) | M0: `-c jit=off` is `Options=-c jit=off` on the app's own connection (`FinanzenHost.Build`); the Compose file is the template's |
 | CODE-07 `wwwroot/app.js`, `wwwroot/i18n`, `wwwroot/index.html` are leftovers of 0.x | M0: `wwwroot` is gone |
 | hint DOC-04 README has no screenshot yet | M8 (the pictures come with the release, `dev/screenshots.sh`) |
+
+## M5 (2026-12-03)
+
+The 24 lines marked M5 above are services (`Service/PlanServices.cs`); their pages are `Pages/Plan/`. `/api/bookings/ahead` is `ReadAhead`, the future of Buchungen reads the same generator in the list's own two trips.

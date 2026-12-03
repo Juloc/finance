@@ -123,7 +123,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
             }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        Assert.True(own.Length >= 60, "the probe covered only " + own.Length + " routes");   // what moved to services is held by the probe of the services below
+        Assert.True(own.Length >= 40, "the probe covered only " + own.Length + " routes");   // what moved to services is held by the probe of the services below
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
@@ -243,7 +243,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
         var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
         // M2 moved the five routes of the import with a body to services (docs/MOVE-1.0.md, decision 9: the probe is rebuilt around services in M7); Ben and Anna hold them in IsolationTests
-        Assert.True(withBody.Length >= 10, "the second pass found a body with ids in only " + withBody.Length + " routes");
+        Assert.True(withBody.Length >= 6, "the second pass found a body with ids in only " + withBody.Length + " routes");
         var before = await SnapshotAsync(anna.Id);
         var bad = new List<string>();
         var notFound = 0;
@@ -263,7 +263,8 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             }
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        Assert.True(notFound >= 4 * withBody.Length / 2, "only " + notFound + " of " + 4 * withBody.Length + " answers looked an id up (the others failed on something else first):\n" + string.Join("\n", other));
+        // the routes of Planung (every one answered "not found" for her ids) moved to services in M5, so a smaller share of the routes left looks an id up first: a third, not a half; the services are held by Every_own_service_of_Planung
+        Assert.True(notFound >= 4 * withBody.Length / 3, "only " + notFound + " of " + 4 * withBody.Length + " answers looked an id up (the others failed on something else first):\n" + string.Join("\n", other));
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 

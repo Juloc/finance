@@ -20,7 +20,7 @@ public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, Dat
         h.Use("c/Chart.css");
         var plan = new double[n];
         var upper = new double[n];
-        for (var i = 0; i < n; i++) { plan[i] = (double)decimal.Parse(points[i].Plan, CultureInfo.InvariantCulture); upper[i] = (double)decimal.Parse(points[i].Fixed, CultureInfo.InvariantCulture); }
+        for (var i = 0; i < n; i++) { plan[i] = (double)PlanText.Num(points[i].Plan); upper[i] = (double)PlanText.Num(points[i].Fixed); }
         var (lo, hi, step) = Scale(n == 0 ? 0 : Math.Min(0, plan.Min()), n == 0 ? 0 : Math.Max(0, Math.Max(plan.Max(), upper.Max())));
         double Y(double v) => 100 - (v - lo) / (hi - lo) * 100;
         double X(int i) => n == 1 ? 50 : (double)i / (n - 1) * 100;

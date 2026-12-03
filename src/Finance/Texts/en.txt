@@ -1869,7 +1869,6 @@ forecast.show_day = Show day
 share.partial_plan = Partial access: figures only for shared accounts
 plan.apply = Apply
 plan.remove = Remove
-booking.income_mark = Income
 booking.contract_auto_option = Automatic
 booking.contract_saved = The contract is saved.
 bookings.expected_title = Still to come

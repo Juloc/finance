@@ -5,8 +5,8 @@
 #   4. an import of 100 000 Finanzguru rows (the page of the import: the file posted, the job of its dry run polled, the apply posted and polled) under 60 s, with the peak anonymous memory of the app at most 256 MB
 #   5. the first page of Buchungen (the page /bookings: the rows, the future above, the balance of each day) over those rows under 100 ms (with their categories and merchants)
 #   6. recategorising those 100 000 bookings (the dry run and the apply of "Erneut anwenden") under 20 s
-#   7. the first page of the future (GET /api/bookings/ahead) with 40 contracts and 20 budgets over those bookings under 100 ms
-#   8. the status of those 20 budgets (GET /api/budgets) under 200 ms
+#   7. the first page of the future (the page Buchungen, with the expected rows) with 40 contracts and 20 budgets over those bookings under 100 ms
+#   8. the status of those 20 budgets (the page Budgets) under 200 ms
 #   9. the worst case of a plan: 180 more budgets of one-day periods since 2000 with a carry (200 in all, the cap): the status and the future each under 2 s
 #  13. the export of all of that person's data (every kind, the pictures, the CSVs) under 30 s, then, with their rows erased, the dry run and the restore of that file under 60 s
 #      each (ARCHITECTURE 18.8), the peak anonymous memory of the app at most 256 MB through all three, and the second export the same as the first (the round trip)
@@ -251,35 +251,36 @@ if [ "${total:-0}" -gt 0 ]; then
   changes=$(jq -r '.changes // 0' <<<"$applied")
   verdict "recategorising $total bookings under 20 s (dry run, then apply)" "$(python3 -c "print(int($r2 - $r0 < 20000 and $changes > 0))")" "dry run $((r1 - r0)) ms ($(jq -r '.changes // "?"' <<<"$dry") would change), apply $((r2 - r1)) ms ($changes changed)"
 fi
-echo "== 7 and 8. 40 contracts and 20 budgets over the $total bookings: the first page of the future, and the status of the budgets"
+# the median of N timed GETs of a page, in ms (a page of the app, signed in; the answer is kept in $work/out.html)
+median_of() { local n=$1 path=$2 times=(); for _ in $(seq 1 "$n"); do times+=("$(curl -s -o "$work/out.html" -w '%{time_total}' -b "$work/jar" -H 'Accept-Language: en' "$base$path")"); done; python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}"; }
+# a budget through its form: NAME AMOUNT PERIOD CATEGORY [extra curl form fields]; the category through the page of its scope
+budget_full() { local name=$1 amount=$2 period=$3 cat=$4; shift 4; form /budgets/new --data-urlencode "name=$name" --data-urlencode "amount=$amount" --data-urlencode currency=EUR --data-urlencode "period=$period" --data-urlencode carry=full --data-urlencode isActive=on "$@" >/dev/null; [ -z "$cat" ] || form "/budgets/${LOC##*/}/scope/categories" --data-urlencode "ids=$cat" >/dev/null; }
+echo "== 7 and 8. 40 contracts and 20 budgets over the $total bookings: the first page of the future (Buchungen), and the status of the budgets"
 if [ "${total:-0}" -gt 0 ]; then
-  cats=$(api GET /api/categories | jq -r '[.items[] | select(.parent_id == null or .parentId == null)] | map(.id) | .[0:6] | join(" ")')
+  cats=$(sql "select id from categories where parent_id is null order by sort, name limit 6" | tr '\n' ' ')
   for i in $(seq 1 40); do
-    api POST /api/contracts "$(jq -n --arg n "Laden $i Beispielstadt" --argjson a "$((i + 5)).99" --arg d "$(date -d "+$((i % 25)) days" +%F)" '{name: $n, amount: $a, currency: "EUR", cycle: (if ($a | floor) % 3 == 0 then "weekly" else "monthly" end), anchorOn: $d}')" >/dev/null
+    contract_make "Laden $i Beispielstadt" "$((i + 5)).99" "$(date -d "+$((i % 25)) days" +%F)" >/dev/null
   done
   n=0
   for c in $cats $cats $cats $cats; do
     n=$((n + 1)); [ "$n" -gt 20 ] && break
-    api POST /api/budgets "$(jq -n --arg n "Budget $n" --arg c "$c" '{name: $n, amount: 500, currency: "EUR", period: "monthly", carry: "full", carryStart: "from_date", carryFrom: "2025-01-01", categories: [{id: $c, includeChildren: true}]}')" >/dev/null
+    budget_full "Budget $n" 500 monthly "$c" --data-urlencode carryStart=from_date --data-urlencode carryFrom=2025-01-01
   done
-  contracts=$(api GET /api/contracts | jq '.items | length'); budgets=$(api GET /api/budgets | jq '.items | length')
-  for what in "/api/bookings/ahead?limit=100" "/api/budgets"; do
-    times=()
-    for _ in $(seq 1 10); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
-    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
-    if [ "$what" = "/api/budgets" ]; then limit=200; label="the status of $budgets budgets under 200 ms (median)"; else limit=100; label="the first page of the future under 100 ms (median)"; fi
-    verdict "$label" "$(python3 -c "print(int($median < $limit and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
-  done
+  contracts=$(sql "select count(*) from contracts"); budgets=$(sql "select count(*) from budgets")
+  median=$(median_of 10 /bookings)
+  verdict "the first page of Buchungen with its future (contracts and budgets expected) under 100 ms (median)" "$(python3 -c "print(int($median < 100 and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
+  median=$(median_of 10 /budgets)
+  verdict "the status of $budgets budgets (the page Budgets) under 200 ms (median)" "$(python3 -c "print(int($median < 200 and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls"
+  median=$(median_of 10 /contracts)
+  verdict "the page Verträge with its proposals under 200 ms (median)" "$(python3 -c "print(int($median < 200))")" "median $median ms of 10 calls"
 fi
-echo "== 7b. the forecast over the 40 contracts and 20 budgets: three months and ten years"
+echo "== 7b. the forecast over the 40 contracts and 20 budgets: three months and ten years (the page Prognose declares 150 ms)"
 if [ "${total:-0}" -gt 0 ]; then
   for span in 90 3650; do
-    times=()
-    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base/api/forecast?to=$(date -d "+$span days" +%F)")"); done
-    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
-    points=$(jq '.points | length' "$work/out.json" 2>/dev/null || echo 0)
-    if [ "$span" = 90 ]; then limit=100; label="the forecast of three months under 100 ms (median)"; else limit=400; label="the forecast of ten years under 400 ms (median)"; fi
-    verdict "$label" "$(python3 -c "print(int($median < $limit and $points > 0 and $contracts == 40 and $budgets == 20))")" "median $median ms of 5 calls, $points points, $contracts contracts, $budgets budgets"
+    median=$(median_of 5 "/forecast/h%3D$span")
+    points=$(grep -c 'class="pc-line' "$work/out.html" || true)
+    if [ "$span" = 90 ]; then limit=150; label="the forecast of three months under 150 ms (median)"; else limit=400; label="the forecast of ten years under 400 ms (median)"; fi
+    verdict "$label" "$(python3 -c "print(int($median < $limit and $points > 0 and $contracts == 40 and $budgets == 20))")" "median $median ms of 5 calls, $contracts contracts, $budgets budgets"
   done
 fi
 echo "== 12. the analysis of a year and of everything over the $total imported bookings (and the 43 000 more of the accounts above)"
@@ -300,17 +301,15 @@ if [ "${total:-0}" -gt 0 ]; then
   done
   verdict "the start page (five tiles and the hints, one call) under 300 ms (median)" "$(python3 -c "print(int($median < 300 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
-echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the status of the budgets and the first page of the future"
+echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the page Budgets and the future of Buchungen"
 if [ "${total:-0}" -gt 0 ]; then
-  cat1=$(api GET /api/categories | jq -r '[.items[] | select(.parent_id == null or .parentId == null)] | .[0].id')
+  cat1=$(sql "select id from categories where parent_id is null order by sort, name limit 1")
   for n in $(seq 1 180); do
-    api POST /api/budgets "$(jq -n --arg n "Tag $n" --arg c "$cat1" '{name: $n, amount: 5, currency: "EUR", period: "custom", lengthDays: 1, anchorOn: "2000-01-01", startsOn: "2000-01-01", carry: "full", carryStart: "first", categories: [{id: $c, includeChildren: true}]}')" >/dev/null
+    budget_full "Tag $n" 5 custom "$cat1" --data-urlencode lengthDays=1 --data-urlencode anchorOn=2000-01-01 --data-urlencode startsOn=2000-01-01 --data-urlencode carryStart=first
   done
-  budgets=$(api GET /api/budgets | jq '.items | length')
-  for what in "/api/budgets" "/api/bookings/ahead?limit=100"; do
-    times=()
-    for _ in $(seq 1 5); do times+=("$(curl -s -o "$work/out.json" -w '%{time_total}' -b "$work/jar" -H 'X-Base: 1' -H "Origin: $base" "$base$what")"); done
-    median=$(python3 -c "import statistics, sys; print('%.1f' % (statistics.median(float(x) for x in sys.argv[1:]) * 1000))" "${times[@]}")
+  budgets=$(sql "select count(*) from budgets")
+  for what in /budgets /bookings; do
+    median=$(median_of 5 "$what")
     verdict "$what with $budgets budgets of one-day periods under 2 s (median)" "$(python3 -c "print(int($median < 2000 and $budgets == 200))")" "median $median ms of 5 calls, $budgets budgets, $total bookings"
   done
 fi

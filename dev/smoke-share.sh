@@ -96,7 +96,7 @@ if [ -n "${SMOKE_HOLD:-}" ]; then   # for looking at the pages: shares are made 
   confirm_owner
   api POST "/api/accounts/$shared/shares" '{"person": "ben", "mode": "editor"}' >/dev/null; api POST "/api/accounts/$shared/shares" '{"person": "carla", "mode": "viewer"}' >/dev/null
   as ben POST "/api/shares/$shared/accept" '{"mode": "editor"}' >/dev/null
-  api POST /api/budgets "$(jq -n --arg a "$shared" '{name: "Haushalt", amount: 300, currency: "EUR", period: "monthly", accounts: [$a]}')" >/dev/null
+  budget_make Haushalt 300 monthly >/dev/null; form "/budgets/$(sql "select id from budgets where name = 'Haushalt' order by created_at desc limit 1")/scope/accounts" --data-urlencode "ids=$shared" >/dev/null >/dev/null
   echo "HOLD $base owner=smoke ben carla; logins in $work (login, login-ben, login-carla); sleeping ${SMOKE_HOLD}s"
   sleep "$SMOKE_HOLD"
 fi

@@ -75,7 +75,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (_, html) = await GetAsync(p, "/contracts");
         Assert.Contains("Musik Dienst Seite", html);
         Assert.Contains("contract.proposal_yes".Length > 0 ? "Anlegen" : "", html);
-        var form = Regex.Matches(html, @"<form[^>]*action=""/contracts""[^>]*>(.*?)</form>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).First(f => f.Contains("value=\"accept\"") && f.Contains("Musik"));
+        var form = Regex.Matches(html, @"<form[^>]*action=""/contracts""[^>]*>(.*?)</form>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).First(f => f.Contains("value=\"accept\"") && Regex.IsMatch(f, "musik", RegexOptions.IgnoreCase));
         string Field(string name) => Regex.Match(form, $"name=\"{name}\" value=\"([^\"]*)\"").Groups[1].Value;
         var made = await PostAsync(p, "/contracts", ("do", "accept"), ("providerKey", Field("providerKey")), ("currency", Field("currency")), ("direction", Field("direction")), ("cycle", Field("cycle")), ("interval", Field("interval")), ("amount", Field("amount")));
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
@@ -144,7 +144,8 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var account = await p.AccountAsync("Budget Seite");
-        var food = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().First(c => c.GetProperty("key").GetString() == "food").GetProperty("id").GetGuid();
+        var foodRow = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().First(c => c.GetProperty("key").GetString() == "food");
+        var (food, foodName) = (foodRow.GetProperty("id").GetGuid(), foodRow.GetProperty("name").GetString()!);
         await p.BookingAsync(account, Ago(1), -42m, "Laden Seite");
         var made = await PostAsync(p, "/budgets/new", ("name", "Essen Seite"), ("amount", "200"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"), ("isActive", "on"));
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
@@ -169,8 +170,8 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, scope.Status);
         Assert.Contains(food.ToString(), scope.Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", food.ToString()))).Status);
-        Assert.Contains("Lebensmittel", (await GetAsync(p, $"/budgets/{id}")).Html);
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode(foodName), (await GetAsync(p, $"/budgets/{id}")).Html);
+        Assert.Equal(HttpStatusCode.BadRequest, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
         var edit = await PostAsync(p, $"/budgets/{id}", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.Status);
         var saved = await PostAsync(p, $"/budgets/{id}", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("period", "monthly"), ("carry", "positive"), ("carryStart", "first"), ("isActive", "on"));

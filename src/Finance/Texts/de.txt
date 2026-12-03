@@ -1869,7 +1869,6 @@ forecast.show_day = Tag zeigen
 share.partial_plan = Teilzugriff: Zahlen nur für geteilte Konten
 plan.apply = Übernehmen
 plan.remove = Entfernen
-booking.income_mark = Einkommen
 booking.contract_auto_option = Automatisch
 booking.contract_saved = Der Vertrag ist gespeichert.
 bookings.expected_title = Kommt noch

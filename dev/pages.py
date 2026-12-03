@@ -2,6 +2,9 @@
 """Development only: reads the pages of Konten and Buchungen the way a person reads them, for the smoke scripts (nothing here is an address the server added for scripts).
    pages.py accounts   < /accounts               one line per account: id, name, the balances (the first is the headline) as plain numbers with their currency sign
    pages.py rows       < /bookings?...            one line per booking row: id, day, amount
+   pages.py forecast   < /forecast/...         the lowest and the end figure of the number boxes, then one line per move listed (contracts, budgets or bookings, id)
+   pages.py contracts  < /contracts            one line per contract: id, name
+   pages.py proposals  < /contracts            one line per proposal: providerKey, currency, direction, cycle, interval, amount (what its accept form posts)
    pages.py has TEXT   < any page                 exit 0 when the visible text holds TEXT
    pages.py columns    < /settings/import/ID      the column step of a CSV: one line name=value for each choice that is selected (role.0=booking_day, ...)
    pages.py plan       < /settings/data/restore?job=ID  the numbers of the dry run's strip: new, same, differs, refused (all kinds together)
@@ -43,6 +46,22 @@ def runs(page):
 def plan(page):
     print(*re.findall(r'number-value">([0-9]+)', page)[:4], sep="\t")
 
+def forecast(page):
+    # the two number boxes (lowest, end) as plain numbers, then the links of the moves listed under the chart (contract, budget, booking ids)
+    text = [number(html.unescape(re.sub(r"<[^>]+>", "", v))) for v in re.findall(r'number-value">(.*?)</strong>', page, re.S)]
+    print(*text[:2], sep="\t")
+    for kind, ident in re.findall(r'class="acc-main" href="/(contracts|budgets|bookings)/([0-9a-f-]{36})"', page.split("forecast.moves")[-1] if False else page[page.find("card-title"):]): print(kind, ident, sep="\t")
+
+def contracts(page):
+    # one line per contract row of Vertraege: id, name
+    for ident, name in re.findall(r'<a class="acc-main" href="/contracts/([0-9a-f-]{36})">.*?<span class="acc-name">(.*?)</span>', page, re.S): print(ident, html.unescape(name), sep="\t")
+
+def proposals(page):
+    # one line per proposal: the hidden fields of its accept form
+    for form in re.findall(r'<form[^>]*action="/contracts"[^>]*>(.*?)</form>', page, re.S):
+        if 'value="accept"' not in form: continue
+        print(*[re.search(r'name="%s" value="([^"]*)"' % n, form).group(1) for n in ("providerKey", "currency", "direction", "cycle", "interval", "amount")], sep="\t")
+
 page = sys.stdin.read()
 cmd = sys.argv[1]
 if cmd == "accounts": accounts(page)
@@ -50,5 +69,8 @@ elif cmd == "rows": rows(page)
 elif cmd == "columns": columns(page)
 elif cmd == "runs": runs(page)
 elif cmd == "plan": plan(page)
+elif cmd == "forecast": forecast(page)
+elif cmd == "contracts": contracts(page)
+elif cmd == "proposals": proposals(page)
 elif cmd == "has": sys.exit(0 if sys.argv[2] in html.unescape(re.sub(r"<[^>]+>", " ", page)) else 1)
 else: sys.exit(2)

@@ -29,7 +29,7 @@ public static class BookingRows
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
-            Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); h.Class("day-plan"u8); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
+            Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
             Quiet = static r => r.B.IsIgnored || r.Plan is not null,
             DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
             Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id,

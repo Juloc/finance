@@ -14,17 +14,17 @@ internal static class BudgetLine
 {
     public static void Meter(ref Html h, BudgetRow b)
     {
-        var effective = (double)decimal.Parse(b.Effective, CultureInfo.InvariantCulture);
-        var spent = (double)decimal.Parse(b.Spent, CultureInfo.InvariantCulture);
+        var effective = (double)PlanText.Num(b.Effective);
+        var spent = (double)PlanText.Num(b.Spent);
         new Meter(spent, effective > 0 ? effective : 1) { Tone = b.State switch { "over" => "danger", "near" => "warn", _ => "" }, LabelKey = "budget.meter", Bare = true }.Write(ref h);
     }
 
     public static void Say(ref Html h, BudgetRow b)
     {
-        var left = decimal.Parse(b.Left, CultureInfo.InvariantCulture);
+        var left = PlanText.Num(b.Left);
         if (left < 0) h.T("budget.over", "over", PlanText.Money(h, -left, b.Currency));
         else h.T("budget.left", ("left", PlanText.Money(h, left, b.Currency)), ("days", b.DaysLeft.ToString(CultureInfo.InvariantCulture)));
-        var carried = decimal.Parse(b.CarriedIn, CultureInfo.InvariantCulture);
+        var carried = PlanText.Num(b.CarriedIn);
         if (carried != 0) { h.Text(" · "); h.T("budget.carry_in", "amount", PlanText.Money(h, carried, b.Currency)); }
         foreach (var o in b.OtherCurrencies) { h.Text(" · "); h.T(o.Bookings == 1 ? "budget.other.one" : "budget.other.other", ("n", o.Bookings.ToString(CultureInfo.InvariantCulture)), ("currency", o.Currency)); }
         if (b.State == "unknown") { h.Text(" · "); h.T("budget.unknown"); }
@@ -78,7 +78,7 @@ internal sealed class BudgetGroup(string period, IReadOnlyList<BudgetRow> items)
         if (items.Count > 1 && items.Select(b => b.Currency).Distinct().Count() == 1)
         {
             var currency = items[0].Currency;
-            decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => decimal.Parse(f(b), CultureInfo.InvariantCulture));
+            decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => PlanText.Num(f(b)));
             h.Open(Tag.P); h.Class("budget-total"u8);
             h.T("budget.total", ("budgeted", PlanText.Money(h, Sum(b => b.Effective), currency)), ("spent", PlanText.Money(h, Sum(b => b.Spent), currency)), ("left", PlanText.Money(h, Sum(b => b.Left), currency)));
             h.Close(Tag.P);
@@ -126,7 +126,7 @@ internal sealed class SharedBudgets(IReadOnlyList<SharedBudgetDto> items) : ICom
             h.Close(Tag.Span);
             if (b.Visibility == "full" && b.Left is { } left && b.Currency is { } currency)
             {
-                h.Open(Tag.Span); h.Class("acc-balance"u8); h.Text(PlanText.Money(h, decimal.Parse(left, CultureInfo.InvariantCulture), currency)); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("acc-balance"u8); h.Text(PlanText.Money(h, PlanText.Num(left), currency)); h.Close(Tag.Span);
             }
             h.Close(Tag.Div);
             h.Close(Tag.Li);
@@ -146,7 +146,7 @@ internal static class BudgetForm
         List<IComponent> fields =
         [
             new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required().Autofocus(),
-            new FormControl("amount", "budget.amount", state, ControlKind.Text, 30, b is null ? "" : FormAmount.Show(decimal.Parse(b.Amount, CultureInfo.InvariantCulture), currency)).Required().Hints("off", "decimal"),
+            new FormControl("amount", "budget.amount", state, ControlKind.Text, 30, b is null ? "" : FormAmount.Show(PlanText.Num(b.Amount), currency)).Required().Hints("off", "decimal"),
             new FormControl("currency", "budget.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormSelect("period", "budget.period", state, [.. BudgetCycle.Periods.Select(p => new Choice(p, "budget.period." + p))], b?.Period ?? "monthly"),
             new FormControl("anchorOn", "budget.first_day", state, ControlKind.Date, start: Day(b?.AnchorOn)).Hint("budget.anchor_hint"),
@@ -177,7 +177,7 @@ internal static class BudgetForm
     public static BudgetRequest Of(BudgetRow b, BudgetScope? scope = null, decimal? amount = null)
     {
         var s = Scope(scope ?? b.Scope);
-        return new(b.Name, amount ?? decimal.Parse(b.Amount, CultureInfo.InvariantCulture), b.Currency, b.Period, b.AnchorOn, b.LengthDays, b.StartsOn, b.EndsOn, b.Carry, b.CarryStart, b.CarryFrom, b.IsActive, s.Categories, s.Accounts, s.Merchants, s.Collections);
+        return new(b.Name, amount ?? PlanText.Num(b.Amount), b.Currency, b.Period, b.AnchorOn, b.LengthDays, b.StartsOn, b.EndsOn, b.Carry, b.CarryStart, b.CarryFrom, b.IsActive, s.Categories, s.Accounts, s.Merchants, s.Collections);
     }
 }
 
@@ -235,7 +235,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         const string id = "dialog-form";
         var b = _detail.Row;
         var n = _detail.Names;
-        var history = b.History is { } h6 ? h6.Select(p => (double)decimal.Parse(p.Spent, CultureInfo.InvariantCulture)).ToArray() : [];
+        var history = b.History is { } h6 ? h6.Select(p => (double)PlanText.Num(p.Spent)).ToArray() : [];
         List<IComponent> body = [new Figures(b)];
         if (history.Length > 1) body.Add(new Spark(history) { LabelKey = "budget.spark_label" });
         body.Add(new Card("budget.counted", new Deferred("/budgets/" + b.Id + "/rows", 240, 240)));
@@ -257,11 +257,11 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
             h.Open(Tag.Div); h.Class("budget-figures"u8);
             h.Open(Tag.Span); h.Class("muted"u8); h.Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)); h.Close(Tag.Span);
             h.Open(Tag.Strong); h.Class("budget-spent"u8);
-            h.T("budget.of", ("spent", PlanText.Money(h, decimal.Parse(b.Spent, CultureInfo.InvariantCulture), b.Currency)), ("effective", PlanText.Money(h, decimal.Parse(b.Effective, CultureInfo.InvariantCulture), b.Currency)));
+            h.T("budget.of", ("spent", PlanText.Money(h, PlanText.Num(b.Spent), b.Currency)), ("effective", PlanText.Money(h, PlanText.Num(b.Effective), b.Currency)));
             h.Close(Tag.Strong);
             BudgetLine.Meter(ref h, b);
             h.Open(Tag.Span); h.Class("muted"u8); BudgetLine.Say(ref h, b); h.Close(Tag.Span);
-            if (b.PerDay is { } perDay) { h.Open(Tag.Span); h.Class("muted"u8); h.T("budget.per_day", "amount", PlanText.Money(h, decimal.Parse(perDay, CultureInfo.InvariantCulture), b.Currency)); h.Close(Tag.Span); }
+            if (b.PerDay is { } perDay) { h.Open(Tag.Span); h.Class("muted"u8); h.T("budget.per_day", "amount", PlanText.Money(h, PlanText.Num(perDay), b.Currency)); h.Close(Tag.Span); }
             h.Close(Tag.Div);
         }
     }
@@ -370,7 +370,7 @@ public sealed class BudgetSuggestPage(ReadBudget budget, SuggestBudget suggest, 
         if (!r.Ok) return PageResult.Fail(r.Error!);
         var s = await c.Run(suggest, Ask(r.Value));
         if (!s.Ok) return PageResult.Fail(s.Error!);
-        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Of(r.Value, null, decimal.Parse(s.Value.Suggested, CultureInfo.InvariantCulture))));
+        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Of(r.Value, null, PlanText.Num(s.Value.Suggested))));
         return done.Ok ? PageResult.Redirect("/budgets/" + id, "budget.suggest_taken") : PageResult.Fail(done.Error!);
     }
 
@@ -392,9 +392,9 @@ public sealed class BudgetSuggestPage(ReadBudget budget, SuggestBudget suggest, 
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Strong); h.Class("budget-spent"u8); h.Text(PlanText.Money(h, decimal.Parse(s.Suggested, CultureInfo.InvariantCulture), currency)); h.Close(Tag.Strong);
+            h.Open(Tag.Strong); h.Class("budget-spent"u8); h.Text(PlanText.Money(h, PlanText.Num(s.Suggested), currency)); h.Close(Tag.Strong);
             h.Open(Tag.P); h.Class("muted"u8); h.T("budget.suggest_used", "n", s.PeriodsUsed.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
-            new Spark([.. s.Periods.Select(p => (double)decimal.Parse(p.Spent, CultureInfo.InvariantCulture))]) { LabelKey = "budget.spark_label" }.Write(ref h);
+            new Spark([.. s.Periods.Select(p => (double)PlanText.Num(p.Spent))]) { LabelKey = "budget.spark_label" }.Write(ref h);
         }
     }
 }
