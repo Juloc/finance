@@ -44,6 +44,16 @@ public partial class PageBudgetTests
         var pending = await db.ScalarAsync<Guid>("select id from bookings where user_id = $1 and status = 'pending' limit 1", CancellationToken.None, admin.Id);
         var run = await db.ScalarAsync<Guid>("select id from import_runs where user_id = $1 and state = 'applied' limit 1", CancellationToken.None, admin.Id);
         var upload = await db.ScalarAsync<Guid>("select upload_id from import_runs where id = $1", CancellationToken.None, run);
+        // Ordnen (M4): 300 merchants with a spelling each, 50 own rules, 5 collections the first of which holds 500 bookings; the pages with an id of one of them
+        await db.ExecAsync("insert into merchants (id, user_id, name, name_norm, created_at, updated_at) select gen_random_uuid(), $1, 'Haendler ' || g, 'haendler ' || g, now(), now() from generate_series(1, 300) g", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into merchant_spellings (id, user_id, merchant_id, spelling_norm, created_at) select gen_random_uuid(), user_id, id, name_norm, now() from merchants where user_id = $1", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into category_rules (id, user_id, origin, priority, is_enabled, match_field, match_mode, pattern, direction, category_id, stop, created_at, updated_at) select gen_random_uuid(), $1, 'own', g * 10, true, 'counterparty', 'contains', 'regel' || g, 'any', (select id from categories where user_id = $1 limit 1), true, now(), now() from generate_series(1, 50) g", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into collections (id, user_id, name, name_norm, note, status, created_at, updated_at) select gen_random_uuid(), $1, 'Sammlung ' || g, 'sammlung ' || g, '', 'active', now(), now() from generate_series(1, 5) g", CancellationToken.None, admin.Id);
+        var collection = await db.ScalarAsync<Guid>("select id from collections where user_id = $1 order by name limit 1", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, $2, id, now() from bookings where user_id = $1 limit 500", CancellationToken.None, admin.Id, collection);
+        var merchant = await db.ScalarAsync<Guid>("select id from merchants where user_id = $1 order by name limit 1", CancellationToken.None, admin.Id);
+        var rule = await db.ScalarAsync<Guid>("select id from category_rules where user_id = $1 and origin = 'own' limit 1", CancellationToken.None, admin.Id);
+        var category = await db.ScalarAsync<Guid>("select id from categories where user_id = $1 limit 1", CancellationToken.None, admin.Id);
         var cursor = Uri.EscapeDataString(Base.Core.Cursor.Encode("0", "0", Guid.Empty.ToString("N"), Guid.Empty.ToString("N")));
         string[] withIds =
         [
@@ -51,6 +61,9 @@ public partial class PageBudgetTests
             $"/bookings/{booking}", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
             // the import (M2): its runs, the page of an upload that is no longer open (a plan that is gone), the question before a rollback, a job that is gone (its panel as a part and as the page of an export)
             "/settings/import", $"/settings/import/{upload}", $"/settings/import/runs/{run}/rollback", $"/jobs/panel?job={Guid.NewGuid()}", $"/settings/data/export/{Guid.NewGuid()}",
+            $"/collections/{collection}", $"/collections/{collection}/edit", $"/collections/{collection}/delete", $"/collections/{collection}/add", $"/collections/{collection}/add?q=Einkauf",
+            $"/merchants/{merchant}", $"/merchants/{merchant}/proposals", $"/merchants/{merchant}/picture", $"/merchants/{merchant}/logo", $"/merchants/{merchant}/merge", $"/merchants/{merchant}/delete", "/merchants/common", "/merchants?q=Haendler",
+            $"/rules/{rule}", $"/rules/{rule}/delete", $"/categories/{category}", $"/categories/{category}/merge", $"/categories/{category}/delete", $"/rules/reapply/{Guid.NewGuid()}",
             "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;

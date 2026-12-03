@@ -338,7 +338,7 @@ public sealed class MerchantMergePage(ReadMerchant read, ReadMerchants list, Mer
         var back = "/merchants/" + _merchant.Id;
         IComponent body = _others.Count == 0
             ? new Notice("", new T("merchant.no_other"))
-            : new Form(back + "/merge", new Say("merchant.merge_text", ("name", _merchant.Name)), new FormSelect("target", "merchant.merge_title", Form, [.. _others.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], "") { Search = true }) { Id = id };
+            : new Form(back + "/merge", new Say("merchant.merge_into", ("name", _merchant.Name)), new FormSelect("target", "merchant.merge_title", Form, [.. _others.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], "") { Search = true }) { Id = id };
         page.Title("merchant.merge_title").AddDialog(new DialogCard("merchant.merge_title", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _others.Count > 0 ? [new Button("merchant.merge", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()]));
     }
 }

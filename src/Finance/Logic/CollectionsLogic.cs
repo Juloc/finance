@@ -29,23 +29,26 @@ public static class CollectionsLogic
         from collections c where c.user_id = $1
         """;
 
-    private const string SumsSql =
+    /// <summary>
+    /// The booked bookings of the collections with their whole total (a split booking counts with the sum of its lines, any other with its amount; never an ignored row, never a transfer): what <c>counted_rows</c> says per booking,
+    /// asked of the tables themselves so that the memberships lead (the view as a join partner made a plan over every booking).
+    /// </summary>
+    private const string BookedFrom =
         """
+        from booking_collections m join bookings b on b.user_id = m.user_id and b.id = m.booking_id
+        where m.user_id = $1 and m.collection_id = any($2) and b.status = 'booked' and not b.is_ignored and not b.is_transfer
+        """;
+
+    private const string TotalOf = "coalesce((select sum(l.amount) from booking_lines l where l.user_id = b.user_id and l.booking_id = b.id), b.amount)";
+
+    private const string SumsSql =
+        $"""
         select collection_id, currency, sum(case when total < 0 then total else 0 end), sum(case when total > 0 then total else 0 end), count(*)
-        from (select m.collection_id, cr.booking_id, cr.currency, sum(cr.amount) as total
-              from booking_collections m join counted_rows cr on cr.user_id = m.user_id and cr.booking_id = m.booking_id
-              where m.user_id = $1 and ($2::uuid is null or m.collection_id = $2) and cr.status = 'booked'
-              group by m.collection_id, cr.booking_id, cr.currency) per_booking
+        from (select m.collection_id, b.currency, {TotalOf} as total {BookedFrom}) per_booking
         group by collection_id, currency order by collection_id, currency
         """;
 
-    private const string BookedSql =
-        """
-        select m.collection_id, cr.day, cr.currency, sum(cr.amount)
-        from booking_collections m join counted_rows cr on cr.user_id = m.user_id and cr.booking_id = m.booking_id
-        where m.user_id = $1 and ($2::uuid is null or m.collection_id = $2) and cr.status = 'booked'
-        group by m.collection_id, cr.booking_id, cr.day, cr.currency
-        """;
+    private const string BookedSql = $"select m.collection_id, b.day, b.currency, {TotalOf} {BookedFrom} and b.day is not null";
 
     private static (Guid Id, string Name, string Note, int? Color, string? Icon, DateOnly? Starts, DateOnly? Ends, string Status, long Bookings, long Pending) Read(NpgsqlDataReader r) =>
         (r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateOnly>(6), r.GetString(7), r.GetInt64(8), r.GetInt64(9));
@@ -53,13 +56,15 @@ public static class CollectionsLogic
     /// <summary>All collections of the person (active first, newest first inside a state: a short list the page keeps whole, so it is not paged), or the one <paramref name="only"/>, each with its sums per currency. One trip.</summary>
     public static async Task<CollectionsRead> ReadAsync(SqlScope sql, Guid userId, Guid? only, CancellationToken ct)
     {
+        // the ids to sum: the one asked for, else every collection of the person (a statement that names the ids can use the index of the memberships, an "is null or" cannot)
+        Guid[] ids = only is { } one ? [one] : [.. await sql.QueryAsync("select id from collections where user_id = $1 limit 1000", r => r.GetGuid(0), ct, userId)];
         var batch = sql.Batch();
-        var rows = batch.Add(Rows + " and ($2::uuid is null or c.id = $2) order by case c.status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(c.starts_on, c.created_at::date) desc, c.id", Read, userId, only);
-        var sums = batch.Add(SumsSql, r => (Collection: r.GetGuid(0), Sum: new CollectionSum(r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3)), r.GetInt64(4))), userId, only);
-        var booked = batch.Add(BookedSql, r => new CollectionBooked(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3)), userId, only);
+        var rows = batch.Add(Rows + " and c.id = any($2) order by case c.status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(c.starts_on, c.created_at::date) desc, c.id", Read, userId, ids);
+        var sums = batch.Add(SumsSql, r => (Collection: r.GetGuid(0), Sum: new CollectionSum(r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3)), r.GetInt64(4))), userId, ids);
+        var booked = only is null ? null : batch.Add(BookedSql, r => new CollectionBooked(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3)), userId, ids);
         await batch.RunAsync(ct);
         var by = sums.Items.GroupBy(s => s.Collection).ToDictionary(g => g.Key, g => (IReadOnlyList<CollectionSum>)[.. g.Select(s => s.Sum)]);
-        return new([.. rows.Items.Select(r => new CollectionRow(r.Id, r.Name, r.Note, r.Color, r.Icon, r.Starts, r.Ends, r.Status, r.Bookings, r.Pending, by.GetValueOrDefault(r.Id) ?? []))], booked.Items);
+        return new([.. rows.Items.Select(r => new CollectionRow(r.Id, r.Name, r.Note, r.Color, r.Icon, r.Starts, r.Ends, r.Status, r.Bookings, r.Pending, by.GetValueOrDefault(r.Id) ?? []))], booked?.Items ?? []);
     }
 
     /// <summary>One collection of the person as its row, read through the transaction that just wrote it.</summary>
@@ -67,7 +72,7 @@ public static class CollectionsLogic
     {
         var batch = tx.Batch();
         var rows = batch.Add(Rows + " and c.id = $2", Read, userId, id);
-        var sums = batch.Add(SumsSql, r => new CollectionSum(r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3)), r.GetInt64(4)), userId, id);
+        var sums = batch.Add(SumsSql, r => new CollectionSum(r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3)), r.GetInt64(4)), userId, new[] { id });
         await batch.RunAsync(ct);
         var r = rows.Items[0];
         return new(r.Id, r.Name, r.Note, r.Color, r.Icon, r.Starts, r.Ends, r.Status, r.Bookings, r.Pending, sums.Items);

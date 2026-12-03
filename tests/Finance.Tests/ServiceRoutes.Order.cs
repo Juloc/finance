@@ -119,9 +119,10 @@ public sealed partial class ServiceRoutes
             if (!started.Ok) return Fail(started.Error!);
             for (var i = 0; i < 3000; i++)
             {
-                var view = await scope.Run(sp.GetRequiredService<ReadReapply>(), new ById(started.Value), CancellationToken.None);
+                var view = await scope.Run(sp.GetRequiredService<ReadJob>(), new ById(started.Value), CancellationToken.None);
                 if (!view.Ok) return Fail(view.Error!);
-                if (view.Value.State == "done") return view.Value.Error is { } e ? Fail(e) : (HttpStatusCode.OK, JsonSerializer.SerializeToElement(view.Value.Outcome, Json));
+                if (view.Value.State == "failed") return Fail(scope.Caller is { } who ? sp.GetRequiredService<Finance.Jobs.JobRegistry>().Failure(who.UserId, started.Value)! : Error.NotFound());
+                if (view.Value.State == "done") return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(view.Value.Result, Json));
                 await Task.Delay(20);
             }
             return Fail(Error.Conflict("reapply.timeout", "The run did not end."));

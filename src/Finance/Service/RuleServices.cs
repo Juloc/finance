@@ -123,23 +123,22 @@ public sealed class PreviewRule(RuleStore rules) : Service<RuleInput, RulePrevie
 }
 
 /// <summary>
-/// "Erneut anwenden": every booking that is not protected is decided again. A dry run only counts; the apply is one transaction per account under that account's lock. The work runs beside the request (<see cref="ReapplyRuns"/>),
-/// so the page that asked answers at once and the page it leads to shows the progress; the answer is the id of the run.
+/// "Erneut anwenden": every booking that is not protected is decided again. A dry run only counts; the apply is one transaction per account under that account's lock. The work runs beside the request as a job of the registry
+/// (the one live part of the long jobs), so the page that asked answers at once and the page it leads to shows the progress; the answer is the id of the job, and its end carries the <see cref="ReapplyOutcome"/>.
 /// </summary>
 // Op.Execute: it starts work that outlives the request and holds no connection of it; the run itself takes the person's scan lock and works through the accounts one transaction each
-public sealed class StartReapply(ReapplyRuns runs) : Service<ReapplyInput, Guid>
+public sealed class StartReapply(RuleStore rules, JobRegistry jobs) : Service<ReapplyInput, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
-    protected override ValueTask<Result<Guid>> Run(Call<ReapplyInput> c) => ValueTask.FromResult<Result<Guid>>(runs.Start(c.UserId, c.In.DryRun ?? true));
-}
-
-/// <summary>Where a run is (running with its step, or ended with its outcome); not found for an id that is not the person's.</summary>
-// Op.Execute: it reads the memory of this process only (docs/MOVE-1.0.md: the job registry feeds the live part), no database
-public sealed class ReadReapply(ReapplyRuns runs) : Service<ById, ReapplyView>
-{
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
-
-    protected override ValueTask<Result<ReapplyView>> Run(Call<ById> c) =>
-        ValueTask.FromResult<Result<ReapplyView>>(runs.Find(c.UserId, c.In.Id) is { } view ? view : Error.NotFound());
+    protected override ValueTask<Result<Guid>> Run(Call<ReapplyInput> c)
+    {
+        var (user, id, dry) = (c.UserId, Ids.New(), c.In.DryRun ?? true);
+        var started = jobs.Start(user, id, async (progress, ct) =>
+        {
+            var done = await rules.ReapplyAsync(user, dry, ct, progress);
+            return done.Ok ? new JobEnd("done", done.Value) : JobEnd.Failed(done.Error!);
+        });
+        return ValueTask.FromResult<Result<Guid>>(started ? id : Error.TooMany(5));
+    }
 }

@@ -102,17 +102,20 @@ public class JobTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_long_request_that_names_a_job_leaves_it_for_its_person_and_nobody_else()
+    public async Task A_rules_run_is_a_job_for_its_person_and_nobody_else_and_ends_with_its_outcome()
     {
         FinanceApp.SkipIfMissing();
-        // "Erneut anwenden" runs beside the request that starts it and names its job itself (ReapplyRuns): the person that started it can ask how far it is, nobody else
-        var runs = app.Services.GetRequiredService<ReapplyRuns>();
-        var id = runs.Start(app.Anna.Id, dryRun: true);
-        while (runs.Find(app.Anna.Id, id)?.State != "done") await Task.Delay(20);
-        var (status, body) = await app.Anna.Get($"/api/jobs/{id}");
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("done", body.GetProperty("state").GetString());
-        var (other, _) = await app.Ben.Get($"/api/jobs/{id}");
-        Assert.Equal(HttpStatusCode.NotFound, other);
+        // "Erneut anwenden" starts a job of the registry beside the request (StartReapply): the person that started it asks how far it is, nobody else
+        var jobs = app.Services.GetRequiredService<JobRegistry>();
+        await using var scope = app.Services.CreateAsyncScope();
+        var request = scope.ServiceProvider.GetRequiredService<Base.Service.RequestScope>();
+        await request.ResolveCallerAsync(app.Anna.Cookie[(app.Anna.Cookie.IndexOf('=') + 1)..], CancellationToken.None);
+        var started = await request.Run(scope.ServiceProvider.GetRequiredService<Finance.Services.StartReapply>(), new Finance.Services.ReapplyInput(true), CancellationToken.None);
+        Assert.True(started.Ok);
+        var id = started.Value;
+        while (jobs.Find(app.Anna.Id, id)?.State is "running") await Task.Delay(20);
+        Assert.Equal("done", jobs.Find(app.Anna.Id, id)!.State);
+        Assert.IsType<Finance.Categories.ReapplyOutcome>(jobs.Find(app.Anna.Id, id)!.Result);
+        Assert.Null(jobs.Find(app.Ben.Id, id));
     }
 }

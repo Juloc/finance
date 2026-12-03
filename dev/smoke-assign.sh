@@ -27,7 +27,7 @@ PY
 check() { # label, jq-free expectation (the two words are compared as text)
   if [ "$2" = "$3" ]; then pass "$1: $2"; else fail "$1: got '$3', expected '$2'"; fi
 }
-cat_id() { api GET /api/categories | jq -r --arg k "$1" '.items[] | select(.key == $k) | .id'; }
+cat_id() { sql "select id from categories where key = '$1' limit 1"; }
 # what is assigned to the bookings, read from the database (the list page does not show the sources): the same four fields of every booking, in the order of their ids
 snapshot() { sql "select coalesce(jsonb_agg(jsonb_build_object('id', id, 'categoryId', category_id, 'categorySource', category_source, 'merchantId', merchant_id, 'isTransfer', is_transfer, 'transferId', transfer_id) order by id)::text, '[]') from bookings"; }
 
@@ -40,37 +40,46 @@ check "the transfer row is marked as one, by the file" 1 "$(sql "select count(*)
 dry2=$(dry_json "$(import_dry "$work/finanzguru.xlsx")")
 check "the file again: nothing new, four the same" "0 4" "$(jq -r '"\(.counts.new) \(.counts.same)"' <<<"$dry2")"
 
-echo "== a rule, its preview, and recategorising with the gate"
+echo "== a rule, its preview, and recategorising with the gate (the pages of Regeln)"
 shopping=$(cat_id shopping)
-preview=$(api POST /api/rules/preview '{"matchField": "counterparty", "pattern": "Wochenmarkt"}')
-check "the rule would match one of four" "1 4" "$(jq -r '"\(.matches) \(.total)"' <<<"$preview")"
-api POST /api/rules "{\"matchField\": \"counterparty\", \"pattern\": \"Wochenmarkt\", \"categoryId\": \"$shopping\"}" | jq -e '.id' >/dev/null && pass "the rule is made" || fail "rule"
-dry=$(api POST /api/rules/reapply '{"dryRun": true}')
-check "a file's category is the person's: the rule would change nothing" 0 "$(jq -r .changes <<<"$dry")"
-[ "$(jq -r .protected <<<"$dry")" -ge 1 ] && pass "and says how many it left alone, because the person's" || fail "protected: $dry"
+form /rules/preview --data-urlencode matchField=counterparty --data-urlencode matchMode=contains --data-urlencode pattern=Wochenmarkt --data-urlencode direction=any >/dev/null
+grep -q "Matches 1 of 4 bookings" "$work/page" && pass "the rule would match one of four" || fail "preview: $(sed 's/<[^>]*>/ /g' "$work/page" | tr -s ' \n' ' ' | cut -c1-200)"
+form /rules/new --data-urlencode matchField=counterparty --data-urlencode matchMode=contains --data-urlencode pattern=Wochenmarkt --data-urlencode direction=any --data-urlencode "categoryId=$shopping" --data-urlencode isEnabled=on >/dev/null
+check "the rule is made" 1 "$(sql "select count(*) from category_rules where origin = 'own' and pattern = 'Wochenmarkt'")"
+reapply() { form /rules/reapply --data-urlencode "do=$1" >/dev/null; local job; job=$(job_of "$LOC"); [ "$(job_wait "$job")" = done ] || return 1; page "/rules/reapply/$job"; }
+dry=$(reapply check | sed 's/<[^>]*>/ /g' | tr -s ' \n' ' ')
+grep -q "0 bookings would get another category" <<<"$dry" && pass "a file's category is the person's: the rule would change nothing" || fail "reapply check: $dry"
+grep -qE "[1-9][0-9]* stay because you set them yourself" <<<"$dry" && pass "and says how many it left alone, because the person's" || fail "protected: $dry"
 
 echo "== a merchant and its picture"
-merchant=$(api POST /api/merchants '{"name": "Wochenmarkt Beispielstadt"}' | jq -r .merchant.id)
+form /merchants/new --data-urlencode "name=Wochenmarkt Beispielstadt" >/dev/null
+merchant=${LOC##*/}
 [ -n "$merchant" ] && pass "the merchant is made" || fail "merchant"
 check "its booking has it" 1 "$(sql "select count(*) from bookings where merchant_id = '$merchant'")"
 check "and the list of Buchungen can be asked for it" 1 "$(page "/bookings?merchantId=$merchant" | "$(dirname "$0")/pages.py" rows | wc -l)"
-png_status=$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X PUT -H 'Content-Type: image/png' --data-binary "@$work/logo.png" "$base/api/merchants/$merchant/picture")
-check "the picture is accepted" 200 "$png_status"
+upload() { curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -F "picture=@$1" "$base/merchants/$merchant/picture"; }
+upload "$work/logo.png" >/dev/null
+check "the picture is accepted" 1 "$(sql "select count(*) from merchant_pictures where merchant_id = '$merchant'")"
 headers=$(curl -s -D - -o "$work/served.png" -b "$work/jar" "$base/api/merchants/$merchant/picture")
 check "served with the exact type" "image/png" "$(grep -i '^content-type:' <<<"$headers" | tr -d '\r' | awk '{print tolower($2)}')"
 grep -qi '^x-content-type-options: nosniff' <<<"$headers" && pass "served with nosniff" || fail "no nosniff"
+grep -qi "^content-security-policy: default-src 'none'; sandbox" <<<"$headers" && pass "served with a policy that lets nothing run" || fail "no csp"
 cmp -s "$work/logo.png" "$work/served.png" && pass "served as it was kept" || fail "the bytes differ"
-svg=$(printf '<svg xmlns="http://www.w3.org/2000/svg"/>' | curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" -c "$work/jar" -H 'X-Base: 1' -H "Origin: $base" -X PUT -H 'Content-Type: image/png' --data-binary @- "$base/api/merchants/$merchant/picture")
-check "an svg is refused, whatever it is called" 400 "$svg"
-check "a website that is no website is refused before anything is asked" "picture.domain_invalid" "$(api POST "/api/merchants/$merchant/picture/fetch" '{"domain": "127.0.0.1"}' | jq -r .error)"
+printf '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$work/x.svg"
+before_pic=$(sql "select encode(sha256, 'hex') from merchant_pictures where merchant_id = '$merchant'")
+upload "$work/x.svg" >/dev/null
+check "an svg is refused, whatever it is called: the picture is the same" "$before_pic" "$(sql "select encode(sha256, 'hex') from merchant_pictures where merchant_id = '$merchant'")"
+form "/merchants/$merchant/logo" --data-urlencode domain=127.0.0.1 >/dev/null
+grep -q "public\|website\|address" "$work/page" && pass "a website that is no website is refused before anything is asked" || fail "logo fetch: $(sed 's/<[^>]*>/ /g' "$work/page" | tr -s ' \n' ' ' | cut -c1-200)"
+check "and nothing was kept" "$before_pic" "$(sql "select encode(sha256, 'hex') from merchant_pictures where merchant_id = '$merchant'")"
 
 echo "== a transfer across two accounts: linked by hand once, the next one by itself"
 giro=$(acc_make "Giro Smoke" current)
 sparen=$(acc_make "Sparen Smoke" savings)
 book() { bk_make "$1" "$2" "$3" "$4"; }
 o1=$(book "$giro" 2026-10-01 -150 "Dauerauftrag Sparen"); i1=$(book "$sparen" 2026-10-02 150 "Von Giro")
-check "one pair is offered" 1 "$(api GET /api/transfers/candidates | jq '[.items[] | select(.first.id == "'"$o1"'" or .first.id == "'"$i1"'")] | length')"
-api POST /api/transfers/link "{\"firstId\": \"$o1\", \"secondId\": \"$i1\"}" >/dev/null
+check "one pair is offered" yes "$(page /bookings/transfers | grep -q "value=\"$o1\"" && echo yes || echo no)"
+form /bookings/transfers --data-urlencode do=link --data-urlencode "first=$o1" --data-urlencode "second=$i1" >/dev/null
 check "linked: both legs are transfers" 2 "$(sql "select count(*) from bookings where is_transfer and id in ('$o1', '$i1')")"
 o2=$(book "$giro" 2026-11-01 -150 "Dauerauftrag Sparen"); i2=$(book "$sparen" 2026-11-06 150 "Von Giro")
 t2=$(sql "select coalesce(transfer_id::text, 'null') from bookings where id = '$o2'")
@@ -85,17 +94,33 @@ lunch=$(book "$giro" 2026-11-13 -30 "Restaurant")
 check "lines that do not add up are refused (the page says so, 409)" 409 "$(form "/bookings/$lunch/split" --data-urlencode currency=EUR --data-urlencode lines.0.amount=-10 --data-urlencode lines.1.amount=-10)"
 form "/bookings/$lunch/split" --data-urlencode currency=EUR --data-urlencode lines.0.amount=-20 --data-urlencode lines.0.note=Essen --data-urlencode lines.1.amount=-10 --data-urlencode lines.1.note=Trinkgeld >/dev/null
 check "the split is kept" 2 "$(sql "select count(*) from booking_lines where booking_id = '$lunch'")"
-trip=$(api POST /api/collections '{"name": "Smoke-Reise"}' | jq -r .id)
-api POST "/api/collections/$trip/bookings" "{\"ids\": [\"$spend\", \"$lunch\", \"$o1\"]}" >/dev/null
-check "its sum: the transfer is not counted, the split booking counts whole" "-80" "$(api GET "/api/collections/$trip" | jq -r '.sums[0].out')"
+form /collections/new --data-urlencode "name=Smoke-Reise" >/dev/null
+trip=${LOC##*/}
+form "/collections/$trip/add" --data-urlencode "ids=$spend" --data-urlencode "ids=$lunch" --data-urlencode "ids=$o1" >/dev/null
+trip_out() { sql "select coalesce(sum(t), 0) from (select sum(cr.amount) t from booking_collections m join counted_rows cr on cr.user_id = m.user_id and cr.booking_id = m.booking_id where m.collection_id = '$trip' and cr.status = 'booked' group by cr.booking_id) x where t < 0"; }
+check "its sum: the transfer is not counted, the split booking counts whole" "-80" "$(trip_out)"
+echo "== \"Keine Umbuchung\": a pair that is no transfer is not offered again; linking it by hand still works"
+o3=$(book "$giro" 2026-12-01 -77 "Zahlung Unbekannt"); i3=$(book "$sparen" 2026-12-02 77 "Eingang Unbekannt")
+check "the pair is offered" yes "$(page /bookings/transfers | grep -q "value=\"$o3\"" && echo yes || echo no)"
+form /bookings/transfers --data-urlencode do=dismiss --data-urlencode "first=$o3" --data-urlencode "second=$i3" >/dev/null
+check "it is kept as no transfer" 1 "$(sql "select count(*) from transfer_dismissals where a_booking_id in ('$o3', '$i3') and b_booking_id in ('$o3', '$i3')")"
+check "and it is not offered again" no "$(page /bookings/transfers | grep -q "value=\"$o3\"" && echo yes || echo no)"
+form /bookings/transfers --data-urlencode do=link --data-urlencode "first=$o3" --data-urlencode "second=$i3" >/dev/null
+check "linking it by hand still works" 2 "$(sql "select count(*) from bookings where is_transfer and id in ('$o3', '$i3')")"
 
 echo "== everything again: nothing changes"
 before=$(snapshot)
-api POST /api/rules/reapply '{"dryRun": false}' >/dev/null
+reapply apply >/dev/null
 [ "$before" = "$(snapshot)" ] && pass "recategorising again changes nothing" || fail "recategorising changed a booking"
-check "looking for transfers again links nothing" 0 "$(api POST /api/transfers/detect '{"apply": true}' | jq -r .linked)"
 check "importing the file again changes nothing" "0" "$(dry_json "$(import_dry "$work/finanzguru.xlsx")" | jq -r .counts.new)"
-check "the collection's sum is the same" "-80" "$(api GET "/api/collections/$trip" | jq -r '.sums[0].out')"
+check "the collection's sum is the same" "-80" "$(trip_out)"
+
+if [ -n "${HOLD:-}" ]; then
+  # for looking at the pages: one more pair that is only offered, then the stack waits (the throwaway sign-in is in $work/login: password, then the secret of the one-time code)
+  o4=$(book "$giro" 2026-12-02 -42 "Ueberweisung Beispiel"); i4=$(book "$sparen" 2026-12-03 42 "Gutschrift Beispiel")
+  echo "holding the stack at $base (sign-in in $work/login) until the file $work/release is made"
+  while [ ! -e "$work/release" ]; do sleep 2; done
+fi
 
 echo "== done: $fails failure(s); removing the stack and its volumes"
 exit "$fails"

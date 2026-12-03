@@ -223,6 +223,8 @@ public sealed class CollectionDeletePage(ReadCollections read, DeleteCollection 
 }
 
 /// <summary>Adds bookings to a collection: a search (the person's own words), then the bookings found, each a tick; those already in it are left out.</summary>
+// the search is the list of Buchungen (its two trips: the rows, then the balances of their days) and the collection's own read: four trips, one more than the default
+[Budget(Trips = 4)]
 [Page("/collections/{id:guid}/add", FinanzenHost.Perm.Write)]
 public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookings readBookings, ChangeCollectionMembers change) : Page
 {

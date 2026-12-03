@@ -97,29 +97,29 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | DELETE | `/api/budgets/{id:guid}` | Budgets/BudgetEndpoints.cs | M5 |  |
 | POST | `/api/budgets/suggest` | Budgets/BudgetEndpoints.cs | M5 |  |
 | GET | `/api/budgets/{id:guid}/bookings` | Budgets/BudgetEndpoints.cs | M5 |  |
-| GET | `/api/categories` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/categories` | Categories/CategoryEndpoints.cs | M4 |  |
-| PUT | `/api/categories/{id:guid}` | Categories/CategoryEndpoints.cs | M4 |  |
-| DELETE | `/api/categories/{id:guid}` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/categories/{id:guid}/merge` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/categories/{id:guid}/move` | Categories/CategoryEndpoints.cs | M4 |  |
-| GET | `/api/rules` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/rules` | Categories/CategoryEndpoints.cs | M4 |  |
-| PUT | `/api/rules/{id:guid}` | Categories/CategoryEndpoints.cs | M4 |  |
-| DELETE | `/api/rules/{id:guid}` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/rules/{id:guid}/move` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/rules/preview` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/rules/reapply` | Categories/CategoryEndpoints.cs | M4 |  |
-| PUT | `/api/bookings/{id:guid}/category` | Categories/CategoryEndpoints.cs | M4 |  |
-| GET | `/api/bookings/{id:guid}/learn-preview` | Categories/CategoryEndpoints.cs | M4 |  |
-| POST | `/api/bookings/bulk` | Categories/CategoryEndpoints.cs | M4 |  |
-| GET | `/api/collections` | Collections/CollectionEndpoints.cs | M4 |  |
-| POST | `/api/collections` | Collections/CollectionEndpoints.cs | M4 |  |
-| GET | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 |  |
-| PUT | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 |  |
-| DELETE | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 |  |
-| POST | `/api/collections/{id:guid}/bookings` | Collections/CollectionEndpoints.cs | M4 |  |
-| POST | `/api/collections/{id:guid}/bookings/remove` | Collections/CollectionEndpoints.cs | M4 |  |
+| GET | `/api/categories` | Categories/CategoryEndpoints.cs | M4 done | service CRUD: ReadCategories, SeedCategories, CreateCategory, UpdateCategory, DeleteCategory ; /categories |
+| POST | `/api/categories` | Categories/CategoryEndpoints.cs | M4 done | service CRUD: ReadCategories, SeedCategories, CreateCategory, UpdateCategory, DeleteCategory ; /categories |
+| PUT | `/api/categories/{id:guid}` | Categories/CategoryEndpoints.cs | M4 done | service CRUD: ReadCategories, SeedCategories, CreateCategory, UpdateCategory, DeleteCategory ; /categories |
+| DELETE | `/api/categories/{id:guid}` | Categories/CategoryEndpoints.cs | M4 done | service CRUD: ReadCategories, SeedCategories, CreateCategory, UpdateCategory, DeleteCategory ; /categories |
+| POST | `/api/categories/{id:guid}/merge` | Categories/CategoryEndpoints.cs | M4 done | service MergeCategory ; /categories/{id}/merge |
+| POST | `/api/categories/{id:guid}/move` | Categories/CategoryEndpoints.cs | M4 done | service MoveCategory ; "Nach oben/unten" on /categories/{id} |
+| GET | `/api/rules` | Categories/CategoryEndpoints.cs | M4 done | service ReadRules, CreateRule, UpdateRule, DeleteRule, SetRuleEnabled ; /rules |
+| POST | `/api/rules` | Categories/CategoryEndpoints.cs | M4 done | service ReadRules, CreateRule, UpdateRule, DeleteRule, SetRuleEnabled ; /rules |
+| PUT | `/api/rules/{id:guid}` | Categories/CategoryEndpoints.cs | M4 done | service ReadRules, CreateRule, UpdateRule, DeleteRule, SetRuleEnabled ; /rules |
+| DELETE | `/api/rules/{id:guid}` | Categories/CategoryEndpoints.cs | M4 done | service ReadRules, CreateRule, UpdateRule, DeleteRule, SetRuleEnabled ; /rules |
+| POST | `/api/rules/{id:guid}/move` | Categories/CategoryEndpoints.cs | M4 done | service MoveRule ; /rules/{id} |
+| POST | `/api/rules/preview` | Categories/CategoryEndpoints.cs | M4 done | service PreviewRule (Execute: scan lock) ; /rules/preview ("Vorschau") |
+| POST | `/api/rules/reapply` | Categories/CategoryEndpoints.cs | M4 done | service StartReapply (job of the registry) ; /rules/reapply and /rules/reapply/{job} |
+| PUT | `/api/bookings/{id:guid}/category` | Categories/CategoryEndpoints.cs | M4 done | service SetBookingCategory (M7) |
+| GET | `/api/bookings/{id:guid}/learn-preview` | Categories/CategoryEndpoints.cs | M4 done | service ReadLearnPreview |
+| POST | `/api/bookings/bulk` | Categories/CategoryEndpoints.cs | M4 done | service BulkOrder (Op.Write) ; NoteBookings and DeleteBookings are M2 |
+| GET | `/api/collections` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| POST | `/api/collections` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| GET | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| PUT | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| DELETE | `/api/collections/{id:guid}` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| POST | `/api/collections/{id:guid}/bookings` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
+| POST | `/api/collections/{id:guid}/bookings/remove` | Collections/CollectionEndpoints.cs | M4 done | service ReadCollections, CreateCollection, UpdateCollection, DeleteCollection, ChangeCollectionMembers ; /collections/* |
 | GET | `/api/contracts` | Contracts/ContractEndpoints.cs | M5 |  |
 | GET | `/api/contracts/summary` | Contracts/ContractEndpoints.cs | M5 |  |
 | GET | `/api/contracts/{id:guid}` | Contracts/ContractEndpoints.cs | M5 |  |
@@ -173,20 +173,20 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | POST | `/api/loans/{id:guid}/balances` | Loans/LoanEndpoints.cs | M6 |  |
 | GET | `/api/loans/{id:guid}/schedule` | Loans/LoanEndpoints.cs | M6 |  |
 | POST | `/api/loans/{id:guid}/contract` | Loans/LoanEndpoints.cs | M6 |  |
-| GET | `/api/merchants` | Merchants/MerchantEndpoints.cs | M4 |  |
-| GET | `/api/merchants/proposals` | Merchants/MerchantEndpoints.cs | M4 |  |
-| POST | `/api/merchants` | Merchants/MerchantEndpoints.cs | M4 |  |
-| GET | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 |  |
-| PUT | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 |  |
-| DELETE | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 |  |
-| POST | `/api/merchants/{id:guid}/merge` | Merchants/MerchantEndpoints.cs | M4 |  |
-| POST | `/api/merchants/{id:guid}/spellings` | Merchants/MerchantEndpoints.cs | M4 |  |
-| DELETE | `/api/merchants/{id:guid}/spellings` | Merchants/MerchantEndpoints.cs | M4 |  |
-| POST | `/api/merchants/{id:guid}/proposals` | Merchants/MerchantEndpoints.cs | M4 |  |
-| GET | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 |  |
-| PUT | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 |  |
-| DELETE | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 |  |
-| POST | `/api/merchants/{id:guid}/picture/fetch` | Merchants/MerchantEndpoints.cs | M4 |  |
+| GET | `/api/merchants` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| GET | `/api/merchants/proposals` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| POST | `/api/merchants` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| GET | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| PUT | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| DELETE | `/api/merchants/{id:guid}` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| POST | `/api/merchants/{id:guid}/merge` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| POST | `/api/merchants/{id:guid}/spellings` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| DELETE | `/api/merchants/{id:guid}/spellings` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| POST | `/api/merchants/{id:guid}/proposals` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| GET | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| PUT | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| DELETE | `/api/merchants/{id:guid}/picture` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
+| POST | `/api/merchants/{id:guid}/picture/fetch` | Merchants/MerchantEndpoints.cs | M4 done | service ReadMerchants, ReadMerchant, ReadMerchantProposals, ReadCommonCounterparties (Op.Read); Create/Update/Delete/Merge/Spelling/Proposal (Execute: Assigner); SetMerchantPicture, RemoveMerchantPicture (Op.Write); FetchMerchantPicture (Execute: network) ; /merchants/*; the picture bytes stay at GET /api/merchants/{id}/picture (PictureEndpoint) |
 | GET | `/api/rates/status` | Rates/RateEndpoints.cs | M6 |  |
 | GET | `/api/rates` | Rates/RateEndpoints.cs | M6 |  |
 | GET | `/api/accounts/{id:guid}/shares` | Shares/ShareEndpoints.cs | M7 |  |
@@ -213,12 +213,12 @@ Method, address of 0.x, the file it is mapped in, and the step where it becomes 
 | DELETE | `/api/tax/mappings/{id:guid}` | Tax/TaxEndpoints.cs | M6 |  |
 | POST | `/api/tax/years/{year:int}/export` | Tax/TaxEndpoints.cs | M6 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
 | DELETE | `/api/tax/data` | Tax/TaxEndpoints.cs | M6 | asks for a proof today (AUTH-15): `StepUp:` on the service, decision 10 |
-| GET | `/api/transfers/candidates` | Transfers/TransferEndpoints.cs | M4 |  |
-| POST | `/api/transfers/link` | Transfers/TransferEndpoints.cs | M4 |  |
-| POST | `/api/transfers/unlink` | Transfers/TransferEndpoints.cs | M4 |  |
-| POST | `/api/transfers/detect` | Transfers/TransferEndpoints.cs | M4 |  |
-| GET | `/api/transfers/rules` | Transfers/TransferEndpoints.cs | M4 |  |
-| DELETE | `/api/transfers/rules/{id:guid}` | Transfers/TransferEndpoints.cs | M4 |  |
+| GET | `/api/transfers/candidates` | Transfers/TransferEndpoints.cs | M4 done | service ReadTransferOffers ; /bookings/transfers |
+| POST | `/api/transfers/link` | Transfers/TransferEndpoints.cs | M4 done | service LinkTransfer ; /bookings/transfers |
+| POST | `/api/transfers/unlink` | Transfers/TransferEndpoints.cs | M4 done | service UnlinkTransfer |
+| POST | `/api/transfers/detect` | Transfers/TransferEndpoints.cs | M4 done | service DetectTransfers (Execute) |
+| GET | `/api/transfers/rules` | Transfers/TransferEndpoints.cs | M4 done | service ReadRules / DeleteTransferMemory ; /rules |
+| DELETE | `/api/transfers/rules/{id:guid}` | Transfers/TransferEndpoints.cs | M4 done | service ReadRules / DeleteTransferMemory ; /rules |
 | GET | `/api/assets` | Wealth/AssetEndpoints.cs | M6 |  |
 | GET | `/api/assets/{id:guid}` | Wealth/AssetEndpoints.cs | M6 |  |
 | POST | `/api/assets` | Wealth/AssetEndpoints.cs | M6 |  |
@@ -239,8 +239,8 @@ Count per step: M1 25, M2 11, M3 20, M4 43, M5 24, M6 49, M7 13 (together 185).
 | `/` | `/` | M7 | Start with the editor |
 | `/accounts` | `/accounts` | M1 done | Konten (`AccountsPage`; forms `/accounts/new`, `/{id}/edit`, `/{id}/balance`, `/{id}/delete`, `/groups/new`, `/groups/{id}`, `/{id}/refresh` as the entry M3 fills) |
 | `/bookings` | `/bookings` | M1 done | the day list (`BookingsPage`, part `/bookings/days`, filter `/bookings/filter`, bulk `/bookings/bulk` and its pages, the booking `/bookings/{id}` with its pages, `/bookings/new`) |
-| `/bookings/review` | `/bookings/review` | M4 | Ordnen: what needs a look (suggestions, uncategorised) |
-| `/bookings/transfers` | `/bookings/transfers` | M4 | transfers and refunds offered, "Keine Umbuchung" |
+| `/bookings/review` | `/bookings/review` | M4 done | Ordnen: what needs a look (suggestions, uncategorised) |
+| `/bookings/transfers` | `/bookings/transfers` | M4 done | transfers and refunds offered, "Keine Umbuchung" |
 | `/bookings/f/:filter` | `/bookings/f/{filter}` | M1 done | redirects to the list with the filter as its query and "like in the analysis" |
 | `/bookings/:accountId` | `/accounts/{id:guid}` | M1 done | the list of one account is the page of the account (the owner's decision); `/bookings/{id}` is the booking, so the address of 0.x could not stay |
 | `/categories` | `/categories` | M4 |  |

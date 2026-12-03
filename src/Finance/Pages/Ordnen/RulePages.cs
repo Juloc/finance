@@ -22,7 +22,7 @@ internal sealed class RuleSentence(RuleRecord rule, IReadOnlyDictionary<Guid, st
             case "merchant": words.Append(h.Plain("rule.if_merchant").Replace("{name}", merchants.GetValueOrDefault(rule.MerchantId ?? Guid.Empty, "?"))); break;
             case "iban": words.Append(h.Plain("rule.if_iban").Replace("{last4}", rule.IbanLast4 ?? "")); break;
             case "any" when rule.Pattern.Length == 0: words.Append(h.Plain("rule.if_any")); break;
-            default: words.Append(h.Plain("rule.if").Replace("{field}", h.Plain("rule.field." + rule.MatchField)).Replace("{text}", rule.Pattern).Replace("{mode}", h.Plain("rule.mode." + rule.MatchMode))); break;
+            default: words.Append(h.Plain("rule.if").Replace("{field}", h.Plain("rule.field." + (rule.MatchField == "counterparty_norm" ? "counterparty" : rule.MatchField))).Replace("{text}", rule.Pattern).Replace("{mode}", h.Plain("rule.mode." + rule.MatchMode))); break;
         }
         if (rule.Direction != "any") words.Append(", ").Append(h.Plain("rule.dir." + rule.Direction));
         if (rule.MinAmount is not null && rule.MaxAmount is not null) words.Append(' ').Append(h.Plain("rule.and")).Append(' ').Append(h.Plain("rule.between").Replace("{from}", Amount(rule.MinAmount)).Replace("{to}", Amount(rule.MaxAmount)));
@@ -109,7 +109,7 @@ internal static class RuleForm
     public static DialogCard Dialog(string titleKey, string action, FormState state, RuleRecord? r, BookingChoices choices, IReadOnlyDictionary<Guid, string> merchantNames, string? deleteHref, params IComponent[] more)
     {
         const string id = "dialog-form";
-        var fields = CategoryRule.Fields.Select(f => new Choice(f, "rule.field." + f)).ToArray();
+        var fields = CategoryRule.Fields.Where(f => f != "counterparty_norm").Select(f => new Choice(f, "rule.field." + f)).ToArray();
         var modes = CategoryRule.Modes.Select(m => new Choice(m, "rule.mode." + m)).ToArray();
         var directions = CategoryRule.Directions.Select(d => new Choice(d, "rule.dir." + d)).ToArray();
         var categories = new List<Choice> { new("", "rule.no_category") };
@@ -291,19 +291,11 @@ public sealed class ReapplyPage(StartReapply start) : Page
             [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new PostButton("/rules/reapply", "reapply.check") { Fields = [("do", "check")], Mini = false, Kind = ButtonKind.Primary }]));
 }
 
-/// <summary>What a run shows: the progress while it works, then what it found (or did) and, after a check, the button that applies it.</summary>
-internal sealed class ReapplyBody(ReapplyView view) : IComponent
+/// <summary>What an ended run shows: what it found (or did) and, after a check, the button that applies it.</summary>
+internal sealed class ReapplyBody(ReapplyOutcome o) : IComponent
 {
     public void Write(ref Html h)
     {
-        if (view.State == "running")
-        {
-            h.Open(Tag.P); h.T(view.DryRun ? "reapply.checking" : "reapply.applying"); h.Close(Tag.P);
-            if (view.Total > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("reapply.step", [("done", (int)view.Done), ("total", (int)view.Total)]); h.Close(Tag.P); }
-            return;
-        }
-        if (view.Error is { } error) { new Notice("danger", new T("err." + error.Code)).Write(ref h); return; }
-        var o = view.Outcome!;
         if (o.Applied) { new Notice("ok", new Say("reapply.done", ("n", o.Changes.ToString(CultureInfo.InvariantCulture)))).Write(ref h); return; }
         if (o.Changes == 0) { new Notice("", new T("reapply.nothing")).Write(ref h); return; }
         new Notice("", new Say("reapply.summary", ("changes", o.Changes.ToString(CultureInfo.InvariantCulture)), ("protected", o.Protected.ToString(CultureInfo.InvariantCulture)))).Write(ref h);
@@ -313,39 +305,24 @@ internal sealed class ReapplyBody(ReapplyView view) : IComponent
     }
 }
 
-/// <summary>The progress of a run, as a page of its own address (a link works without script) and as the region the live stream asks again.</summary>
+/// <summary>A run, as a page of its own address: the job panel (progress, failure, "gone") while it works, what it found when it ended.</summary>
 [Page("/rules/reapply/{job:guid}", FinanzenHost.Perm.Write)]
-public sealed class ReapplyRunPage(ReadReapply read) : Page
+public sealed class ReapplyRunPage(ReadJob read) : Page
 {
     private Guid _job;
-    private ReapplyView _view = null!;
+    private JobView? _view;
 
     public override async ValueTask Load(PageContext c)
     {
         _job = c.RouteGuid("job") ?? Guid.Empty;
         var r = await c.Run(read, new ById(_job));
-        if (!r.Ok) { c.Fail(r.Error!); return; }
-        _view = r.Value;
+        _view = r.Ok ? r.Value : null;
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [new LiveRegion(ReapplyRuns.Region, $"/rules/reapply/{_job}/state", "/api/live/jobs", new ReapplyBody(_view))], [],
-            [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
-}
-
-[Part("/rules/reapply/{job:guid}/state", FinanzenHost.Perm.Write)]
-public sealed class ReapplyRunPart(ReadReapply read) : Part
-{
-    private Guid _job;
-    private ReapplyView _view = null!;
-
-    public override async ValueTask Load(PageContext c)
+    public override void Define(PageBody page)
     {
-        _job = c.RouteGuid("job") ?? Guid.Empty;
-        var r = await c.Run(read, new ById(_job));
-        if (!r.Ok) { c.Fail(r.Error!); return; }
-        _view = r.Value;
+        var here = "/rules/reapply/" + _job;
+        IComponent body = _view is { State: "done", Result: ReapplyOutcome outcome } ? new ReapplyBody(outcome) : JobAddress.Region(_job, _view, here, "/rules/reapply");
+        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
     }
-
-    public override IComponent Define() => new ReapplyBody(_view);
 }

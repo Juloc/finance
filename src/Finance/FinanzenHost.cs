@@ -113,8 +113,6 @@ public static class FinanzenHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
-        // the stream the live parts of the long jobs follow (the progress of "Erneut anwenden"): a person hears of their own jobs only
-        app.MapLiveStream("/api/live/jobs", Perm.Read, caller => ReapplyRuns.Topic(caller.UserId));
         app.MapLegacy();      // the JSON of 0.x, still mapped for the tests and the stores (stopgap of the move)
         // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
         app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
@@ -157,7 +155,6 @@ public static class FinanzenHost
         services.AddSingleton<Assigner>();
         services.AddSingleton<CategoryStore>();
         services.AddSingleton<RuleStore>();
-        services.AddSingleton<ReapplyRuns>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
         services.AddSingleton<CollectionExists>();

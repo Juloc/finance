@@ -570,3 +570,12 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 - **Budgets:** what a budget counts is chosen one kind at a time on its own page (`/budgets/{id}/scope/{kind}`, check boxes, up to 500 of a kind), not in the form; "Vorschlag" is a page of its own with the periods it used and a button that takes it; the counted rows arrive after the page in a skeleton.
 - **Prognose:** the address is one path segment (`/forecast/h=365&skip=…&extra=2027-02-03:-800&day=…`); a tap on the chart chooses the day with script, a date field does without. `Components/PlanChart.cs` draws the line, the band, the zero line and the dashed part (stopgap for the base's Chart).
 - **Buchungen:** the future shows the nearest 40 rows of real and expected rows; the expected ones are dashed, cannot be selected and open their contract or budget; the head says "voraussichtlich" with the balance (only without filters but the account).
+
+## Ordnen on base 1.0 (M4, 2026-12-03): where the built pages differ from the decided look, and why
+
+- **No menu on a row of a list.** A row of Kategorien, Regeln, Händler or Sammlungen is a link to the thing's own page; "Bearbeiten", "Unterkategorie hinzufügen", "Nach oben/Nach unten", "Zusammenführen", "Archivieren", "Ein/Ausschalten" and "Löschen" are on that page. A ⋯ menu on every row cost about 3 kB of HTML a row and broke the 100 kB budget of a page with a hundred rows.
+- **Regeln: "Vorschau" is a button**, not a count that follows the typing: it opens a result page ("Passt auf n von m Buchungen", three examples). The live count under each rule is not built. Script can add it later (PAGE-01).
+- **"Erneut anwenden"** is the check first, then "Übernehmen"; both run as a job of the one job registry and the page shows its progress (the job panel, live with script, refreshed without).
+- **Händler:** the "häufigen Empfänger ohne Händler" and the proposals of a merchant arrive after the page (a part), because they scan the bookings. The list is paged by cursor with a search. "Bild ändern" is two plain links (upload, logo) and "Bild entfernen", not a menu of one button.
+- **Sammlungen:** the bookings of a collection are the list of Buchungen with the collection's filter (a link on the collection's page), not a second copy of the day cards. "Buchungen hinzufügen" is a search and ticks on its own page.
+- **Umbuchungen** (`/bookings/transfers`): each pair is a card of two legs with "Verknüpfen" and "Keine Umbuchung"; the review of categories (`/bookings/review`) is Buchungen with "Kategorie prüfen" on.
