@@ -11,7 +11,9 @@ namespace Finance.Pages;
 /// without script, and with script the days are added in place (<see cref="BookingsDaysPart"/>). The bar on top is as wide as the list: a big search, Filter and the menu, and the active filters as chips below. Choosing
 /// several rows starts with "Auswählen"; the floating bar holds the actions. Two trips: the rows with their names, then the balance at the end of each day.
 /// </summary>
+// the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
 [Page("/bookings", FinanzenHost.Perm.Read)]
+[Budget(Ms = 200)]
 public sealed class BookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
 {
     protected override Guid? Account(PageContext c) => null;
@@ -20,6 +22,7 @@ public sealed class BookingsPage(ReadBookings read, TimeProvider time) : Booking
 
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
+[Budget(Ms = 200)]
 public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");

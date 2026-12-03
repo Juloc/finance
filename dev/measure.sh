@@ -12,6 +12,7 @@
 #      each (ARCHITECTURE 18.8), the peak anonymous memory of the app at most 256 MB through all three, and the second export the same as the first (the round trip)
 #  14. the tax run over one year of those bookings (POST /api/tax/years/2026/analyse, ARCHITECTURE 20.10): under 30 s with a sixth of them matching the rules, the peak anonymous memory of the app
 #      at most 256 MB, and a second run that changes nothing
+# ONLY_PLAN=1 runs the import (it makes the data) and the plan targets 7, 7b, 8 and 9 alone.
 # ONLY_EXPORT=1 leaves out the idle samples (1-3) and targets 5 to 12, which is the way to measure target 13 alone (the import of target 4 stays: it makes the data).
 # HEAP_LIMIT=0x0A000000 starts the app with that DOTNET_GCHeapHardLimit instead of the image's, and ONLY_IMPORT=1 stops after target 4: together they are the margin
 # run the full script ends with (the import of target 4 at 160 MB, which must read, plan and apply all rows with no OutOfMemoryException in the app's log; the
@@ -130,7 +131,7 @@ secret=$(python3 -c 'import re, sys; m = re.search(r"<code class=\"secret[^\"]*\
 # nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake bank)
 "${compose[@]}" exec -T db psql -U postgres -qAt -c "insert into instance_settings (key, value) values ('rates.enabled', 'false'), ('depot.price_source', '\"none\"') on conflict (key) do update set value = excluded.value" >/dev/null
 
-if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_IMPORT:-}" ]; then
+if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_IMPORT:-}" ] && [ -z "${ONLY_PLAN:-}" ]; then
 echo "== 1-3. idle: ${SETTLE} s to settle, then ${IDLE} s of sampling with nothing happening"
 sleep "$SETTLE"
 c0=$(cpu); t0=$(now_ms); sleep "$IDLE"; c1=$(cpu); t1=$(now_ms)
@@ -231,7 +232,7 @@ fi
 [ -z "$run" ] && { inapp "touch /tmp/stop"; wait "$sampler" 2>/dev/null; }
 
 if [ -n "${ONLY_IMPORT:-}" ]; then exit "$fails"; fi
-if [ -z "${ONLY_EXPORT:-}" ]; then
+if [ -z "${ONLY_EXPORT:-}" ] && [ -z "${ONLY_PLAN:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
 total=${dry_new:-0}
 times=()
@@ -270,7 +271,7 @@ if [ "${total:-0}" -gt 0 ]; then
   done
   contracts=$(sql "select count(*) from contracts"); budgets=$(sql "select count(*) from budgets")
   median=$(median_of 10 /bookings)
-  verdict "the first page of Buchungen with its future (contracts and budgets expected) under 100 ms (median)" "$(python3 -c "print(int($median < 100 and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
+  verdict "the first page of Buchungen with its future (contracts and budgets expected) under its declared 200 ms (median)" "$(python3 -c "print(int($median < 200 and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls, $contracts contracts, $budgets budgets, $total bookings"
   median=$(median_of 10 /budgets)
   verdict "the status of $budgets budgets (the page Budgets) under 200 ms (median)" "$(python3 -c "print(int($median < 200 and $contracts == 40 and $budgets == 20))")" "median $median ms of 10 calls"
   median=$(median_of 10 /contracts)
@@ -285,6 +286,7 @@ if [ "${total:-0}" -gt 0 ]; then
     verdict "$label" "$(python3 -c "print(int($median < $limit and $points > 0 and $contracts == 40 and $budgets == 20))")" "median $median ms of 5 calls, $contracts contracts, $budgets budgets"
   done
 fi
+if [ -z "${ONLY_PLAN:-}" ]; then
 echo "== 12. the analysis of a year and of everything over the $total imported bookings (and the 43 000 more of the accounts above)"
 if [ "${total:-0}" -gt 0 ]; then
   for what in "/api/analysis?period=year&at=$(date -d '1 year ago' +%F)" "/api/analysis?period=all"; do
@@ -303,6 +305,7 @@ if [ "${total:-0}" -gt 0 ]; then
   done
   verdict "the start page (five tiles and the hints, one call) under 300 ms (median)" "$(python3 -c "print(int($median < 300 and '$(jq -r '.hasAccounts' "$work/out.json" 2>/dev/null)' == 'true'))")" "median $median ms of 5 calls"
 fi
+fi
 echo "== 9. 200 budgets, 180 of them one-day periods since 2000 with a carry (about 9 700 periods each): the page Budgets and the future of Buchungen"
 if [ "${total:-0}" -gt 0 ]; then
   cat1=$(sql "select id from categories where parent_id is null order by sort, name limit 1")
@@ -315,6 +318,7 @@ if [ "${total:-0}" -gt 0 ]; then
     verdict "$what with $budgets budgets of one-day periods under 2 s (median)" "$(python3 -c "print(int($median < 2000 and $budgets == 200))")" "median $median ms of 5 calls, $budgets budgets, $total bookings"
   done
 fi
+if [ -n "${ONLY_PLAN:-}" ]; then echo "== done: $fails target(s) failed; removing the stack and its volumes"; exit "$fails"; fi
 echo "== 10 and 11. the net worth: 25 accounts with 5 years of bookings (about 45 000 rows), today's figure and the whole history"
 if [ "${total:-0}" -gt 0 ]; then
   for n in $(seq 1 24); do acc_make "Konto $n" >/dev/null; done
