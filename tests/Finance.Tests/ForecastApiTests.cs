@@ -61,11 +61,14 @@ public class ForecastApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = await p.AccountAsync("Giro");
         await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 1000m, currency = "EUR", asOf = Day(0) }));
         await p.OkAsync(p.Post("/api/budgets", new { name = "Alles", amount = 300m, currency = "EUR", period = "weekly", carry = "off", carryStart = "first" }));
-        var f = await p.OkAsync(p.Get($"/api/forecast?to={Day(13)}"));
+        // a week of this app starts on a Monday: the horizon is the end of NEXT week (the Sunday after next), so it holds exactly two whole periods whatever day the test runs on (a horizon of a fixed number of days
+        // reaches into a third week on most days, and the share of that week is only a part of 300)
+        var toThisSunday = ((int)DayOfWeek.Sunday - (int)Today.DayOfWeek + 7) % 7;
+        var f = await p.OkAsync(p.Get($"/api/forecast?to={Day(toThisSunday + 7)}"));
         var last = f.GetProperty("points").EnumerateArray().Last();
-        // two weeks of 300, nothing spent yet: at the end of the horizon the plan has used up the budgets of the weeks that are inside it, the upper edge has not touched the balance
+        // the rest of this week (300 spread over the days that are left) and next week (300): the plan has used 600, the upper edge has not touched the balance
         Assert.Equal(1000m, Num(last, "fixed"));
-        Assert.True(Num(last, "plan") < 700m && Num(last, "plan") >= 300m);
+        Assert.Equal(400m, Num(last, "plan"));
         var today = await p.OkAsync(p.Get($"/api/forecast/day?day={Day(0)}"));
         Assert.True(today.GetProperty("items")[0].GetProperty("spread").GetBoolean());
         Assert.Equal("budget", today.GetProperty("items")[0].GetProperty("source").GetString());
