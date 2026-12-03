@@ -233,9 +233,9 @@ fi
 
 if [ -n "${ONLY_IMPORT:-}" ]; then exit "$fails"; fi
 if [ -z "${ONLY_EXPORT:-}" ]; then
+total=${dry_new:-0}
 if [ -z "${ONLY_PLAN:-}" ]; then
 echo "== 5. first page of the booking list over the imported bookings ($LIST_CALLS calls)"
-total=${dry_new:-0}
 times=()
 for _ in $(seq 1 "$LIST_CALLS"); do
   # the page of Buchungen as a person opens it: the future above, the past below, the balance at the end of each day (two trips)
