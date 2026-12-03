@@ -237,7 +237,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         var n = _detail.Names;
         var history = b.History is { } h6 ? h6.Select(p => (double)PlanText.Num(p.Spent)).ToArray() : [];
         List<IComponent> body = [new Figures(b)];
-        if (history.Length > 1) body.Add(new Spark(history) { LabelKey = "budget.spark_label" });
+        if (history.Length > 1) body.Add(new Boxed("budget-spark", new Spark(history) { LabelKey = "budget.spark_label" }));
         body.Add(new Card("budget.counted", new Deferred("/budgets/" + b.Id + "/rows", 240, 240)));
         body.Add(new Form("/budgets/" + b.Id, BudgetForm.Fields(Form, b)) { Id = id });
         var kinds = new[] { ("categories", n.Categories), ("accounts", n.Accounts), ("merchants", n.Merchants), ("collections", n.Collections) };
@@ -247,6 +247,12 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         page.Title("plan.budgets").AddDialog(new DialogCard("plan.budgets", "/budgets", [.. body],
             _write ? [new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
             [new LinkButton("/budgets", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+    }
+
+    /// <summary>A part in a box of a class of the app's stylesheet (a small line needs a height of its own).</summary>
+    private sealed class Boxed(string cls, IComponent inner) : IComponent
+    {
+        public void Write(ref Html h) { h.Open(Tag.Div); h.Class(cls); inner.Write(ref h); h.Close(Tag.Div); }
     }
 
     /// <summary>The figures of the period in words: what is spent of what may be spent, the meter, what is left.</summary>

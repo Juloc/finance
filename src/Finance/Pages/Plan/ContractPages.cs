@@ -137,7 +137,7 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
         h.Open(Tag.Ul); h.Class("acc-rows"u8);
         foreach (var p in items)
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8);
+            h.Open(Tag.Li); h.Class("acc-row"u8); h.Class("with-actions"u8);
             h.Open(Tag.Div); h.Class("acc-main"u8);
             PlanText.Mark(ref h, p.Name, Guid.Empty, "clock");
             h.Open(Tag.Span); h.Class("acc-text"u8);
@@ -151,8 +151,10 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             (string, string)[] fields = [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
+            h.Open(Tag.Div); h.Class("row-actions"u8);
             PostButton.Write(ref h, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
             PostButton.Write(ref h, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency)]);
+            h.Close(Tag.Div);
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);
@@ -167,7 +169,7 @@ internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : ICo
         h.Open(Tag.Ul); h.Class("acc-rows"u8);
         foreach (var p in items)
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8);
+            h.Open(Tag.Li); h.Class("acc-row"u8); h.Class("with-actions"u8);
             h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/contracts/", p.ContractId);
             PlanText.Mark(ref h, p.ContractName, p.ContractId, "clock");
             h.Open(Tag.Span); h.Class("acc-text"u8);
@@ -177,8 +179,10 @@ internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : ICo
             h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Close(Tag.A);
+            h.Open(Tag.Div); h.Class("row-actions"u8);
             PostButton.Write(ref h, "/contracts", "contract.price_yes", ButtonKind.Tonal, null, false, [("do", "price_confirm"), ("id", p.Id.ToString())]);
             PostButton.Write(ref h, "/contracts", "contract.price_no", ButtonKind.Quiet, null, false, [("do", "price_ignore"), ("id", p.Id.ToString())]);
+            h.Close(Tag.Div);
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);

@@ -65,7 +65,7 @@ public partial class PageBudgetTests
             $"/merchants/{merchant}", $"/merchants/{merchant}/proposals", $"/merchants/{merchant}/picture", $"/merchants/{merchant}/logo", $"/merchants/{merchant}/merge", $"/merchants/{merchant}/delete", "/merchants/common", "/merchants?q=Haendler",
             $"/rules/{rule}", $"/rules/{rule}/delete", $"/categories/{category}", $"/categories/{category}/merge", $"/categories/{category}/delete", $"/rules/reapply/{Guid.NewGuid()}",
             "/contracts/00000000-0000-7000-8000-00000000c001", "/contracts/00000000-0000-7000-8000-00000000c001/delete", "/budgets/00000000-0000-7000-8000-00000000d001", "/budgets/00000000-0000-7000-8000-00000000d001/scope/categories",
-            "/budgets/00000000-0000-7000-8000-00000000d001/suggest", "/budgets/00000000-0000-7000-8000-00000000d001/delete", "/forecast/h%3D365", "/forecast/h%3D3650", $"/bookings/{booking}/contract",
+            "/budgets/00000000-0000-7000-8000-00000000d001/suggest", "/budgets/00000000-0000-7000-8000-00000000d001/delete", "/forecast", "/forecast/h%3D365", "/forecast/h%3D3650", $"/bookings/{booking}/contract",
             "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;

@@ -91,16 +91,9 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
 }
 
 // the plan is read in two trips (what the person has, then the rows the budgets count) and a third for a currency other than EUR, a fourth when the scenario names contracts (they are checked first): 5 with the shell; 150 ms and 150 kB for ten years
-[Page("/forecast", FinanzenHost.Perm.Read)]
+[Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
 public sealed class ForecastPage(ReadForecast read, TimeProvider time) : ForecastPageBase(read, time)
-{
-    protected override string? Segment(PageContext c) => null;
-}
-
-[Page("/forecast/{q}", FinanzenHost.Perm.Read)]
-[Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
-public sealed class ForecastOfPage(ReadForecast read, TimeProvider time) : ForecastPageBase(read, time)
 {
     protected override string? Segment(PageContext c) => c.Route("q");
 }

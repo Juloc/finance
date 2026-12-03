@@ -87,3 +87,7 @@ form.asking .bank-asking { visibility: visible; }
 .budget-spent { font-size: var(--text-l); }
 .row-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .card > .acc-rows > .acc-row:first-child { border-top: 0; }
+.acc-row.with-actions { flex-wrap: wrap; row-gap: 0; }
+.acc-row.with-actions > .row-actions { flex: 1 0 100%; padding: 0 var(--s4) var(--s3); justify-content: flex-end; }
+.budget-spark .spark { display: block; width: 100%; height: 36px; }
+.dialog-body .day-row, .dialog-body .acc-main { text-decoration: none; color: inherit; }
