@@ -62,15 +62,9 @@ public sealed class CollectionsPage(ReadCollections read) : Page
             page.Add(new EmptyState(Ic.List, "collections.empty.title", "collections.empty.text", _write ? "/collections/new" : null, "collection.new"));
             return;
         }
-        page.Add(new Card(null, new OrderRows([.. _rows.Select(x => new OrderRow("/collections/" + x.Id, x.Name, SubText(x), x.Icon ?? "folder", x.Color ?? 0, null, new SumsText(x.Sums)))])));
+        page.Add(new Card(null, new OrderRows([.. _rows.Select(x => new OrderRow("/collections/" + x.Id, x.Name, CollectionLook.Dates(x) is { Length: > 0 } d ? d : null, x.Icon ?? "folder", x.Color ?? 0, null, new SumsText(x.Sums), null, false, "collections.bookings", x.Bookings))])));
         page.Add(new Notice("", new T("collections.overlap")));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/collections/new", "collection.new", ButtonKind.Primary) { IconName = Ic.Plus }));
-    }
-
-    private static string SubText(CollectionRow x)
-    {
-        var dates = CollectionLook.Dates(x);
-        return (dates.Length > 0 ? dates + " · " : "") + x.Bookings.ToString(CultureInfo.InvariantCulture) + " ·";
     }
 }
 
@@ -259,19 +253,7 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
         var rows = _found.Select(b => new CheckRow(b.Id.ToString(), null, false, (b.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + (b.Counterparty.Length > 0 ? b.Counterparty : "–") + " · " + b.Amount + " " + MoneyText.Sign(b.Currency))).ToArray();
         IComponent list = rows.Length == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new CheckList("ids", "collection.add_bookings", Form, rows)) { Id = id };
         page.Title("collection.add_bookings").AddDialog(new DialogCard("collection.add_bookings", back,
-            [new SearchForm($"/collections/{_row.Id}/add", "collections.search", _q), list], [],
+            [new Toolbar("collection.add_bookings", $"/collections/{_row.Id}/add") { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
-    }
-
-    /// <summary>A search that is a plain GET of the page itself (no script): a field and a button.</summary>
-    private sealed class SearchForm(string action, string labelKey, string value) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Form); h.Set(Attr.Method, "get"); h.Set(Attr.Action, action); h.Class("search-row"u8);
-            h.Open(Tag.Input); h.Set(Attr.Type, "search"); h.Set(Attr.NameOf, "q"); h.Set(Attr.Value, value); h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Placeholder, labelKey);
-            h.Open(Tag.Button); h.Set(Attr.Type, "submit"); h.Class("btn"u8); h.Class("btn-quiet"u8); Icon.Write(ref h, Ic.Search); h.Close(Tag.Button);
-            h.Close(Tag.Form);
-        }
     }
 }

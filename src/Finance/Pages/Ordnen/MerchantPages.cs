@@ -37,7 +37,7 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
     public override void Define(PageBody page)
     {
         page.Title("merchants.title").Back("/settings").Layout("narrow stack");
-        page.Add(new Search("/merchants", "merchants.search", _q));
+        page.Add(new Toolbar("merchants.title", "/merchants") { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
         if (_write && !_later && _q.Length == 0) page.Add(new Deferred("/merchants/common", 80, 80));
         if (_view.Rows.Count == 0)
             page.Add(new EmptyState(Ic.List, "merchants.empty.title", "merchants.empty.text", _write ? "/merchants/new" : null, "merchant.new"));
@@ -45,18 +45,6 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
             page.Add(new Card(null, new OrderRows([.. _view.Rows.Select(MerchantLook.Row)])));
         if (_view.Next is { } next) page.Add(new Pager("/merchants?" + (_q.Length > 0 ? "q=" + Uri.EscapeDataString(_q) + "&" : "") + "after=" + Uri.EscapeDataString(next)));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/merchants/new", "merchant.new", ButtonKind.Primary) { IconName = Ic.Plus }));
-    }
-}
-
-/// <summary>A search that is a plain GET of the page itself (no script): a field and a button.</summary>
-internal sealed class Search(string action, string labelKey, string value) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Form); h.Set(Attr.Method, "get"); h.Set(Attr.Action, action); h.Class("search-row"u8);
-        h.Open(Tag.Input); h.Set(Attr.Type, "search"); h.Set(Attr.NameOf, "q"); h.Set(Attr.Value, value); h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Placeholder, labelKey);
-        h.Open(Tag.Button); h.Set(Attr.Type, "submit"); h.Class("btn"u8); h.Class("btn-quiet"u8); h.AttrT(Attr.AriaLabel, "common.search"); Icon.Write(ref h, Ic.Search); h.Close(Tag.Button);
-        h.Close(Tag.Form);
     }
 }
 
@@ -87,7 +75,7 @@ internal static class MerchantForm
         [
             new FormControl("name", "merchant.name", state, maxLength: 100, start: m?.Name ?? "").Required().Autofocus(),
             new FormSelect("categoryId", "merchant.category", state, [.. choices], m?.CategoryId?.ToString() ?? "") { Search = true },
-            new Hint("merchant.category_hint"),
+            new Notice("", new T("merchant.category_hint")),
             new MarkChoice(state.Value("color", m?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", m?.Icon ?? "")),
         ];
         if (m is null) fields.Add(new FormControl("spelling", "merchant.first_spelling", state, maxLength: 200, start: firstSpelling));
