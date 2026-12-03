@@ -176,6 +176,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         Bank.Reset();
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.redirect_url", new { value = Bank.Redirect })).Status);
         var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Equal("/settings/banks/profile", (await person.RawGetAsync("/settings/banks/connect", true)).Headers.Location?.OriginalString);
 
