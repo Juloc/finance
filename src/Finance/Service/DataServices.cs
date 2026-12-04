@@ -143,12 +143,14 @@ public abstract class RestoreService<TIn>(ExportRestore restore, ExportLimits li
         var userId = c.UserId;
         var hold = await PersonLock.TryHoldScanAsync(db, userId, c.Ct, "export");
         if (hold is null) return Error.Conflict("export.running", "An export or a restore of yours is running.");
-        // until the job owns the hold, anything that goes wrong (a cut upload, a cancelled request) must release it: a held person lock blocks every export of theirs
+        // until the job owns the hold and the file, anything that goes wrong (a cut upload, a cancelled request) must release both: a held person lock blocks every export of theirs, and the temp file would stay on the disk
+        ExportFile? upload = null;
+        var started = false;
         try
         {
             var opened = await ExportFile.OpenAsync(file, limits, c.Ct);
             if (!opened.Ok) { await hold.DisposeAsync(); return opened.Error!; }
-            var upload = opened.Value;
+            upload = opened.Value;
             // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
             if (limiter.Try(userId, limits.RestoresPerHour, "restore") is > 0 and var wait)
             {
@@ -157,7 +159,7 @@ public abstract class RestoreService<TIn>(ExportRestore restore, ExportLimits li
                 return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait);
             }
             var id = Ids.New();
-            var started = jobs.Start(userId, id, async (job, ct) =>
+            started = jobs.Start(userId, id, async (job, ct) =>
             {
                 await using (hold)
                 using (upload)
@@ -174,7 +176,8 @@ public abstract class RestoreService<TIn>(ExportRestore restore, ExportLimits li
         }
         catch
         {
-            await hold.DisposeAsync();
+            // a job that started owns both; one that did not leaves them here
+            if (!started) { upload?.Dispose(); await hold.DisposeAsync(); }
             throw;
         }
         return StartImportUpload.JobBusy;
