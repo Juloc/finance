@@ -573,10 +573,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// </summary>
     public async Task<Result<UploadView>> ViewAsync(Guid userId, Guid uploadId, CancellationToken ct = default)
     {
-        var rows = await db.QueryAsync("select id, account_id, state, plan, plan_digest, counts, created_at from import_runs where user_id = $1 and upload_id = $2 order by id",
+        var rows = await db.QueryAsync(// the plan is the big column: only an open run's is read (see IsOpen), a done or expired run's is not
+            "select id, account_id, state, case when state = 'previewed' and created_at >= $3 then plan end, plan_digest, counts, created_at from import_runs where user_id = $1 and upload_id = $2 order by id",
             r => (Id: r.GetGuid(0), AccountId: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), State: r.GetString(2), Plan: r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3),
                 Digest: r.IsDBNull(4) ? null : Convert.ToHexStringLower(r.GetFieldValue<byte[]>(4)), Counts: JsonSerializer.Deserialize<ImportCounts>(r.GetString(5), CountsJson)!, Created: r.Time(6)),
-            ct, userId, uploadId);
+            ct, userId, uploadId, time.GetUtcNow() - PlanLifetime);
         if (rows.Count == 0) return Error.NotFound();
         var open = rows.Where(r => IsOpen(r.State, r.Plan, r.Created)).ToArray();
         var builder = new DryRunView.Builder([.. open.Select(r => (r.Id, r.Digest!))]);
