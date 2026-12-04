@@ -356,9 +356,9 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     // ---- proposals
 
     /// <summary>What detection reads: the bookings of the lookback with a counterparty, what the person said no to, and the contracts that exist.</summary>
-    public sealed class Detection(SqlBatch.Rows<DetectionRow> rows, SqlBatch.Rows<(string, string)> dismissed, SqlBatch.Rows<(string, string, string, decimal)> existing)
+    public sealed class Detection(SqlBatch.Rows<DetectionRow> rows, SqlBatch.Rows<(string, string, decimal)> dismissed, SqlBatch.Rows<(string, string, string, decimal)> existing)
     {
-        public List<ContractProposal> Proposals(DateOnly today) => ContractDetection.Find(rows.Items, today, dismissed.Items.ToHashSet(), existing.Items);
+        public List<ContractProposal> Proposals(DateOnly today) => ContractDetection.Find(rows.Items, today, dismissed.Items, existing.Items);
     }
 
     private static Detection AddDetection(SqlBatch batch, Guid userId, DateOnly today) =>
@@ -367,17 +367,17 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             select id, day, amount, currency, counterparty, category_id, account_id from bookings
             where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
             """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), userId, today.AddDays(-ContractDetection.LookbackDays), today),
-            batch.Add("select provider_key, currency from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1)), userId),
+            batch.Add("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), userId),
             batch.Add("select provider_key, currency, direction, amount from contracts where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), userId));
 
-    private async Task<(List<ContractProposal> Proposals, HashSet<(string, string)> Dismissed)> FindAsync(IWriteDb db, Guid userId, CancellationToken ct, DateOnly today)
+    private async Task<(List<ContractProposal> Proposals, List<(string, string, decimal)> Dismissed)> FindAsync(IWriteDb db, Guid userId, CancellationToken ct, DateOnly today)
     {
         var rows = await db.QueryAsync(
             """
             select id, day, amount, currency, counterparty, category_id, account_id from bookings
             where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
             """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), ct, userId, today.AddDays(-ContractDetection.LookbackDays), today);
-        var dismissed = (await db.QueryAsync("select provider_key, currency from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1)), ct, userId)).ToHashSet();
+        var dismissed = await db.QueryAsync("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), ct, userId);
         var existing = await db.QueryAsync("select provider_key, currency, direction, amount from contracts where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), ct, userId);
         return (ContractDetection.Find(rows, today, dismissed, existing), dismissed);
     }
@@ -396,15 +396,18 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     }
 
     /// <summary>
-    /// "Nein" to a proposal. Only a proposal that is there is remembered (one that is not has nothing to refuse), so the table cannot be filled with keys nobody was offered; the same answer
-    /// twice is the same answer.
+    /// "Nein" to a proposal, per size: the provider, the currency and the amount of the proposal (the amount is rounded to the currency's digits, as an accepted one is found). An <paramref name="amount"/> of null says no to every size of the provider.
+    /// Only a proposal that is there is remembered (one that is not has nothing to refuse), so the table cannot be filled with keys nobody was offered; the same answer twice is the same answer.
     /// </summary>
-    public async Task<Result> DismissProposalAsync(IWriteDb db, Guid userId, string providerKey, string currency, CancellationToken ct = default)
+    public async Task<Result> DismissProposalAsync(IWriteDb db, Guid userId, string providerKey, string currency, decimal? amount, CancellationToken ct = default)
     {
+        var digits = Money.Digits(currency);
+        var size = amount is { } a ? Math.Round(a, digits, MidpointRounding.AwayFromZero) : 0m;
         var found = await FindAsync(db, userId, ct, Today);
-        if (!found.Proposals.Any(x => x.ProviderKey == providerKey && x.Currency == currency) && !found.Dismissed.Contains((providerKey, currency)))
+        var offered = found.Proposals.Any(x => x.ProviderKey == providerKey && x.Currency == currency && (size == 0 || Math.Round(x.Amount, digits, MidpointRounding.AwayFromZero) == size));
+        if (!offered && !found.Dismissed.Any(d => d.Item1 == providerKey && d.Item2 == currency && d.Item3 == size))
             return Error.Conflict("contract.proposal_gone", "This proposal is not there any more.");
-        await db.ExecAsync("insert into contract_dismissals (user_id, provider_key, currency, dismissed_at) values ($1, $2, $3, $4) on conflict do nothing", ct, userId, providerKey, currency, time.GetUtcNow());
+        await db.ExecAsync("insert into contract_dismissals (user_id, provider_key, currency, amount, dismissed_at) values ($1, $2, $3, $4, $5) on conflict do nothing", ct, userId, providerKey, currency, size, time.GetUtcNow());
         return Result.Success;
     }
 

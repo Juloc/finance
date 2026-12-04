@@ -247,7 +247,7 @@ public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRe
         await contracts.AcceptProposalAsync(new TxDb(c.Tx), c.UserId, c.In.ProviderKey!, c.In.Currency!, c.In.Direction!, c.In.Cycle!, c.In.Interval!.Value, c.In.Amount!.Value, c.Ct);
 }
 
-/// <summary>"Nein" to a proposal: remembered, so it is not offered again.</summary>
+/// <summary>"Nein" to a proposal: remembered per size, so it is not offered again; one provider's other plan still is.</summary>
 public sealed class DismissProposal(ContractStore contracts) : Service<ProposalRequest, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -260,7 +260,7 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
 
     protected override async ValueTask<Result<None>> Run(Call<ProposalRequest> c)
     {
-        var done = await contracts.DismissProposalAsync(new TxDb(c.Tx), c.UserId, c.In.ProviderKey!, c.In.Currency!, c.Ct);
+        var done = await contracts.DismissProposalAsync(new TxDb(c.Tx), c.UserId, c.In.ProviderKey!, c.In.Currency!, c.In.Amount, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }

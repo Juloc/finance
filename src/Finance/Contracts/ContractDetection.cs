@@ -39,24 +39,28 @@ public static class ContractDetection
         return sorted[sorted.Length / 2];
     }
 
-    /// <param name="dismissed">The (provider key, currency) pairs the person said "no" to.</param>
+    /// <param name="dismissed">What the person said "no" to: a provider, a currency and the size of the proposal (0: every size of that provider).</param>
     /// <param name="existing">The contracts that already exist: a proposal of the same provider, currency and direction whose amount lies within 35 % of one of them is not made again; another size of the provider is.</param>
-    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlySet<(string Key, string Currency)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing)
+    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlyCollection<(string Key, string Currency, decimal Amount)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing)
     {
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
         bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey) && Math.Abs(p.Amount - e.Amount) <= e.Amount * MaxVariation);
+        bool Dismissed(ContractProposal p)
+        {
+            var digits = Money.Digits(p.Currency);
+            return dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Round(d.Amount, digits, MidpointRounding.AwayFromZero) == Math.Round(p.Amount, digits, MidpointRounding.AwayFromZero)));
+        }
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
         foreach (var group in groups)
         {
-            if (dismissed.Contains((group.Key.Key, group.Key.Currency))) continue;
             var all = group.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
             var whole = Evaluate(all, group.Key.Key, group.Key.Income);
-            if (whole is not null) { if (!Covered(whole)) found.Add(whole); continue; }
+            if (whole is not null) { if (!Covered(whole) && !Dismissed(whole)) found.Add(whole); continue; }
             // one provider with two payments of different size (two plans): each size is looked at for itself, and is covered by a contract of its own size
             foreach (var cluster in Cluster(all))
-                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !Covered(p)) found.Add(p);
+                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !Covered(p) && !Dismissed(p)) found.Add(p);
         }
         // one per provider, currency, cycle, interval and amount: the one with the higher confidence, then more payments
         return [.. found.GroupBy(p => (p.ProviderKey, p.Currency, p.Direction, p.Cycle, p.Interval, p.Amount))

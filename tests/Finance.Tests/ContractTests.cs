@@ -11,7 +11,7 @@ public class ContractTests
 {
     private static readonly DateOnly Today = new(2026, 11, 30);
     private static DateOnly D(int y, int m, int d) => new(y, m, d);
-    private static readonly IReadOnlySet<(string, string)> NoDismissals = new HashSet<(string, string)>();
+    private static readonly IReadOnlyCollection<(string, string, decimal)> NoDismissals = [];
 
     // ---- the days
 
@@ -86,7 +86,7 @@ public class ContractTests
         return rows;
     }
 
-    private static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, IReadOnlySet<(string, string)>? dismissed = null, params (string, string)[] existing) =>
+    private static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, IReadOnlyCollection<(string, string, decimal)>? dismissed = null, params (string, string)[] existing) =>
         ContractDetection.Find(rows, Today, dismissed ?? NoDismissals, [.. existing.Select(e => (e.Item1, e.Item2, "expense", 9.99m))]);
 
     [Fact]
@@ -191,8 +191,8 @@ public class ContractTests
     {
         var rows = Payments("Streaming Beispiel GmbH", 9.99m, D(2026, 8, 1), 30, 31, 30);
 
-        Assert.Empty(Find(rows, new HashSet<(string, string)> { ("STREAMING BEISPIEL", "EUR") }));
-        Assert.Single(Find(rows, new HashSet<(string, string)> { ("STREAMING BEISPIEL", "USD") }));              // "no" is per currency
+        Assert.Empty(Find(rows, [("STREAMING BEISPIEL", "EUR", 0m)]));
+        Assert.Single(Find(rows, [("STREAMING BEISPIEL", "USD", 0m)]));              // "no" is per currency
         Assert.Empty(Find(rows, null, ("STREAMING BEISPIEL", "EUR")));
         Assert.Empty(Find(rows, null, ("STREAMINGBEISPIEL", "EUR")));                                              // the same provider by the looser rule
         Assert.Single(Find(rows, null, ("STREAMING BEISPIEL", "USD")));
@@ -221,6 +221,16 @@ public class ContractTests
 
         Assert.Equal([4.99m, 19.99m], found.Select(p => p.Amount).Order());
         Assert.All(found, p => Assert.Equal(("monthly", 1, 5), (p.Cycle, p.Interval, p.Payments)));
+    }
+
+    [Fact]
+    public void A_no_is_per_size_so_the_other_plan_of_the_provider_is_still_proposed()
+    {
+        var rows = new List<DetectionRow>([.. Payments("Cloud Beispiel", 4.99m, D(2026, 7, 3), 30, 31, 30, 30), .. Payments("Cloud Beispiel", 19.99m, D(2026, 7, 3), 30, 31, 30, 30)]);
+
+        Assert.Equal(19.99m, Assert.Single(Find(rows, [("CLOUD BEISPIEL", "EUR", 4.99m)])).Amount);
+        Assert.Equal(4.99m, Assert.Single(Find(rows, [("CLOUD BEISPIEL", "EUR", 19.99m)])).Amount);
+        Assert.Empty(Find(rows, [("CLOUD BEISPIEL", "EUR", 0m)]));                                     // a row from before the size was kept says no to all of them
     }
 
     [Fact]

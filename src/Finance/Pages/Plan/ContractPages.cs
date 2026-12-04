@@ -43,7 +43,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
             }
             case "dismiss":
             {
-                var done = await c.Run(dismiss, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), null, null, null));
+                var done = await c.Run(dismiss, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), null, null, null, PlanText.TryNum(form.Get("amount"), out var size) ? size : null));
                 return done.Ok ? PageResult.Redirect("/contracts", "contract.proposal_dismissed") : PageResult.Fail(done.Error!);
             }
             case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("id"), out var id):
@@ -153,7 +153,7 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
             (string, string)[] fields = [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
             h.Open(Tag.Div); h.Class("row-actions"u8);
             PostButton.Write(ref h, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
-            PostButton.Write(ref h, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency)]);
+            PostButton.Write(ref h, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
             h.Close(Tag.Div);
             h.Close(Tag.Li);
         }
