@@ -43,13 +43,13 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
 
     /// <summary>
     /// Runs <paramref name="work"/> beside the request under the id the page will show, and answers whether it started (false: that id is taken, or the person has four running). The work gets its progress and the token of the server's
-    /// stopping; whatever it ends with is the job's end, an error it returns or throws is the job's error (a code, never the text of an exception).
+    /// stopping; <paramref name="about"/> is what the job works on (an import's upload), so a page opened without the job's id can still find it; whatever it ends with is the job's end, an error it returns or throws is the job's error (a code, never the text of an exception).
     /// </summary>
-    public bool Start(Guid userId, Guid id, Func<JobProgress, CancellationToken, Task<JobEnd>> work)
+    public bool Start(Guid userId, Guid id, Func<JobProgress, CancellationToken, Task<JobEnd>> work, Guid? about = null)
     {
         Sweep();
         if (jobs.Count(j => j.Key.User == userId && j.Value.IsRunning) >= RunningPerPerson) return false;
-        var job = new JobProgress(time, Told(userId));
+        var job = new JobProgress(time, Told(userId)) { About = about };
         if (!jobs.TryAdd((userId, id), job)) return false;
         job.Step("starting");
         _ = Task.Run(async () =>
@@ -75,6 +75,13 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
     {
         Sweep();
         return jobs.TryGetValue((userId, id), out var job) ? job.View() : null;
+    }
+
+    /// <summary>The job of this person that is running on <paramref name="about"/> (an apply or a map of an upload), or null.</summary>
+    public JobView? FindRunningAbout(Guid userId, Guid about)
+    {
+        Sweep();
+        return jobs.FirstOrDefault(j => j.Key.User == userId && j.Value.About == about && j.Value.IsRunning).Value?.View();
     }
 
     /// <summary>The error a failed job of this person ended with (what a test or a caller needs beyond the code the page shows).</summary>
@@ -111,6 +118,8 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     private Error? failure;
     private DateTimeOffset touched = time?.GetUtcNow() ?? default, told_at;
 
+    /// <summary>What the job works on, when a page asks for it by that and not by the job's id.</summary>
+    internal Guid? About { get; init; }
     internal bool IsRunning { get { lock (gate) return !ended; } }
     internal object? Made { get { lock (gate) return made; } }
     internal Error? Failure { get { lock (gate) return failure; } }

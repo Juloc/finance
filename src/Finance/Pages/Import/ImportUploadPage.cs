@@ -37,6 +37,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _back = ImportAddress.Back(c.Query("back"));
         _step = c.Query("step") ?? "";
         _show = c.Query("show") ?? "";
+        // without a job in the address the upload's own id is asked: ReadJob answers a running apply or map of that upload first, so no dry run is rebuilt while one writes
         _jobId = c.QueryGuid("job") ?? _id;
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         if (await c.Run(readJob, new ById(_jobId)) is { Ok: true } found)

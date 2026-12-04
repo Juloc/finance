@@ -89,7 +89,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<
         var (userId, input) = (c.UserId, c.In);
         var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.AccountId, StringComparer.Ordinal);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, job, ct)) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 
@@ -110,7 +110,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Servic
     {
         var (userId, input) = (c.UserId, c.In);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, job, ct)) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 
@@ -127,12 +127,12 @@ public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Ser
     }
 }
 
-/// <summary>Where a job is (what its page shows while it runs and how it ended); another person's id is "not found". Reads the memory of the registry, no database.</summary>
+/// <summary>Where a job is (what its page shows while it runs and how it ended); another person's id is "not found". The id of an upload answers its running apply or map first (a page opened without the job's id). Reads the memory of the registry, no database.</summary>
 public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
 
-    protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>(jobs.Find(c.UserId, c.In.Id) is { } view ? view : Error.NotFound());
+    protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>((jobs.FindRunningAbout(c.UserId, c.In.Id) ?? jobs.Find(c.UserId, c.In.Id)) is { } view ? view : Error.NotFound());
 }
 
 /// <summary>The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written that down: a read does not write.</summary>
