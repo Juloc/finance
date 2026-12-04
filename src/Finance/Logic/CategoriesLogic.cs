@@ -113,8 +113,8 @@ public static class CategoriesLogic
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
-    /// <summary>Renames, recolours and moves; a move that would make a category its own ancestor, or make the tree deeper than four levels, is refused.</summary>
-    public static async Task<Result<Category>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, CategoryFields f, bool archived, CancellationToken ct)
+    /// <summary>Renames, recolours and moves (an <paramref name="archived"/> of null keeps the archived state: an edit form does not un-archive); a move that would make a category its own ancestor, or make the tree deeper than four levels, is refused.</summary>
+    public static async Task<Result<Category>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, CategoryFields f, bool? archived, CancellationToken ct)
     {
         try
         {
@@ -129,7 +129,7 @@ public static class CategoriesLogic
             await tx.ExecAsync(
                 """
                 update categories set name = $3, parent_id = $4, color = $5, icon = $6, updated_at = $7,
-                  archived_at = case when $8 then coalesce(archived_at, $7) else null end
+                  archived_at = case when $8::bool is null then archived_at when $8 then coalesce(archived_at, $7) else null end
                 where user_id = $1 and id = $2
                 """, ct, userId, id, f.Name, f.ParentId, (short?)f.Color, f.Icon, time.GetUtcNow(), archived);
             return (await FindAsync(tx, userId, id, ct))!;

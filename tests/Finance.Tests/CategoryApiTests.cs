@@ -57,6 +57,21 @@ public class CategoryApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task An_edit_keeps_a_category_archived_and_only_an_explicit_choice_changes_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("t" + Guid.NewGuid().ToString("N")[..8]);
+        var custom = (await p.OkAsync(p.Post("/api/categories", new { name = "Alt" }))).GetProperty("id").GetGuid();
+        await p.OkAsync(p.Put($"/api/categories/{custom}", new { name = "Alt", archived = true }));
+
+        await p.OkAsync(p.Put($"/api/categories/{custom}", new { name = "Alt neu" }));        // the edit form says nothing of it
+        Assert.NotNull(await app.Db.ScalarAsync<DateTime?>("select archived_at from categories where user_id = $1 and id = $2", None, p.Id, custom));
+
+        await p.OkAsync(p.Put($"/api/categories/{custom}", new { name = "Alt neu", archived = false }));
+        Assert.Null(await app.Db.ScalarAsync<DateTime?>("select archived_at from categories where user_id = $1 and id = $2", None, p.Id, custom));
+    }
+
+    [Fact]
     public async Task The_tree_refuses_a_cycle_a_fifth_level_and_deleting_what_is_in_use()
     {
         FinanceApp.SkipIfMissing();

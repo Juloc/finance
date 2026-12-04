@@ -667,6 +667,7 @@ category.unarchive = Wieder zeigen
 category.archived_done = Die Kategorie ist archiviert.
 category.unarchived = Die Kategorie ist wieder da.
 category.archived_mark = archiviert
+category.root_itself = Diese Kategorie
 category.in_use = Wird noch gebraucht: {bookings} Buchungen, {rules} Regeln, {children} Unterkategorien. Führe sie zusammen oder archiviere sie.
 category.delete_title = Kategorie löschen
 category.delete_text = „{name}“ wird gelöscht. Das lässt sich nicht rückgängig machen.

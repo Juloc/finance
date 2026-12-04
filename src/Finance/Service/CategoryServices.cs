@@ -72,7 +72,7 @@ public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, 
     protected override async ValueTask<Result<Category>> Run(Call<CategoryUpdate> c)
     {
         c.In.Fields.Check(out var fields);
-        return await CategoriesLogic.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, fields, c.In.Fields.Archived ?? false, c.Ct);
+        return await CategoriesLogic.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, fields, c.In.Fields.Archived, c.Ct);
     }
 }
 

@@ -78,12 +78,17 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         var byId = _all.ToDictionary(x => x.Id);
         var shown = _all.Where(x => _archived || x.ArchivedAt is null).ToList();
         page.Add(new Chips("categories.more", new Chip(_archived ? "/categories" : "/categories?archived=1", _archived ? "categories.hide_archived" : "categories.show_archived", _archived)));
-        foreach (var root in shown.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).OrderBy(x => x.Sort).ThenBy(x => x.Name))
+        // an archived root stays as the head of its card while an active child of it is shown, or the child could not be reached with the archived ones hidden
+        var shownIds = shown.Select(x => x.Id).ToHashSet();
+        var heads = _all.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).Where(x => shownIds.Contains(x.Id) || shown.Any(k => k.ParentId == x.Id));
+        foreach (var root in heads.OrderBy(x => x.Sort).ThenBy(x => x.Name))
         {
             var children = shown.Where(x => x.ParentId == root.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
-            var rows = new List<OrderRow> { CategoryLook.Row(root, byId, _write) };
+            // the head of the card is the root's name: its own row says what it is (the root itself), not the name again
+            List<OrderRow> rows = [];
+            if (shownIds.Contains(root.Id)) rows.Add(CategoryLook.Row(root, byId, _write) with { TitleBody = new T("category.root_itself") });
             rows.AddRange(children.Select(x => CategoryLook.Row(x, byId, _write)));
-            page.Add(new OrderCard(children.Count + 1, false, new OrderRows(rows)) { Title = root.Name });
+            page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
         }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
@@ -104,7 +109,7 @@ internal static class CategoryForm
             [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
     }
 
-    public static CategoryInput Read(FormData f, bool archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
+    public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
 }
 
 [Page("/categories/new", FinanzenHost.Perm.Write)]
@@ -151,7 +156,7 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
     {
         if (!c.Allows(FinanzenHost.Perm.Write)) return PageResult.Fail(Error.Forbidden());
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var done = await c.Run(update, new CategoryUpdate(id, CategoryForm.Read(form, form.Get("archived") == "1")));
+        var done = await c.Run(update, new CategoryUpdate(id, CategoryForm.Read(form, null)));
         return done.Ok ? PageResult.Redirect("/categories", "category.saved") : PageResult.From(done.Error!);
     }
 
