@@ -434,9 +434,9 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     // ---- the review of H (ARCHITECTURE 18.10)
 
-    /// <summary>A client that leaves in the middle of the download must not leave the file, a snapshot, a connection or the person's export lock behind: the job ended before the download began, and what it made is taken out of the registry when the download starts.</summary>
+    /// <summary>A client that leaves in the middle of the download must not leave the file, a snapshot, a connection or the person's export lock behind: the job ended before the download began, and what it made stays with its job until a download was whole, so a retry works.</summary>
     [Fact]
-    public async Task A_client_that_leaves_in_the_middle_of_the_download_leaves_nothing_held()
+    public async Task A_client_that_leaves_in_the_middle_of_the_download_can_retry_and_leaves_nothing_held()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
@@ -457,7 +457,12 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
             await cts.CancelAsync();
         }
         res.Dispose();
-        // the file is gone within seconds, and the lock is let go: a second export of the same person is not told that one is running
+        // an aborted copy leaves the file with its job, so a retry works and is the one that deletes it; the lock is let go: a second export of the same person is not told that one is running
+        await Task.Delay(1000);
+        Assert.True(File.Exists(path));
+        var retry = await anna.SendRawAsync(Person.Request(HttpMethod.Get, $"/settings/data/export/{id}/file", null, anna.Cookie));
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(new FileInfo(path).Length, (await retry.Content.ReadAsByteArrayAsync()).Length);
         for (var i = 0; i < 40 && File.Exists(path); i++) await Task.Delay(250);
         Assert.False(File.Exists(path));
         await app.ConfirmAsync(anna);
