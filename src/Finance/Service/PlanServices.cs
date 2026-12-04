@@ -58,19 +58,10 @@ public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : S
 
 public sealed record BudgetScopeQuery(Guid Id, string Kind);
 
-/// <summary>The rows of one kind a budget could count, with what it counts now (the page of its scope). One trip.</summary>
+/// <summary>The rows of one kind a budget could count, with what it counts now (the page of its scope). One trip. A kind that is none of the four is "not found": it is an address, not a field of a form.</summary>
 public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQuery, BudgetScopeChoices>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
-
-    public static readonly string[] Kinds = ["categories", "accounts", "merchants", "collections"];
-
-    protected override Error? Validate(BudgetScopeQuery input)
-    {
-        var v = new Validator();
-        v.OneOf("kind", input.Kind, Kinds);
-        return v.Error;
-    }
 
     protected override async ValueTask<Result<BudgetScopeChoices>> Run(Call<BudgetScopeQuery> c) =>
         await budgets.ScopeChoicesAsync(c.Sql, c.UserId, c.In.Id, c.In.Kind, c.Ct) is { } choices ? choices : Error.NotFound();

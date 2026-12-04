@@ -400,19 +400,22 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
 
     public const int MaxChoices = 500;
 
-    /// <summary>What a budget counts now and the rows of one kind (<c>categories</c>, <c>accounts</c>, <c>merchants</c>, <c>collections</c>) it could count: one trip. Null when the budget is not the person's.</summary>
+    /// <summary>What a budget counts now and the rows of one kind (<c>categories</c>, <c>accounts</c>, <c>merchants</c>, <c>collections</c>) it could count: one trip. Null when the budget is not the person's, or the kind is none of the four.</summary>
     public async Task<BudgetScopeChoices?> ScopeChoicesAsync(SqlScope sql, Guid userId, Guid id, string kind, CancellationToken ct = default)
     {
-        var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, id, false);
-        // what the budget counts now is always among the choices, even an archived category or a row past the cap: the form posts back what it shows, so a row that is left out here would be dropped by a save that never asked for it
-        var choices = batch.Add(kind switch
+        var statement = kind switch
         {
             "categories" => Choices("c.id", "case when p.name is null then c.name else p.name || ' › ' || c.name end", "categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id", "c.user_id", "c.archived_at is null", "budget_categories", "category_id", "label"),
             "accounts" => Choices("id", "name", "accounts", "user_id", "true", "budget_accounts", "account_id", "lower(label)"),
             "merchants" => Choices("id", "name", "merchants", "user_id", "true", "budget_merchants", "merchant_id", "lower(label)"),
-            _ => Choices("id", "name", "collections", "user_id", "true", "budget_collections", "collection_id", "lower(label)"),
-        }, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId, id);
+            "collections" => Choices("id", "name", "collections", "user_id", "true", "budget_collections", "collection_id", "lower(label)"),
+            _ => null,
+        };
+        if (statement is null) return null;
+        var batch = sql.Batch();
+        var basics = AddBasics(batch, userId, id, false);
+        // what the budget counts now is always among the choices, even an archived category or a row past the cap: the form posts back what it shows, so a row that is left out here would be dropped by a save that never asked for it
+        var choices = batch.Add(statement, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId, id);
         await batch.RunAsync(ct);
         return basics.Raws() is [var raw] ? new(raw.Fields.Scope, choices.Items) : null;
     }

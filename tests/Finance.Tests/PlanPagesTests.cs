@@ -192,7 +192,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains(food.ToString(), scope.Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", food.ToString()))).Status);
         Assert.Contains(System.Net.WebUtility.HtmlEncode(foodName), (await GetAsync(p, $"/budgets/{id}")).Html);
-        Assert.Equal(HttpStatusCode.BadRequest, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
         var edit = await PostAsync(p, $"/budgets/{id}", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.Status);
         var saved = await PostAsync(p, $"/budgets/{id}", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("period", "monthly"), ("carry", "positive"), ("carryStart", "first"), ("isActive", "on"));
