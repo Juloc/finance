@@ -16,7 +16,16 @@ namespace Finance.Tests;
 public sealed record UploadBody(string FileName, byte[] Bytes, (string Name, string Value)[] Fields);
 
 /// <summary>A restore's file as the page posts it.</summary>
-public sealed record RestoreBody(byte[] Zip);
+public sealed record RestoreBody(byte[] Zip, bool Cut = false);
+
+/// <summary>An upload that breaks off while it is read (the connection was cut).</summary>
+internal sealed class CutStream : MemoryStream
+{
+    public override int Read(byte[] buffer, int offset, int count) => throw new IOException("cut");
+    public override int Read(Span<byte> buffer) => throw new IOException("cut");
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => throw new IOException("cut");
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => throw new IOException("cut");
+}
 
 /// <summary>
 /// What the addresses of the import, the export and the jobs were in 0.x (M2 of docs/MOVE-1.0.md), as the services and the jobs the pages of 1.0 use: a test host starts the same service as a person with the same session, waits for the job the
@@ -52,8 +61,8 @@ public sealed partial class ServiceRoutes
             "GET jobs/{id}" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadJob>(), new ById(id!.Value), CancellationToken.None), v => new { v.State, v.Step, v.Done, v.Total })),
             "GET export/info" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadExportInfo>(), default, CancellationToken.None))),
             "POST export" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<StartExport>(), default, CancellationToken.None), jobId => new { id = jobId })),
-            "POST export/import/plan" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], null)),
-            "POST export/import/apply" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], query["digest"] ?? "")),
+            "POST export/import/plan" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], null, (body as RestoreBody)?.Cut ?? false)),
+            "POST export/import/apply" => RunAsync(cookie, (scope, sp) => RestoreAsync(scope, sp, (body as RestoreBody)?.Zip ?? [], query["digest"] ?? "", (body as RestoreBody)?.Cut ?? false)),
             _ => null,
         };
     }
@@ -143,10 +152,10 @@ public sealed partial class ServiceRoutes
         return failure is not null ? Fail(failure) : (HttpStatusCode.OK, JsonSerializer.SerializeToElement(view.Result, Json));
     }
 
-    private async Task<(HttpStatusCode Status, JsonElement Body)> RestoreAsync(RequestScope scope, IServiceProvider sp, byte[] zip, string? digest)
+    private async Task<(HttpStatusCode Status, JsonElement Body)> RestoreAsync(RequestScope scope, IServiceProvider sp, byte[] zip, string? digest, bool cut)
     {
         if (scope.Caller is not { } caller) return Fail(Error.Unauthorized());
-        await using var file = new MemoryStream(zip);
+        await using var file = cut ? new CutStream() : new MemoryStream(zip);
         var started = digest is null
             ? await scope.Run(sp.GetRequiredService<StartRestoreCheck>(), new RestoreUpload(file), CancellationToken.None)
             : await scope.Run(sp.GetRequiredService<StartRestoreApply>(), new RestoreApplyIn(file, digest), CancellationToken.None);

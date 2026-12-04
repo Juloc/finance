@@ -143,31 +143,40 @@ public abstract class RestoreService<TIn>(ExportRestore restore, ExportLimits li
         var userId = c.UserId;
         var hold = await PersonLock.TryHoldScanAsync(db, userId, c.Ct, "export");
         if (hold is null) return Error.Conflict("export.running", "An export or a restore of yours is running.");
-        var opened = await ExportFile.OpenAsync(file, limits, c.Ct);
-        if (!opened.Ok) { await hold.DisposeAsync(); return opened.Error!; }
-        var upload = opened.Value;
-        // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
-        if (limiter.Try(userId, limits.RestoresPerHour, "restore") is > 0 and var wait)
+        // until the job owns the hold, anything that goes wrong (a cut upload, a cancelled request) must release it: a held person lock blocks every export of theirs
+        try
         {
+            var opened = await ExportFile.OpenAsync(file, limits, c.Ct);
+            if (!opened.Ok) { await hold.DisposeAsync(); return opened.Error!; }
+            var upload = opened.Value;
+            // a file that is a readable export costs a whole restore, dry runs too: those are counted (a file that is refused above cost no more than its upload)
+            if (limiter.Try(userId, limits.RestoresPerHour, "restore") is > 0 and var wait)
+            {
+                upload.Dispose();
+                await hold.DisposeAsync();
+                return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait);
+            }
+            var id = Ids.New();
+            var started = jobs.Start(userId, id, async (job, ct) =>
+            {
+                await using (hold)
+                using (upload)
+                {
+                    job.Step(digest is null ? "checking" : "applying");
+                    var run = await restore.RunAsync(userId, upload, digest, ct, job);
+                    if (!run.Ok) return JobEnd.Failed(run.Error!);
+                    return new JobEnd(digest is null ? "plan" : run.Value.Applied ? "restored" : "digest_changed", run.Value.Plan);
+                }
+            });
+            if (started) return id;
             upload.Dispose();
             await hold.DisposeAsync();
-            return new Error(ErrorKind.TooMany, "export.rate_limited", "Too many restores. Try again later.", RetryAfter: wait);
         }
-        var id = Ids.New();
-        var started = jobs.Start(userId, id, async (job, ct) =>
+        catch
         {
-            await using (hold)
-            using (upload)
-            {
-                job.Step(digest is null ? "checking" : "applying");
-                var run = await restore.RunAsync(userId, upload, digest, ct, job);
-                if (!run.Ok) return JobEnd.Failed(run.Error!);
-                return new JobEnd(digest is null ? "plan" : run.Value.Applied ? "restored" : "digest_changed", run.Value.Plan);
-            }
-        });
-        if (started) return id;
-        upload.Dispose();
-        await hold.DisposeAsync();
+            await hold.DisposeAsync();
+            throw;
+        }
         return StartImportUpload.JobBusy;
     }
 }

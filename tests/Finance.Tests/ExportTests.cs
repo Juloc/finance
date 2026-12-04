@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Base.Data;
+using Finance.Accounts;
 using Finance.Export;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -479,6 +480,17 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (status, body) = await app.RestoreAsync(anna, file, "plan");
         Assert.Equal(HttpStatusCode.TooManyRequests, status);
         Assert.Equal("export.rate_limited", body.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task A_restore_whose_upload_breaks_off_releases_the_hold_of_the_person()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        await app.ConfirmAsync(anna);
+        try { await anna.Post("/api/export/import/plan", new RestoreBody([], Cut: true)); } catch (IOException) { /* the cut is the point */ }
+        await using var hold = await PersonLock.TryHoldScanAsync(app.Db, anna.Id, Ct, "export");
+        Assert.NotNull(hold);
     }
 
     [Fact]
