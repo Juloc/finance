@@ -26,7 +26,7 @@ public sealed class BankRefreshPage(StartBankRead start) : Page
 }
 
 /// <summary>What a read says while it runs and when it has ended: the step it is on, the account it is at of how many, then how it ended in the person's words and where to go on. One component for the page and for the part that asks again.</summary>
-internal sealed class BankReadBody(BankReadView view, string back) : IComponent
+internal sealed class BankReadBody(BankReadView view, Guid job, string back) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -39,6 +39,10 @@ internal sealed class BankReadBody(BankReadView view, string back) : IComponent
             else h.T("banks.read.connecting");
             h.Close(Tag.P);
             new Meter(done, total) { LabelKey = "banks.read.title" }.Write(ref h);
+            // the link that asks again is for a page without script: it leaves with the live region when the read ends
+            h.Open(Tag.P); h.Class("muted"u8);
+            new QuietLink($"/settings/banks/read/{job}?back={Uri.EscapeDataString(back)}", "banks.read.refresh").Write(ref h);
+            h.Close(Tag.P);
             h.Close(Tag.Div);
             return;
         }
@@ -102,9 +106,8 @@ public sealed class BankReadPage(ReadBankRead read) : Page
     public override void Define(PageBody page)
     {
         page.Title("banks.read.title").Back(_back).Layout("narrow stack");
-        var body = new BankReadBody(_view, _back);
+        var body = new BankReadBody(_view, _job, _back);
         page.Add(new Card(null, new LiveRegion(BankReads.Region, $"/settings/banks/read/{_job}/state?back={Uri.EscapeDataString(_back)}", $"/api/live/bank/read/{_job}", body)));
-        if (_view.State == "running") page.Add(new El(Tag.P, new QuietLink($"/settings/banks/read/{_job}?back={Uri.EscapeDataString(_back)}", "banks.read.refresh")).Class("muted"));
     }
 }
 
@@ -113,17 +116,19 @@ public sealed class BankReadPage(ReadBankRead read) : Page
 public sealed class BankReadPart(ReadBankRead read) : Part
 {
     private BankReadView _view = null!;
+    private Guid _job;
     private string _back = "/settings/banks";
 
     public override async ValueTask Load(PageContext c)
     {
         _back = BankPageParts.Back(c);
-        var result = await c.Run(read, new ById(c.RouteGuid("job") ?? Guid.Empty));
+        _job = c.RouteGuid("job") ?? Guid.Empty;
+        var result = await c.Run(read, new ById(_job));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
     }
 
-    public override IComponent Define() => new BankReadBody(_view, _back);
+    public override IComponent Define() => new BankReadBody(_view, _job, _back);
 }
 
 /// <summary>The per-account "Jetzt aktualisieren" (Konten, the page of an account): the bank account that fills it is read now, and the page that follows shows it live and leads back to the account. An account no bank fills is told so.</summary>
