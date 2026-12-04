@@ -460,9 +460,10 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         // an aborted copy leaves the file with its job, so a retry works and is the one that deletes it; the lock is let go: a second export of the same person is not told that one is running
         await Task.Delay(1000);
         Assert.True(File.Exists(path));
+        var size = new FileInfo(path).Length;
         var retry = await anna.SendRawAsync(Person.Request(HttpMethod.Get, $"/settings/data/export/{id}/file", null, anna.Cookie));
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
-        Assert.Equal(new FileInfo(path).Length, (await retry.Content.ReadAsByteArrayAsync()).Length);
+        Assert.Equal(size, (await retry.Content.ReadAsByteArrayAsync()).Length);
         for (var i = 0; i < 40 && File.Exists(path); i++) await Task.Delay(250);
         Assert.False(File.Exists(path));
         await app.ConfirmAsync(anna);
