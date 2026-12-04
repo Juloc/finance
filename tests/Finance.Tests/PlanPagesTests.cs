@@ -139,6 +139,27 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Saving_a_scope_keeps_what_the_budget_counts_even_when_the_form_did_not_list_it_before_the_save()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var cats = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).Take(2).ToArray();
+        var (archived, other) = (cats[0], cats[1]);
+        var made = await PostAsync(p, "/budgets/new", ("name", "Archiv Seite"), ("amount", "100"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"), ("isActive", "on"));
+        var id = Guid.Parse(made.Location!.Split('/')[^1]);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", archived.ToString()))).Status);
+        await app.Db.ExecAsync("update categories set archived_at = now() where user_id = $1 and id = $2", None, p.Id, archived);
+
+        // the archived category is still shown (ticked) so that a save which adds another one keeps it
+        var form = await GetAsync(p, $"/budgets/{id}/scope/categories");
+        Assert.Contains(archived.ToString(), form.Html);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", archived.ToString()), ("ids", other.ToString()))).Status);
+
+        var counted = await app.Db.QueryAsync("select category_id from budget_categories where user_id = $1 and budget_id = $2", r => r.GetGuid(0), None, p.Id, id);
+        Assert.Equal(new[] { archived, other }.Order(), counted.Order());
+    }
+
+    [Fact]
     public async Task Budgets_are_grouped_by_period_with_a_meter_and_a_page_each_and_its_scope_and_suggestion_have_pages_of_their_own()
     {
         FinanceApp.SkipIfMissing();

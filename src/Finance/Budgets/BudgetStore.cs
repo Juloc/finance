@@ -399,16 +399,27 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     {
         var batch = sql.Batch();
         var basics = AddBasics(batch, userId, id, false);
+        // what the budget counts now is always among the choices, even an archived category or a row past the cap: the form posts back what it shows, so a row that is left out here would be dropped by a save that never asked for it
         var choices = batch.Add(kind switch
         {
-            "categories" => $"select c.id, case when p.name is null then c.name else p.name || ' › ' || c.name end from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1 and c.archived_at is null order by 2, c.id limit {MaxChoices}",
-            "accounts" => $"select id, name from accounts where user_id = $1 order by lower(name), id limit {MaxChoices}",
-            "merchants" => $"select id, name from merchants where user_id = $1 order by lower(name), id limit {MaxChoices}",
-            _ => $"select id, name from collections where user_id = $1 order by lower(name), id limit {MaxChoices}",
-        }, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId);
+            "categories" => Choices("c.id", "case when p.name is null then c.name else p.name || ' › ' || c.name end", "categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id", "c.user_id", "c.archived_at is null", "budget_categories", "category_id", "label"),
+            "accounts" => Choices("id", "name", "accounts", "user_id", "true", "budget_accounts", "account_id", "lower(label)"),
+            "merchants" => Choices("id", "name", "merchants", "user_id", "true", "budget_merchants", "merchant_id", "lower(label)"),
+            _ => Choices("id", "name", "collections", "user_id", "true", "budget_collections", "collection_id", "lower(label)"),
+        }, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId, id);
         await batch.RunAsync(ct);
         return basics.Raws() is [var raw] ? new(raw.Fields.Scope, choices.Items) : null;
     }
+
+    private static string Choices(string idColumn, string label, string from, string ownerColumn, string live, string scopeTable, string scopeColumn, string order) =>
+        $"""
+        select id, label from (
+          select id, label, selected, row_number() over (order by {order}, id) as place from (
+            select {idColumn} as id, {label} as label, {idColumn} in (select {scopeColumn} from {scopeTable} where user_id = $1 and budget_id = $2) as selected, {live} as live
+            from {from} where {ownerColumn} = $1
+          ) x where live or selected
+        ) n where selected or place <= {MaxChoices} order by {order}, id
+        """;
 
     /// <summary>The ids of the bookings a budget counts in the period that holds <paramref name="at"/>, pending rows left out; null when it is not the person's.</summary>
     public async Task<Guid[]?> BookingIdsAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default)
