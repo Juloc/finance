@@ -131,13 +131,14 @@ public sealed class DryRunView
 }
 
 /// <summary>
-/// The lists of the last few dry runs, for a minute each. A list of 100 000 rows is built from every plan of the upload, which are stored encrypted
+/// The lists of the last few dry runs of each person, for a minute each. A list of 100 000 rows is built from every plan of the upload, which are stored encrypted
 /// and in pieces; reading every page from the database would open them all again each time, so the page that was made is kept for the pages that
 /// follow. Only a few, and only a minute: it holds the text of the rows. A new plan has a new digest, so an old list is never read for it.
 /// </summary>
 public sealed class DryRunLists(TimeProvider time)
 {
     private const int Kept = 3;
+    private static readonly TimeSpan SummaryLifetime = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<(Guid User, Guid Upload), (DryRunView View, DateTimeOffset At)> _kept = [];
@@ -149,7 +150,8 @@ public sealed class DryRunLists(TimeProvider time)
         lock (_kept)
         {
             _kept[(userId, uploadId)] = (view, time.GetUtcNow());
-            while (_kept.Count > Kept) _kept.Remove(_kept.MinBy(k => k.Value.At).Key);
+            // the last few of each person: one busy person must not push another one's lists out
+            DropOldest(_kept, userId, k => k.At);
             Arm();
         }
         return view;
@@ -163,7 +165,8 @@ public sealed class DryRunLists(TimeProvider time)
         lock (_kept)
         {
             _summaries.Remove((userId, uploadId));
-            if (_kept.Remove((userId, uploadId))) Arm();
+            _kept.Remove((userId, uploadId));
+            Arm();
         }
     }
 
@@ -184,7 +187,8 @@ public sealed class DryRunLists(TimeProvider time)
         lock (_kept)
         {
             _summaries[(userId, uploadId)] = (digest, dto, time.GetUtcNow());
-            while (_summaries.Count > Kept) _summaries.Remove(_summaries.MinBy(k => k.Value.At).Key);
+            DropOldest(_summaries, userId, k => k.At);
+            Arm();
         }
     }
 
@@ -193,7 +197,7 @@ public sealed class DryRunLists(TimeProvider time)
         lock (_kept)
         {
             if (!_summaries.TryGetValue((userId, uploadId), out var found)) return null;
-            if (found.Digest != digest || time.GetUtcNow() - found.At > TimeSpan.FromMinutes(15)) { _summaries.Remove((userId, uploadId)); return null; }
+            if (found.Digest != digest || time.GetUtcNow() - found.At > SummaryLifetime) { _summaries.Remove((userId, uploadId)); return null; }
             return found.Dto;
         }
     }
@@ -202,7 +206,7 @@ public sealed class DryRunLists(TimeProvider time)
     private void Arm()
     {
         _sweep?.Dispose();
-        _sweep = _kept.Count == 0 ? null : time.CreateTimer(_ => Sweep(), null, Lifetime, Timeout.InfiniteTimeSpan);
+        _sweep = _kept.Count + _summaries.Count == 0 ? null : time.CreateTimer(_ => Sweep(), null, Lifetime, Timeout.InfiniteTimeSpan);
     }
 
     private void Sweep()
@@ -211,7 +215,16 @@ public sealed class DryRunLists(TimeProvider time)
         {
             var limit = time.GetUtcNow() - Lifetime;
             foreach (var key in _kept.Where(k => k.Value.At <= limit).Select(k => k.Key).ToArray()) _kept.Remove(key);
+            var summaryLimit = time.GetUtcNow() - SummaryLifetime;
+            foreach (var key in _summaries.Where(k => k.Value.At <= summaryLimit).Select(k => k.Key).ToArray()) _summaries.Remove(key);
             Arm();
         }
+    }
+
+    /// <summary>Keeps the newest <see cref="Kept"/> entries of this person.</summary>
+    private static void DropOldest<T>(Dictionary<(Guid User, Guid Upload), T> entries, Guid userId, Func<T, DateTimeOffset> at)
+    {
+        var own = entries.Where(e => e.Key.User == userId).ToArray();
+        foreach (var old in own.OrderBy(e => at(e.Value)).Take(Math.Max(0, own.Length - Kept))) entries.Remove(old.Key);
     }
 }

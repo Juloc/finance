@@ -293,6 +293,21 @@ public class HardeningTests
         Assert.Same(b, lists.Find(user, second, b.Digest));
     }
 
+    [Fact]
+    public void The_kept_lists_are_counted_per_person_so_a_busy_one_pushes_out_nobody_else()
+    {
+        var lists = new DryRunLists(new ManualTime(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero)));
+        var (busy, quiet, quietUpload) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var run = new PlannedRun(Guid.NewGuid(), Account, Ingest.Plan(Account, "csv", Source(Row("2026-10-01", -1m)), new([], []), Today), Source(Row("2026-10-01", -1m)), "ab");
+        var mine = lists.Keep(quiet, quietUpload, DryRunView.Of([run]));
+        var first = Guid.NewGuid();
+        var firstView = lists.Keep(busy, first, DryRunView.Of([run]));
+        for (var i = 0; i < 3; i++) lists.Keep(busy, Guid.NewGuid(), DryRunView.Of([run]));
+
+        Assert.Same(mine, lists.Find(quiet, quietUpload, mine.Digest));
+        Assert.Null(lists.Find(busy, first, firstView.Digest));
+    }
+
     // --- 13. nothing of the machine in the repository
 
     [Fact]
