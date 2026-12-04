@@ -248,8 +248,10 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var ids = form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
+        if (ids.Length == 0) return PageResult.Redirect($"/collections/{id}/add", "bulk.none");
+        // what went wrong is the service's own answer (not found, forbidden, too many, pending), not one fixed text
         var done = await c.Run(change, new MembersChange(id, ids, false));
-        return done.Ok ? PageResult.Redirect("/collections/" + id, "collection.added_bookings") : PageResult.Redirect($"/collections/{id}/add", "bulk.none");
+        return done.Ok ? PageResult.Redirect("/collections/" + id, "collection.added_bookings") : PageResult.Fail(done.Error!);
     }
 
     public override void Define(PageBody page)

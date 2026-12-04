@@ -47,7 +47,8 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
             return done.Ok ? PageResult.Redirect("/bookings/transfers", "offers.dismissed") : done.Error!.Code == "transfer.too_many_dismissed" ? PageResult.Redirect("/bookings/transfers", "err.transfer.too_many_dismissed") : PageResult.Fail(done.Error);
         }
         var linked = await c.Run(link, pair);
-        return linked.Ok ? PageResult.Redirect("/bookings/transfers", "booking.linked") : PageResult.Redirect("/bookings/transfers", "booking.transfer_refused");
+        // a refused link says why (not found, pending, mismatch...): the service's own error, not one fixed text
+        return linked.Ok ? PageResult.Redirect("/bookings/transfers", "booking.linked") : PageResult.Fail(linked.Error!);
     }
 
     public override void Define(PageBody page)
