@@ -5,8 +5,8 @@ namespace Finance.Export;
 /// <summary>How a column is written in the file (ARCHITECTURE 18.1): ids and text as strings, amounts as strings exactly as the database holds them, days as <c>YYYY-MM-DD</c>, times as UTC with microseconds and <c>Z</c>.</summary>
 public enum ColType { Uuid, Text, Int, Bool, Num, Day, Time, Json }
 
-/// <summary>One column of a kind. <see cref="Sql"/> is what is selected when it is not the column itself (a hash as hex); <see cref="Money"/> is an amount that is checked with its row's currency like every amount (<c>Money.Of</c>). <see cref="Parent"/> is the table the column points at (a pointer carries its owner, DATA-03); <see cref="Deferred"/> is set after the row exists, because its parent may come later in the file.</summary>
-public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false);
+/// <summary>One column of a kind. <see cref="Sql"/> is what is selected when it is not the column itself (a hash as hex); <see cref="Money"/> is an amount that is checked with its row's currency like every amount (<c>Money.Of</c>); <see cref="Missing"/> is what a file written before the column existed is read as. <see cref="Parent"/> is the table the column points at (a pointer carries its owner, DATA-03); <see cref="Deferred"/> is set after the row exists, because its parent may come later in the file.</summary>
+public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false, string? Missing = null);
 
 /// <summary>A column that is left out of the file, with the code that says why (the page and the manifest name it).</summary>
 public sealed record Left(string Table, string Column, string Code);
@@ -89,7 +89,7 @@ public static class ExportKinds
         new("refund_dismissals", "refund_dismissals", [U("refund_id", "bookings"), U("original_id", "bookings")], ["refund_id", "original_id"]),
         new("transfer_dismissals", "transfer_dismissals", [U("a_booking_id", "bookings"), U("b_booking_id", "bookings"), T("dismissed_at")], ["a_booking_id", "b_booking_id"]),
         new("contract_price_changes", "contract_price_changes", [U("id"), U("contract_id", "contracts"), N("old_amount"), N("new_amount"), N("percent"), D("detected_on"), U("evidence_id", "bookings"), S("status"), T("created_at")], Id),
-        new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), N("amount"), T("dismissed_at")], ["provider_key", "currency", "amount"]),
+        new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at")], ["provider_key", "currency", "amount"]),
         new("budgets", "budgets", [U("id"), S("name"), M("amount"), S("currency"), S("period"), D("anchor_on"), I("length_days"), D("starts_on"), D("ends_on"), S("carry"), S("carry_start"), D("carry_from"), B("is_active"),
             T("created_at"), T("updated_at")], Id),
         new("budget_categories", "budget_categories", [U("budget_id", "budgets"), U("category_id", "categories"), B("include_children")], ["budget_id", "category_id"]),

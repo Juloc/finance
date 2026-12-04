@@ -642,4 +642,19 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Equal("export.zip_refused", body.GetProperty("error").GetString());
     }
+
+    [Fact]
+    public void A_dismissal_from_a_file_written_before_the_amount_column_is_read_as_every_size()
+    {
+        var kind = ExportKinds.Everything.Single(k => k.Table == "contract_dismissals");
+        var old = Encoding.UTF8.GetBytes("""{"provider_key":"CLOUD BEISPIEL","currency":"EUR","dismissed_at":"2026-01-02T03:04:05.000000Z"}""");
+
+        var row = ExportRows.Parse(kind, old);
+
+        Assert.NotNull(row);
+        Assert.Equal("0", row[kind.Index("amount")]);
+        // an unknown extra column is still refused, and so is a missing column that has no default
+        Assert.Null(ExportRows.Parse(kind, Encoding.UTF8.GetBytes("""{"provider_key":"A","currency":"EUR","dismissed_at":"2026-01-02T03:04:05.000000Z","x":"1"}""")));
+        Assert.Null(ExportRows.Parse(kind, Encoding.UTF8.GetBytes("""{"currency":"EUR","amount":"0","dismissed_at":"2026-01-02T03:04:05.000000Z"}""")));
+    }
 }

@@ -77,13 +77,20 @@ public static class ExportRows
         try
         {
             using var doc = JsonDocument.Parse(line.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.EnumerateObject().Count() != kind.Cols.Length) return null;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
             var row = new string?[kind.Cols.Length];
+            var absent = 0;
             for (var i = 0; i < row.Length; i++)
             {
-                if (!doc.RootElement.TryGetProperty(kind.Cols[i].Name, out var e) || !Value(kind.Cols[i], e, out row[i])) return null;
+                if (!doc.RootElement.TryGetProperty(kind.Cols[i].Name, out var e))
+                {
+                    // a file from before the column existed
+                    if (kind.Cols[i].Missing is not { } missing) return null;
+                    (row[i], absent) = (missing, absent + 1);
+                }
+                else if (!Value(kind.Cols[i], e, out row[i])) return null;
             }
-            return row;
+            return doc.RootElement.EnumerateObject().Count() == row.Length - absent ? row : null;
         }
         // an escape that is half of a surrogate pair parses, and throws when its text is read
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
