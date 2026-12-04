@@ -2,6 +2,7 @@ using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Base.Web.Door;
 
 namespace Base.Web.Pages;
 
@@ -10,8 +11,10 @@ namespace Base.Web.Pages;
 /// code. Step 2 sends the code; its answer is the NEW recovery codes, shown once and never after a redirect or a reload (the old codes are dead, the other devices are signed out). A wrong code shows step 2 again without the key (it was shown
 /// once and is not kept; the key the person scanned stays valid for ten minutes). A person of the hub has no authenticator here and goes back to the account.
 /// </summary>
+// Budget: the proof and the new secret with its recovery codes are Execute logic on its own connections (16 trips), PERF-02.
+[Budget(Calls = 3, Trips = 16)]
 [Page("/account/authenticator", Permissions.Session, MaxBody = 4096)]
-internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenticator finish) : Page
+internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenticator finish, DoorBrand brand, TimeProvider clock) : Page
 {
     private TotpStart? _started;
     private string[]? _codes;
@@ -55,7 +58,7 @@ internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenti
                 [
                     new Notice("ok", new T("account.totp_done")),
                     new Muted("setup.recovery_intro"),
-                    new El(Tag.Div, [.. _codes.Select(code => (IComponent)new El(Tag.Span, new Text(code)))]).Class("codes"),
+                    new RecoveryCodesBox(brand.Name, RecoveryCodesBox.Today(clock), _codes),
                 ],
                 [], [new LinkButton("/account", "account.codes_saved", ButtonKind.Primary)]));
             return;
@@ -67,7 +70,7 @@ internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenti
                     new ProblemNotice(Form.Problem),
                     new Form("/account/authenticator",
                         new Muted("account.totp_intro"),
-                        new FormControl("current", "account.current", Form, ControlKind.Password).Hints("current-password").Required().NoEcho().Autofocus()) { Id = id },
+                        new FormControl("current", "account.current", Form, ControlKind.Password).Hints("current-password").Reveal().Required().NoEcho().Autofocus()) { Id = id },
                 ],
                 [], [new LinkButton("/account", "common.cancel", ButtonKind.Quiet), new Button("common.next") { FormId = id }]));
             return;
@@ -81,7 +84,7 @@ internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenti
                 new El(Tag.Div, new El(Tag.Code, new Text(Web.Door.Groups.OfFour(s.Secret))).Class("secret").Class("grow")).Class("line")).Class("stack").Class("s"));
         }
         else parts.Add(new Muted("setup.totp_retry"));
-        parts.Add(new FormControl("code", "setup.totp_code", Form).LabelHidden().InputClass("code").Hints("one-time-code", "numeric").Raw().Required().NoEcho().Autofocus());
+        parts.Add(new FormControl("code", "setup.totp_code", Form).LabelHidden().Code().Required().NoEcho().Autofocus());
         page.AddDialog(new DialogCard("account.totp", "/account",
             [new Form("/account/authenticator", [.. parts]) { Id = id }],
             [], [new LinkButton("/account/authenticator", "common.back", ButtonKind.Quiet), new Button("account.totp_confirm") { FormId = id }]));

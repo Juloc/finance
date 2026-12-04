@@ -20,7 +20,7 @@
 // WALK_PAGES a file with more paths (one per line, "#/items/1"; "@start /path" names the page a signed-in person lands on when it is not "/", "@behaviours" asks for the behaviours of the start app's own pages), WALK_AFTER_SETUP a command that runs once the test account exists (seed data).
 // WALK_PICTURES (0.5.1, DOC-04) turns it into the maker of the README pictures: "name=path name=path" are the pages, each taken at 375 px
 // (sharp, twice the pixels) and 1440 px, light and dark, as the window shows it, in English, named <name>-<phone|wide>-<light|dark>.png;
-// the door is not taken. WALK_FULLPAGE=1 makes each picture the whole page (up to 6000 px high), not only the window. The checks still run and are reported.
+// the door is not taken. WALK_FULLPAGE=1 makes each picture the whole page (up to 6000 px high, 8000 for pictures), not only the window. WALK_ACCENT=#rrggbb sets a person's colour on every picture. The checks still run and are reported.
 // The test account is made here with a random password that is never printed or stored, and only on this machine (localhost).
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -65,6 +65,7 @@ var views = pictures.Count > 0
 var timings = new List<Timing>();
 var measuredParts = new HashSet<string>();
 var behaviours = new List<(string Name, string? Fault)>();
+string? walkPass = null;       // the password of the test account the walk made (the door behaviours of the account pages need it)
 var results = new List<View>();
 View? current = null;
 var scriptOn = true;
@@ -146,10 +147,16 @@ try
         }
     };
     foreach (var domain in new[] { "Page", "Runtime", "Network", "Log" }) await cdp.Send(domain + ".enable");
+    // WALK_SLOWNET=<ms>: every request takes that long more and nothing is cached, as on a cold browser on a slow line (to see what moves while files arrive)
+    if (int.TryParse(Environment.GetEnvironmentVariable("WALK_SLOWNET"), out var slowMs) && slowMs > 0)
+    {
+        await cdp.Send("Network.setCacheDisabled", new JsonObject { ["cacheDisabled"] = true });
+        await cdp.Send("Network.emulateNetworkConditions", new JsonObject { ["offline"] = false, ["latency"] = slowMs, ["downloadThroughput"] = -1, ["uploadThroughput"] = -1 });
+    }
     // counts how much of the window moved by itself while the page loaded (moves right after a tap or a key do not count)
     await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject
     {
-        ["source"] = "window.__shift = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shift += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}",
+        ["source"] = "window.__shift = 0; window.__shiftInfo = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__shift += e.value; window.__shiftInfo.push(Math.round(e.startTime) + 'ms ' + e.value.toFixed(3) + ' ' + (e.sources || []).map((s) => (s.node && (s.node.nodeName + '.' + (s.node.className || ''))) || '?').join(',')); } }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}",
     });
 
     var note = "";
@@ -196,7 +203,7 @@ var skippedBehaviours = new List<string>();
     foreach (var (name, fault) in behaviours) if (fault is not null) faults.Add(("behaviour", $"behaviour '{name}': {fault}"));
     var distinct = faults.Distinct().ToList();
     text.AppendLine();
-    text.AppendLine($"{results.Count} views, {distinct.Count} fault(s), slowest load {results.Max(r => r.LoadMs ?? 0)} ms.");
+    text.AppendLine($"{results.Count} views, {distinct.Count} fault(s), slowest load {(results.Count == 0 ? 0 : results.Max(r => r.LoadMs ?? 0))} ms.");
     foreach (var f in distinct) text.AppendLine("- " + f.Text);
     if (note.Length > 0) text.AppendLine(note);
     if (behaviourNote.Length > 0) text.AppendLine(behaviourNote);
@@ -326,7 +333,7 @@ var skippedBehaviours = new List<string>();
                   const deferred = { total: parts.length, srcs: parts.map((e) => e.dataset.src),
                     pending: parts.filter((e) => e.dataset.state !== 'done' && e.dataset.state !== 'failed').length, failed: parts.filter((e) => e.dataset.state === 'failed').length,
                     noLink: parts.filter((e) => { const a = e.querySelector('a.deferred-link'); if (!a) return true; const b = a.getBoundingClientRect(); return b.width === 0 || b.height === 0; }).length };
-                  return JSON.stringify({ width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), view: w, shift: window.__shift || 0, tables: loose, height: Math.max(d.scrollHeight, window.innerHeight),
+                  return JSON.stringify({ width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), view: w, shift: window.__shift || 0, shiftInfo: (window.__shiftInfo || []).join(' | ') + ' || font: ' + performance.getEntriesByType('resource').filter((e) => e.name.includes('.woff2')).map((e) => Math.round(e.startTime) + '-' + Math.round(e.responseEnd)).join(',') + ' paint: ' + performance.getEntriesByType('paint').map((e) => e.name + '@' + Math.round(e.startTime)).join(','), tables: loose, height: Math.max(d.scrollHeight, window.innerHeight),
                     content: main.innerText.trim().length, title: document.title.trim().length > 0 && !!heading && heading.innerText.trim().length > 0, unsent, deferred });
                 })()
                 """))!;
@@ -335,6 +342,7 @@ var skippedBehaviours = new List<string>();
             r.Wide = r.ScrollWidth > (int)m["view"]! + 1;
             r.Tables = (int)m["tables"]!;
             r.Shift = (double)m["shift"]!;
+            if ((r.Shift > ShiftLimit && Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "1") || Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "all") Console.Error.WriteLine($"shift {page} {view.Name} {r.Shift:0.000}: {(string)m["shiftInfo"]!}");
             r.HasContent = (int)m["content"]! > 0;
             r.HasTitle = (bool)m["title"]!;
             r.FormsWithoutSubmit.AddRange(m["unsent"]!.AsArray().Select(n => (string)n!));
@@ -347,9 +355,10 @@ var skippedBehaviours = new List<string>();
             // a README picture shows the window as a person sees it
             if ((pictures.Count == 0 || fullPage) && takePicture)
             {
-                await cdp.Send("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = view.Width, ["height"] = Math.Clamp((int)m["height"]!, view.Height, 6000), ["deviceScaleFactor"] = pictures.Count > 0 ? view.Scale : 1, ["mobile"] = false });
+                await cdp.Send("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = view.Width, ["height"] = Math.Clamp((int)m["height"]!, view.Height, pictures.Count > 0 ? 8000 : 6000), ["deviceScaleFactor"] = pictures.Count > 0 ? view.Scale : 1, ["mobile"] = false });
                 await Task.Delay(150);
             }
+            if (pictures.Count > 0 && page.EndsWith("menu")) { await Eval("document.getElementById('person-menu')?.showPopover()"); await Task.Delay(400); }
             if (takePicture)
             {
                 var shot = await cdp.Send("Page.captureScreenshot", new JsonObject { ["format"] = "png" });
@@ -384,12 +393,21 @@ var skippedBehaviours = new List<string>();
             if (pictures.Count == 0) await WalkAsync("setup", "/setup");
             who = "walker";
             pass = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
+            walkPass = pass;
+            await Open(address + "/setup");
+            await Behave("the setup, step 1: the password has an eye that shows it and hides it again", expect => DoorFields(expect, "the setup, step 1", password: true, code: false, codes: false));
+            await Behave("the setup without script: the password field is the plain password field", expect => DoorNoScript(expect, "/setup"));
+            await Open(address + "/setup");
+            await DoorPicture("setup-1-password", "main form", "f-password", "correct horse battery");
             await Open(address + "/setup");
             await Fill(("code", setupCode), ("user", who), ("password", pass));
             await Navigate("document.querySelector('main form button[type=submit]').click()");
             secretOfAccount = (await Eval("(document.querySelector('code.secret') || { textContent: '' }).textContent")).Replace(" ", "").Trim();
             if (secretOfAccount.Length == 0) return "The setup was refused: step 2 shows no secret (" + Short(await Eval("document.body.innerText")) + ")";
             recovery.AddRange(JsonNode.Parse(await Eval("JSON.stringify([...document.querySelectorAll('.codes span')].map((e) => e.textContent.trim()))"))!.AsArray().Select(n => (string)n!));
+            await Behave("the setup, step 2: one code input with the one-time-code attributes, big and in the middle; the recovery codes with Copy and a download whose file holds them all", expect => DoorFields(expect, "the setup, step 2", password: false, code: true, codes: true));
+            await DoorPicture("setup-2-code", "#f-totp", "f-totp", "482913");
+            await DoorPicture("setup-3-recovery", ".rc");
             var totp = Totp.Hotp(Base32.Decode(secretOfAccount), TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / Totp.StepSeconds);
             await Fill(("totp", totp));
             await Eval("document.querySelector('main form input[name=saved]').checked = true");
@@ -409,6 +427,12 @@ var skippedBehaviours = new List<string>();
                 await WalkAsync("sign-in", "/sign-in");
                 await WalkAsync("sign-in-recovery", "/sign-in?recovery=1");
             }
+            await Open(address + "/sign-in");
+            await DoorPicture("sign-in-code", "#f-code", "f-code", "482913");
+            await Behave("the sign-in: the password has an eye, the code is one input that is big and in the middle", expect => DoorFields(expect, "the sign-in", password: true, code: true, codes: false));
+            await Behave("the sign-in without script: the password field is the plain password field", expect => DoorNoScript(expect, "/sign-in"));
+            await Open(address + "/sign-in?recovery=1");
+            await Behave("the sign-in with a recovery code: the password has an eye", expect => DoorFields(expect, "the sign-in with a recovery code", password: true, code: false, codes: false));
             if (recovery.Count == 0) return "The setup showed no recovery codes to sign in with.";
             await Open(address + "/sign-in?recovery=1");
             await Fill(("user", who), ("password", pass), ("code", recovery[0]));
@@ -425,8 +449,11 @@ var skippedBehaviours = new List<string>();
         {
             // the README is in English (DOC-01): the person's language is a setting, posted as the menu's own form posts it
             await Eval("fetch('/preferences', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Base': '1' }, body: 'lang=en&next=/' }).then((r) => r.status)");
+            // WALK_ACCENT=#rrggbb: the pictures show a person's own colour (--accent-person on the root element, as base.js sets it), to see the look in another colour
+            if (Environment.GetEnvironmentVariable("WALK_ACCENT") is { Length: 7 } accentPicture && accentPicture[0] == '#' && accentPicture.Skip(1).All(Uri.IsHexDigit))
+                await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = "(function f() { if (document.documentElement) document.documentElement.style.setProperty('--accent-person', '" + accentPicture + "'); else setTimeout(f, 0); })()" });
             foreach (var (name, path) in pictures)
-                foreach (var view in views) await Visit(name, path, view);
+                foreach (var view in views) await Visit(name, await Resolve(path), view);
             return null;
         }
 
@@ -454,13 +481,15 @@ var skippedBehaviours = new List<string>();
         // an address nobody answers: the card of the 404, in the look of the others
         await WalkAsync("unknown-address", "/this-address-is-not-a-page", expect: 404, measure: false);
         walkedPages = pages.Where(p => p.StartsWith('/')).Distinct().ToList();
-        await BehaveAsync();
+        if (Environment.GetEnvironmentVariable("WALK_ONLY") is not { Length: > 0 }) { await BehaveAsync(); await BehaveDoorAsync(); }
         if (!pageList.OwnBehaviours) behaviourNote = "The behaviours of the start app's own pages (rows, the head over a long list, a deferred part) are not run: they belong to the base repository; an app that has such pages says so with @behaviours in scripts/walkthrough-pages.txt.";
         return null;
 
         // every view of one page, with script and without, and what the server says of it
         async Task WalkAsync(string page, string path, int expect = 200, bool measure = true)
         {
+            // WALK_ONLY=<text>: only the pages whose name holds it are walked (to look at one page again and again)
+            if (Environment.GetEnvironmentVariable("WALK_ONLY") is { Length: > 0 } only && !page.Contains(only, StringComparison.Ordinal)) return;
             foreach (var script in scripts)
                 foreach (var view in views) await Visit(page, path, view, script, expect);
             await cdp.Send("Emulation.setScriptExecutionDisabled", new JsonObject { ["value"] = false });
@@ -560,6 +589,138 @@ var skippedBehaviours = new List<string>();
     // a behaviour of the start app's own pages (its list of rows): only where those pages are (the base repository, or an app that names them with @behaviours)
     async Task BehaveOwn(string name, Func<Action<bool, string>, Task> steps) { if (pageList.OwnBehaviours) await Behave(name, steps); }
 
+    // the pages of the account and an invitation, where the same three things must be: the eye, the code input, the download (1.3.1). Needs the test account the walkthrough made (its password); an instance that was set up before has none.
+    async Task BehaveDoorAsync()
+    {
+        if (walkPass is null) { skippedBehaviours.Add("Skipped: the fields of the account pages and the invitation (the instance was set up before this walk, so the password of the test account is not known)."); return; }
+        await Behave("the account: change password has an eye on both password fields", async expect =>
+        {
+            await Open(address + "/account/password");
+            await DoorFields(expect, "change password", password: true, code: false, codes: false);
+        });
+        await Behave("the account: a new authenticator has an eye, a code input, and its new recovery codes a Copy button and a download with every code", async expect =>
+        {
+            await Open(address + "/account/authenticator");
+            await DoorFields(expect, "new authenticator, step 1", password: true, code: false, codes: false);
+            await Fill(("current", walkPass));
+            await Navigate("document.querySelector('[name=current]').form.requestSubmit()");
+            var secret = (await Eval("(document.querySelector('code.secret') || { textContent: '' }).textContent")).Replace(" ", "").Trim();
+            expect(secret.Length > 0, "new authenticator: step 2 shows no key");
+            if (secret.Length == 0) return;
+            await DoorFields(expect, "new authenticator, step 2", password: false, code: true, codes: false);
+            await Fill(("code", Totp.Hotp(Base32.Decode(secret), TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / Totp.StepSeconds)));
+            await Navigate("document.querySelector('[name=code]').form.requestSubmit()");
+            await DoorFields(expect, "the new recovery codes", password: false, code: false, codes: true);
+        });
+        await Behave("an invitation: the password has an eye, then a code input and recovery codes with a download that holds them all", async expect =>
+        {
+            await Open(address + "/people/new");
+            await Fill(("name", "invited"));
+            await Navigate("document.querySelector('[name=name]').form.requestSubmit()");
+            var token = (await Eval("(document.body.innerText.match(/\\/invite\\/([A-Za-z0-9_-]+)/) || [])[1] || ''"));
+            expect(token.Length > 0, "an invitation: the people page showed no invitation link");
+            if (token.Length == 0) return;
+            await Open(address + "/invite/" + token);
+            await DoorFields(expect, "the invitation, step 1", password: true, code: false, codes: false);
+            await Fill(("password", walkPass + "x"));
+            await Navigate("document.querySelector('[name=password]').form.requestSubmit()");
+            await DoorFields(expect, "the invitation, step 2", password: false, code: true, codes: true);
+        });
+    }
+
+    // ---- the fields of the door and the account pages (1.3.1): none of the eye, the code input and the download may disappear without a word ----
+
+    // Every password field on the page has a visible eye beside it that turns it to text and back (a real click); the browser still knows what the field is (autocomplete). With code=true every code field of the page is one input with the
+    // attributes of a one-time code, and a typed code is big, in the middle and in the mono font (the 0.x look of a code in the door). With codes=true the recovery codes are shown: the page has a download link whose file holds every one of
+    // them, and the Copy button is there (script is on).
+    async Task DoorFields(Action<bool, string> expect, string where, bool password, bool code, bool codes)
+    {
+        await SetView(375, 812);
+        var ids = (await Q("[...document.querySelectorAll('input[type=password]')].map((i) => i.id)")) as JsonArray;
+        if (password) expect(ids is { Count: > 0 }, $"{where}: there is no password field");
+        foreach (var id in (ids ?? []).Select(n => n!.GetValue<string>()))
+        {
+            var eye = $".pw-eye[aria-controls=\"{id}\"]";
+            var seen = await Q($"(() => {{ const e = document.querySelector({JsonSerializer.Serialize(eye)}), f = document.getElementById({JsonSerializer.Serialize(id)}); return e ? {{ w: e.getBoundingClientRect().width, tag: e.tagName, type: e.type, name: e.getAttribute('aria-label') || '', ac: f.autocomplete, beside: e.parentElement === f.parentElement }} : null; }})()");
+            expect(seen is not null && (double)seen["w"]! > 0, $"{where}: the password field '{id}' has no visible eye");
+            if (seen is null || (double)seen["w"]! == 0) continue;
+            expect((string)seen["tag"]! == "BUTTON" && (string)seen["type"]! == "button" && ((string)seen["name"]!).Length > 0 && (bool)seen["beside"]!, $"{where}: the eye of '{id}' is not a button with a name beside its field");
+            expect((string)seen["ac"]! is "current-password" or "new-password", $"{where}: the password field '{id}' has no autocomplete for the password manager ('{seen["ac"]}')");
+            await Click(eye);
+            expect(await Eval($"document.getElementById({JsonSerializer.Serialize(id)}).type") == "text", $"{where}: a click on the eye of '{id}' does not show the password");
+            await Click(eye);
+            expect(await Eval($"document.getElementById({JsonSerializer.Serialize(id)}).type") == "password", $"{where}: a second click on the eye of '{id}' does not hide the password again");
+        }
+        if (code)
+        {
+            var fields = (await Q("[...document.querySelectorAll('input.code')].map((i) => ({ id: i.id, ac: i.autocomplete, mode: i.inputMode, max: i.maxLength, pattern: i.getAttribute('pattern') }))")) as JsonArray;
+            expect(fields is { Count: > 0 }, $"{where}: there is no code field");
+            foreach (var f in fields ?? [])
+            {
+                var id = (string)f!["id"]!;
+                expect((string)f["ac"]! == "one-time-code" && (string)f["mode"]! == "numeric" && (int)f["max"]! == 6 && (string)f["pattern"]! == "[0-9]{6}", $"{where}: the code field '{id}' is not one numeric one-time code of six digits");
+                await Click("#" + id);
+                await Type("123456");
+                var style = await Q($"(() => {{ const i = document.getElementById({JsonSerializer.Serialize(id)}), s = getComputedStyle(i); const p = document.createElement('input'); p.className = 'input'; i.form.append(p); const n = parseFloat(getComputedStyle(p).fontSize); p.remove(); return {{ value: i.value, family: s.fontFamily, align: s.textAlign, size: parseFloat(s.fontSize), normal: n, spacing: s.letterSpacing }}; }})()");
+                expect(style is not null && (string)style["value"]! == "123456", $"{where}: typing in the code field '{id}' does not give the digits");
+                if (style is null) continue;
+                expect(((string)style["family"]!).Contains("monospace", StringComparison.OrdinalIgnoreCase), $"{where}: a typed code is not in the mono font ({style["family"]})");
+                expect((string)style["align"]! == "center", $"{where}: a typed code is not in the middle ({style["align"]})");
+                expect((double)style["size"]! > (double)style["normal"]!, $"{where}: a typed code is not larger than a normal field ({style["size"]} px against {style["normal"]} px)");
+                expect((string)style["spacing"]! != "normal", $"{where}: a typed code has no letter spacing");
+                await Eval($"document.getElementById({JsonSerializer.Serialize(id)}).value = ''");
+            }
+        }
+        if (codes)
+        {
+            var shown = (await Q("[...document.querySelectorAll('.codes span')].map((e) => e.textContent.trim())")) as JsonArray;
+            expect(shown is { Count: > 0 }, $"{where}: the page shows no recovery codes");
+            var file = await Q("(() => { const a = document.querySelector('a[download][href^=\"data:text/plain\"]'); return a ? { name: a.getAttribute('download'), text: decodeURIComponent(a.getAttribute('href').slice(a.getAttribute('href').indexOf(',') + 1)), w: a.getBoundingClientRect().width } : null; })()");
+            expect(file is not null, $"{where}: the recovery codes have no download link");
+            if (file is not null && shown is not null)
+            {
+                expect((double)file["w"]! > 0, $"{where}: the download link of the recovery codes is not visible");
+                var lines = ((string)file["text"]!).Split('\n');
+                foreach (var shownCode in shown.Select(n => n!.GetValue<string>())) expect(lines.Contains(shownCode), $"{where}: the downloaded file lacks the code {shownCode[..Math.Min(4, shownCode.Length)]}...");
+            }
+            var copy = await Q("(() => { const b = document.querySelector('.rc-copy'); return b ? b.getBoundingClientRect().width : -1; })()");
+            expect(copy is not null && (double)copy > 0, $"{where}: the Copy button of the recovery codes is missing (with script it must be there)");
+        }
+    }
+
+    // a picture of what the person sees at the door (for the owner to look at; the checks above are the numbers): the element in the middle of a phone, light and dark; a field is filled with the text first
+    async Task DoorPicture(string name, string selector, string? field = null, string? text = null)
+    {
+        foreach (var dark in new[] { false, true })
+        {
+            await SetView(375, 812, dark);
+            if (field is not null) { await Click("#" + field); await Eval($"document.getElementById({JsonSerializer.Serialize(field)}).value = {JsonSerializer.Serialize(text)}"); }
+            await Center(selector);
+            await Task.Delay(200);
+            var shot = await cdp.Send("Page.captureScreenshot", new JsonObject { ["format"] = "png" });
+            File.WriteAllBytes(Path.Combine(output, $"door-{name}-{(dark ? "dark" : "light")}.png"), Convert.FromBase64String((string)shot!["data"]!));
+        }
+        await SetView(375, 812);
+        if (field is not null) await Eval($"document.getElementById({JsonSerializer.Serialize(field)}).value = ''");
+    }
+
+    // Without script the password field is the plain field (PAGE-01): it is there, it takes the typed text, and the eye (which needs the script) is not drawn.
+    async Task DoorNoScript(Action<bool, string> expect, string path)
+    {
+        await cdp.Send("Emulation.setScriptExecutionDisabled", new JsonObject { ["value"] = true });
+        scriptOn = false;
+        try
+        {
+            await Open(address + path);
+            var seen = await Q("(() => { const f = document.querySelector('input[type=password]'); if (!f) return null; const e = document.querySelector('.pw-eye'); return { w: f.getBoundingClientRect().width, type: f.type, ac: f.autocomplete, eye: e ? e.getBoundingClientRect().width : 0 }; })()");
+            expect(seen is not null, $"{path} without script: no password field");
+            if (seen is null) return;
+            expect((double)seen["w"]! > 100 && (string)seen["type"]! == "password" && (string)seen["ac"]! is "current-password" or "new-password", $"{path} without script: the password field is not the plain password field");
+            expect((double)seen["eye"]! == 0, $"{path} without script: the eye is drawn but cannot work");
+        }
+        finally { await cdp.Send("Emulation.setScriptExecutionDisabled", new JsonObject { ["value"] = false }); scriptOn = true; }
+    }
+
     async Task BehaveAsync()
     {
         // the head of a phone lies over the page's text once the page scrolled (found when looking at step 5: the app name stood on top of a row). It must be a glass surface from the first byte, with no script:
@@ -615,7 +776,7 @@ var skippedBehaviours = new List<string>();
             expect((double)head["scrolled"]! >= 300, $"the page did not scroll (only {head["scrolled"]} px): it is not long enough to show the head over its content");
             expect(Math.Abs((double)head["top"]!) < 1, "the head did not stay at the top of the window while scrolled");
             expect((double)head["alpha"]! >= 0.8, $"the head is see-through over scrolled content (background alpha {head["alpha"]}), so the app name stands on the page's text");
-            expect((bool)head["blur"]!, "the head blurs nothing behind it");
+            // B2 has no glass: the head is the solid screen colour (alpha 1), so it needs no blur
             await Shot("head-scrolled-phone");
         });
         await SetView(1440, 900);
@@ -727,6 +888,8 @@ var skippedBehaviours = new List<string>();
         {
             await Open(address + "/base/catalog");
             await Click("b-dropdown[data-search] .dd-button");
+            // the sheet slides up 24 px (sheet-in); under load it was measured mid-slide, 2 px below the edge, so wait for it to rest
+            await Eval("Promise.all((document.querySelector('.dd-list')?.getAnimations() ?? []).map(a => a.finished)).then(() => 1)");
             var sheet = await Q("(() => { const l = document.querySelector('.dd-list'); if (!l) return null; const b = l.getBoundingClientRect(); return [getComputedStyle(l).position, b.bottom, innerHeight, b.width, innerWidth, document.querySelector('.dd-scrim') !== null, !!l.querySelector('.dd-title')]; })()");
             expect(sheet is not null, "the list did not open");
             expect((string)sheet![0]! == "fixed" && Math.Abs((double)sheet[1]! - (double)sheet[2]!) < 2 && Math.Abs((double)sheet[3]! - (double)sheet[4]!) < 2, $"the list is not a sheet at the bottom of the window ({sheet})");
@@ -745,7 +908,7 @@ var skippedBehaviours = new List<string>();
                 await Open(address + "/");
                 expect(await Eval("document.querySelector('b-deferred')?.dataset.state") == "failed", "the part did not end in the failed state when its request failed");
                 var box = await Q("(() => { const b = document.querySelector('.deferred-box'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.height, b.classList.contains('failed'), b.querySelector('[role=alert]')?.textContent.length ?? 0, b.querySelector('button')?.textContent.length ?? 0]; })()");
-                expect(box is not null && Math.Abs((double)box[0]! - 80) < 1.5, $"the failed box is not 80 px tall, the height of its skeleton ({box})");
+                expect(box is not null && Math.Abs((double)box[0]! - 40) < 1.5, $"the failed box is not 40 px tall, the height of its skeleton ({box})");
                 expect(box is not null && (bool)box[1]! && (int)box[2]! > 0 && (int)box[3]! > 0, "the failed box shows no failure text or no button");
                 await Shot("deferred-failed");
             }
@@ -756,7 +919,7 @@ var skippedBehaviours = new List<string>();
             }
             await Click(".deferred-box button");
             expect(await Until("document.querySelector('b-deferred')?.dataset.state === 'done'", 8000), "Try again did not bring the part");
-            expect(await Eval("document.querySelectorAll('b-deferred .number-box').length") == "3", "the part that came after Try again has not three number boxes");
+            expect(await Eval("document.querySelectorAll('b-deferred .trio > *').length") == "3", "the part that came after Try again has not three number boxes");
         });
 
         // the card of the person's own colour is where the app has put it: on a settings page of its own, or on the base's page /settings/appearance. It is looked for among the pages this walk visited;
@@ -792,13 +955,50 @@ var skippedBehaviours = new List<string>();
             await Eval("document.querySelector('#c-chart').scrollIntoView()");
             await Eval("(() => { const p = document.querySelector('b-chart .ch-plot'), r = p.getBoundingClientRect(); p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 20, pointerType: 'mouse' })); return 1; })()");
             expect(await Eval("document.querySelector('.ch-tip') && !document.querySelector('.ch-tip').hidden") == "true", "the tip did not show on pointer move");
-            expect(await Eval("document.querySelectorAll('.ch-tip .ch-tip-row').length") == "4", "the tip has not three series and the total");
+            expect(await Eval("document.querySelectorAll('.ch-tip .ch-tip-row').length") == "5", "the tip has not four series and the total");
             await Shot("chart-tip");
             await Eval("document.querySelector('b-chart .ch-plot').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerType: 'mouse' }))");
             expect(await Eval("document.querySelector('.ch-tip').hidden") == "true", "the tip stayed after the pointer left");
             await Eval("document.querySelector('b-chart .ch-plot').focus()");
             await Press("ArrowLeft");
             expect(await Eval("document.querySelector('.ch-tip').hidden") == "false", "the arrow key did not show the tip");
+        });
+
+        await Behave("chart: the legend keys are buttons that hide and show a layer, the scale and the table stay (wide)", async expect =>
+        {
+            await Open(address + "/base/catalog");
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key[aria-pressed=true]').length") == "4", "the four legend keys are not buttons that are pressed");
+            var scale = await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')");
+            var cells = await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()");
+            var plot = await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()");
+            await Click("#c-chart .ch-legend button.ch-key", 1);
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key')[1].getAttribute('aria-pressed')") == "false", "the key is not unpressed after a click");
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") == "none", "the layer is still drawn");
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-layer').length - [...document.querySelectorAll('#c-chart .ch-layer')].filter((l) => getComputedStyle(l).display === 'none').length") == "3", "more than one layer is hidden");
+            expect(await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')") == scale, "the scale changed when a layer was hidden");
+            expect(await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()") == cells, "the table lost cells");
+            expect(await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()") == plot, "the plot changed its height");
+            await Shot("chart-legend-off");
+            // a second click shows the layer again; a key is a real button, so Enter and Space work as they do on any button
+            await Click("#c-chart .ch-legend button.ch-key", 1);
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
+            expect(await Eval("document.querySelector('#c-chart .ch-legend .ch-key').tagName") == "BUTTON", "a legend key is not a button");
+        });
+
+        await Behave("day list: select lives in the action bar, the group without a date is last (wide)", async expect =>
+        {
+            await Open(address + "/base/catalog");
+            var list = "#c-day-list-without-a-date b-days";
+            expect(await Eval("document.querySelector('" + list + " .day-tools') === null") == "true", "the list kept its own Select button");
+            expect(await Eval("document.querySelector('" + list + " section.day:last-child')?.dataset.day") == "none", "the group without a date is not the last one");
+            expect(await Eval("getComputedStyle(document.querySelector('" + list + " .day-check')).display") == "none", "the check boxes are shown before Select");
+            await Click("[data-select-for]");
+            expect(await Eval("document.querySelector('" + list + "').classList.contains('selecting')") == "true", "the button of the bar did not start choosing");
+            expect(await Eval("getComputedStyle(document.querySelector('" + list + " .day-check')).display") != "none", "the boxes did not appear");
+            expect(await Eval("document.querySelector('[data-select-for]').getAttribute('aria-pressed')") == "true", "the button is not pressed");
+            await Shot("day-list-bar-select");
+            await Click("[data-select-for]");
+            expect(await Eval("document.querySelector('" + list + "').classList.contains('selecting')") == "false", "the second click did not end choosing");
         });
 
         await Behave("day list: the earlier days load in place through the part, the address stays, the link goes (wide)", async expect =>
@@ -827,8 +1027,8 @@ var skippedBehaviours = new List<string>();
         {
             await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = "(() => { const E = window.EventSource; window.__streams = []; window.EventSource = class extends E { constructor(u, o) { super(u, o); window.__streams.push(String(u)); } }; })()" });
             await Open(address + "/");
-            expect(await Until("document.querySelector('b-region[data-region=counts] .number-strip')", 8000), "the numbers did not arrive in the region");
-            var before = int.TryParse(await Eval("document.querySelector('b-region[data-region=counts] .number-value')?.textContent.trim() ?? ''"), out var n) ? n : -1;
+            expect(await Until("document.querySelector('b-region[data-region=counts] .trio')", 8000), "the numbers did not arrive in the region");
+            var before = int.TryParse(await Eval("document.querySelector('b-region[data-region=counts] .trio b')?.textContent.trim() ?? ''"), out var n) ? n : -1;
             expect(before >= 0, "the first number of the region is not a number");
             expect(await Until("window.__streams.length === 1", 3000), $"the page opened {await Eval("window.__streams.length")} event streams, not one");
             // a feed joins the page (as a page with a feed and a region would have): it follows the same address and must not open a second connection
@@ -838,7 +1038,7 @@ var skippedBehaviours = new List<string>();
             await Eval("window.__same = 1; window.__shift = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shift += e.value; }).observe({ type: 'layout-shift' }); 1");
             var status = await Eval("fetch('/items/new', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Base': '1' }, body: 'title=Seen+by+the+region&note=', redirect: 'manual' }).then((r) => r.status)");
             expect(status is "0" or "303" or "200", $"the write answered {status}");
-            expect(await Until($"parseInt(document.querySelector('b-region[data-region=counts] .number-value')?.textContent) === {before + 1}", 6000), $"the region did not show {before + 1} after a write (it shows {await Eval("document.querySelector('b-region[data-region=counts] .number-value')?.textContent")})");
+            expect(await Until($"parseInt(document.querySelector('b-region[data-region=counts] .trio b')?.textContent) === {before + 1}", 6000), $"the region did not show {before + 1} after a write (it shows {await Eval("document.querySelector('b-region[data-region=counts] .number-value')?.textContent")})");
             expect(await Eval("window.__same") == "1", "the page was reloaded instead of the region asking again");
             await Task.Delay(300);
             var shift = double.TryParse(await Eval("window.__shift"), System.Globalization.CultureInfo.InvariantCulture, out var sh) ? sh : 1;
@@ -866,7 +1066,7 @@ var skippedBehaviours = new List<string>();
     async Task Fill(params (string Name, string Value)[] fields)
     {
         foreach (var (name, value) in fields)
-            if (await Eval($"(() => {{ const e = document.querySelector('main form [name={JsonSerializer.Serialize(name)}]'); if (!e) return 'no'; e.value = {JsonSerializer.Serialize(value)}; return 'ok'; }})()") != "ok")
+            if (await Eval($"(() => {{ const e = document.querySelector('main form [name={JsonSerializer.Serialize(name)}]') || document.querySelector('form [name={JsonSerializer.Serialize(name)}]'); if (!e) return 'no'; e.value = {JsonSerializer.Serialize(value)}; return 'ok'; }})()") != "ok")
                 throw new InvalidOperationException($"The form of the page has no field '{name}'.");
     }
 
@@ -919,6 +1119,12 @@ var skippedBehaviours = new List<string>();
     static string? Pick(string? text, string pattern) => text is null ? null : System.Text.RegularExpressions.Regex.Match(text, pattern) is { Success: true } m ? m.Groups[1].Value : null;
 
     string Rel(string url) => url.StartsWith(address, StringComparison.Ordinal) ? url[address.Length..] : url;
+}
+catch (Exception e) when (e is not OperationCanceledException)
+{
+    // a fault of the walkthrough itself: say it and end with a code, so that the finally below always runs and the profile never stays behind (an unhandled exception may skip it)
+    Console.Error.WriteLine("walkthrough failed: " + e);
+    return 3;
 }
 finally
 {

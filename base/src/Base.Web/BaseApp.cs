@@ -5,6 +5,7 @@ using Base.Service;
 using Base.Ui;
 using Base.Web.Auth;
 using Base.Web.Door;
+using Base.Web.Pages;
 using Base.Web.Settings;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Routing;
@@ -51,9 +52,28 @@ public static class BaseApp
         var info = AppInfo.From(options);
         Describe.Check(options);        // the description and the colours the contract and the installed app publish: a wrong one stops the start
         Pwa.Check(options);
-        ApiDoor.Validate(options.Doors, RawDoors.All.Select(d => d.Path));      // an own door (SEC-07) may not lie on what the base serves
+        ApiDoor.Validate(options.Doors, RawDoors.Reserved);      // an own door (SEC-07) may not lie on what the base serves
+        options.Connect?.Check();           // a scope that cannot be used stops the start (CONTRACT-03)
+        options.Tools.Check();              // the limits of the tool door (TOOL-05)
+        options.Outside?.Check(Microsoft.Extensions.Hosting.HostEnvironmentEnvExtensions.IsDevelopment(builder.Environment));      // a provider that cannot be used stops the start (decision 367)
+        var standIn = OutsideStandInGuard.From(cfg["BASE_OUTSIDE_STANDIN"], builder.Environment);       // Development only: a made-up provider inside the app, for tests and local runs (decision 367)
+        services.AddSingleton(standIn);
+        services.AddSingleton(new OutsideRegistry([.. (options.Outside?.Providers ?? []).Select(standIn.Swap)]));
+        if (standIn.On && options.Outside is { Enabled: true })
+        {
+            services.AddSingleton<OutsideStandInState>();
+            services.AddHostedService<OutsideStandInCheck>();         // the start stops when a real client is stored
+        }
+        services.TryAddSingleton(_ => OutsideHttp.Create());        // the one client that talks to the providers; a test registers its own first
+        services.AddSingleton<OutsideClient>();
+        services.AddSingleton<OutsideConnect>();
+        services.AddSingleton<OutsideTokens>();            // the access token of a person for the app's workers (refreshed one at a time)
+        services.AddSingleton<OutsideRevoker>();
+        if (options.Outside is { Enabled: true }) services.AddHostedService(sp => sp.GetRequiredService<OutsideRevoker>());      // the queue of tokens to revoke is worked only while the app names a provider
         services.AddSingleton(options);
         services.AddSingleton(info);
+        services.AddSingleton(options.Connect ?? ConnectOptions.Off);     // before the accounts, which only add the "off" value when nobody did
+        services.AddSingleton(new ShownPages(options.BaseApp));
         services.AddSingleton(_ => Database.CreatePair(connection, cfg["BASE_DB_PASSWORD_FILE"]));
         // the stores of the accounts take the plain data source: the write one. A page reads through the request's own read connection.
         services.AddSingleton<NpgsqlDataSource>(sp => sp.GetRequiredService<DataSources>().Write);
@@ -68,6 +88,7 @@ public static class BaseApp
         services.AddSingleton<LiveHub>();                // the live channel (step 7d): topics in this process
         services.AddSingleton<LiveStreams>();
         services.AddSingleton<HealthState>();
+        services.AddSingleton(sp => ToolCatalog.Build(sp.GetServices<IService>()));      // the tools of the app, made once; a tool without a description stops the start (MapBase asks for it)
         services.AddSingleton<RateLimit>();
         services.AddSingleton<SessionCookie>();          // the hub's flow writes the session cookie by the same rules as the pages (AUTH-02)
         services.AddBaseAi();                            // the AI through the hub (AI-01): the key store and the one client; no code of it is new in 1.0
@@ -93,7 +114,7 @@ public static class BaseApp
 
     /// <summary>
     /// The places of the menu: the app's own, with "People" after its working places (for whoever holds <see cref="BasePermissions.People"/>, the role admin always), and in the person menu "Account" (every signed-in person) and "Installation"
-    /// (for whoever holds <see cref="BasePermissions.Settings"/>), and "Connections" beside it. Only the groups of the base's pages the app shows (<see cref="BaseAppOptions.BaseApp"/>); a place the app already names with the same path is not added again.
+    /// (for whoever holds <see cref="BasePermissions.Settings"/>) and "Connections" beside it, and for everyone "AI" (the tools, what the AI did, the access tokens: its tabs). Only the groups of the base's pages the app shows (<see cref="BaseAppOptions.BaseApp"/>); a place the app already names with the same path is not added again.
     /// </summary>
     internal static IReadOnlyList<Place> WithBasePlaces(BaseAppOptions options)
     {
@@ -102,19 +123,29 @@ public static class BaseApp
         if (options.BaseApp.HasFlag(BasePageSet.People) && own.All(p => p.Path != "/people")) places.Add(new Place("/people", "people.title", Ic.User, BasePermissions.People));
         places.AddRange(own.Where(p => p.Foot));
         if (options.BaseApp.HasFlag(BasePageSet.Account) && own.All(p => p.Path != "/account")) places.Add(new Place("/account", "account.title", Ic.Shield, Permissions.Session, MenuOnly: true));
+        // the tool door is in every app (1.3), so its two pages of the person are too, whatever pages of the base the app shows (TOOL-03)
+        // one entry "AI" for the three pages of a person about their AI (tools, what it did, access tokens): they are its tabs, so a member's menu has two entries of the base, not five
+        if (own.All(p => p.Path != AiToolsPage.Address)) places.Add(new Place(AiToolsPage.Address, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiActivityPage.Address, AccessTokensPage.Address], MenuOnly: true));
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true));
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true));
         return places;
     }
 
     /// <summary>Whether a page of the base belongs to a group the app left out: by the start of its route (the door and the confirm page are in no group).</summary>
-    internal static bool Shown(Type type, BasePageSet shown)
+    internal static bool Shown(Type type, BaseAppOptions options)
     {
+        var shown = options.BaseApp;
         if (type.Assembly != typeof(BaseApp).Assembly) return true;
         var route = type.GetCustomAttributes(typeof(PageAttribute), false).Cast<PageAttribute>().FirstOrDefault()?.Route ?? "";
+        if (route.StartsWith(AiToolsPage.Address, StringComparison.Ordinal) || route == AiActivityPage.Address) return true;         // the tool door is in every app, and so are the pages of the person about it (TOOL-03)
+        if (route == "/connect/back") return shown.HasFlag(BasePageSet.Settings);           // the way back of a connect this app asked for (the asking half) belongs to the settings pages
+        if (route == "/connect" || route.StartsWith("/settings/connected-apps", StringComparison.Ordinal)) return options.Connect is { Enabled: true };       // the consent page and the list of connected apps exist only for an app that offers connect (CONTRACT-03)
         bool Under(string prefix) => route == prefix || route.StartsWith(prefix + "/", StringComparison.Ordinal);
         if (Under("/account")) return shown.HasFlag(BasePageSet.Account);
         if (Under("/people") || Under("/invite")) return shown.HasFlag(BasePageSet.People);
+        if (Under("/settings/ai")) return shown.HasFlag(BasePageSet.Ai);
         if (Under("/settings")) return shown.HasFlag(BasePageSet.Settings);
         return true;
     }
@@ -130,6 +161,10 @@ public static class BaseApp
         var info = app.Services.GetRequiredService<AppInfo>();
         log.LogInformation("{Name} {Version} (base {Base})", info.Name, info.Version, info.BaseVersion);
         await Database.MigrateWithRetryAsync(app.Services.GetRequiredService<Migrator>(), log);
+
+        // a freed tool is keyed by its name only: the rows of tools this app does not have (any more) go, so a later tool with the same name never starts out free (TOOL-03, decision 352)
+        var removedFreed = await FreedToolStore.RemoveUnknownAsync(app.Services.GetRequiredService<DataSources>().Write, app.Services.GetRequiredService<ToolCatalog>().All.Select(t => t.Name).ToArray(), CancellationToken.None);
+        if (removedFreed > 0) log.LogInformation("{Count} freed tool(s) of tools this app does not have were taken back.", removedFreed);
 
         // the trusted proxies of the installation (a setting of the app, changed on /settings/installation) take effect from the first request after a restart
         var proxies = app.Services.GetRequiredService<ProxyTrust>();
@@ -163,6 +198,38 @@ public static class BaseApp
             app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
     }
 
+    /// <summary>The consent page shows each scope with a text of the app: one that is missing in German or English stops the start, not the first person who connects an app.</summary>
+    private static void CheckConnectTexts(WebApplication app, ConnectOptions connect)
+    {
+        var texts = app.Services.GetRequiredService<TextCatalog>();
+        foreach (var language in new[] { "de", "en" })
+            foreach (var scope in connect.Scopes)
+                if (!texts.For(language).Has(scope.TextKey)) throw new InvalidOperationException($"Connect: the text '{scope.TextKey}' of the scope '{scope.Key}' is missing in '{language}'.");
+    }
+
+    /// <summary>
+    /// The page "AI tools" shows every write tool the person can decide about with a title and a short text of the app (<c>aitool.&lt;tool&gt;.title</c> and <c>.text</c>), in German and English: one that is missing stops the start, not the first person who opens
+    /// the page (TOOL-03). The tools are the ones <see cref="ToolCatalog.Listed"/> lists: not a read, not a critical one, not the undo of another.
+    /// </summary>
+    private static void CheckToolTexts(WebApplication app)
+    {
+        var texts = app.Services.GetRequiredService<TextCatalog>();
+        var missing = MissingToolTexts(app.Services.GetRequiredService<ToolCatalog>(), (language, key) => texts.For(language).Has(key));
+        if (missing.Count > 0)
+            throw new InvalidOperationException($"Tools that change data need a title and a short text for the page \"AI tools\" (TOOL-03), in Texts/de.txt and Texts/en.txt; missing: {string.Join(", ", missing)}. Example: aitool.save_item.title = Save an item");
+    }
+
+    /// <summary>Every missing text of the page "AI tools", as "key (language)", so the start names all of them in one line (the JulOS chief's wish for 1.3).</summary>
+    internal static List<string> MissingToolTexts(ToolCatalog catalog, Func<string, string, bool> has)
+    {
+        var missing = new List<string>();
+        foreach (var tool in catalog.Listed(new Permissions(new Dictionary<string, string[]>()), Permissions.AdminRole))
+            foreach (var language in new[] { "de", "en" })
+                foreach (var key in new[] { $"aitool.{tool.Name}.title", $"aitool.{tool.Name}.text" })
+                    if (!has(language, key)) missing.Add($"{key} ({language})");
+        return missing;
+    }
+
     /// <summary>
     /// Maps the pages of the base (the door, the account, the people, the settings, the confirm page) and of the app, the files under the build id, the contract of the family (<c>/api/health</c> and <c>/api/about</c>, CONTRACT-01, CONTRACT-02) and the installable frame (the manifest, the icons, <c>/sw.js</c>, <c>/offline.html</c>, OPS-04).
     /// </summary>
@@ -170,10 +237,23 @@ public static class BaseApp
     {
         var options = app.Services.GetRequiredService<BaseAppOptions>();
         var info = app.Services.GetRequiredService<AppInfo>();
-        app.MapPages(t => Shown(t, options.BaseApp), typeof(BaseApp).Assembly, options.Assembly);
+        app.MapPages(t => Shown(t, options), typeof(BaseApp).Assembly, options.Assembly);
+        CheckToolTexts(app);
+        _ = app.Services.GetRequiredService<ToolCatalog>();      // the descriptions, the schemas: a tool with no description (Texts/tools.en.txt) stops the start here, not at the first call
+        app.MapToolDoor();               // POST /api/mcp/v1 in every app: the tools as one person, by an access token (RawDoors.All)
         app.MapHealth(info);
         app.MapAbout(info, options);
         app.MapHubDoors();
+        if (options.Connect is { Enabled: true } connect)
+        {
+            CheckConnectTexts(app, connect);
+            app.MapConnectDoors();         // POST /api/connect/token and DELETE /api/connect/me, only for an app that offers connect (RawDoors.Connect)
+        }
+        if (options.Outside is { Enabled: true })      // POST /outside/{provider}/connect and GET /outside/{provider}/callback, only for an app that names a provider (RawDoors.Outside)
+        {
+            app.MapOutsideDoors();
+            if (app.Services.GetRequiredService<OutsideStandInGuard>().On) app.MapOutsideStandIn();       // /standin/outside/..., 404 under any host but this machine
+        }
         app.MapServiceEndpoints();      // the JSON door of a service that something other than a page calls ([ServiceEndpoint]); every address is on the list a test compares (RawDoors, ServiceEndpoints.Declared)
         var assets = app.Services.GetRequiredService<Assets>();
         var glyph = app.Services.GetRequiredService<DoorBrand>().Markup;

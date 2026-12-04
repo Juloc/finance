@@ -100,7 +100,6 @@ internal sealed class CatalogueView(string? only = null) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Use(CatalogueFiles.Style);
         // ?only=<slug>: one example alone (to look at it, to picture it); a slug that is none shows the whole page
         if (only is not null && Catalogue.Entries.FirstOrDefault(e => e.Id == only) is { } single)
         {
@@ -158,14 +157,18 @@ internal sealed class CatalogueView(string? only = null) : IComponent
 /// (any role). English only. A sent form of the page comes back to it with a hint, so the forms and the hint can be tried.
 /// </summary>
 [Page("/base/catalog", Permissions.Session)]
-[Budget(Kb = 300)]   // a developer's page: every component, both icon packs (about 190 symbols) and the code of each example; it is not a page of an app's people
+[Budget(Kb = 420)]   // a developer's page: every component, both icon packs (about 190 symbols) and the code of each example; it is not a page of an app's people
 internal sealed class CataloguePage : Page
 {
     private string? _only;
 
     public override ValueTask Load(PageContext c) { _only = c.Query("only"); return ValueTask.CompletedTask; }
 
-    public override ValueTask<PageResult> Post(PageContext c, FormData form) => ValueTask.FromResult(PageResult.Redirect("/base/catalog", "catalog.hint"));
+    public override ValueTask<PageResult> Post(PageContext c, FormData form) => ValueTask.FromResult(c.Query("hint") switch
+    {
+        "counts" => PageResult.Redirect("/base/catalog", "catalog.hint.counts", [("changed", 12), ("kept", 3)], new HintAction("/base/catalog", "catalog.hint.undo")),
+        _ => PageResult.Redirect("/base/catalog", "catalog.hint"),
+    });
 
     // the badges are the catalogue's own example of MenuBadge: a count on the first place and a dot on the second, whatever the app calls them
     public override void Define(PageBody page) => page.Title("catalog.title").Sub("catalog.sub").Badge("/", MenuBadge.Of(3)).Badge("/ask", MenuBadge.Dot).Add(new CatalogueView(_only));

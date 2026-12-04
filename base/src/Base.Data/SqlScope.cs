@@ -15,7 +15,13 @@ public sealed class SqlScope(NpgsqlDataSource read) : IBatchSender, IAsyncDispos
     private long _ticks;
 
     public int Trips { get; private set; }
+
+    /// <summary>How many times this request took the read connection (more than once only after <see cref="ReleaseAsync"/>).</summary>
+    public int Opened { get; private set; }
     public int Statements { get; private set; }
+
+    /// <summary>True while the request holds its read connection (after a statement, until <see cref="ReleaseAsync"/>): what a stream must not do while it waits.</summary>
+    public bool Holds => _conn is not null;
     public TimeSpan DbTime => Stopwatch.GetElapsedTime(0, _ticks);
 
     /// <summary>Starts a batch: several statements that travel to the server together.</summary>
@@ -37,7 +43,12 @@ public sealed class SqlScope(NpgsqlDataSource read) : IBatchSender, IAsyncDispos
         var start = Stopwatch.GetTimestamp();
         try
         {
-            _conn ??= await read.OpenConnectionAsync(ct);
+            if (_conn is null)
+            {
+                _conn = await read.OpenConnectionAsync(ct);
+                RequestDb.MarkOwn(_conn);
+                Opened++;
+            }
             batch.Connection = _conn;
             Trips++;
             Statements += parts.Count;

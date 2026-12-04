@@ -8,7 +8,9 @@
 #   base/tools/walkthrough.sh --pictures <folder> "name=path ..." [--full-page]   (--full-page: the whole page, not only the window)
 #                                      the README pictures (0.5.1, DOC-04): the named pages at 375 and 1440 px, light and dark, in English, with the
 #                                      made-up rows of walkthrough-seed.sql, into <folder> (docs/screenshots); dev/screenshots.sh calls it
+#                                      (a picture whose name ends with "menu" shows the person menu open)
 #
+# WALK_APP_ARGS gives the app command-line flags of its own (the start app's --connect-demo, for the pictures of the consent page).
 # Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>/<time>/; the last 3 runs are kept.
 # An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>"; "403 /path" for a page that answers that status on purpose, a public refusal page; "@start /path" when the page a signed-in person lands on is not "/"; "@behaviours" when it has the
 # start app's own pages and wants their behaviours run too) and scripts/walkthrough-seed.sql
@@ -18,6 +20,10 @@
 # WALK_PROJECT names the app's project folder when the script cannot tell; WALK_CHROME the browser; WALK_BUILT=1 skips the build.
 # Exit code 0: nothing found. 1: faults (listed). 2: the walkthrough itself failed. 3: it cannot run here (no Chromium or no Docker).
 set -uo pipefail
+
+# a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on /
+disk_full() { local used; used=$(df -P / | awk 'NR==2 { sub("%", "", $5); print $5 }'); [ -n "$used" ] && [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
+if disk_full; then exit 2; fi
 pictures_dir=""; pictures=""
 if [ "${1:-}" = --pictures ]; then
   pictures_dir="${2:-}"; pictures="${3:-}"
@@ -64,6 +70,9 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+# the browser profile and Chromium's own temporary folders (org.chromium.Chromium.*) live under $work, so the trap removes them whatever happens;
+# $work is short on purpose: Chromium's socket path inside it must stay under the 108 characters of a Unix socket
+export TMPDIR="$work"
 
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 if [ "${WALK_BUILT:-}" != 1 ]; then
@@ -81,7 +90,7 @@ for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>
 # the app: from its build, on a free port of this machine, with a data folder and a setup code of this run only
 code="$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 ( cd "$project" && BASE_DB="Host=127.0.0.1;Port=$port;Database=postgres;Username=postgres;Password=walk-throwaway" BASE_DATA="$work/data" BASE_SETUP_CODE="$code" \
-    ASPNETCORE_URLS="http://127.0.0.1:0" exec nice -n 10 dotnet "$dll" ) >"$work/app.log" 2>&1 &
+    ASPNETCORE_URLS="http://127.0.0.1:0" exec nice -n 10 dotnet "$dll" ${WALK_APP_ARGS:-} ) >"$work/app.log" 2>&1 &
 app_pid=$!
 address=""
 for _ in $(seq 1 240); do

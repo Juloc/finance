@@ -26,10 +26,32 @@ public sealed class PageAttribute : Attribute
     public bool PostOnly { get; init; }
 
     /// <summary>
+    /// A page that another site sends a person to (the consent page of connect, CONTRACT-03). The session cookie is <c>SameSite=Strict</c> (AUTH-02), so a visit that arrives from another site carries none even for a person who is signed in here;
+    /// asking them to sign in again would be wrong. With this, a visit without a session that may be such an arrival (<c>Sec-Fetch-Site</c> says <c>cross-site</c>, or the browser says nothing) is answered ONCE with a page of ours that moves on to
+    /// the same address (<see cref="GoOn"/>): that visit starts on our own site, so the cookie comes with it. The address carries <see cref="BounceMark"/>, so there is at most one bounce; a visit that still has no session goes to the sign-in page as any page does.
+    /// </summary>
+    public bool BounceCrossSite { get; init; }
+
+    /// <summary>
+    /// The page is never shown in a frame, not even by the connected hub of an app that is <c>Embeddable</c> (SEC-01): its answers carry <c>frame-ancestors 'none'</c> and <c>X-Frame-Options: DENY</c> whatever the app allows. For a page with a button that hands
+    /// out something (the consent page of connect, CONTRACT-03), where a frame is a way to click it unseen.
+    /// </summary>
+    public bool NeverFramed { get; init; }
+
+    /// <summary>The query field that marks a visit as already bounced once.</summary>
+    public const string BounceMark = "_bounced";
+
+    /// <summary>
     /// The fields of this page's form that are kept when a post is answered with "confirm it is you first" and shown again when the person comes back (AUTH-15). Nothing is kept unless it is named here: the page says on purpose which fields are
     /// plain text of the person's own (a name, a note, a host). A password, a control that shows no value (<c>NoEcho</c>) or a hidden field can never be named: the page fails when it is written.
     /// </summary>
     public string[] KeepOnStepUp { get; init; } = [];
+
+    /// <summary>
+    /// When a post of this page is answered with "confirm it is you first" (AUTH-15), the server keeps the whole post (its fields, secrets too, in its memory only, for this session, five minutes, once) and, after the proof, runs the page's <c>Post</c> again itself,
+    /// so one press is enough. On by default; a page whose <c>Post</c> reads from <see cref="PageContext.Request"/> something that only the original request had (a header, an upload) turns it off, and the person presses again as before.
+    /// </summary>
+    public bool ResumeOnStepUp { get; init; } = true;
 
     public PageAttribute(string route, string permission)
     {
@@ -47,6 +69,9 @@ public sealed class BudgetAttribute : Attribute
     public int Calls { get; init; } = 3;
     public int Trips { get; init; } = 3;
     public int Kb { get; init; } = 100;
+
+    /// <summary>True for the budget a page gets when it declares none (made by the runner, never by an attribute). A page that declares one tells it in <c>X-Base-Budget</c> as <c>declared=1</c>; the page budget test needs it for a page whose Execute service reaches the database (PERF-02).</summary>
+    internal bool IsDefault { get; init; }
 
     /// <summary>The time the server may take, warm, in ms; 0 is the default of the kind (30 for a page, 100 for a part). Measured and reported by the walkthrough, never a gate in CI (PERF-01).</summary>
     public int Ms { get; init; }
@@ -92,13 +117,25 @@ public sealed class PageContext
     private readonly RequestScope _scope;
     private readonly Microsoft.AspNetCore.Http.HttpRequest _request;
 
-    internal PageContext(RequestScope scope, Caller? caller, Microsoft.AspNetCore.Http.HttpRequest request, CancellationToken ct)
+    private readonly ResumedPost? _resumed;
+    private readonly Dictionary<string, Microsoft.Extensions.Primitives.StringValues>? _resumedQuery;
+    private readonly ResumeMemory? _memory;
+
+    internal PageContext(RequestScope scope, Caller? caller, Microsoft.AspNetCore.Http.HttpRequest request, CancellationToken ct, ResumedPost? resumed = null, ResumeMemory? memory = null)
     {
         _scope = scope;
         Caller = caller;
         _request = request;
         Ct = ct;
+        _resumed = resumed;
+        _resumedQuery = resumed is null ? null : Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(resumed.Query);
+        _memory = memory;
     }
+
+    /// <summary>
+    /// Whether this person's session still keeps the post that the resume id (<c>resume</c> of the confirm page's address) names; false for no id, a wrong one, one of another session, or an old one. Takes nothing and tells nothing else: the kept post is never readable.
+    /// </summary>
+    public bool ResumeKept(string? id) => Caller is { } c && _memory?.Exists(c.SessionId, id) == true;
 
     /// <summary>Who asks. Null only on a public page that someone opens without a session.</summary>
     public Caller? Caller { get; }
@@ -114,10 +151,27 @@ public sealed class PageContext
     /// <summary>Set by <see cref="Fail"/>: the answer is then this error and nothing is rendered.</summary>
     public Error? Error { get; private set; }
 
-    public string? Query(string name) => _request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
+    public string? Query(string name)
+    {
+        // a post that is run again after a proof (AUTH-15) reads the address of the original post
+        if (_resumedQuery is not null) return _resumedQuery.TryGetValue(name, out var kept) ? kept.ToString() : null;
+        return _request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
+    }
+
+    /// <summary>The person cancelled: drops the post this session keeps under the id (the confirm page's Cancel). Another session's id does nothing.</summary>
+    public void ResumeDrop(string? id) { if (Caller is { } c) _memory?.Drop(c.SessionId, id); }
+
+    /// <summary>A value of the query that was given exactly once; null when it is missing or given more than once (nobody may hide a second value behind the first). Reads the address of the original post when a post is run again after a proof (AUTH-15).</summary>
+    public string? QueryOnce(string name)
+    {
+        var values = _resumedQuery is not null ? (_resumedQuery.TryGetValue(name, out var kept) ? kept : default) : (_request.Query.TryGetValue(name, out var v) ? v : default);
+        return values.Count == 1 ? values[0] : null;
+    }
 
     /// <summary>A value of the page's route (<c>/items/{id:guid}</c>), as text; null when the route has no such value.</summary>
-    public string? Route(string name) => _request.RouteValues.TryGetValue(name, out var v) ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+    public string? Route(string name) =>
+        _resumed is not null ? (_resumed.Route.TryGetValue(name, out var kept) ? kept : null)
+        : _request.RouteValues.TryGetValue(name, out var v) ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
 
     /// <summary>A route value that is an id; null when it is missing or not an id (a route written with <c>:guid</c> never lets one through).</summary>
     public Guid? RouteGuid(string name) => Guid.TryParse(Route(name), out var id) ? id : null;
@@ -131,7 +185,7 @@ public sealed class PageContext
     public bool? QueryFlag(string name) => Query(name) switch { "1" => true, "0" => false, _ => null };
 
     /// <summary>The path and the query of this request, where a form of the page returns to (the 0.x person menu came back to the same page too).</summary>
-    public string Here => RequestChecks.LocalOrNull(_request.Path.ToUriComponent() + _request.QueryString.ToUriComponent()) ?? "/";
+    public string Here => RequestChecks.LocalOrNull(_resumed is not null ? _resumed.PathAndQuery : _request.Path.ToUriComponent() + _request.QueryString.ToUriComponent()) ?? "/";
 
     public async ValueTask<Result<TOut>> Run<TIn, TOut>(Service<TIn, TOut> service, TIn input)
     {

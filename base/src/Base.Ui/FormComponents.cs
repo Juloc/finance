@@ -63,7 +63,7 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
 }
 
 /// <summary>The kind of control of a <see cref="FormControl"/>.</summary>
-public enum ControlKind { Text, Multiline, Password, Number, Date, Search }
+public enum ControlKind { Text, Multiline, Password, Number, Date, Search, Month, Time }
 
 /// <summary>
 /// A field of a form, named FormControl because the rule test of the error codes reads every call of a method ending in Field as an error code: the label ABOVE its control (FORM-01), the control, a hint line and under it the error in words (FORM-02). The value is what the person entered when the
@@ -71,13 +71,14 @@ public enum ControlKind { Text, Multiline, Password, Number, Date, Search }
 /// </summary>
 public sealed class FormControl : IComponent
 {
+    private static readonly Attr PwControls = Attr.Of("aria-controls");
     private readonly string _name, _labelKey, _id, _start;
     private readonly FormState _state;
     private readonly ControlKind _kind;
-    private readonly int _maxLength;
-    private bool _labelHidden, _required, _echo = true, _raw, _autofocus;
-    private string? _placeholderKey, _autocomplete, _inputmode, _class, _capitalize, _hintKey, _min, _max;
-    private (string Name, string Value)[]? _hintWords;
+    private int _maxLength;
+    private bool _labelHidden, _required, _echo = true, _raw, _autofocus, _reveal;
+    private string? _placeholderKey, _autocomplete, _inputmode, _class, _capitalize, _hintKey, _min, _max, _pattern;
+    private (string Name, string Value)[]? _hintWords, _placeholderWords;
 
     /// <param name="name">The name of the field in the post.</param>
     /// <param name="labelKey">The text key of the label.</param>
@@ -103,7 +104,13 @@ public sealed class FormControl : IComponent
     public FormControl LabelHidden(string? placeholderKey = null) { _labelHidden = true; _placeholderKey = placeholderKey ?? _labelKey; return this; }
 
     /// <summary>What a field wants, said in its placeholder (0.x: "explain in the placeholder, keep the label short"); the label stays above (FORM-01).</summary>
-    public FormControl Placeholder(string key) { _placeholderKey = key; return this; }
+    public FormControl Placeholder(string key) { _placeholderKey = key; _placeholderWords = null; return this; }
+
+    /// <summary>A placeholder with words of the data in it (<c>Default: {value}</c>): each value fills its <c>{name}</c> and is encoded by the writer.</summary>
+    public FormControl Placeholder(string key, params (string Name, string Value)[] words) { _placeholderKey = key; _placeholderWords = words; return this; }
+
+    /// <summary>A placeholder that is a value of the data (the default of a setting, <c>caddy:443</c>): written as the text <c>form.placeholder_value</c> (<c>{value}</c>), so it is encoded and needs no key of its own.</summary>
+    public FormControl PlaceholderValue(string value) => Placeholder("form.placeholder_value", ("value", value));
 
     /// <summary>A line under the control that explains it (<c>field-hint</c>).</summary>
     public FormControl Hint(string key) { _hintKey = key; _hintWords = null; return this; }
@@ -126,7 +133,28 @@ public sealed class FormControl : IComponent
     /// <summary>An extra class of the input (<c>code</c>: the typed code is big and in the middle).</summary>
     public FormControl InputClass(string name) { _class = name; return this; }
 
+    /// <summary>
+    /// The field of a six-digit code (the code of an authenticator app): ONE real input, so a phone's autofill and a paste work, with <c>autocomplete=one-time-code</c>, <c>inputmode=numeric</c>, <c>maxlength=6</c> and
+    /// a pattern of six digits. A typed code is big, in the middle and in the mono font (<c>.input.code</c>, no script). Not for a recovery code, which is longer and not numeric.
+    /// </summary>
+    public FormControl Code()
+    {
+        _class = "code"; _autocomplete = "one-time-code"; _inputmode = "numeric"; _pattern = "[0-9]{6}"; _maxLength = 6; _raw = true; _capitalize = "none";
+        return this;
+    }
+
     public FormControl Required() { _required = true; return this; }
+
+    /// <summary>
+    /// A password field with an eye at its end that shows what was typed. The eye is a plain button; the script of the kit turns the field to text and back, so without script there is no eye (the style hides it until the kit's script has
+    /// marked it) and the field is the plain password field. Only for a password.
+    /// </summary>
+    public FormControl Reveal()
+    {
+        if (_kind != ControlKind.Password) throw new InvalidOperationException($"The field '{_name}' is not a password: only a password has an eye.");
+        _reveal = true;
+        return this;
+    }
 
     public FormControl Autofocus() { _autofocus = true; return this; }
 
@@ -157,24 +185,33 @@ public sealed class FormControl : IComponent
         else
         {
             if (_kind == ControlKind.Search) { h.Open(Tag.Div); h.Class("search"u8); Icon.Write(ref h, Ic.Search); }
+            if (_reveal) { h.Use("kit.js"); h.Open(Tag.Div); h.Class("input-group"u8); h.Class("pw"u8); }
             h.Open(Tag.Input); h.Class("input"u8); if (_class is not null) h.Class(_class);
             h.Set(Attr.Id, _id); h.Set(Attr.NameOf, _name);
-            h.Set(Attr.Type, _kind switch { ControlKind.Password => "password", ControlKind.Number => "number", ControlKind.Date => "date", ControlKind.Search => "search", _ => "text" });
+            h.Set(Attr.Type, _kind switch { ControlKind.Password => "password", ControlKind.Number => "number", ControlKind.Date => "date", ControlKind.Month => "month", ControlKind.Time => "time", ControlKind.Search => "search", _ => "text" });
             h.Set(Attr.Value, value);
             if (_min is not null) h.Set(Attr.Min, _min);
             if (_max is not null) h.Set(Attr.Max, _max);
             Common(ref h, error, focus);
             h.Close(Tag.Input);
             if (_kind == ControlKind.Search) h.Close(Tag.Div);
+            if (_reveal)
+            {
+                h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("pw-eye"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Set(PwControls, _id); h.AttrT(Attr.AriaLabel, "form.password.show"); h.AttrT(Attr.Title, "form.password.show");
+                Icon.Write(ref h, Ic.Eye, "pw-on"); Icon.Write(ref h, "eye-off", "pw-off");
+                h.Close(Tag.Button);
+                h.Close(Tag.Div);
+            }
         }
         FieldFrame.End(ref h, _id, _hintKey, error, _hintWords);
     }
 
     private void Common(ref Html h, string? error, bool focus)
     {
-        if (_placeholderKey is not null) h.AttrT(Attr.Placeholder, _placeholderKey);
+        if (_placeholderKey is not null) { if (_placeholderWords is { } words) h.AttrT(Attr.Placeholder, _placeholderKey, words); else h.AttrT(Attr.Placeholder, _placeholderKey); }
         if (_autocomplete is not null) h.Set(Attr.Autocomplete, _autocomplete);
         if (_inputmode is not null) h.Set(Attr.Inputmode, _inputmode);
+        if (_pattern is not null) h.Set(Attr.Pattern, _pattern);
         if (_raw) { h.Set(Attr.Autocapitalize, _capitalize!); h.Set(Attr.Spellcheck, "false"); }
         if (_required) h.Flag(Attr.Required);
         if (focus) h.Flag(Attr.Autofocus);
@@ -270,7 +307,7 @@ public sealed class FormSelect(string name, string labelKey, FormState state, Ch
         h.Open(Tag.Label); h.Set(Attr.For, id); h.T(labelKey); h.Close(Tag.Label);
         if (scripted)
         {
-            h.Use("c/Dropdown.css"); h.Use("c/Dropdown.js");
+            h.Use("c/Dropdown.js");
             h.Open(Tag.BDropdown); h.Class("dd"u8); h.Set(DataIcons, h.Icons.File);
             if (h.Icons.Filled) h.Set(DataPack, "filled");
             if (Search) h.Flag(DataSearch);
@@ -316,12 +353,35 @@ public sealed class FormSwitch(string name, string labelKey, FormState state, bo
         var on = state.Owns(h.FormId) ? state.ValueIn(h.FormId, name) == "1" : start;
         h.Open(Tag.Label); h.Class("switch"u8); h.Class("reverse"u8);
         h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.Role, "switch"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, "1"); if (on) h.Flag(Attr.Checked);
-        h.Open(Tag.Span); h.Class("switch-track"u8); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("switch-text"u8);
         h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
         if (hintKey is not null) { h.Open(Tag.Span); h.Class("field-hint"u8); h.T(hintKey); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.Label);
+    }
+}
+
+/// <summary>
+/// A slider for a number in a range (airy look, 1.3): a real <c>input type="range"</c>, so it posts and works with the keyboard without script; with script (<c>Range.js</c>) its bar fills up to the knob. The label stands above
+/// (FORM-01). The value is what was entered, else <paramref name="start"/>; the browser keeps it inside the range.
+/// </summary>
+public sealed class FormSlider(string name, string labelKey, FormState state, int min, int max, int start, int step = 1) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var id = "f-" + name;
+        var error = state.Error(name);
+        var value = state.ValueIn(h.FormId, name, start.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        h.Use("kit.js");
+        FieldFrame.Begin(ref h, error);
+        h.Open(Tag.Label); h.Set(Attr.For, id); h.T(labelKey); h.Open(Tag.B); h.Class("rv"u8); h.Text(value); h.Close(Tag.B); h.Close(Tag.Label);
+        h.Open(Tag.Input); h.Class("rng"u8); h.Set(Attr.Id, id); h.Set(Attr.NameOf, name); h.Set(Attr.Type, "range"); h.Set(Attr.Value, value);
+        h.Set(Attr.Min, min.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Set(Attr.Max, max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        h.Set(Attr.Step, step.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        FieldFrame.Described(ref h, id, null, error);
+        h.Close(Tag.Input);
+        FieldFrame.End(ref h, id, null, error);
     }
 }
 
@@ -333,7 +393,8 @@ public sealed class FormSegmented(string name, string labelKey, FormState state,
         var chosen = state.ValueIn(h.FormId, name, start);
         h.Open(Tag.Div); h.Class("field"u8);
         h.Open(Tag.Span); h.Class("field-label"u8); h.T(labelKey); h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("seg"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Open(Tag.Div); h.Class("mini"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Open(Tag.Span); h.Class("thumb"u8); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span);
         foreach (var c in choices)
         {
             h.Open(Tag.Label);
@@ -351,7 +412,7 @@ public sealed class FormSegmented(string name, string labelKey, FormState state,
 
 public enum ButtonKind { Tonal, Primary, Quiet, Danger, QuietDanger, Outline, Neutral }
 
-/// <summary>The classes 0.x gives a button of each kind (<c>btn</c>, <c>btn primary</c>, <c>btn ghost</c>, ...).</summary>
+/// <summary>The classes 0.x gives a button of each kind (<c>btn</c>, <c>btn go</c>, <c>btn ghost</c>, ...).</summary>
 internal static class ButtonLook
 {
     public static void Classes(ref Html h, ButtonKind kind, bool iconOnly, bool wide)
@@ -359,10 +420,10 @@ internal static class ButtonLook
         h.Class("btn"u8);
         switch (kind)
         {
-            case ButtonKind.Primary: h.Class("primary"u8); break;
+            case ButtonKind.Primary: h.Class("go"u8); break;
             case ButtonKind.Quiet: h.Class("ghost"u8); break;
-            case ButtonKind.Danger: h.Class("danger"u8); break;
-            case ButtonKind.QuietDanger: h.Class("ghost"u8); h.Class("danger"u8); break;
+            case ButtonKind.Danger: h.Class("dgo"u8); break;
+            case ButtonKind.QuietDanger: h.Class("ghost"u8); h.Class("dgo"u8); break;
             case ButtonKind.Outline: h.Class("outline"u8); break;
             case ButtonKind.Neutral: h.Class("neutral"u8); break;
         }
@@ -429,18 +490,50 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
 }
 
 /// <summary>
-/// The short line a page shows once after an action ("Saved"). It is a text KEY the previous request left in a short-lived cookie; a key that is not a
+/// The short line a page shows once after an action ("Saved", "{changed} changed", "Done. Undo"). It is a text KEY (with whole numbers and one link of the own server, <see cref="HintCookie"/>) the previous request left in a short-lived cookie; a key that is not a
 /// known text writes nothing. The page pipeline places it, a page does not.
 /// </summary>
-public sealed class Hint(string? key) : IComponent
+public sealed class Hint : IComponent
 {
+    private readonly string? _key;
+    private readonly (string Name, int Value)[] _values = [];
+    private readonly HintAction? _action;
+
+    public Hint(string? key) => _key = key;
+
+    /// <summary>A hint with whole numbers in its text (<c>{changed}</c>, <c>{kept}</c>) and, perhaps, one link of the own server ("Undo"); see <see cref="HintCookie"/>.</summary>
+    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; }
+
+    /// <summary>The hint the cookie carried (checked by <see cref="HintCookie.Decode"/>); none for null.</summary>
+    public static Hint Of(HintData? data) => data is null ? new Hint((string?)null) : new Hint(data);
+
+    // the cookie is the browser's: a text whose places the values do not fill is not written (a tampered cookie must not fail the page)
+    private bool Fills(in Html h)
+    {
+        var rest = h.Texts.Get(_key!).AsSpan();
+        while (!rest.IsEmpty)
+        {
+            var open = rest.IndexOf((byte)'{');
+            var close = open < 0 ? -1 : rest[open..].IndexOf((byte)'}');
+            if (open < 0 || close < 0) return true;
+            var name = System.Text.Encoding.ASCII.GetString(rest.Slice(open + 1, close - 1));
+            if (!_values.Any(v => v.Name == name)) return false;
+            rest = rest[(open + close + 1)..];
+        }
+        return true;
+    }
+
     public void Write(ref Html h)
     {
-        if (key is null || !h.Texts.Has(key)) return;
-        // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css)
+        if (_key is null || !h.Texts.Has(_key) || !Fills(h)) return;
+        var action = _action is { } a && h.Texts.Has(a.LabelKey) && RequestChecks.IsLocalPath(a.Href) ? a : (HintAction?)null;
+        // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css; later when it has a link)
         h.Open(Tag.Div); h.Class("toasts"u8); h.Set(Attr.Role, "region"); h.Set(Attr.AriaLive, "polite"); h.AttrT(Attr.AriaLabel, "toast.region");
-        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); h.Set(Attr.Role, "status");
-        h.Open(Tag.Span); h.Class("toast-text"u8); h.T(key); h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, "status");
+        h.Open(Tag.Span); h.Class("toast-text"u8);
+        if (_values.Length > 0) h.T(_key, _values); else h.T(_key);
+        h.Close(Tag.Span);
+        if (action is { } link) Toast.WriteAction(ref h, link);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }

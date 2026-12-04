@@ -8,7 +8,7 @@ namespace Base.Ui;
 /// </summary>
 public sealed class Meter : IComponent
 {
-    private static readonly string[] Width = PartWords.Steps("meter-w");
+    private static readonly string[] Width = PartWords.Steps("meter-w"), MarkAt = PartWords.Steps("meter-m");
     private readonly double _value, _max;
     private readonly bool _whole;
 
@@ -35,6 +35,18 @@ public sealed class Meter : IComponent
     public bool Bare { get; init; }
     public int MinPercent { get; init; } = 2;
 
+    /// <summary>A thin mark on the bar at this value, in the units of the meter's total (a limit, a threshold: "warn from 80"); a class like the width, so no style (SEC-02). Null for none.</summary>
+    public double? Mark { get; init; }
+
+    /// <summary>Where a mark at <paramref name="mark"/> stands on a bar of <paramref name="max"/>: the whole percent, clamped 0 to 100 (a total of zero or less, or a number that is no number, is 0).</summary>
+    public static int MarkPercent(double mark, double max) => double.IsNaN(mark) || double.IsNaN(max) || max <= 0 || mark <= 0 ? 0 : mark >= max ? 100 : (int)Math.Round(mark * 100.0 / max, MidpointRounding.AwayFromZero);
+
+    private void WriteMark(ref Html h, double total)
+    {
+        if (Mark is not { } at) return;
+        h.Open(Tag.I); h.Class("mark"u8); h.Class(MarkAt[MarkPercent(at, total)]); h.Close(Tag.I);
+    }
+
     public void Write(ref Html h)
     {
         if (Tone is not ("" or "ok" or "warn" or "danger")) throw new ArgumentException("A meter has no tone '" + Tone + "' (empty, ok, warn or danger).", nameof(Tone));
@@ -54,8 +66,9 @@ public sealed class Meter : IComponent
             h.Open(Tag.Span); h.Class("meter-text"u8); if (TextKey is not null) h.T(TextKey, ("value", now), ("max", top)); else if (Text is not null) h.Text(Text); else h.Text(PartWords.PercentText[share]); h.Close(Tag.Span);
             h.Close(Tag.Div);
         }
-        h.Open(Tag.Span); h.Class("meter-bar"u8);
-        h.Open(Tag.I); h.Class("meter-fill"u8); h.Class(Width[fill]); h.Close(Tag.I);
+        h.Open(Tag.Span); h.Class("meter"u8);
+        h.Open(Tag.I); h.Class("mfill"u8); h.Class(Width[fill]); h.Close(Tag.I);
+        WriteMark(ref h, total);
         h.Close(Tag.Span);
         h.Close(Tag.Div);
     }
@@ -63,8 +76,8 @@ public sealed class Meter : IComponent
     private void Open(ref Html h)
     {
         if (Tone is not ("" or "ok" or "warn" or "danger")) throw new ArgumentException("A meter has no tone '" + Tone + "' (empty, ok, warn or danger).", nameof(Tone));
-        h.Use("c/Meter.css");
-        h.Open(Tag.Div); h.Class("meter"u8); if (Bare) h.Class("bare"u8); if (Tone.Length > 0) h.Class(Tone); if (Cat is { } cat) h.Class(PartWords.Category(cat));
+        
+        h.Open(Tag.Div); h.Class("meter-row"u8); if (Bare) h.Class("bare"u8); if (Tone.Length > 0) h.Class(Tone); if (Cat is { } cat) h.Class(PartWords.Category(cat));
         h.Set(Attr.Role, "meter"); PartWords.Attribute(ref h, Attr.AriaLabel, LabelKey, LabelText);
     }
 
@@ -85,8 +98,9 @@ public sealed class Meter : IComponent
             h.Open(Tag.Span); h.Class("meter-text"u8); if (TextKey is not null) h.T(TextKey, ("value", shown), ("max", total)); else if (Text is not null) h.Text(Text); else h.Text(PartWords.PercentText[share]); h.Close(Tag.Span);
             h.Close(Tag.Div);
         }
-        h.Open(Tag.Span); h.Class("meter-bar"u8);
-        h.Open(Tag.I); h.Class("meter-fill"u8); h.Class(Width[fill]); h.Close(Tag.I);
+        h.Open(Tag.Span); h.Class("meter"u8);
+        h.Open(Tag.I); h.Class("mfill"u8); h.Class(Width[fill]); h.Close(Tag.I);
+        WriteMark(ref h, total);
         h.Close(Tag.Span);
         h.Close(Tag.Div);
     }

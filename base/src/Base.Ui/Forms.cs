@@ -119,12 +119,18 @@ public sealed class FormState
 /// <summary>What a page answers to a post: go to another page, show the form again with its errors, or fail.</summary>
 public sealed class PageResult
 {
-    internal enum Kind { Redirect, ShowAgain, Show, Fail }
+    internal enum Kind { Redirect, ShowAgain, Show, Fail, Resume, RedirectOut }
 
     internal Kind Which { get; }
     internal string? To { get; }
+
+    /// <summary>For <see cref="Kind.RedirectOut"/>: the address and the hosts the code of the page allows. Checked by the host of the page, which also knows the environment.</summary>
+    internal Uri? Out { get; private init; }
+    internal string[] OutHosts { get; private init; } = [];
     internal int ShowStatus { get; private init; } = StatusCodes.Status200OK;
     internal string? Hint { get; }
+    internal (string Name, int Value)[] HintValues { get; private init; } = [];
+    internal HintAction? HintAction { get; private init; }
     internal Error? Error { get; }
 
     /// <summary>The value of the session cookie to set with a redirect (a sign-in); never rendered and never logged.</summary>
@@ -164,6 +170,16 @@ public sealed class PageResult
             : throw new ArgumentException("A redirect to another server is an https address (http for this machine only).", nameof(url));
 
     /// <summary>
+    /// Goes on to ANOTHER origin after a post: a page that moves on by itself (<see cref="Base.Ui.GoOn"/>, status 200, a <c>refresh</c> and a link, no script) and not a 303, which the content policy's <c>form-action 'self'</c> refuses for a form's answer. The policy stays as it is.
+    /// Only for an address that this very request checked as where the person may go: the checked return address of a grant (CONTRACT-03, with the code and the state added by the server), never a value a request said as it stands. It must be absolute, <c>https</c>
+    /// (<c>http</c> for this machine), without user and password, a fragment, a backslash or a control character; anything else is a mistake of the code that throws. The session stays as it is.
+    /// </summary>
+    public static PageResult GoOn(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && url.All(c => c >= 0x20 && c != 0x7f && c != '\\' && c != '#')
+            ? new(Kind.Redirect, url)
+            : throw new ArgumentException("Going on to another origin takes an absolute https address (http for this machine), without user, fragment or backslash.", nameof(url));
+
+    /// <summary>
     /// The page is rendered now, as the answer to the post, with the state the post left in the page (status 200). Its data is not loaded again: it is what the post
     /// produced (the second step of a setup, which shows what must be shown once). Nothing is kept for a later request.
     /// </summary>
@@ -181,6 +197,36 @@ public sealed class PageResult
     /// </summary>
     public static PageResult Redirect(string to, string? hintKey = null) =>
         RequestChecks.IsLocalPath(to) ? new(Kind.Redirect, to, hintKey) : throw new ArgumentException("A redirect goes to a path of this server.", nameof(to));
+
+    /// <summary>
+    /// 303 to a page of this server with a hint that has whole numbers in its text (<c>"{changed} changed, {kept} kept"</c>: <paramref name="values"/>) and/or one link of the own server (<paramref name="action"/>: "Done. Undo"; a path of this server,
+    /// else a mistake of the code that throws). Only whole numbers travel, never words or data, so nothing personal enters an address or the cookie (<see cref="HintCookie"/>); the next page reads them back and checks them again.
+    /// </summary>
+    public static PageResult Redirect(string to, string hintKey, (string Name, int Value)[]? values = null, HintAction? action = null)
+    {
+        if (!RequestChecks.IsLocalPath(to)) throw new ArgumentException("A redirect goes to a path of this server.", nameof(to));
+        HintCookie.Encode(hintKey, values ?? [], action);          // refuses a wrong name, number or link now, in the code that made it
+        return new(Kind.Redirect, to, hintKey) { HintValues = values ?? [], HintAction = action };
+    }
+
+    /// <summary>
+    /// Goes to ANOTHER server after a post, safely (SEC-02): the address is one the server only knew after its own call (the authorization address of a bank), and <paramref name="allowedHosts"/> are the hosts the CODE of the page or service names, never a value
+    /// of the request. Refused, with a 500 and a line in the log (host and path only, never the query or the fragment), when: the address is not absolute; the scheme is not <c>https</c>; it has a user; the host is not exactly one of the allowed hosts (no case, after IDN
+    /// normalisation; no wildcard, no subdomain, no trailing dot); the port is not the default; or the list is empty. Only when the host environment is Development, a loopback host (<c>localhost</c>, <c>127.0.0.1</c>, <c>::1</c>) in the list may use <c>http</c> and any port
+    /// (a fake provider of the developer). The answer is a page that moves on by itself (<see cref="Base.Ui.GoOn"/>, status 200, <c>no-store</c>, the security headers), not a 303: the content policy's <c>form-action 'self'</c> makes a browser refuse a 303 that answers a form
+    /// (decision 239). The session stays as it is.
+    /// </summary>
+    public static PageResult RedirectOut(Uri to, params string[] allowedHosts) => new(Kind.RedirectOut) { Out = to, OutHosts = allowedHosts ?? [] };
+
+    /// <summary>The id of the kept post that <see cref="ResumePost"/> runs again.</summary>
+    internal string? ResumeId { get; private init; }
+
+    /// <summary>
+    /// ONLY for the confirm page (AUTH-15; any other page that answers this is refused): the proof succeeded, so the post that was refused for want of it, kept by <paramref name="resumeId"/>, is run again by the server as the same page for the same session, and
+    /// its answer is the answer. When nothing is kept any more (too old, a restart, another session) the person goes to <paramref name="fallback"/> (a path of this server) with a hint that says to press again.
+    /// </summary>
+    public static PageResult ResumePost(string resumeId, string fallback) =>
+        RequestChecks.IsLocalPath(fallback) ? new(Kind.Resume, fallback) { ResumeId = resumeId } : throw new ArgumentException("A redirect goes to a path of this server.", nameof(fallback));
 
     /// <summary>The page is rendered again with what was entered and each error at its field; the status is 422. The error must name its fields.</summary>
     public static PageResult ShowAgain(Error error) =>

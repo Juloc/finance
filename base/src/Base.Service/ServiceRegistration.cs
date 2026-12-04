@@ -44,6 +44,14 @@ public static class ServiceRegistration
     /// </summary>
     public static void VerifyServices(this IServiceProvider services)
     {
-        foreach (var s in services.GetServices<IService>()) _ = s.Info;
+        var all = services.GetServices<IService>().ToList();
+        ToolMarks.Verify(all);
+        foreach (var s in all)
+        {
+            var info = s.Info;
+            // a proof that is used up needs a step-up to spend and a transaction of its own to spend it in
+            if (info.SpendsProof && (info.StepUp is null || info.Op != Op.Write))
+                throw new InvalidOperationException($"The service {s.GetType().Name} spends the proof of a step-up: it must be a Write service that names a StepUp.");
+        }
     }
 }

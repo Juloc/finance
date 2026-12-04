@@ -9,9 +9,10 @@ namespace Base.Web;
 /// A real read (1.0 step 7d): the hub's rows, the person's two settings and the calls of today travel as ONE batch on the request's read connection, so the page's trips are counted. The one thing outside is the person's zone
 /// (<see cref="PersonZone"/>): the base's own is the caller's zone, which came with the caller statement and asks nothing; an app that registers a zone that reads the database owns those trips.
 /// </remarks>
+[NoTool("a page needs it, a model has no use for it")]
 public sealed class ReadAiState(HubKeyStore keys, PersonZone zone, Zones zones, TimeProvider clock) : Service<None, AiState>
 {
-    private static readonly string[] HubKeys = [HubKeyStore.UrlKey, HubKeyStore.InnerUrlKey, HubKeyStore.KeyKey];
+    private static readonly string[] HubKeys = [HubKeyStore.UrlKey, HubKeyStore.InnerUrlKey, HubKeyStore.KeyKey, HubKeyStore.AiUrlKey, HubKeyStore.AiInnerUrlKey, HubKeyStore.AiKeyKey];
     private static readonly string[] PersonKeys = [HubAi.EnabledKey, HubAi.CallsKey];
 
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);
@@ -24,7 +25,7 @@ public sealed class ReadAiState(HubKeyStore keys, PersonZone zone, Zones zones, 
         var mine = batch.Add("select key, value::text from user_settings where user_id = $1 and key = any($2)", static r => (Key: r.GetString(0), Json: r.GetString(1)), c.UserId, PersonKeys);
         var used = batch.Add("select calls from ai_calls where user_id = $1 and day = $2", static r => r.GetInt32(0), c.UserId, day);
         await batch.RunAsync(c.Ct);
-        return HubAi.StateFrom(keys.From(hub.Items.ToDictionary(r => r.Key, r => r.Json)).Complete, mine.Items.ToDictionary(r => r.Key, r => r.Json), used.Items.Count > 0 ? used.Items[0] : 0);
+        return HubAi.StateFrom(keys.AiFrom(hub.Items.ToDictionary(r => r.Key, r => r.Json)).Complete, mine.Items.ToDictionary(r => r.Key, r => r.Json), used.Items.Count > 0 ? used.Items[0] : 0);
     }
 }
 
@@ -37,6 +38,7 @@ public sealed record AskInput(string Purpose, string System, string Text, int Ma
 /// text, never kept. It asks for no permission but a session, since the page that calls it names its own; the person's switch is the gate. Execute: it calls another server, which is exempt from the 30 ms of a page (PERF-01) and has no statement of the request to
 /// count (the counting of calls is the logic's own). Never a question, an answer or the key in a log.
 /// </summary>
+[NoTool("the AI asks itself, not through a tool")]
 public sealed partial class AskAi(HubAi ai) : Service<AskInput, string>
 {
     [GeneratedRegex("^[a-z][a-z0-9._-]{0,39}$")]

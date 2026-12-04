@@ -17,6 +17,15 @@ public enum DoorProof
 
     /// <summary>A signed token of the hub, checked against its keys: a POST from the hub's server, which cannot carry an Origin or a form token.</summary>
     Signature,
+
+    /// <summary>A one-time code of a grant with its verifier (PKCE S256) and the return address it was bound to: the exchange of the connect protocol, a POST from the asking app's server. Wrong tries are counted per address before anything is compared (CONTRACT-03).</summary>
+    Code,
+
+    /// <summary>The key of a connected app as a Bearer token: the app unlinks itself. Wrong keys are counted per address before the key is compared (CONTRACT-03).</summary>
+    Key,
+
+    /// <summary>An access token of a person as a Bearer token: the tool door. The session cookie is never read; wrong tokens are counted per address before anything else (TOOL-02, SEC-07).</summary>
+    Bearer,
 }
 
 /// <summary>One endpoint of the 1.0 host that is not a page.</summary>
@@ -39,7 +48,32 @@ public static class RawDoors
         new("GET", HubPaths.Callback, DoorProof.State),
         new("POST", HubPaths.BackChannelLogout, DoorProof.Signature),
         new("POST", HubPaths.Confirm, DoorProof.Session),
+        new("POST", ToolPaths.Mcp, DoorProof.Bearer),
     ];
+
+    /// <summary>The two endpoints of the connect protocol, mapped only while the app offers connect (<c>BaseAppOptions.Connect</c>, CONTRACT-03); without it they are not there. Their paths are reserved either way (no own door may lie on them).</summary>
+    public static readonly IReadOnlyList<RawDoor> Connect =
+    [
+        new("POST", ConnectPaths.Token, DoorProof.Code),
+        new("DELETE", ConnectPaths.Me, DoorProof.Key),
+    ];
+
+    /// <summary>
+    /// The two doors of the connect of an outside account (decision 367), mapped only while the app names a provider (<c>BaseAppOptions.Outside</c>); without one they are not there. They lie OUTSIDE <c>/api</c>: the callback is a navigation from the provider,
+    /// and the session cookie is <c>SameSite=Strict</c>. The path holds the provider's name as a route value; an unknown name is a 404.
+    /// </summary>
+    public static readonly IReadOnlyList<RawDoor> Outside =
+    [
+        new("POST", OutsidePaths.ConnectPattern, DoorProof.Session),
+        new("GET", OutsidePaths.CallbackPattern, DoorProof.State),
+    ];
+
+    /// <summary>The raw doors this app maps: always the first list, the connect doors only with <c>BaseAppOptions.Connect</c>, the doors of the outside accounts only with a provider in <c>BaseAppOptions.Outside</c>.</summary>
+    public static IReadOnlyList<RawDoor> Of(BaseAppOptions options) =>
+        [.. All, .. (options.Connect is { Enabled: true } ? Connect : []), .. (options.Outside is { Enabled: true } ? Outside : [])];
+
+    /// <summary>Every path the base may serve below /api: what no own door and no declared endpoint may lie on, whether the app offers connect or not.</summary>
+    public static IEnumerable<string> Reserved => All.Concat(Connect).Select(d => d.Path);
 
     /// <summary>The largest body any of these takes (a form of a few short fields, or one signed token), as for the sign-in.</summary>
     public const int MaxBody = 4096;

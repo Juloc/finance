@@ -192,8 +192,7 @@ public sealed class Table<TRow> : IComponent
             Form.Begin(ref h, choose.Action, "", choose.FormId);
             h.Close(Tag.Form);
         }
-        // a click on a row opens the row's link, and rows can be chosen, only with script: <b-table> is the panel itself, so nothing is wrapped and nothing moves (Table.js, Table.css)
-        if (rowLink || Selection is not null || _groups is not null || Children is not null || Active is not null) h.Use("c/Table.css");      // the folds, the tree blocks and the switch are drawn by it
+        // a click on a row opens the row's link, and rows can be chosen, only with script: <b-table> is the panel itself, so nothing is wrapped and nothing moves (Table.js)
         var root = rowLink || Selection is not null ? Tag.BTable : Tag.Div;
         if (rowLink || Selection is not null)
         {
@@ -208,7 +207,7 @@ public sealed class Table<TRow> : IComponent
         {
             // the button that starts choosing exists only with script (Table.css shows it only then), and holds its room from the first paint
             h.Open(Tag.Div); h.Class("bulk-tools"u8);
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class("mini"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.T("table.select"); h.Close(Tag.Button);
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.T("table.select"); h.Close(Tag.Button);
             h.Close(Tag.Div);
         }
         h.Open(Tag.Div); h.Class("table-wrap"u8);
@@ -320,7 +319,7 @@ public sealed class Table<TRow> : IComponent
     {
         h.Open(Tag.Button); h.Class("switch"u8); h.Class("t-switch"u8); h.Class("t-switch-btn"u8);
         h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "active"); h.Set(Attr.Value, on ? "0" : "1"); h.Set(Attr.Role, "switch"); h.Set(Attr.AriaChecked, on ? "true" : "false"); h.AttrT(Attr.AriaLabel, labelKey);
-        h.Open(Tag.Span); h.Class("switch-track"u8); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
         h.Close(Tag.Button);
     }
 
@@ -454,20 +453,25 @@ public sealed class Table<TRow> : IComponent
     }
 }
 
-/// <summary>The kind of a row button: the next step as a tonal text button, or a quiet icon button (danger tints it).</summary>
-public enum RowKind { Main, Quiet, Danger }
+/// <summary>
+/// The kind of a row button: the next step as a tonal text button, or a quiet icon button (danger tints it). <c>Done</c> is the button of a row that is done (it takes the step back): on a phone it
+/// is the filled tick box, where <c>Main</c> is the empty one; on a wide screen it is a quiet icon button. Added in the B2 draft; the other three keep their numbers.
+/// </summary>
+public enum RowKind { Main, Quiet, Danger, Done }
 
 /// <summary>
-/// The small buttons of a row (<c>btn mini</c>), written straight into the action cell: a link to another page, or a small form that posts. The address is made of a fixed start, the id of the row and a
+/// The small buttons of a row (<c>btn sm</c>), written straight into the action cell: a link to another page, or a small form that posts. The address is made of a fixed start, the id of the row and a
 /// fixed end, so nothing is built per row. On a phone only the main action stays beside the row; the quiet ones are reached on the row's own page.
 /// </summary>
 public static class RowAction
 {
-    private static void Look(ref Html h, RowKind kind)
+    private static void Look(ref Html h, RowKind kind, string icon)
     {
-        h.Class("btn"u8); h.Class("mini"u8);
+        h.Class("btn"u8); h.Class("sm"u8);
         if (kind != RowKind.Main) { h.Class("quiet"u8); h.Class("icon-only"u8); }
         if (kind == RowKind.Danger) h.Class("danger-ink"u8);
+        if (kind == RowKind.Done) h.Class("done"u8);
+        else if (kind == RowKind.Main && icon == Ic.Check) h.Class("tick"u8);     // a tick as the main action is drawn as a tick box on a phone (base.css)
     }
 
     private static void Inside(ref Html h, RowKind kind, string labelKey, string icon)
@@ -481,7 +485,7 @@ public static class RowAction
     /// <summary>A button that leads to another page (a way to the row's edit page); <paramref name="newTab"/> opens it in a new tab.</summary>
     public static void Link(ref Html h, string start, Guid id, string end, string labelKey, string icon, RowKind kind = RowKind.Quiet, bool newTab = false)
     {
-        h.Open(Tag.A); Look(ref h, kind); h.SetUrl(Attr.Href, start, id, end); if (newTab) h.NewTab();
+        h.Open(Tag.A); Look(ref h, kind, icon); h.SetUrl(Attr.Href, start, id, end); if (newTab) h.NewTab();
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.A);
     }
@@ -489,7 +493,7 @@ public static class RowAction
     /// <summary>A button that leads to another page, for a row with a short text key (<see cref="Html.IsRowKey"/>) instead of an id.</summary>
     public static void Link(ref Html h, string start, string key, string end, string labelKey, string icon, RowKind kind = RowKind.Quiet, bool newTab = false)
     {
-        h.Open(Tag.A); Look(ref h, kind); h.SetUrl(Attr.Href, start, key, end); if (newTab) h.NewTab();
+        h.Open(Tag.A); Look(ref h, kind, icon); h.SetUrl(Attr.Href, start, key, end); if (newTab) h.NewTab();
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.A);
     }
@@ -499,7 +503,7 @@ public static class RowAction
     {
         Form.Begin(ref h, "", start, key, end);
         h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "next"); h.Set(Attr.Value, next);
-        h.Open(Tag.Button); Look(ref h, kind); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
+        h.Open(Tag.Button); Look(ref h, kind, icon); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.Button);
         h.Close(Tag.Form);
@@ -513,7 +517,7 @@ public static class RowAction
     {
         Form.Begin(ref h, "", start, id, end);
         h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "next"); h.Set(Attr.Value, next);
-        h.Open(Tag.Button); Look(ref h, kind); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
+        h.Open(Tag.Button); Look(ref h, kind, icon); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.Button);
         h.Close(Tag.Form);
