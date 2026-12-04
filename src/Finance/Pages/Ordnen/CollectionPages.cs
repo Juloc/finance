@@ -98,7 +98,13 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
         if (_row.Note.Length > 0) page.Add(new Card(null, new Text(_row.Note)));
         page.Add(new Card("collection.numbers", new SumsCard(_row.Sums)));
         if (_row.Pending > 0) page.Add(new Notice("", new Say("collection.pending." + (_row.Pending == 1 ? "one" : "other"), ("n", _row.Pending.ToString(CultureInfo.InvariantCulture)))));
-        if (_converted is { } c) page.Add(new Notice("", new Say("collection.in_report", ("out", c.Out.Amount + " " + MoneyText.Sign(c.Out.Currency)), ("in", c.In.Amount + " " + MoneyText.Sign(c.In.Currency)))));
+        if (_converted is { } c)
+        {
+            page.Add(new Notice("", new Say("collection.in_report", ("out", c.Out.Amount + " " + MoneyText.Sign(c.Out.Currency)), ("in", c.In.Amount + " " + MoneyText.Sign(c.In.Currency)))));
+            // a sum without the amounts that lack a rate is never shown as if it were whole (a missing rate is 'incomplete', never 1:1 or 0)
+            if (!c.Out.Complete || !c.In.Complete)
+                page.Add(new Notice("warn", new Say("total.missing", ("what", string.Join(", ", c.Out.Missing.Keys.Union(c.In.Missing.Keys).Order())))));
+        }
         if (_row.Bookings == 0) page.Add(new EmptyState(Ic.List, "collection.empty.title", "collection.empty.text"));
         else page.Add(new Card(null, new LinkRow("collection.view_bookings", _row.Bookings.ToString(CultureInfo.InvariantCulture), "/bookings?collectionId=" + _row.Id)));
         if (_write)
