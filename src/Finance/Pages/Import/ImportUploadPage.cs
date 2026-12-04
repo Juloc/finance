@@ -44,7 +44,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         {
             _job = found.Value;
             if (_job.State is "running" or "failed") { _state = State.Job; return; }
-            if (_job.Outcome == "applied") { _state = State.Applied; return; }
+            if (_job.Outcome is "applied" or "partial") { _state = State.Applied; return; }
             _changed = _job.Outcome == "changed" && _jobId != _id;
         }
         else if (_jobId != _id) _job = null;
@@ -149,6 +149,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 break;
             case State.Applied:
                 var done = (ApplyResult)_job!.Result!;
+                if (done.NotApplied.Count > 0) page.Add(NotAppliedNotice(done));
                 page.Add(new Card("import.done_title", new El(Tag.P, new Say("import.done", ("n", (done.Counts.New + done.Counts.Enriched + done.Counts.Kept).ToString(CultureInfo.InvariantCulture)))),
                     new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false)).Class("form-actions")));
                 break;
@@ -157,6 +158,13 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             case State.Dry: Dry(page, here); break;
             default: page.Add(new Card(null, new EmptyState(Ic.Clock, "import.gone.title", "import.gone.text", ImportAddress.To("/settings/import", _back), "import.again", Ic.Refresh))); break;
         }
+    }
+
+    /// <summary>The accounts of an apply are applied one after the other, each on its own: what stopped it leaves the ones before it written, and this says how many are and how many are not (the dry run lists the open ones).</summary>
+    private static Notice NotAppliedNotice(ApplyResult r)
+    {
+        var say = new Say("import.partial", ("done", r.Accounts.ToString(CultureInfo.InvariantCulture)), ("rest", r.NotApplied.Count.ToString(CultureInfo.InvariantCulture)));
+        return r.Stopped is { } why ? new Notice("warn", say, new ProblemText(why)) : new Notice("warn", say);
     }
 
     private void Columns(PageBody page, string here)
@@ -203,6 +211,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     {
         var d = _dry!;
         if (_changed) page.Add(new Notice("warn", new ProblemText(ImportFlow.Changed)));
+        if (_changed && _job?.Result is ApplyResult { NotApplied.Count: > 0 } partial) page.Add(NotAppliedNotice(partial));
         if (_list is not null)
         {
             // one list further on: its own page of rows, back to the dry run

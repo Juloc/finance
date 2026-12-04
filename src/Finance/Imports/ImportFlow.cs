@@ -144,20 +144,23 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             if (runs.Count > 1) job.Step("accounts", i + 1, runs.Count);
             var run = runs[i];
             var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job);
-            if (!outcome.Ok) return JobEnd.Failed(outcome.Error!);
+            // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
+            if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));
             if (outcome.Value is Changed changed)
             {
                 var upload = await imports.ViewAsync(userId, changed.UploadId, ct);
                 if (!upload.Ok) return JobEnd.Failed(upload.Error!);
                 lists.Keep(userId, changed.UploadId, upload.Value.View);
-                return new JobEnd("changed");
+                return new JobEnd("changed", applied == 0 ? null : new ApplyResult(total, applied, Rest(i)));
             }
             var counts = ((Applied)outcome.Value).Counts;
             total = new ImportCounts(total.New + counts.New, total.Enriched + counts.Enriched, total.Same + counts.Same, total.ProbablySame + counts.ProbablySame, total.Kept + counts.Kept, total.Balances + counts.Balances,
                 total.Refused.Concat(counts.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
             applied++;
         }
-        return new JobEnd("applied", new ApplyResult(total, applied));
+        return new JobEnd("applied", new ApplyResult(total, applied, []));
+
+        List<Guid> Rest(int from) => [.. runs.Skip(from).Select(r => r.RunId)];
     }
 
     /// <summary>Takes an applied run back: what it created is deleted, what it enriched put back, unless a person changed that booking since.</summary>

@@ -202,6 +202,7 @@ import.keep = Take it in as new anyway
 import.history_empty = No import yet.
 import.rolled_back_done_counts = Import taken back: {deleted} bookings removed, {restored} put back, {kept} kept because you changed them.
 import.done_title = Done
+import.partial = {done} accounts taken over, {rest} not yet. The open ones are in the preview again.
 import.go_back = Back
 import.another = Another file
 import.gone.title = This import is no longer open

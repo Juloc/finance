@@ -202,6 +202,7 @@ import.keep = Trotzdem als neu übernehmen
 import.history_empty = Noch kein Import.
 import.rolled_back_done_counts = Import zurückgenommen: {deleted} Buchungen entfernt, {restored} wiederhergestellt, {kept} geändert und darum geblieben.
 import.done_title = Übernommen
+import.partial = {done} Konten übernommen, {rest} noch nicht. Die offenen stehen wieder in der Vorschau.
 import.go_back = Zurück
 import.another = Noch eine Datei
 import.gone.title = Dieser Import ist nicht mehr offen

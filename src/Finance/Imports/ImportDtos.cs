@@ -24,8 +24,11 @@ public sealed record ColumnsDto(
     string Step, string Format, string Encoding, string Separator, IReadOnlyList<string> Headers, IReadOnlyList<string> Roles, IReadOnlyList<IReadOnlyList<string>> Rows,
     Guid? AccountId);
 
-/// <summary>What an apply did, over all the accounts of the upload: the counts of the runs added up (bookings written new, bookings enriched, probably-same rows taken in anyway) and how many accounts were applied.</summary>
-public sealed record ApplyResult(ImportCounts Counts, int Accounts);
+/// <summary>
+/// What an apply did, over all the accounts of the upload: the counts of the runs added up (bookings written new, bookings enriched, probably-same rows taken in anyway), how many accounts were applied, and which runs were not
+/// (each account is its own transaction, so a run that failed or changed leaves the ones before it written and the ones after it open); <see cref="Stopped"/> is why, when it was an error.
+/// </summary>
+public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyList<Guid> NotApplied, Error? Stopped = null);
 
 /// <summary>The run of an account to apply: its id, the digest the person saw, and the probably-same rows (by row number) taken in anyway.</summary>
 public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);
