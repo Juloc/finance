@@ -1,6 +1,7 @@
 using Base.Accounts;
 using Base.Core;
 using Base.Web;
+using Finance.Export;
 
 namespace Finance.Banks.FinTs;
 
@@ -21,8 +22,9 @@ public sealed record FinTsAnswer(Guid Id, string State, ChallengeView? Challenge
 /// breaks the second), and so a read in the background is never overwritten by a flow that began before it.
 /// </summary>
 public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStore syncStore, Func<FinTsClient> clients, BankConfig config, IbanToken tokens,
-    RateLimit limit, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
+    RateLimit limit, ExportLimiter attempts, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
 {
+    private static readonly TimeSpan PinWindow = TimeSpan.FromMinutes(15);
     private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
     private static readonly Error Running = Error.Conflict("bank.sync_running", "This bank is being read right now.");
     private static readonly Error NoTan = Error.Conflict(FinTsFailure.NoTanPending, "No TAN is waiting for an answer.");
@@ -40,8 +42,8 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (invalid is not null) return invalid;
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
         if (await fints.ExistsAsync(userId, ct)) return Error.Conflict(FinTsFailure.Exists, "A FinTS bank is connected already.");
-        // three wrong PINs lock the access at the bank, so a person cannot press this faster than a few times a minute
-        if (!limit.Allow("bank.fints_connect", userId.ToString(), 5, out var wait)) return Error.TooMany(wait);
+        // a bank locks the access after three wrong PINs: two tries in fifteen minutes leave the third for the person's own correction, and a minute's window would allow three
+        if (attempts.Try(userId, 2, PinWindow, "fints_connect") is > 0 and var wait) return Error.TooMany(wait);
 
         var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(login, pin, productId));
         FinTsOpenResult opened;
@@ -113,8 +115,9 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
 
     private async Task<Result<FinTsAnswer>> ContinueAsync(Guid userId, Guid id, string? tan, bool poll, CancellationToken ct)
     {
-        // like connecting: the bank counts wrong answers too (a few wrong TANs lock the access), so a person cannot press this faster than a few times a minute
-        if (!limit.Allow(poll ? "bank.fints_poll" : "bank.fints_tan", userId.ToString(), 5, out var wait)) return Error.TooMany(wait);
+        // like connecting: the bank counts wrong answers too (a few wrong TANs lock the access), so a TAN has the same two tries in fifteen minutes; a poll sends no answer, only asks whether the person approved in the bank's app, and keeps its minute
+        var wait = 0;
+        if (poll ? !limit.Allow("bank.fints_poll", userId.ToString(), 5, out wait) : (wait = attempts.Try(userId, 2, PinWindow, "fints_tan")) > 0) return Error.TooMany(wait);
         if (await fints.FindAsync(userId, id, ct) is not { } first) return Error.NotFound();
         if (first.Secret?.Parked is null || first.State is not ("connecting" or "tan_needed")) return NoTan;
         await using var lease = await syncStore.TryLockAsync(id, ct);

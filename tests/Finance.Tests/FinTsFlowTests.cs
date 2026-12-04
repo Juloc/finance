@@ -118,19 +118,20 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_TAN_and_a_poll_are_limited_to_about_five_a_minute_like_connecting()
+    public async Task A_TAN_is_limited_to_two_in_fifteen_minutes_and_a_poll_to_five_a_minute()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
         var none = Guid.NewGuid();
-        foreach (var route in new[] { "tan", "poll" })
-        {
-            var statuses = new List<HttpStatusCode>();
-            for (var i = 0; i < 12; i++) statuses.Add((await person.Post($"/api/bank/connections/{none}/{route}", new { tan = "123456" })).Status);
-            // the minute's window may turn once in the loop, so twelve calls always contain one that is refused
-            Assert.Equal(HttpStatusCode.NotFound, statuses[0]);
-            Assert.Contains(HttpStatusCode.TooManyRequests, statuses);
-        }
+        // a bank locks the access after three wrong answers: the third try within fifteen minutes is refused before it reaches the bank
+        var tans = new List<HttpStatusCode>();
+        for (var i = 0; i < 4; i++) tans.Add((await person.Post($"/api/bank/connections/{none}/tan", new { tan = "123456" })).Status);
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests], tans);
+        var polls = new List<HttpStatusCode>();
+        for (var i = 0; i < 12; i++) polls.Add((await person.Post($"/api/bank/connections/{none}/poll", new { tan = "123456" })).Status);
+        // the minute's window may turn once in the loop, so twelve calls always contain one that is refused
+        Assert.Equal(HttpStatusCode.NotFound, polls[0]);
+        Assert.Contains(HttpStatusCode.TooManyRequests, polls);
     }
 
     // --- connecting, the choice and the read
