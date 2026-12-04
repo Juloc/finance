@@ -81,6 +81,8 @@ internal sealed class BudgetGroup(string period, IReadOnlyList<BudgetRow> items)
             decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => PlanText.Num(f(b)));
             h.Open(Tag.P); h.Class("budget-total"u8);
             h.T("budget.total", ("budgeted", PlanText.Money(h, Sum(b => b.Effective), currency)), ("spent", PlanText.Money(h, Sum(b => b.Spent), currency)), ("left", PlanText.Money(h, Sum(b => b.Left), currency)));
+            // a budget whose rate is missing, or that counted spending in another currency, makes the sum incomplete: said as the row says it
+            if (items.Any(b => b.State == "unknown" || b.OtherCurrencies.Count > 0)) { h.Text(" · "); h.T("budget.unknown"); }
             h.Close(Tag.P);
         }
         h.Open(Tag.Ul); h.Class("acc-rows"u8);
