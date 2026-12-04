@@ -46,6 +46,22 @@ public class JobTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_latest_job_about_an_upload_is_found_by_the_upload_while_it_runs_and_after_it_ended()
+    {
+        var jobs = new JobRegistry(TimeProvider.System);
+        var (anna, ben, upload, id) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var release = new TaskCompletionSource();
+        Assert.True(jobs.Start(anna, id, async (_, _) => { await release.Task; return new JobEnd("applied", "result"); }, upload));
+        Assert.Equal("running", jobs.FindLatestAbout(anna, upload)!.State);
+        release.SetResult();
+        await Eventually(() => jobs.FindLatestAbout(anna, upload)?.State == "done");
+        // the ended job is still its answer: a page opened without the job's id shows how it ended
+        Assert.Equal("applied", jobs.FindLatestAbout(anna, upload)!.Outcome);
+        Assert.Null(jobs.FindLatestAbout(ben, upload));
+        Assert.Null(jobs.FindLatestAbout(anna, Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task A_job_that_fails_ends_with_the_code_of_its_error_and_never_the_text_of_an_exception()
     {
         var jobs = new JobRegistry(TimeProvider.System);

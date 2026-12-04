@@ -77,11 +77,11 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
         return jobs.TryGetValue((userId, id), out var job) ? job.View() : null;
     }
 
-    /// <summary>The job of this person that is running on <paramref name="about"/> (an apply or a map of an upload), or null.</summary>
-    public JobView? FindRunningAbout(Guid userId, Guid about)
+    /// <summary>The latest job of this person on <paramref name="about"/> (an apply or a map of an upload), running or ended while the registry still keeps it; or null.</summary>
+    public JobView? FindLatestAbout(Guid userId, Guid about)
     {
         Sweep();
-        return jobs.FirstOrDefault(j => j.Key.User == userId && j.Value.About == about && j.Value.IsRunning).Value?.View();
+        return jobs.Where(j => j.Key.User == userId && j.Value.About == about).OrderByDescending(j => j.Value.Touched).FirstOrDefault().Value?.View();
     }
 
     /// <summary>The error a failed job of this person ended with (what a test or a caller needs beyond the code the page shows).</summary>
@@ -120,6 +120,7 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
 
     /// <summary>What the job works on, when a page asks for it by that and not by the job's id.</summary>
     internal Guid? About { get; init; }
+    internal DateTimeOffset Touched { get { lock (gate) return touched; } }
     internal bool IsRunning { get { lock (gate) return !ended; } }
     internal object? Made { get { lock (gate) return made; } }
     internal Error? Failure { get { lock (gate) return failure; } }
