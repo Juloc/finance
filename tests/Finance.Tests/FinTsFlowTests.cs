@@ -424,6 +424,28 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_refused_PIN_leaves_the_connection_failing_even_when_the_record_of_the_run_cannot_be_written()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        ExampleRows();
+        var (id, _, _) = await LinkedAsync(person);
+        Bank.Pin = "99999";
+        // only this connection's runs fail to be written: the tests of the other classes share the database
+        var name = "refuse_run_" + id.ToString("N");
+        await app.Db.ExecAsync($"create function {name}() returns trigger language plpgsql as $$ begin if new.connection_id = '{id}' then raise exception 'no run'; end if; return new; end $$", None);
+        await app.Db.ExecAsync($"create trigger {name} before insert on bank_sync_runs for each row execute function {name}()", None);
+        try { await person.Post($"/api/bank/connections/{id}/sync"); } catch (Exception) { /* the run cannot be written: the state is what is looked at */ }
+        finally
+        {
+            await app.Db.ExecAsync($"drop trigger {name} on bank_sync_runs", None);
+            await app.Db.ExecAsync($"drop function {name}()", None);
+        }
+
+        Assert.Equal(("failing", "bank.fints_pin_wrong"), (await app.Db.QueryAsync("select state, error_code from bank_connections where id = $1", r => (r.GetString(0), r.GetString(1)), None, id)).Single());
+    }
+
+    [Fact]
     public async Task A_PIN_the_bank_refuses_is_never_tried_again_by_itself_and_only_a_new_PIN_with_the_password_starts_it()
     {
         FinanceApp.SkipIfMissing();

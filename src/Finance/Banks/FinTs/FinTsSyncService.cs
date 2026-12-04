@@ -47,6 +47,8 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
             : new Outcome(false, null, new("secret_missing", FinTsFailure.SecretMissing, null), null, default!);
 
         var (result, failure, update) = await ConcludeAsync(target, outcome, ct);
+        // a refused PIN is written down first and by itself: a crash before the run is recorded must never leave the connection `active`, which would ask the bank again with the same PIN (three wrong ones lock the access)
+        if (failure is { NeedsPerson: true }) await fints.SetFailingAsync(userId, connectionId, failure.Code, ct);
         // the bank's data cache and a parked TAN are kept before the run is written; a secret that did not open is not written back
         if (stored.Secret is { } kept && outcome.Failure?.Code != FinTsFailure.SecretMissing)
             await fints.SaveSecretAsync(userId, connectionId, kept with { Parameters = outcome.Parameters, Parked = outcome.Tan }, ct);
