@@ -1,6 +1,11 @@
 /* The app's own styles. The look comes from the base; here stands only what is special to this app.
- * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
-:root { --accent-color: light-dark(#272727, #e8e8e8); }
+ * The colour of the app is ONE variable (COLOR-01). The app is black and white (owner, 2026-12-04): colour only for incoming money (green) and for categories. */
+:root { --accent-color: #121212; }
+
+/* The mark where the app's name sits: the FullWorth logo (three bars and a W) instead of the sprite icon.
+ * Stopgap: the base takes an icon of its own sprite only, no mark of an app's own (CODE-07, told to the base chief chat). The file lies beside this one, so its address needs no build id. */
+.btile > .icon { display: none; }
+.btile::before { content: ""; width: 22px; height: 12px; background: var(--accent-ink); mask: url(fullworth-logo.svg) center / contain no-repeat; }
 
 /* Konten and Buchungen (docs/PAGES.md): money, the day list's extra columns, the group cards. Tokens only (COLOR-01); the rest of the look is the base's. */
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }

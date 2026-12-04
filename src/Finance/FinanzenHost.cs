@@ -68,7 +68,7 @@ public static class FinanzenHost
     {
         Description = new Localized("Accounts, balances and bookings, exact to the cent.", "Konten, Kontostände und Buchungen, genau auf den Cent."),
         Icon = "wallet",
-        AccentColor = "#272727",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): FullWorth is black and white
+        AccentColor = "#121212",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): the app is black and white
         AccentHue = 150,
         Start = "/",
         Migrations = [Migrations],
