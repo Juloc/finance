@@ -46,11 +46,7 @@ public static class ContractDetection
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
         bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey) && Math.Abs(p.Amount - e.Amount) <= e.Amount * MaxVariation);
-        bool Dismissed(ContractProposal p)
-        {
-            var digits = Money.Digits(p.Currency);
-            return dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Round(d.Amount, digits, MidpointRounding.AwayFromZero) == Math.Round(p.Amount, digits, MidpointRounding.AwayFromZero)));
-        }
+        bool Dismissed(ContractProposal p) => dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Abs(p.Amount - d.Amount) <= d.Amount * MaxVariation));
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
         foreach (var group in groups)

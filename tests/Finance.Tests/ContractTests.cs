@@ -231,6 +231,10 @@ public class ContractTests
         Assert.Equal(19.99m, Assert.Single(Find(rows, [("CLOUD BEISPIEL", "EUR", 4.99m)])).Amount);
         Assert.Equal(4.99m, Assert.Single(Find(rows, [("CLOUD BEISPIEL", "EUR", 19.99m)])).Amount);
         Assert.Empty(Find(rows, [("CLOUD BEISPIEL", "EUR", 0m)]));                                     // a row from before the size was kept says no to all of them
+
+        // a price that moved a little (9.99 to 10.49) keeps the no; the other plan is still proposed
+        var moved = new List<DetectionRow>([.. Payments("Cloud Beispiel", 10.49m, D(2026, 7, 3), 30, 31, 30, 30), .. Payments("Cloud Beispiel", 19.99m, D(2026, 7, 3), 30, 31, 30, 30)]);
+        Assert.Equal(19.99m, Assert.Single(Find(moved, [("CLOUD BEISPIEL", "EUR", 9.99m)])).Amount);
     }
 
     [Fact]
