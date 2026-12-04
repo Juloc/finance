@@ -80,7 +80,7 @@ public static class BookingsRead
                  """, ReadRow, BookingStore.Arguments(userId, q.AccountId, null, null, AheadRead, filter with { Part = "ahead", Today = today })) : null;
         // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
         var contracts = ahead is null ? null : ExpectedStore.AddContracts(batch, userId, today);
-        var basics = ahead is null ? null : BudgetStore.AddSnapshot(batch, userId);
+        var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
         await batch.RunAsync(ct);
 
         // an account, category, merchant, collection or contract that is not the person's own is "not found", never an empty list (DATA-03)

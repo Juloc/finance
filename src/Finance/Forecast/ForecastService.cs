@@ -92,7 +92,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
         var needRows = !(shared?.Rows is not null && q.Skip is null);
         var contracts = needRows ? ExpectedStore.AddContracts(first, userId, today) : null;
-        var basics = needRows && shared?.Budgets is null ? BudgetStore.AddSnapshot(first, userId) : null;
+        var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
         await first.RunAsync(ct);
 
         var all = shared?.Accounts ?? accountRows!.Items;

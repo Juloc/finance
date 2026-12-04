@@ -353,7 +353,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
         var real = first.Add($"{BookingStore.With} select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", BookingStore.Read,
             BookingStore.Arguments(c.UserId, filter.AccountId, null, null, BookingStore.AheadLimit + 1, new BookingFilter(filter.Text, filter.Direction, To: to, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId, Part: "ahead", Today: today)));
         var contracts = ExpectedStore.AddContracts(first, c.UserId, today);
-        var basics = BudgetStore.AddSnapshot(first, c.UserId);
+        var basics = BudgetStore.AddPlanSnapshot(first, c.UserId, today);
         await first.RunAsync(c.Ct);
         if (account?.Items.Count == 0 || contract?.Items.Count == 0 || (owned is not null && owned.Items[0] != ids!.Length)) return Error.NotFound();
 

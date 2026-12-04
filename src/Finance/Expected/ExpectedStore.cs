@@ -75,7 +75,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     {
         var first = sql.Batch();
         var contracts = AddContracts(first, userId, today);
-        var basics = snapshot is null ? BudgetStore.AddSnapshot(first, userId) : null;
+        var basics = snapshot is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
         await first.RunAsync(ct);
         if (snapshot is null)
         {

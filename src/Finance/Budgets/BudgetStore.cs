@@ -105,9 +105,12 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         public ILookup<Guid, Guid> Tree() => tree.Items.ToLookup(p => p.Parent, p => p.Id);
     }
 
-    internal static Basics AddBasics(SqlBatch batch, Guid userId, Guid? only, bool activeOnly)
+    /// <param name="notEndedBefore">Only the budgets that are active and have not ended before this day (what the expected future needs); null: all of them.</param>
+    internal static Basics AddBasics(SqlBatch batch, Guid userId, Guid? only, bool activeOnly, DateOnly? notEndedBefore = null)
     {
-        var raws = batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2){(activeOnly ? " and is_active" : "")}", r => ReadRaw(r, BudgetScope.Everything), userId, only);
+        var raws = notEndedBefore is { } day
+            ? batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2) and is_active and (ends_on is null or ends_on >= $3)", r => ReadRaw(r, BudgetScope.Everything), userId, only, day)
+            : batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2){(activeOnly ? " and is_active" : "")}", r => ReadRaw(r, BudgetScope.Everything), userId, only);
         var categories = batch.Add("select budget_id, category_id, include_children from budget_categories where user_id = $1 and ($2::uuid is null or budget_id = $2) order by category_id", r => (r.GetGuid(0), new ScopeCategory(r.GetGuid(1), r.GetBoolean(2))), userId, only);
         (SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>) pairs = (
             Pairs(batch, "budget_accounts", "account_id", userId, only), Pairs(batch, "budget_merchants", "merchant_id", userId, only), Pairs(batch, "budget_collections", "collection_id", userId, only));
@@ -297,6 +300,9 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
 
     /// <summary>The first trip of a snapshot, asked in a batch of the caller's: the budgets, their scopes and the category tree.</summary>
     internal static Basics AddSnapshot(SqlBatch batch, Guid userId) => AddBasics(batch, userId, null, false);
+
+    /// <summary>The first trip of a snapshot that only plans the future (Buchungen, the forecast): the active budgets that have not ended, not the whole list the Budgets page keeps. Its <see cref="Statuses"/> would miss the others.</summary>
+    internal static Basics AddPlanSnapshot(SqlBatch batch, Guid userId, DateOnly today) => AddBasics(batch, userId, null, false, today);
 
     /// <summary>What the second trip of a snapshot asks (add it to a batch of the caller's with <see cref="AddSnapshotLedger"/>), until <see cref="FinishSnapshotAsync"/> composes the snapshot.</summary>
     internal sealed record SnapshotLedger(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, ILookup<Guid, Guid> Tree, DateOnly Until, LedgerRead? Read);
