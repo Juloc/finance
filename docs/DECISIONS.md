@@ -124,3 +124,7 @@ The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 a
 - **Delivery is the in-app inbox plus the hub's push, no e-mail.** Reason: no mail server, nothing to leak.
 - **No bank-statement PDF readers in 1.0.** Reason: bank-specific readers break with every layout.
 - **Every row "decided without the owner" in OWNER-QUESTIONS.md stands for 1.0;** the owner changes them when he sees the pages live. Reason: the pages are the better place to decide.
+- **M6a: the writes of assets and loans are `Op.Write`; the reads of the net worth stay `Op.Execute` wrappers.** Reason: a write needs only the person's own rows and the call's transaction; the net worth reads accounts, balances, bookings and the depot through stores that are not moved yet (M6b, M7).
+- **M6a: the history uses `PlanChart` (the Planung stopgap), now with gaps and a faint estimated stretch.** Reason: one chart for lines until the base has it; a gap must end the line, never bridge it.
+- **M6a: the kind of an asset is chosen first, then fixed.** Reason: its facts depend on it, and a changed kind would orphan them.
+- **M6a: a late-joining account is said in words under the history, not as a tick on the line.** Reason: the line is a plain chart; the words carry the name and the day.

@@ -134,3 +134,32 @@ bulk_order.collectionId = The collection id for collection_add and collection_re
 set_booking_collections = Makes the collections of one booking exactly the ones given. This changes data.
 set_booking_collections.id = The id of the booking.
 set_booking_collections.ids = The ids of all the collections the booking should be in. An empty list takes it out of all.
+
+read_net_worth = Reads the net worth today: the total, and what it is made of (accounts, depots, things owned, debts) in the report currency. A total that leaves out an amount with no rate says so and is marked incomplete, never counted 1:1.
+read_net_worth.currency = The currency code to show the total in, such as EUR. Leave it out for the person's own.
+
+read_net_worth_history = Reads the history of the net worth as points over a span of days. A day with a missing rate or price is a gap with no figure, never a smaller total.
+read_net_worth_history.from = The first day, written 2026-01-31. Leave it out for a year back.
+read_net_worth_history.to = The last day. Leave it out for today.
+read_net_worth_history.step = The distance between points: day, week or month. Leave it out to let the span choose.
+read_net_worth_history.currency = The currency code to show the points in.
+read_net_worth_history.parts = Whether each point also lists its parts.
+
+read_rates = Reads the exchange rates the app has for a day: units per euro, the day of the fixing and whether it is old. A currency with no rate is reported as not found.
+read_rates.on = The day, written 2026-01-31. Leave it out for today.
+read_rates.currencies = Comma separated currency codes, such as USD,CHF.
+
+read_rate_status = Reads why a total may be incomplete: whether the fetch of the rates is on, how far the rates reach, the last failure and which currencies have no rate.
+
+read_assets = Lists the things the person owns (property, vehicles, metals and so on) with the value that counts, its day, and the equity where loans are against it.
+
+read_asset = Reads one asset with its facts, its values over time and the loans against it.
+read_asset.id = The id of the asset (from read_assets).
+
+read_loans = Lists the person's loans with the remaining debt, where it comes from, the payoff day, the interest still to come and the next payment.
+
+read_loan = Reads one loan with its remaining debts over time.
+read_loan.id = The id of the loan (from read_loans).
+
+read_loan_schedule = Reads the repayment plan of a loan from its newest remaining debt: every payment with interest and principal, the payoff day and the sums per year.
+read_loan_schedule.id = The id of the loan.

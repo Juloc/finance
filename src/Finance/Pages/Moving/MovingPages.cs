@@ -20,10 +20,6 @@ public abstract class MovingPage(string titleKey) : Page
 [Page("/", FinanzenHost.Perm.Read)]
 public sealed class StartMovingPage() : MovingPage("nav.start");
 
-
-[Page("/wealth", FinanzenHost.Perm.Read)]
-public sealed class WealthMovingPage() : MovingPage("nav.wealth");
-
 [Page("/tax", FinanzenHost.Perm.Read)]
 public sealed class TaxMovingPage() : MovingPage("tax.title");
 

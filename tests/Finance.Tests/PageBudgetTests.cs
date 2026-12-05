@@ -55,6 +55,12 @@ public partial class PageBudgetTests
         var rule = await db.ScalarAsync<Guid>("select id from category_rules where user_id = $1 and origin = 'own' limit 1", CancellationToken.None, admin.Id);
         var category = await db.ScalarAsync<Guid>("select id from categories where user_id = $1 limit 1", CancellationToken.None, admin.Id);
         var cursor = Uri.EscapeDataString(Base.Core.Cursor.Encode("0", "0", Guid.Empty.ToString("N"), Guid.Empty.ToString("N")));
+        // Vermögen (M6a): an asset with 30 values and a loan with a plan and 30 figures; the pages with an id of them
+        await db.ExecAsync("insert into assets (id, user_id, kind, name, currency, created_at, updated_at) values ('00000000-0000-7000-8000-00000000a001', $1, 'real_estate', 'Wohnung', 'EUR', now(), now())", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method) select gen_random_uuid(), $1, '00000000-0000-7000-8000-00000000a001', 200000 + g * 100, current_date - g, now(), 'manual' from generate_series(1, 30) g", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into loans (id, user_id, name, kind, currency, interest_rate, payment, cycle, first_payment_on, created_at, updated_at) values ('00000000-0000-7000-8000-00000000b001', $1, 'Baudarlehen', 'mortgage', 'EUR', 3.5, 900, 'monthly', current_date - 400, now(), now())", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into loan_balances (id, user_id, loan_id, as_of, amount, captured_at) select gen_random_uuid(), $1, '00000000-0000-7000-8000-00000000b001', current_date - g * 10, 150000 - g * 100, now() from generate_series(1, 30) g", CancellationToken.None, admin.Id);
+        var valuation = await db.ScalarAsync<Guid>("select id from asset_valuations where user_id = $1 limit 1", CancellationToken.None, admin.Id);
         string[] withIds =
         [
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts/more?after={cursor}", $"/accounts?after={cursor}",
@@ -66,6 +72,10 @@ public partial class PageBudgetTests
             $"/rules/{rule}", $"/rules/{rule}/delete", $"/categories/{category}", $"/categories/{category}/merge", $"/categories/{category}/delete", $"/rules/reapply/{Guid.NewGuid()}",
             "/contracts/00000000-0000-7000-8000-00000000c001", "/contracts/00000000-0000-7000-8000-00000000c001/delete", "/budgets/00000000-0000-7000-8000-00000000d001", "/budgets/00000000-0000-7000-8000-00000000d001/scope/categories",
             "/budgets/00000000-0000-7000-8000-00000000d001/suggest", "/budgets/00000000-0000-7000-8000-00000000d001/delete", "/forecast", "/forecast/h%3D365", "/forecast/h%3D3650", $"/bookings/{booking}/contract",
+            "/wealth", "/wealth?range=all", "/wealth?range=3m", "/wealth/rates", "/wealth/assets/new", "/wealth/assets/new?kind=real_estate", "/wealth/assets/00000000-0000-7000-8000-00000000a001", "/wealth/assets/00000000-0000-7000-8000-00000000a001/value",
+            "/wealth/assets/00000000-0000-7000-8000-00000000a001/debts", "/wealth/assets/00000000-0000-7000-8000-00000000a001/delete", $"/wealth/assets/00000000-0000-7000-8000-00000000a001/valuations/{valuation}/delete",
+            "/wealth/loans/new", "/wealth/loans/00000000-0000-7000-8000-00000000b001", "/wealth/loans/00000000-0000-7000-8000-00000000b001/figure", "/wealth/loans/00000000-0000-7000-8000-00000000b001/schedule",
+            "/wealth/loans/00000000-0000-7000-8000-00000000b001/contract", "/wealth/loans/00000000-0000-7000-8000-00000000b001/delete",
             "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;

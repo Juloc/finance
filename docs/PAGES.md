@@ -571,6 +571,16 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 - **Prognose:** the address is one path segment (`/forecast/h=365&skip=…&extra=2027-02-03:-800&day=…`); a tap on the chart chooses the day with script, a date field does without. `Components/PlanChart.cs` draws the line, the band, the zero line and the dashed part (stopgap for the base's Chart).
 - **Buchungen:** the future shows the nearest 40 rows of real and expected rows; the expected ones are dashed, cannot be selected and open their contract or budget; the head says "voraussichtlich" with the balance (only without filters but the account).
 
+## Vermögen on base 1.0 (M6a, 2026-12-05): where the built pages differ from the decided look
+
+- **`/wealth`** opens on 1 Jahr (chips 3 Monate, 6 Monate, 1 Jahr, 5 Jahre, Alles in the address, `?range=`). The headline is the net worth today; its change over the range is an arrow and an amount ("seit {Tag}" when the first point is later than the range, absent when either end is a gap). What a figure leaves out ("ohne 2 Beträge in USD (Kurs fehlt)") stands under it with a link to Kurse.
+- **The history is the Planung line** (`PlanChart`, gaps end the line, an estimated stretch is faint). A day without a rate or price is a gap, never a smaller total; the words under it say how many days and why, and which account starts late (named, no tick on the line).
+- **Zusammensetzung** is a row per part with its share as a bar; Schulden is its own line with a minus. The amounts per original currency are folded under it. On a wide screen the two sit side by side (`.wealth-cols`).
+- **Sachwerte** is a table by kind (name, share, day of the value with "älter als 12 Monate", the value that counts); a loan is a card that folds open (rate, interest, remaining debt, end; the plan, a new remaining debt, the contract, edit).
+- **The kind of an asset is chosen first** (`/wealth/assets/new?kind=`, chips), because its facts differ; the kind of an existing asset is fixed. Facts are fields named `fact_<key>`.
+- **No depot card yet** (M6b): the depot is a sum in Zusammensetzung only.
+- **Not built:** the schedule of a loan is a dialog page with the line of the remaining debt and one row per year, not the full table of payments (the service has them: `ReadLoanSchedule`).
+
 ## Ordnen on base 1.0 (M4, 2026-12-03): where the built pages differ from the decided look, and why
 
 - **No menu on a row of a list.** A row of Kategorien, Regeln, Händler or Sammlungen is a link to the thing's own page; "Bearbeiten", "Unterkategorie hinzufügen", "Nach oben/Nach unten", "Zusammenführen", "Archivieren", "Ein/Ausschalten" and "Löschen" are on that page. A ⋯ menu on every row cost about 3 kB of HTML a row and broke the 100 kB budget of a page with a hundred rows.
