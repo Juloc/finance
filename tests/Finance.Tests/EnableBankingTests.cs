@@ -41,7 +41,7 @@ public class EnableBankingPureTests
         Assert.Null(EbJwt.ParsePrivateKey(small.ExportPkcs8PrivateKeyPem()));
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportRSAPublicKeyPem()));       // a public key imports, but signs nothing
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportEncryptedPkcs8PrivateKeyPem("pw", new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000))));
-        using (var huge = RSA.Create(EbJwt.MaxKeyBits + 8)) Assert.Null(EbJwt.ParsePrivateKey(huge.ExportPkcs8PrivateKeyPem()));       // more than 4 096 bits is never signed with
+        using (var huge = RSA.Create(EbJwt.MaxKeyBits + 64)) Assert.Null(EbJwt.ParsePrivateKey(huge.ExportPkcs8PrivateKeyPem()));       // (a multiple of 64, which Windows CNG insists on) more than 4 096 bits is never signed with
         Assert.Null(EbJwt.ParsePrivateKey("not a key"));
         Assert.Null(EbJwt.ParsePrivateKey(""));
         Assert.Null(EbJwt.ParsePrivateKey(key.ExportPkcs8PrivateKeyPem() + new string('\n', EbJwt.MaxPemLength)));

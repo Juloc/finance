@@ -57,9 +57,9 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task<JsonElement> ConnectAsync(Person person, string pin = FakeFinTsBank.FirstPin) => await person.OkAsync(person.Post("/api/bank/fints/connect", Credentials(pin)));
 
     /// <summary>Connects (no TAN) and chooses both accounts as new ones. The connection, its cash account and its depot account (the Finanzen accounts).</summary>
-    private async Task<(Guid Connection, Guid Cash, Guid Depot)> LinkedAsync(Person person)
+    private async Task<(Guid Connection, Guid Cash, Guid Depot)> LinkedAsync(Person person, string pin = FakeFinTsBank.FirstPin)
     {
-        var answer = await ConnectAsync(person);
+        var answer = await ConnectAsync(person, pin);
         Assert.Equal("active", answer.GetProperty("state").GetString());
         var id = answer.GetProperty("id").GetGuid();
         var accounts = answer.GetProperty("connection").GetProperty("accounts").EnumerateArray().ToArray();
@@ -68,6 +68,8 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var made = chosen.GetProperty("accounts").EnumerateArray().ToDictionary(a => a.GetProperty("displayName").GetString()!, a => a.GetProperty("accountId").GetGuid());
         return (id, made["Girokonto Beispiel"], made["Depot Beispiel"]);
     }
+
+    private const string Own = "24680";
 
     private static async Task<JsonElement> SyncAsync(Person person, Guid connection) => await person.OkAsync(person.Post($"/api/bank/connections/{connection}/sync"));
 
@@ -417,7 +419,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         await ErrorIs(person.Post("/api/bank/fints/connect", Credentials("00000")), HttpStatusCode.Conflict, "bank.fints_pin_wrong");
 
-        Assert.Equal(1, Bank.WrongPins);
+        Assert.Equal(1, Bank.WrongPinsOf("00000"));
         Assert.Empty((await person.OkAsync(person.Get("/api/bank/connections"))).GetProperty("items").EnumerateArray());
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1", None, person.Id));
         Bank.Locked = true;
@@ -452,7 +454,8 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
         ExampleRows();
-        var (id, _, _) = await LinkedAsync(person);
+        Bank.Pin = Own;                                            // a PIN no other test has: a read that outlives its test sends its own
+        var (id, _, _) = await LinkedAsync(person, Own);
         Bank.Pin = "99999";                                         // the person changed it at the bank
 
         var run = await SyncAsync(person, id);
@@ -461,16 +464,16 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var connection = await person.OkAsync(person.Get($"/api/bank/connections/{id}"));
         Assert.Equal(("failing", "bank.fints_pin_wrong"), (connection.GetProperty("state").GetString(), connection.GetProperty("errorCode").GetString()));
         Assert.False(Has(connection, "nextRunAt"));                // nothing is due: the runner leaves it alone
-        Assert.Equal(1, Bank.WrongPins);
+        Assert.Equal(1, Bank.WrongPinsOf(Own));
         // a refresh does not ask again either: three wrong PINs lock the access
         await ErrorIs(person.Post($"/api/bank/connections/{id}/sync"), HttpStatusCode.Conflict, "bank.fints_pin_wrong");
-        Assert.Equal(1, Bank.WrongPins);
+        Assert.Equal(1, Bank.WrongPinsOf(Own));
 
         // a new PIN needs the current password, and sets the connection due at once
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
         await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }), HttpStatusCode.Forbidden, "stepup.needed");
         await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = "wrong password here" }), HttpStatusCode.Forbidden, "password.current");
-        Assert.Equal(1, Bank.WrongPins);
+        Assert.Equal(1, Bank.WrongPinsOf(Own));
         var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = FinanceApp.Password }));
         Assert.Equal("active", changed.GetProperty("state").GetString());
         Assert.True(Has(changed.GetProperty("connection"), "nextRunAt"));
@@ -484,7 +487,8 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
-        var (id, _, _) = await LinkedAsync(person);
+        Bank.Pin = Own;                                            // a PIN no other test has: a read that outlives its test sends its own
+        var (id, _, _) = await LinkedAsync(person, Own);
         Bank.Pin = "99999";
         await SyncAsync(person, id);
 
@@ -492,9 +496,9 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var run = await SyncAsync(person, id);
 
         Assert.Equal("bank.fints_pin_wrong", run.GetProperty("errorCode").GetString());
-        Assert.Equal(2, Bank.WrongPins);
+        Assert.Equal(2, Bank.WrongPinsOf(Own, "11111"));
         await ErrorIs(person.Post($"/api/bank/connections/{id}/sync"), HttpStatusCode.Conflict, "bank.fints_pin_wrong");
-        Assert.Equal(2, Bank.WrongPins);
+        Assert.Equal(2, Bank.WrongPinsOf(Own, "11111"));
     }
 
     // --- removing, the runner, the account refresh

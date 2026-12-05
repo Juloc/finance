@@ -43,6 +43,9 @@ public sealed class FakeFinTsBank : IFinTsTransport
     public List<(DateOnly From, DateOnly To, string Touchdown)> Windows { get; } = [];
     /// <summary>The number of messages that carried a PIN the bank did not accept.</summary>
     public int WrongPins { get; private set; }
+    private readonly Dictionary<string, int> _wrongBy = [];
+    /// <summary>The wrong-PIN messages that carried one of these PINs. A read that outlives its test (the wait for an approval polls minutes later) still sends its own old PIN, so a test that counts uses PINs nobody else has.</summary>
+    public int WrongPinsOf(params string[] pins) { lock (_gate) return pins.Sum(p => _wrongBy.GetValueOrDefault(p)); }
 
     public void Reset()
     {
@@ -53,6 +56,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
             Requests.Clear();
             Windows.Clear();
             WrongPins = 0;
+            _wrongBy.Clear();
             DepotReport = Mt535(new DateOnly(2026, 11, 20));
         }
     }
@@ -95,7 +99,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
             else if (pin != Pin || login != Login) codes.Add(Code("9942", "PIN falsch."));
             if (codes.Count > 0)
             {
-                if (!Locked) WrongPins++;
+                if (!Locked) { WrongPins++; _wrongBy[pin] = _wrongBy.GetValueOrDefault(pin) + 1; }
                 return Task.FromResult(Reply(dialog, [Code("9800", "Der Dialog wurde abgebrochen."), .. codes], []));
             }
 

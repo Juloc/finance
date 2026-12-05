@@ -167,7 +167,7 @@ public class RatesTests
     {
         var body = """{"amount":1.0,"base":"EUR","rates":{"2026-03-02":{"USD":1.1,"GBP":0.85,"EUR":1,"usd":2,"XX":3,"JPY":0,"CHF":-1,"SEK":"x"},"2026-03-03":{"USD":1.2},"2027-01-01":{"USD":9},"nonsense":{"USD":1}}}"""u8.ToArray();
         var (rows, dropped) = RateFetcher.Parse(body, D("2026-03-01"), D("2026-03-31"));
-        Assert.Equal(["2026-03-02 GBP 0.85", "2026-03-02 USD 1.1", "2026-03-03 USD 1.2"], rows.OrderBy(r => r.Day).ThenBy(r => r.Currency).Select(r => $"{r.Day:yyyy-MM-dd} {r.Currency} {r.Rate}"));
+        Assert.Equal(["2026-03-02 GBP 0.85", "2026-03-02 USD 1.1", "2026-03-03 USD 1.2"], rows.OrderBy(r => r.Day).ThenBy(r => r.Currency).Select(r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.Day:yyyy-MM-dd} {r.Currency} {r.Rate}")));
         Assert.Equal(8, dropped);        // EUR, usd, XX, JPY 0, CHF -1, SEK text, the day outside, the day that is no date
     }
 
