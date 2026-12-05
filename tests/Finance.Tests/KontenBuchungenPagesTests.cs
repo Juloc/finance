@@ -181,7 +181,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         for (var i = 0; i < 45; i++) await p.AccountAsync("Konto " + (100 + i).ToString());
         var (status, first) = await GetAsync(p, "/accounts");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(20, Regex.Matches(first, @"class=""acc-row""").Count);
+        Assert.Equal(20, Regex.Matches(first, @"class=""row wrap""").Count);
         var more = MoreAccounts().Match(first);
         Assert.True(more.Success, "no Mehr link");
         Assert.Contains("data-part=\"/accounts/more?after=", first);                       // with script the next page is added in place

@@ -35,10 +35,10 @@ Only one milestone is open at a time. Each one ends in something that runs again
 | 4 | **Contracts and subscriptions, budgets** | Recurring payments recognised, the cost per month and per year, the next due date, the notice period. Budgets per category and period, with what is left. |
 | 5 | **Wealth, depot, loans** | Exchange rates (fetched by the background runner). Net worth over all accounts and its history (each day at that day's rate; a missing rate marks the day as incomplete). Depot with positions and prices. Assets entered by hand. Loans with a repayment plan and the remaining debt, counted as debt in the net worth. |
 | 6 | **Overview, analysis, forecast** | Balances, income and spending, by category and merchant; every number opens its bookings. A forecast page from contracts, budgets and the usual income (Juloc/FullWorth#223). |
-| 7 | **AI help and push notices** | Category suggestions and the coach through JulOS's AI access (no AI bridge of its own). Push for a large debit, an exceeded budget, a contract that is due, and a bank consent that runs out. |
+| 7 | **AI help and push notices** | Category suggestions and the coach through JulOS's AI access (no AI bridge of its own), each off until the person turns it on; the AI always leaves a log, can be undone and tells the person. Notices: amounts and names only in the in-app inbox, push without them, no e-mail. Taxes (annual summary, exports) are in 1.0 and off by default. Push for a large debit, an exceeded budget, a contract that is due, and a bank consent that runs out. |
 | 8 | **Sharing and capabilities** | First DATA-03 and SEC-03 are changed in the base (ARCHITECTURE 7). Then single accounts with their bookings, budgets and contracts shared with a person, read-only or editable; everything else stays private. The capabilities in the table below are offered and used. |
 | 9 | **The switch** | The real banks are connected (the owner types every credential himself), and the Finanzguru export is read in. On every account, the balance in Finanzen equals the bank's. The way back is written down. Then the owner's yes. |
-| 10 | **Export of all data** (the last feature of 1.0) | Everything a person has in Finanzen can be written to one file (no secrets, second factor, audited) and read in again through the same ingest path (ARCHITECTURE 11). Bank statement PDFs (bank-specific readers) come when the owner asks for them. |
+| 10 | **Export of all data** (the last feature of 1.0) | Everything a person has in Finanzen can be written to one file (no secrets, second factor, audited) and read in again through the same ingest path (ARCHITECTURE 11). Bank statement PDFs (bank-specific readers) are not in 1.0 (owner, 2026-12-04). |
 
 ### Done for 1.0 when all of this works, on the phone and on the desktop
 
@@ -88,7 +88,8 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 ## Out of scope for 1.0
 
-- Taxes (annual summary, exports): after the switch, in this app.
+- Real-estate, depot (benchmark, watchlist, broker import) and analysis (Sankey, saved views, chart builder) extras of FullWorth: after 1.0 ([IDEAS.md](IDEAS.md), owner 2026-12-04).
+- Bank-statement PDF readers: not in 1.0 (owner 2026-12-04).
 - Pension and the pension statements: the Gehalt app.
 - Receipts, purchases, prices, Paperless, Amazon: the Belege app.
 - A new feature in FullWorth itself: FullWorth only gets bug fixes from now on.
@@ -97,7 +98,7 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 1. ~~Sharing against DATA-03~~ decided by the orchestrator: no exception here; DATA-03 and SEC-03 are changed in the base before milestone 8, agreed with the base's lead and the owner.
 2. ~~Bank code against CODE-02~~ checked in the inventory: nothing in banking or import needs a package beyond .NET.
-3. **How we get to the server on switch day:** clear this before milestone 9 (Caddy lost time here).
+3. ~~How we get to the server on switch day~~ answered (owner, 2026-12-04): Finanzen 1.0 runs as its own stack on a new subdomain; FullWorth's finance pages stay read-only until the owner's yes.
 
 ## How we work here
 

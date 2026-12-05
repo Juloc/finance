@@ -4,6 +4,14 @@ The plan of the lead (2026-12-01); the owner said go on 2026-12-01. Finanzen was
 
 ## State
 
+- **Sync to base dev (1.4.0 plus unreleased), 2026-12-05, branch `m-sync-base-dev`.** `base/` is the copy of base 1.4.0 plus its unreleased dev. Finanzen uses the base's parts in place of its old stopgaps (`ListRow`, `RowList`, `FoldCard`, `NumberStrip`, the family look with the black accent `#121212` and the FullWorth logo). A bank's authorization address leaves by `PageResult.RedirectOut(uri, BankUrls.AuthHosts)` (the own `BankGoOn` page is gone) and `/bank/callback` is `BounceCrossSite`. Every service is marked `[Tool]` or `[NoTool("why")]`, with `Texts/tools.en.txt`, and the start checks the texts. Tests: `SyncGuardTests` (the bounce, the host list, a tool never reads another person's rows, the tool texts). **Stopgaps kept, each until the base has the part (CODE-07):**
+  - `Components/PlanChart.cs`: the base's `Chart` has no series that may go negative, no band between two lines, no dashed part and no day cursor.
+  - DayList with rows that cannot be selected: the base's `DayList` makes every row selectable; Finanzen's lists of the future and of a shared account need plain rows.
+  - The category picker (a part used in six places): the base has no tree picker with search that posts one choice.
+  - The group fold of Konten (`Components/GroupCard.cs`): the base's `FoldCard` has no head with a sum per currency and no continuation of a group across pages.
+  - `Components/JobPanel.cs`: the base has no panel for a long job of the person's own (progress, result, reload by id) over a `LiveRegion`.
+  - `Components/FilterChips.cs` and `Components/MarkChoice.cs`: the base's `ToolbarChip` takes no text key, and it has no choice row with a round mark.
+
 - **M0 done (2026-12-01, branch `migrate-1.0`, not on `dev`).** The app starts on base **1.0.0** with its frame, its menu (Start, Konten, Buchungen, Planung, Vermögen, Analyse, Einstellungen at the foot) and the base's sign-in; every address of 0.x shows "this part is being moved" (`Pages/Moving/`) until its step. `FinanzenHost` holds the definition: roles `admin` (all) and `member` (`finance.read`, `finance.write`), and `finance.admin` for the installation's own settings (held by `admin` only). All 32 migrations are untouched; the 0.x frontend is gone; the JSON endpoints of 0.x stay mapped behind a guard of their own (`Legacy.cs`, a stopgap that each step shrinks). `base/tools/check.sh`: **green** (build, file rules, page budgets, tests 1 286 of 1 286, walkthrough 360 views and no fault). Every line of the migration script's report has its step in [MOVE-1.0-REPORT.md](MOVE-1.0-REPORT.md).
 - **M1 done (2026-12-01, branch `migrate-1.0`).** Konten (`/accounts`, the forms under it) and Buchungen (`/bookings`, the account's list `/accounts/{id}`, the booking `/bookings/{id}` with its dialog pages, the filter, the selection and its actions, a booking by hand) are server pages on the base's `DayList`. The 25 endpoints of M1 are services (`Service/AccountServices.cs`, `BookingServices.cs`, `ChoiceServices.cs`); the two lists are real reads (Konten one trip, Buchungen two: the rows with their names, then the balance of each day, `Logic/DayEnds`), the writes are `Op.Execute` over the stores until they take the call's transaction (marked in `Service/StoreService.cs`). `Legacy.cs` lost `MapAccounts`, `MapBalances`, `MapBookings`; what a person with a share may call is declared with `[GuestMay]`. The tests call the services through `tests/Finance.Tests/ServiceRoutes.cs` (the way the settings of the base are called), `IsolationTests` and `ShareIsolationTests` hold the services too, `KontenBuchungenPagesTests` the pages. Base is **1.0.1**. Budgets, the check and what differs from the decided look: [PAGES.md](PAGES.md) "Konten and Buchungen on base 1.0".
 
@@ -78,6 +86,6 @@ After the move, on 1.0: phase I (capabilities with the owner's rule of 2026-11-3
 
 New features. Everything decided for phase I, the test copy and the release stays as it is in BUILD-PLAN; the ~150 choices decided without the owner stay as decided until he answers them.
 
-## Look: the sync to base 1.0.2 (owner, 2026-12-01)
+## Look: the sync to base dev (owner, 2026-12-04)
 
-The sync to base 1.0.2 applies the family look B2 (flat, denser, blue, Inter and Space Grotesk, a flat bottom bar) and keeps three FullWorth touches: the FullWorth logo (the app icon), black-and-white contrasts and the black "Heute" pill (docs/PAGES.md, docs/DECISIONS.md). Until then Finanzen is built on today's look, and no new glass or shadow CSS is added.
+Done: the family look of the base with the black accent, the FullWorth logo and the black "Heute" pill (docs/PAGES.md, docs/DECISIONS.md).

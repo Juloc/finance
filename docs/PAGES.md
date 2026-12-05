@@ -1,8 +1,8 @@
 # Pages: how Finanzen looks (owner, from 2026-11-27)
 
-## Look from base 1.0.2: B2 plus three FullWorth touches (owner, 2026-12-01)
+## Look: the family look of the base, with a black accent (owner, 2026-12-04)
 
-Finanzen takes the family look of base 1.0.2 (B2: flat, denser, blue, Inter and Space Grotesk, a flat bottom bar) and keeps three FullWorth touches on top of it: **the FullWorth logo (the app icon), black-and-white contrasts, and the black "Heute" pill.** This **replaces** every earlier decision below about glass, shadow and graphite: white cards on a layered soft shadow, frosted-glass heads and bars, the graphite accent, the black button with a shadow. Where this file still describes them, the sentence is history and B2 counts. Until the sync to base 1.0.2 (docs/MOVE-1.0.md) the pages are built on today's look, without new glass or shadow CSS.
+Finanzen is built on the base's family look: flat, dense, the base's parts and fonts, a flat bottom bar. On top of it sit the accent `#121212` (the app is black and white), the FullWorth logo where the app's name sits, and the black "Heute" pill of the day list. Colour is for money coming in (green) and for categories, nowhere else. This **replaces** every earlier decision below about glass, shadow, graphite and blue (the "B2" look): where this file still describes them, the sentence is history and this section counts.
 
 The owner goes through the pages of a milestone before it is built. For each page there are three clickable drafts with invented data, and the owner chooses one. **The chosen draft is the base**; its parts are then discussed one by one, and only what is written here counts. The drafts themselves are throw-away files outside the repository.
 

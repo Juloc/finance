@@ -6,6 +6,18 @@ Collected while building ([BUILD-PLAN.md](BUILD-PLAN.md)); asked in batches, nev
 |---|---|---|---|
 | 2 | F | The forecast's seven open questions in FullWorth #223 | Decided in the design of milestone 6 (below); #223 had no proposal of its own, so they are this design's |
 
+## Answered (2026-12-04, form round via the JulOS chief)
+
+- **Stack:** Finanzen 1.0 runs as its own stack on a new subdomain; FullWorth's finance pages stay read-only until the owner's yes.
+- **After 1.0 (IDEAS.md):** FullWorth's real-estate extras, the depot extras (benchmark, watchlist, broker import) and the analysis extras (Sankey, saved views, chart builder).
+- **AI category suggestions and the coach are in 1.0**, each off until the person turns it on.
+- **The AI rule applies:** the AI may do everything, but always with a log or archive, restorable, a history, and a notice when it did something. The base builds a shared "AI changes" part; Finanzen uses it once it is on base dev.
+- **Taxes are in 1.0**, off by default.
+- **Notices:** amounts and names only in the in-app inbox; push goes without them.
+- **Delivery:** the in-app inbox plus the hub's push, no e-mail.
+- **No bank-statement PDF readers in 1.0.**
+- **Every row below "decided without the owner" stands for 1.0;** the owner changes them when he sees the pages live.
+
 ## Answered (2026-11-30, in chat)
 
 - **Contract detection:** one proposal per amount (two plans of one provider are two proposals), as built.

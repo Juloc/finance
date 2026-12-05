@@ -86,7 +86,7 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         var answered = await PostAsync(p, posted.Location, [("_form", "columns"), .. roles.Select(r => ($"role.{r.Item1}", r.Item2)), ("account", account.ToString())]);
         Assert.Equal(HttpStatusCode.SeeOther, answered.Status);
         var dry = await EndedAsync(p, answered.Location!);
-        Assert.Contains("class=\"number-strip", dry);
+        Assert.Contains("class=\"trio", dry);
         Assert.Contains("name=\"digest.0\"", dry);
         Assert.Contains("class=\"day-list", dry);                                         // the coming bookings as day cards
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));      // nothing is written before "übernehmen"
@@ -208,7 +208,7 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         Assert.Equal(HttpStatusCode.SeeOther, checking.Status);
         Assert.Matches(@"^/settings/data/restore\?job=[0-9a-f-]{36}$", checking.Location!);
         var plan = await EndedAsync(p, checking.Location!);
-        Assert.Contains("class=\"number-strip", plan);
+        Assert.Contains("class=\"trio", plan);
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));      // a dry run writes nothing
         var digest = Regex.Match(plan, @"digest=([0-9a-f]{64})").Groups[1].Value;
         Assert.NotEmpty(digest);

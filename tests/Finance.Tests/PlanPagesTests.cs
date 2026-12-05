@@ -54,7 +54,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("class=\"capsule", html);
         Assert.Contains("href=\"/budgets\"", html);
         Assert.Contains("href=\"/forecast\"", html);
-        Assert.Contains("number-strip", html);                              // the fixed costs per month and per year
+        Assert.Contains("class=\"trio", html);                                // the number strip of the base: the fixed costs per month and per year
         Assert.Contains("beendet", html);                                   // the mark of the one that is ended
         Assert.DoesNotContain("Streaming Seite", (await GetAsync(stranger, "/contracts")).Html);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/contracts/{id}")).Status);

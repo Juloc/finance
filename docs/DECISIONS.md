@@ -103,3 +103,24 @@ The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 a
 - **An import apply keeps one transaction per account, and says what was not applied.** A run that failed or changed leaves the accounts before it written (they are applied and counted), the ones after it open; the job ends as `partial` (error) or `changed` with the number of accounts applied and not, and the page shows it as a notice. One transaction over all accounts would hold the locks of a 100 000-row file for the whole upload.
 - **FinTS connect and TAN: two tries in fifteen minutes.** A bank locks the access after three wrong PINs (or TANs); the base's limit is a fixed minute and would allow three. The app counts them in a sliding window of its own (`ExportLimiter`, the one in-memory per-person limiter); a poll sends no answer and keeps five a minute.
 - **"Nein" to a contract proposal is per size.** One provider can have two plans; the dismissal now holds provider, currency and amount and a proposal within 35 % of that amount counts as the same size (as a contract covers it), so a price that moves a little keeps the no. Amount 0 is every size: the rows from before keep their meaning (migration 035), and a request without an amount still says no to the provider as a whole.
+
+## Sync to base dev (2026-12-04)
+
+- **The look is the family look of the base with a black accent.** `--accent-color: #121212` (owner, 2026-12-04: the app is black and white; colour only for incoming money in green and for categories), the FullWorth logo (three bars and a W) where the app's name sits, the black "Heute" pill of the base's day list. This replaces the "B2 plus three touches" of PAGES.md. Reason: one look for the family, and the owner's own taste on top of it, as a colour and not as CSS.
+- **The logo is a stopgap.** The base takes an icon of its own sprite for an app's mark only; the logo is drawn by a mask in `Assets/app.css` from `Assets/fullworth-logo.svg` (CODE-07, told to the base chief). Reason: no app mark of its own in the base yet.
+- **The rows are the base's `ListRow`, `RowList` and `FoldCard`.** A row with a menu or a button is no link as a whole (the base's rule, `FileRow`): its title is the link. Reason: one row for the family, and about 40 lines of Finanzen CSS go.
+- **The tool split.** `[Tool]` for reads and for the small safe writes of the person's own data (category, note, collections), `[Tool(Main = true)]` for ten, `[NoTool("why")]` for everything with a step-up, bank connections and credentials, import, export, restore and rollback, sharing and invitations, deleting an account or a person, AI consent and app keys, and the installation's settings. Reason: a model reads freely and corrects a category, but never moves money, credentials or rights (TOOL-04).
+- **A bank's authorization address leaves through `PageResult.RedirectOut`** with the one host the provider uses (`auth.enablebanking.com`; in Development the fake bank on loopback). Reason: the checked way of the base (SEC-02) replaces Finanzen's own page that moved on.
+- **The bank's return page is `BounceCrossSite`.** The session cookie is `SameSite=Strict`, so a browser coming back from the bank arrives without it; the first visit bounces once, the second carries the cookie. Reason: the person was asked to sign in again after every bank.
+
+## Owner's decisions of 2026-12-04 (form round via the JulOS chief)
+
+- **Finanzen 1.0 runs as its own stack on a new subdomain; FullWorth's finance pages stay read-only until the owner's yes.** Reason: the switch is reversible until he says so.
+- **FullWorth's real-estate extras, the depot extras (benchmark, watchlist, broker import) and the analysis extras (Sankey, saved views, chart builder) come after 1.0** (IDEAS.md). Reason: 1.0 replaces the core, not every extra.
+- **AI category suggestions and the coach are in 1.0, each off until the person turns it on.** Reason: the person decides about an AI.
+- **The AI may do everything, but always with a log or archive, restorable, a history, and a notice when it did something** (the base builds a shared "AI changes" part; Finanzen uses it once it is on base dev). Reason: the owner's AI rule.
+- **Taxes are in 1.0, off by default.** Reason: most people do not want the part.
+- **Notices carry amounts and names only in the in-app inbox; push goes without them.** Reason: a lock screen shows push.
+- **Delivery is the in-app inbox plus the hub's push, no e-mail.** Reason: no mail server, nothing to leak.
+- **No bank-statement PDF readers in 1.0.** Reason: bank-specific readers break with every layout.
+- **Every row "decided without the owner" in OWNER-QUESTIONS.md stands for 1.0;** the owner changes them when he sees the pages live. Reason: the pages are the better place to decide.
