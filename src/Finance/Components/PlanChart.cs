@@ -4,44 +4,71 @@ using Finance.Forecast;
 
 namespace Finance.Pages;
 
+/// <summary>One day of a <see cref="PlanChart"/>: the figure (null is a gap, never a zero), the upper edge of a band when there is one, and whether the figure is only calculated (drawn lighter).</summary>
+public readonly record struct ChartPoint(DateOnly Day, double? Value, double? Upper = null, bool Faint = false);
+
+/// <summary>What a <see cref="PlanChart"/> says about itself: its legend (a swatch class and the key of a text each) and the key of the sentence for a screen reader, which may use {from}, {to}, {start}, {end}, {low}, {high} and {currency}.</summary>
+public sealed record ChartWords(string SummaryKey, params (string Swatch, string Key)[] Legend);
+
 /// <summary>
-/// A day series with a band, drawn on the server: the plan as a line (it may go below zero: the zero line is drawn), the band between the plan and the upper edge (what is left when only contracts and income count), and the line dashed
-/// beyond the days that are still sure. A chosen day is a vertical line. It uses the markup and the stylesheet of the base's <c>Chart</c> (the plot, the guide numbers, the axis, the legend) and adds what that one cannot draw: a negative scale, a band that
-/// is no layer of a stack, and a dashed stretch.
-/// STOPGAP, base 1.x: Chart gaps/band (a series that may go negative, a band between two lines, a dashed part, a day cursor), CODE-07, told to the base chief in the report of M5. When the base's <c>Chart</c> has them this file goes.
+/// A day series drawn on the server: a line that may go below zero (the zero line is drawn), a gap where a figure is missing (the line ends there; a missing figure is never drawn as zero), a band between the line and an upper edge, a
+/// lighter stretch where the figures are only calculated and a dashed stretch beyond the days that are still sure. A chosen day is a vertical line. It uses the markup and the stylesheet of the base's <c>Chart</c> (the plot, the guide numbers, the
+/// axis, the legend) and adds what that one cannot draw: a negative scale, gaps, a band that is no layer of a stack, and a dashed stretch. Prognose (a plan with a band) and Vermögen (a history with gaps) draw with it.
+/// STOPGAP, base 1.x: Chart gaps/band (a series that may go negative, a gap, a band between two lines, a dashed part, a day cursor), CODE-07, told to the base chief in the reports of M5 and M6a. When the base's <c>Chart</c> has them this file goes.
 /// </summary>
-public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey) : IComponent
+public sealed class PlanChart : IComponent
 {
     private const int Height = 200;
+    private readonly IReadOnlyList<ChartPoint> _points;
+    private readonly int _solidDays;
+    private readonly DateOnly _from;
+    private readonly DateOnly? _chosen;
+    private readonly string _currency, _labelKey;
+    private readonly bool _zeroBased;
+    private readonly ChartWords _words;
+
+    /// <summary>The plan of Prognose: the line from zero up, the band to the upper edge, dashed after the sure days.</summary>
+    public PlanChart(IReadOnlyList<PointDto> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey)
+        : this([.. points.Select(p => new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.Fixed)))], solidDays, from, chosen, currency, labelKey, true,
+            new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_low"), ("pc-sw-band", "forecast.edge_high")))
+    {
+    }
+
+    public PlanChart(IReadOnlyList<ChartPoint> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey, bool zeroBased, ChartWords words)
+    {
+        (_points, _solidDays, _from, _chosen, _currency, _labelKey, _zeroBased, _words) = (points, solidDays, from, chosen, currency, labelKey, zeroBased, words);
+    }
 
     public void Write(ref Html h)
     {
-        var n = points.Count;
-        var plan = new double[n];
-        var upper = new double[n];
-        for (var i = 0; i < n; i++) { plan[i] = (double)PlanText.Num(points[i].Plan); upper[i] = (double)PlanText.Num(points[i].Fixed); }
-        var (lo, hi, step) = Scale(n == 0 ? 0 : Math.Min(0, plan.Min()), n == 0 ? 0 : Math.Max(0, Math.Max(plan.Max(), upper.Max())));
+        var n = _points.Count;
+        var figures = _points.Where(p => p.Value is not null).ToList();
+        var any = figures.Count > 0;
+        var values = figures.Select(p => p.Value!.Value).Concat(figures.Where(p => p.Upper is not null).Select(p => p.Upper!.Value)).ToList();
+        var (lo, hi, _) = Scale(any ? (_zeroBased ? Math.Min(0, values.Min()) : values.Min()) : 0, any ? (_zeroBased ? Math.Max(0, values.Max()) : values.Max()) : 0);
         double Y(double v) => 100 - (v - lo) / (hi - lo) * 100;
         double X(int i) => n == 1 ? 50 : (double)i / (n - 1) * 100;
         var language = h.Texts.Language;
         string Money(double v) => Format(v, language);
+        var format = n > 1 && _points[^1].Day.DayNumber - _points[0].Day.DayNumber > 400 ? "MM.yy" : "dd.MM.";
 
         h.Open(Tag.Figure); h.Class("panel"u8); h.Class("chart"u8); h.Class("plan-chart"u8);
         h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
-        h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class("pc-sw-line"u8); h.Close(Tag.I); h.T("forecast.edge_low"); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class("pc-sw-band"u8); h.Close(Tag.I); h.T("forecast.edge_high"); h.Close(Tag.Span);
+        foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         // the sentence for a screen reader: where it starts, its lowest and its end
         h.Open(Tag.P); h.Class("sr-only"u8); h.Set(Attr.Id, "plan-chart-summary");
-        if (n == 0) h.T("chart.empty");
-        else h.T("forecast.chart_summary", ("from", points[0].Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)), ("to", points[^1].Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)), ("start", Money(plan[0])), ("end", Money(plan[^1])), ("currency", MoneyText.Sign(currency)));
+        if (!any) h.T("chart.empty");
+        else
+            h.T(_words.SummaryKey, ("from", _points[0].Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)), ("to", _points[^1].Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)), ("start", Money(figures[0].Value!.Value)), ("end", Money(figures[^1].Value!.Value)),
+                ("low", Money(figures.Min(p => p.Value!.Value))), ("high", Money(figures.Max(p => p.Value!.Value))), ("currency", MoneyText.Sign(_currency)));
         h.Close(Tag.P);
 
         var widest = 2;
         for (var g = 25; g <= 75; g += 25) widest = Math.Max(widest, Money(lo + (hi - lo) * g / 100).Length);
         h.Open(Tag.Div); h.Class("ch-body"u8); h.Class("ch-yw-" + Math.Clamp(widest, 2, 12));
-        h.Open(Tag.Div); h.Class("ch-plot"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, labelKey); h.Set(Attr.AriaDescribedBy, "plan-chart-summary");
-        h.Set(Attr.Data("from"), from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); h.Set(Attr.Data("days"), n == 0 ? "0" : (points[^1].Day.DayNumber - from.DayNumber + 1).ToString(CultureInfo.InvariantCulture));
+        h.Open(Tag.Div); h.Class("ch-plot"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, _labelKey); h.Set(Attr.AriaDescribedBy, "plan-chart-summary");
+        h.Set(Attr.Data("from"), _from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); h.Set(Attr.Data("days"), n == 0 ? "0" : (_points[^1].Day.DayNumber - _from.DayNumber + 1).ToString(CultureInfo.InvariantCulture));
         h.Open(Tag.Div); h.Class("ch-y"u8); h.Set(Attr.AriaHidden, "true");
         for (var g = 25; g <= 75; g += 25) { h.Open(Tag.Span); h.Class("ch-y-" + g); h.Text(Money(lo + (hi - lo) * g / 100)); h.Close(Tag.Span); }
         h.Close(Tag.Div);
@@ -50,23 +77,47 @@ public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, Dat
         if (lo < 0 && hi > 0) { h.Open(Tag.Path); h.Class("pc-zero"u8); h.Set(Attr.D, "M0 " + ChartMath.Num(Y(0)) + "H100"); h.Close(Tag.Path); }
         if (n > 1)
         {
-            var top = new (double X, double Y)[n];
-            var bottom = new (double X, double Y)[n];
-            for (var i = 0; i < n; i++) { top[i] = (X(i), Y(upper[i])); bottom[i] = (X(i), Y(plan[i])); }
-            h.Open(Tag.Path); h.Class("pc-band"u8); h.Set(Attr.D, ChartMath.LayerPath(top, bottom)); h.Close(Tag.Path);
-            // solid while the days are sure, dashed beyond: the two stretches share the point where they meet
-            var cut = 0;
-            while (cut < n - 1 && (points[cut].Day.DayNumber - from.DayNumber) < solidDays) cut++;
-            Line(ref h, bottom.AsSpan(0, cut + 1), "pc-line"u8);
-            if (cut < n - 1) Line(ref h, bottom.AsSpan(cut), "pc-line pc-dash"u8);
+            // the band: every stretch of days that have both edges
+            for (var i = 0; i < n;)
+            {
+                if (_points[i].Value is null || _points[i].Upper is null) { i++; continue; }
+                var j = i;
+                while (j + 1 < n && _points[j + 1].Value is not null && _points[j + 1].Upper is not null) j++;
+                if (j > i)
+                {
+                    var top = new (double X, double Y)[j - i + 1];
+                    var bottom = new (double X, double Y)[j - i + 1];
+                    for (var k = i; k <= j; k++) { top[k - i] = (X(k), Y(_points[k].Upper!.Value)); bottom[k - i] = (X(k), Y(_points[k].Value!.Value)); }
+                    h.Open(Tag.Path); h.Class("pc-band"u8); h.Set(Attr.D, ChartMath.LayerPath(top, bottom)); h.Close(Tag.Path);
+                }
+                i = j + 1;
+            }
+            // the line, in stretches of days that have a figure each and look alike (solid or lighter, sure or dashed): a gap ends a stretch, and two stretches share the day where they meet
+            bool Dashed(int i) => _points[i].Day.DayNumber - _from.DayNumber >= _solidDays;
+            bool Joined(int i) => _points[i].Value is not null && _points[i + 1].Value is not null;
+            for (var i = 0; i < n - 1;)
+            {
+                if (!Joined(i)) { i++; continue; }
+                var (faint, dash) = (_points[i + 1].Faint, Dashed(i));
+                var j = i + 1;
+                while (j < n - 1 && Joined(j) && _points[j + 1].Faint == faint && Dashed(j) == dash) j++;
+                var pts = new (double X, double Y)[j - i + 1];
+                for (var k = i; k <= j; k++) pts[k - i] = (X(k), Y(_points[k].Value!.Value));
+                Line(ref h, pts, faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
+                i = j;
+            }
         }
-        if (chosen is { } day && n > 0 && day >= from && day <= points[^1].Day)
+        // a day with a figure and no neighbour with one is a dot (the round end of a line of no length)
+        for (var i = 0; i < n; i++)
+            if (_points[i].Value is { } v && (i == 0 || _points[i - 1].Value is null) && (i == n - 1 || _points[i + 1].Value is null))
+                Line(ref h, new[] { (X(i), Y(v)), (X(i), Y(v)) }, _points[i].Faint ? "pc-line pc-faint" : "pc-line");
+        if (_chosen is { } day && n > 0 && day >= _from && day <= _points[^1].Day)
         {
-            var span = Math.Max(1, points[^1].Day.DayNumber - from.DayNumber);
-            h.Open(Tag.Path); h.Class("pc-cursor"u8); h.Set(Attr.D, "M" + ChartMath.Num((double)(day.DayNumber - from.DayNumber) / span * 100) + " 0V100"); h.Close(Tag.Path);
+            var span = Math.Max(1, _points[^1].Day.DayNumber - _from.DayNumber);
+            h.Open(Tag.Path); h.Class("pc-cursor"u8); h.Set(Attr.D, "M" + ChartMath.Num((double)(day.DayNumber - _from.DayNumber) / span * 100) + " 0V100"); h.Close(Tag.Path);
         }
         h.Close(Tag.Svg);
-        if (n == 0) { h.Open(Tag.P); h.Class("ch-empty"u8); h.T("chart.empty"); h.Close(Tag.P); }
+        if (!any) { h.Open(Tag.P); h.Class("ch-empty"u8); h.T("chart.empty"); h.Close(Tag.P); }
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("ch-axis"u8); h.Set(Attr.AriaHidden, "true");
         var count = Math.Min(n, 5);
@@ -76,7 +127,7 @@ public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, Dat
             h.Open(Tag.Span); h.Class("ch-x-" + (n == 1 ? 50 : (int)Math.Round((double)i / (n - 1) * 100)));
             if (count > 1) { if (k == 0) h.Class("first"u8); else if (k == count - 1) h.Class("last"u8); }
             if (count == 5 && k % 2 == 1) h.Class("ch-opt"u8);
-            h.Text(points[i].Day.ToString("dd.MM.", CultureInfo.InvariantCulture));
+            h.Text(_points[i].Day.ToString(format, CultureInfo.InvariantCulture));
             h.Close(Tag.Span);
         }
         h.Close(Tag.Div);
@@ -84,13 +135,14 @@ public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, Dat
         h.Close(Tag.Figure);
     }
 
-    private static void Line(ref Html h, ReadOnlySpan<(double X, double Y)> pts, ReadOnlySpan<byte> classes)
+    private static void Line(ref Html h, ReadOnlySpan<(double X, double Y)> pts, string classes)
     {
         var sb = new System.Text.StringBuilder(64 + pts.Length * 40);
         sb.Append('M').Append(ChartMath.Num(pts[0].X)).Append(' ').Append(ChartMath.Num(pts[0].Y));
-        foreach (var s in ChartMath.Curve(pts)) { sb.Append('C'); for (var i = 0; i < 6; i++) { if (i > 0) sb.Append(' '); sb.Append(ChartMath.Num(s[i])); } }
+        if (pts.Length == 2 && pts[0] == pts[1]) sb.Append('L').Append(ChartMath.Num(pts[1].X)).Append(' ').Append(ChartMath.Num(pts[1].Y));
+        else foreach (var s in ChartMath.Curve(pts)) { sb.Append('C'); for (var i = 0; i < 6; i++) { if (i > 0) sb.Append(' '); sb.Append(ChartMath.Num(s[i])); } }
         h.Open(Tag.Path);
-        foreach (var c in System.Text.Encoding.UTF8.GetString(classes).Split(' ')) h.Class(c);
+        foreach (var c in classes.Split(' ')) h.Class(c);
         h.Set(Attr.D, sb.ToString()); h.Close(Tag.Path);
     }
 
