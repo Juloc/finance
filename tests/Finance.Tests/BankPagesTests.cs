@@ -156,13 +156,11 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var sent = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
         Assert.Equal(HttpStatusCode.OK, sent.Status);
-        Assert.Contains("href=\"https://bank.example/authorize?ref=1\"", sent.Html);             // the answer is the way on, as a link the page also follows
+        Assert.Contains("href=\"http://127.0.0.1:9/authorize?ref=1\"", sent.Html);             // the answer is the way on, as a link the page also follows
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
 
-        // a session whose proof is old: the post leads to the confirm page and comes back to this one, and nothing was made
+        // a session whose proof is old: the post leads to the confirm page and comes back to this one, and nothing was made (the page itself no longer announces it: the step asks when it is taken)
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        var (_, stale) = await GetAsync(person, "/settings/banks/connect");
-        Assert.Contains("/confirm?purpose=bank.connect", stale);                                // the page says so before anything is picked
         var asked = app.Bank.Calls.Length;
         var needs = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
         Assert.Equal(HttpStatusCode.SeeOther, needs.Status);
@@ -266,7 +264,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Beispielbank", renew);
         var sent = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/renew");
         Assert.Equal(HttpStatusCode.OK, sent.Status);
-        Assert.Contains("https://bank.example/authorize", sent.Html);
+        Assert.Contains("http://127.0.0.1:9/authorize", sent.Html);
 
         var (_, remove) = await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/remove");
         Assert.Contains("Beispielbank", remove);

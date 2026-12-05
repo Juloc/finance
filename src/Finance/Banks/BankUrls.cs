@@ -11,6 +11,12 @@ public static class BankUrls
     public const int MaxLength = 200;
 
     /// <summary>
+    /// The hosts the person may be sent to for the bank's authorization (<c>PageResult.RedirectOut</c>, SEC-02): the provider's own page; its address is the one the provider answered with, never a request's. In Development
+    /// only, the base lets a loopback host of this list use http and any port, for the fake bank; in production those entries do nothing.
+    /// </summary>
+    public static readonly string[] AuthHosts = ["auth.enablebanking.com", "localhost", "127.0.0.1", "::1"];
+
+    /// <summary>
     /// The address of the Enable Banking API. <b>In production only the provider's own address</b> (https, its host, no other port): the application's
     /// key signs every request, so any other host would be handed a valid token (review of phase B, finding 2). In development, and only there (the
     /// dev override of Compose sets it), any host over https or plain http: the fake bank, a recorded provider.

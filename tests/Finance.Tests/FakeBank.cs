@@ -27,6 +27,8 @@ public sealed class FakeBank : HttpMessageHandler
     public string PrivateKeyPem => Key.ExportPkcs8PrivateKeyPem();
     public string Redirect { get; set; } = "http://localhost/bank/callback";
     public string Environment { get; set; } = "SANDBOX";
+    /// <summary>The address of the bank's own authorization page that /auth answers with; the default is a loopback address, the one kind a test host may be sent to (BankUrls.AuthHosts).</summary>
+    public string AuthUrl { get; set; } = "http://127.0.0.1:9/authorize?ref=1";
     public bool Active { get; set; } = true;
     public long? MaxConsentSeconds { get; set; } = 2 * 365 * 24 * 3600;
     public string[] RequiredHeaders { get; set; } = [];
@@ -43,7 +45,7 @@ public sealed class FakeBank : HttpMessageHandler
     public string? LastState { get; private set; }
     public JsonElement LastAuth { get; private set; }
 
-    public void Reset() { lock (_gate) _calls.Clear(); Override = null; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
+    public void Reset() { lock (_gate) _calls.Clear(); Override = null; AuthUrl = "http://127.0.0.1:9/authorize?ref=1"; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
 
     private static HttpResponseMessage Json(HttpStatusCode status, object body, params (string, string)[] headers)
     {
@@ -96,7 +98,7 @@ public sealed class FakeBank : HttpMessageHandler
         {
             LastAuth = JsonDocument.Parse(body).RootElement.Clone();
             LastState = LastAuth.GetProperty("state").GetString();
-            return Json(HttpStatusCode.OK, new { url = "https://bank.example/authorize?ref=1" });
+            return Json(HttpStatusCode.OK, new { url = AuthUrl });
         }
         if (request.Method == HttpMethod.Post && path == "/sessions")
         {

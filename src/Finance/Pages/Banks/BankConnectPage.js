@@ -1,4 +1,3 @@
-import { busy, goOn } from './BankScript.js';
+import { busy } from './BankScript.js';
 
 busy();
-goOn();

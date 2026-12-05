@@ -7,23 +7,9 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>
-/// The page that hands the person on to the bank's own page (the access is allowed there, not here). A post cannot answer with an address of another server (the content policy's <c>form-action</c> refuses it), so the answer is this page: a link
-/// to the bank, and with script it is followed at once. Stopgap "base 1.x: PageResult.GoOn" for the base's own page that moves on (<see cref="GoOn"/>), which only the sign-out of the hub may use today.
-/// </summary>
-internal sealed class BankGoOn(string bank, string url) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        new DialogCard("banks.going_title", "/settings/banks",
-            [new Notice("", new Say("banks.going", ("bank", bank))), new El(Tag.Div, new LinkButton(url, "banks.go", ButtonKind.Primary) { IconName = Ic.Right }).Class("bank-go")],
-            [], [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet)], 's').Write(ref h);
-    }
-}
-
 /// <summary>Choosing a bank (PAGES.md): the country, the kind of account and a search over the provider's list; the choice makes the connection and sends the browser to the bank's page. The person confirms first (AUTH-15, <see cref="ConnectBank"/>).</summary>
 [Page("/settings/banks/connect", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBank connect, TimeProvider time) : Page
+public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBank connect) : Page
 {
     /// <summary>The countries the provider serves that a person here is likely to want; the list is the 0.x one.</summary>
     public static readonly string[] Countries = ["DE", "AT", "CH", "NL", "BE", "LU", "FR", "ES", "PT", "IT", "IE", "DK", "SE", "FI", "NO", "PL", "CZ", "GB"];
@@ -32,15 +18,12 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
     private string _country = "DE", _psu = "personal", _q = "";
     private InstitutionList _list = new([], null);
     private Error? _failed;
-    private IComponent? _confirm;
-    private string? _goTo, _goBank;
 
     public override async ValueTask Load(PageContext c)
     {
         _country = c.Query("country") is { } country && Countries.Contains(country) ? country : "DE";
         _psu = c.Query("psu") is "business" ? "business" : "personal";
         _q = (c.Query("q") ?? "").Trim();
-        _confirm = BankPageParts.ConfirmFirst(c, time, "bank.connect");
         var result = await c.Run(institutions, new InstitutionsQuery(_country));
         if (!result.Ok && result.Error!.Code == "bank.no_profile") { c.Redirect("/settings/banks/profile"); return; }
         if (result.Ok) _list = result.Value; else _failed = result.Error;
@@ -50,15 +33,12 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
     {
         var made = await c.Run(connect, new ConnectRequest(form.Get("institution"), form.Get("country"), form.Get("psuType")));
         if (!made.Ok) return PageResult.Again(made.Error!);
-        (_goTo, _goBank) = (made.Value, form.Get("institution"));
-        return PageResult.Render();
+        return PageResult.RedirectOut(new Uri(made.Value), BankUrls.AuthHosts);
     }
 
     public override void Define(PageBody page)
     {
-        if (_goTo is not null) { page.Title("banks.going_title").AddDialog(new BankGoOn(_goBank!, _goTo)); return; }
         page.Title("banks.pick.title").Back("/settings/banks").Layout("narrow stack");
-        if (_confirm is not null) page.Add(_confirm);
         if (BankPageParts.Problem(Form.Problem) is { } problem) page.Add(problem);
         page.Add(new Card(null, new Form("/settings/banks/connect",
             new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "banks.country." + x.ToLowerInvariant()))], _country) { Search = true },
@@ -81,18 +61,8 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Ul); h.Class("acc-rows"u8);
-            foreach (var b in banks)
-            {
-                h.Open(Tag.Li); h.Class("acc-row"u8);
-                h.Open(Tag.Div); h.Class("acc-main"u8);
-                new Avatar(b.Name) { IconName = "bank", Cat = 4 }.Write(ref h);
-                h.Open(Tag.Span); h.Class("acc-text"u8); h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(b.Name); h.Close(Tag.Span); h.Close(Tag.Span);
-                h.Close(Tag.Div);
-                PostButton.Write(ref h, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(banks.Select(b => new ListRow(new Avatar(b.Name) { IconName = "bank", Cat = 4 }, new Text(b.Name), null,
+                new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))))).Write(ref h);
             if (more) { h.Open(Tag.P); h.Class("muted"u8); h.Class("bank-more"u8); h.T("banks.pick.more"); h.Close(Tag.P); }
         }
     }
@@ -100,18 +70,15 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
 
 /// <summary>Renewing the access of a connection whose consent ends or has ended: the same bank, a new consent; the accounts and their history stay. The person confirms first.</summary>
 [Page("/settings/banks/{id:guid}/renew", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect, TimeProvider time) : Page
+public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Page
 {
     private BankConnection? _connection;
-    private IComponent? _confirm;
-    private string? _goTo;
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _connection = result.Value.Connection;
-        _confirm = BankPageParts.ConfirmFirst(c, time, "bank.connect");
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -119,25 +86,20 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect, Time
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var made = await c.Run(connect, new ConnectRequest(null, null, null, id));
         if (!made.Ok) return made.Error!.Code == "not_found" ? PageResult.Fail(made.Error) : PageResult.Again(made.Error);
-        // the name of the bank is the one on the page of the connection: a post does not load, so it is asked again here
-        var again = await c.Run(read, new ById(id));
-        (_goTo, _connection) = (made.Value, again.Ok ? again.Value.Connection : null);
-        return PageResult.Render();
+        return PageResult.RedirectOut(new Uri(made.Value), BankUrls.AuthHosts);
     }
 
     public override void Define(PageBody page)
     {
         var name = _connection?.Institution ?? "";
-        if (_goTo is not null) { page.Title("banks.going_title").AddDialog(new BankGoOn(name, _goTo)); return; }
-        page.Title("banks.renew_title").AddDialog(new RenewCard(_confirm, name, $"/settings/banks/{_connection!.Id}/renew"));
+        page.Title("banks.renew_title").AddDialog(new RenewCard(name, $"/settings/banks/{_connection!.Id}/renew"));
     }
 
-    private sealed class RenewCard(IComponent? confirm, string bank, string action) : IComponent
+    private sealed class RenewCard(string bank, string action) : IComponent
     {
-        private static List<IComponent> Body(IComponent? confirm, string bank, string action, string id)
+        private static List<IComponent> Body(string bank, string action, string id)
         {
             List<IComponent> body = [];
-            if (confirm is not null) body.Add(confirm);
             body.Add(new El(Tag.P, new Say("banks.renew_text", ("bank", bank))).Class("muted"));
             body.Add(new Form(action) { Id = id, Layout = "" });
             return body;
@@ -147,7 +109,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect, Time
         {
             const string id = "dialog-form";
             new DialogCard("banks.renew_title", "/settings/banks",
-                [.. Body(confirm, bank, action, id)], [],
+                [.. Body(bank, action, id)], [],
                 [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
         }
     }
@@ -157,7 +119,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect, Time
 /// The page the bank sends the browser back to (<see cref="BankUrls.CallbackPath"/>). It changes nothing by being opened: it shows what the bank said as a form, and sending the form (with script at once, without by its button) is what makes the
 /// connection, under the session's own token. The state works once for its person and is stored only as its hash (ARCHITECTURE 6.1). When the bank refused, or the way here was not a connect attempt, it says so.
 /// </summary>
-[Page(BankUrls.CallbackPath, FinanzenHost.Perm.Write, MaxBody = 8192)]
+[Page(BankUrls.CallbackPath, FinanzenHost.Perm.Write, MaxBody = 8192, BounceCrossSite = true)]
 public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 {
     private string _state = "", _code = "", _error = "";

@@ -8,20 +8,18 @@ namespace Finance.Pages;
 
 /// <summary>
 /// The person's own application at Enable Banking (PAGES.md): its id, its private key and its environment, with the three steps to make one at the provider and the address to register there. The key is sealed by the server and never comes back;
-/// the person confirms it is them first (AUTH-15, declared by <see cref="SaveBankProfile"/>), so what was typed but the key waits for them across the confirm page. Without script the key is pasted; with script a file of it may be chosen.
+/// the person confirms it is them (AUTH-15, declared by <see cref="SaveBankProfile"/>) and the post is run again after the proof, so one press is enough (the base's resume, the key waits in the server's memory only). Without script the key is pasted; with script a file of it may be chosen.
 /// </summary>
-[Page("/settings/banks/profile", FinanzenHost.Perm.Write, MaxBody = 16 * 1024, KeepOnStepUp = ["appId", "environment"])]
-public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save, TimeProvider time) : Page
+[Page("/settings/banks/profile", FinanzenHost.Perm.Write, MaxBody = 16 * 1024)]
+public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
 {
     private ProfileView _profile = null!;
-    private IComponent? _confirm;
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, new None());
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _profile = result.Value.Profile;
-        _confirm = BankPageParts.ConfirmFirst(c, time, "bank.key");
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -34,7 +32,6 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save, TimePr
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        if (_confirm is not null) body.Add(_confirm);
         body.Add(new El(Tag.H3, new T("banks.app.steps_title")).Class("section-title"));
         body.Add(new El(Tag.Ol, new El(Tag.Li, new T("banks.app.step1")), new El(Tag.Li, new T("banks.app.step2")), new El(Tag.Li, new T("banks.app.step3"))).Class("steps-text"));
         body.Add(_profile.RedirectUrl.Length > 0 ? new CopyText(_profile.RedirectUrl) : new Notice("warn", new T("banks.app.redirect_missing")));

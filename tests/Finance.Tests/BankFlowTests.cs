@@ -137,7 +137,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Anna.Put("/api/instance-settings/bank.redirect_url", new { value = Bank.Redirect });
 
         var answer = await person.OkAsync(person.Post("/api/bank/connect", new { institution = "beispielbank", country = "de" }));
-        Assert.Equal("https://bank.example/authorize?ref=1", answer.GetProperty("url").GetString());
+        Assert.Equal("http://127.0.0.1:9/authorize?ref=1", answer.GetProperty("url").GetString());
         var state = Bank.LastState!;
         Assert.True(Base64Length(state) >= 32);                                                      // 256 bits
         Assert.Equal(Bank.Redirect, Bank.LastAuth.GetProperty("redirect_url").GetString());          // from the setting, never from the Host header

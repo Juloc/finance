@@ -16,14 +16,12 @@ internal static class FinTsNext
 }
 
 /// <summary>Connecting the FinTS bank with a login and a PIN (PAGES.md). Both go into the sealed secret and into the bank's client and nowhere else; the person confirms first (AUTH-15). The bank is asked while the page waits, and says so.</summary>
-[Page("/settings/banks/fints", FinanzenHost.Perm.Write, MaxBody = 4096, KeepOnStepUp = ["login", "tanMedium"])]
-public sealed class BankFinTsPage(ConnectFinTs connect, TimeProvider time) : Page
+[Page("/settings/banks/fints", FinanzenHost.Perm.Write, MaxBody = 4096)]
+public sealed class BankFinTsPage(ConnectFinTs connect) : Page
 {
-    private IComponent? _confirm;
 
     public override ValueTask Load(PageContext c)
     {
-        _confirm = BankPageParts.ConfirmFirst(c, time, "bank.key");
         return ValueTask.CompletedTask;
     }
 
@@ -37,7 +35,6 @@ public sealed class BankFinTsPage(ConnectFinTs connect, TimeProvider time) : Pag
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        if (_confirm is not null) body.Add(_confirm);
         body.Add(new El(Tag.P, new T("banks.fints.text")).Class("muted"));
         body.Add(new Form("/settings/banks/fints",
             new FormControl("login", "banks.fints.login", Form, maxLength: 100).Required().Autofocus().Raw().Hints("off"),
@@ -52,13 +49,11 @@ public sealed class BankFinTsPage(ConnectFinTs connect, TimeProvider time) : Pag
 
 /// <summary>A new PIN for a FinTS bank (after a wrong one, or one changed at the bank): the connection is read at once afterwards.</summary>
 [Page("/settings/banks/{id:guid}/pin", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankPinPage(ChangeFinTsPin change, TimeProvider time) : Page
+public sealed class BankPinPage(ChangeFinTsPin change) : Page
 {
-    private IComponent? _confirm;
 
     public override ValueTask Load(PageContext c)
     {
-        _confirm = BankPageParts.ConfirmFirst(c, time, "bank.key");
         return ValueTask.CompletedTask;
     }
 
@@ -72,7 +67,6 @@ public sealed class BankPinPage(ChangeFinTsPin change, TimeProvider time) : Page
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        if (_confirm is not null) body.Add(_confirm);
         body.Add(new El(Tag.P, new T("banks.fints.pin_text")).Class("muted"));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
         page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", "/settings/banks", [.. body], [],
