@@ -316,6 +316,23 @@ public class WealthApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Ben_cannot_put_Annas_loan_account_or_contract_on_his_loan()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (await PersonAsync(), await PersonAsync());
+        var annasAccount = await AccountOfKindAsync(anna, "Annas Darlehen", "loan");
+        var annasContract = (await anna.OkAsync(anna.Post("/api/contracts", new { name = "Annas Vertrag", amount = 50m, currency = "EUR", cycle = "monthly", anchorOn = "2026-01-01" }))).GetProperty("id").GetGuid();
+        var bensLoan = (await LoanAsync(ben, Plain())).GetProperty("id").GetGuid();
+
+        // her account and her contract are "not found" for him, whether he makes a loan or changes his own; nothing of his changed
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Post("/api/loans", new { name = "x", kind = "private", currency = "EUR", accountId = annasAccount })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Post("/api/loans", new { name = "x", kind = "private", currency = "EUR", amount = 1m, asOf = Ago(1), contractId = annasContract })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.Put($"/api/loans/{bensLoan}", new { name = "x", kind = "private", currency = "EUR", accountId = annasAccount })).Status);
+        Assert.Equal(1, (await ben.OkAsync(ben.Get("/api/loans"))).GetProperty("items").GetArrayLength());
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from loans where user_id = $1 and (account_id is not null or contract_id is not null)", None, ben.Id));
+    }
+
+    [Fact]
     public async Task The_caps_of_loans_and_assets_are_counted_under_the_persons_lock()
     {
         FinanceApp.SkipIfMissing();

@@ -87,7 +87,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             });
 
         // what moved to services answers through them (ServiceRoutes), the rest is still mapped: together they are what is covered below
-        Assert.Equal(Covered.Order(), own.Concat(ServiceRoutes.Addresses).Concat(ServiceRoutes.PlanAddresses).Order());
+        Assert.Equal(Covered.Order(), own.Concat(ServiceRoutes.Addresses).Concat(ServiceRoutes.PlanAddresses).Concat(ServiceRoutes.WealthAddresses).Order());
     }
 
     [Fact]

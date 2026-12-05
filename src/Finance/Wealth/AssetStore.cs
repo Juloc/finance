@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Wealth;
@@ -46,84 +47,65 @@ public sealed class AssetStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
 
     public async Task<AssetData?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => (await ListAsync(userId, ct, id)).FirstOrDefault();
 
-    public async Task<Result<AssetData>> CreateAsync(Guid userId, AssetFields f, Valuation? first, CancellationToken ct = default)
+    /// <summary>Makes the asset (with its first value, when there is one) in the call's transaction; the id of it.</summary>
+    public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, AssetFields f, Valuation? first, CancellationToken ct = default)
     {
         var id = Ids.New();
-        var made = await db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from assets where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxAssets) return Error.Conflict("asset.too_many", "There are too many assets.");
-            var now = time.GetUtcNow();
-            await conn.ExecAsync(tx,
-                """
-                insert into assets (id, user_id, kind, name, currency, share_percent, in_net_worth, acquired_on, purchase_price, facts, note, created_at, updated_at)
-                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)
-                """, ct, id, userId, f.Kind, f.Name, f.Currency, f.SharePercent, f.InNetWorth, f.AcquiredOn, f.PurchasePrice, f.FactsJson, f.Note, now);
-            if (first is not null) await InsertValuationAsync(conn, tx, userId, id, first, ct);
-            return Result.Success;
-        }, ct);
-        return made.Ok ? (await GetAsync(userId, id, ct))! : made.Error!;
+        await PersonLock.TakeAsync(db, userId, ct);
+        if ((await db.QueryAsync("select count(*) from assets where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxAssets) return Error.Conflict("asset.too_many", "There are too many assets.");
+        await db.ExecAsync(
+            """
+            insert into assets (id, user_id, kind, name, currency, share_percent, in_net_worth, acquired_on, purchase_price, facts, note, created_at, updated_at)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)
+            """, ct, id, userId, f.Kind, f.Name, f.Currency, f.SharePercent, f.InNetWorth, f.AcquiredOn, f.PurchasePrice, f.FactsJson, f.Note, time.GetUtcNow());
+        if (first is not null) await InsertValuationAsync(db, userId, id, first, ct);
+        return id;
     }
 
-    private Task InsertValuationAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid assetId, Valuation v, CancellationToken ct) =>
-        conn.ExecAsync(tx, "insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method, note) values ($1, $2, $3, $4, $5, $6, $7, $8)", ct,
+    private ValueTask<int> InsertValuationAsync(IWriteDb db, Guid userId, Guid assetId, Valuation v, CancellationToken ct) =>
+        db.ExecAsync("insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method, note) values ($1, $2, $3, $4, $5, $6, $7, $8)", ct,
             Ids.New(), userId, assetId, v.Amount, v.ValuedOn, time.GetUtcNow(), v.Method, v.Note);
 
-    public async Task<Result<AssetData>> UpdateAsync(Guid userId, Guid id, AssetFields f, CancellationToken ct = default)
+    public async Task<Result> UpdateAsync(IWriteDb db, Guid userId, Guid id, AssetFields f, CancellationToken ct = default)
     {
-        var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);      // a valuation is added under the person's lock: the currency check and that insert must not run past each other
-            if (await conn.Cmd(tx, "select currency from assets where user_id = $1 and id = $2 for update", userId, id).ExecuteScalarAsync(ct) is not string currency) return Error.NotFound();
-            if (currency != f.Currency && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from asset_valuations where user_id = $1 and asset_id = $2", userId, id).ExecuteScalarAsync(ct)) > 0)
-                return Error.Conflict("asset.currency_fixed", "The currency of an asset cannot change once it has a value.");
-            await conn.ExecAsync(tx,
-                "update assets set name = $3, kind = $4, currency = $5, share_percent = $6, in_net_worth = $7, acquired_on = $8, purchase_price = $9, facts = $10::jsonb, note = $11, updated_at = $12 where user_id = $1 and id = $2",
-                ct, userId, id, f.Name, f.Kind, f.Currency, f.SharePercent, f.InNetWorth, f.AcquiredOn, f.PurchasePrice, f.FactsJson, f.Note, time.GetUtcNow());
-            return Result.Success;
-        }, ct);
-        return done.Ok ? (await GetAsync(userId, id, ct))! : done.Error!;
+        await PersonLock.TakeAsync(db, userId, ct);      // a valuation is added under the person's lock: the currency check and that insert must not run past each other
+        if ((await db.QueryAsync("select currency from assets where user_id = $1 and id = $2 for update", r => r.GetString(0), ct, userId, id)).FirstOrDefault() is not { } currency) return Error.NotFound();
+        if (currency != f.Currency && (await db.QueryAsync("select count(*) from asset_valuations where user_id = $1 and asset_id = $2", r => r.GetInt64(0), ct, userId, id))[0] > 0)
+            return Error.Conflict("asset.currency_fixed", "The currency of an asset cannot change once it has a value.");
+        await db.ExecAsync(
+            "update assets set name = $3, kind = $4, currency = $5, share_percent = $6, in_net_worth = $7, acquired_on = $8, purchase_price = $9, facts = $10::jsonb, note = $11, updated_at = $12 where user_id = $1 and id = $2",
+            ct, userId, id, f.Name, f.Kind, f.Currency, f.SharePercent, f.InNetWorth, f.AcquiredOn, f.PurchasePrice, f.FactsJson, f.Note, time.GetUtcNow());
+        return Result.Success;
     }
 
-    public Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            var kind = await conn.Cmd(tx, "delete from assets where user_id = $1 and id = $2 returning kind", userId, id).ExecuteScalarAsync(ct) as string;
-            if (kind is not null) await audit.AddAsync(conn, tx, userId, "asset.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
-            return kind is not null;
-        }, ct);
-
-    public async Task<Result<AssetData>> AddValuationAsync(Guid userId, Guid id, Valuation v, CancellationToken ct = default)
+    public async Task<Result> DeleteAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct = default)
     {
-        var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            if (await conn.Cmd(tx, "select 1 from assets where user_id = $1 and id = $2", userId, id).ExecuteScalarAsync(ct) is null) return Error.NotFound();
-            if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from asset_valuations where user_id = $1 and asset_id = $2", userId, id).ExecuteScalarAsync(ct)) >= MaxValuations) return Error.Conflict("asset.too_many_valuations", "There are too many values.");
-            await InsertValuationAsync(conn, tx, userId, id, v, ct);
-            return Result.Success;
-        }, ct);
-        return done.Ok ? (await GetAsync(userId, id, ct))! : done.Error!;
+        if ((await db.QueryAsync("delete from assets where user_id = $1 and id = $2 returning kind", r => r.GetString(0), ct, userId, id)).FirstOrDefault() is not { } kind) return Error.NotFound();
+        await audit.AddAsync(db, userId, "asset.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
+        return Result.Success;
     }
 
-    public async Task<Result<AssetData>> DeleteValuationAsync(Guid userId, Guid id, Guid valuationId, CancellationToken ct = default) =>
-        await db.ExecAsync("delete from asset_valuations where user_id = $1 and asset_id = $2 and id = $3", ct, userId, id, valuationId) == 0 ? Error.NotFound() : (await GetAsync(userId, id, ct))!;
-
-    /// <summary>Replaces the loans this asset is the security of. A loan that is not the person's is refused by the composite key and ends as "not found".</summary>
-    public async Task<Result<AssetData>> SetDebtsAsync(Guid userId, Guid id, IReadOnlyList<(Guid LoanId, decimal Percent, string Relation)> debts, CancellationToken ct = default)
+    public async Task<Result> AddValuationAsync(IWriteDb db, Guid userId, Guid id, Valuation v, CancellationToken ct = default)
     {
-        try
-        {
-            var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                if (await conn.Cmd(tx, "select 1 from assets where user_id = $1 and id = $2", userId, id).ExecuteScalarAsync(ct) is null) return Error.NotFound();
-                await conn.ExecAsync(tx, "delete from asset_debts where user_id = $1 and asset_id = $2", ct, userId, id);
-                foreach (var (loan, percent, relation) in debts)
-                    await conn.ExecAsync(tx, "insert into asset_debts (user_id, asset_id, loan_id, allocation_percent, relation) values ($1, $2, $3, $4, $5)", ct, userId, id, loan, percent, relation);
-                return Result.Success;
-            }, ct);
-            return done.Ok ? (await GetAsync(userId, id, ct))! : done.Error!;
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        await PersonLock.TakeAsync(db, userId, ct);
+        if ((await db.QueryAsync("select count(*) from assets where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, id))[0] == 0) return Error.NotFound();
+        if ((await db.QueryAsync("select count(*) from asset_valuations where user_id = $1 and asset_id = $2", r => r.GetInt64(0), ct, userId, id))[0] >= MaxValuations) return Error.Conflict("asset.too_many_valuations", "There are too many values.");
+        await InsertValuationAsync(db, userId, id, v, ct);
+        return Result.Success;
+    }
+
+    public async Task<Result> DeleteValuationAsync(IWriteDb db, Guid userId, Guid id, Guid valuationId, CancellationToken ct = default) =>
+        await db.ExecAsync("delete from asset_valuations where user_id = $1 and asset_id = $2 and id = $3", ct, userId, id, valuationId) == 0 ? Error.NotFound() : Result.Success;
+
+    /// <summary>Replaces the loans this asset is the security of. A loan that is not the person's is "not found" (it is checked before anything is written; the composite key holds it as well).</summary>
+    public async Task<Result> SetDebtsAsync(IWriteDb db, Guid userId, Guid id, IReadOnlyList<(Guid LoanId, decimal Percent, string Relation)> debts, CancellationToken ct = default)
+    {
+        if ((await db.QueryAsync("select count(*) from assets where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, id))[0] == 0) return Error.NotFound();
+        var loans = debts.Select(d => d.LoanId).ToArray();
+        if (loans.Length > 0 && (await db.QueryAsync("select count(*) from loans where user_id = $1 and id = any($2)", r => r.GetInt64(0), ct, userId, loans))[0] != loans.Length) return Error.NotFound();
+        await db.ExecAsync("delete from asset_debts where user_id = $1 and asset_id = $2", ct, userId, id);
+        foreach (var (loan, percent, relation) in debts)
+            await db.ExecAsync("insert into asset_debts (user_id, asset_id, loan_id, allocation_percent, relation) values ($1, $2, $3, $4, $5)", ct, userId, id, loan, percent, relation);
+        return Result.Success;
     }
 }

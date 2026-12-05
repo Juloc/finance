@@ -9,24 +9,28 @@ namespace Finance.Wealth;
 /// What only one kind of asset has (ARCHITECTURE 15.4): a fixed list of labelled keys per kind, each a text, a number or a day, at most 2 KB together. A key that the kind does not have is refused, so
 /// <c>facts</c> never becomes a second schema nobody checks.
 /// </summary>
+public enum FactType { Text, Number, Day }
+
 public static class AssetFacts
 {
     public const int MaxBytes = 2048, MaxText = 100;
-    private enum Type { Text, Number, Day }
 
-    private static readonly Dictionary<string, Dictionary<string, Type>> Keys = new()
+    private static readonly Dictionary<string, Dictionary<string, FactType>> Keys = new()
     {
-        ["real_estate"] = new() { ["areaM2"] = Type.Number, ["builtYear"] = Type.Number, ["usage"] = Type.Text },
-        ["vehicle"] = new() { ["make"] = Type.Text, ["year"] = Type.Number, ["plate"] = Type.Text },
-        ["precious_metal"] = new() { ["metal"] = Type.Text, ["weightGrams"] = Type.Number },
-        ["collectible"] = new() { ["item"] = Type.Text, ["year"] = Type.Number },
-        ["receivable"] = new() { ["debtor"] = Type.Text, ["dueOn"] = Type.Day },
-        ["business_interest"] = new() { ["company"] = Type.Text },
-        ["insurance_pension"] = new() { ["provider"] = Type.Text, ["payoutOn"] = Type.Day },
+        ["real_estate"] = new() { ["areaM2"] = FactType.Number, ["builtYear"] = FactType.Number, ["usage"] = FactType.Text },
+        ["vehicle"] = new() { ["make"] = FactType.Text, ["year"] = FactType.Number, ["plate"] = FactType.Text },
+        ["precious_metal"] = new() { ["metal"] = FactType.Text, ["weightGrams"] = FactType.Number },
+        ["collectible"] = new() { ["item"] = FactType.Text, ["year"] = FactType.Number },
+        ["receivable"] = new() { ["debtor"] = FactType.Text, ["dueOn"] = FactType.Day },
+        ["business_interest"] = new() { ["company"] = FactType.Text },
+        ["insurance_pension"] = new() { ["provider"] = FactType.Text, ["payoutOn"] = FactType.Day },
         ["other"] = [],
     };
 
     public static readonly string[] Kinds = [.. Keys.Keys];
+
+    /// <summary>The keys a kind has, in the order a form shows them, each with the kind of value it takes.</summary>
+    public static IReadOnlyList<(string Key, FactType Type)> Of(string kind) => Keys.TryGetValue(kind, out var keys) ? [.. keys.Select(k => (k.Key, k.Value))] : [];
 
     /// <summary>The facts as they are stored (a JSON object), or a refusal naming the field. Empty values are left out.</summary>
     public static Result<string> Check(string kind, JsonElement? facts)
@@ -39,14 +43,14 @@ public static class AssetFacts
             if (!allowed.TryGetValue(p.Name, out var type)) return Error.Invalid("asset.facts_invalid", "The facts are not valid.");
             switch (type)
             {
-                case Type.Text when p.Value.ValueKind == JsonValueKind.String:
+                case FactType.Text when p.Value.ValueKind == JsonValueKind.String:
                     if (p.Value.GetString()!.Trim() is { Length: > 0 } text) { if (text.Length > MaxText || text.Any(char.IsControl)) return Error.Invalid("asset.facts_invalid", "The facts are not valid."); kept[p.Name] = text; }
                     break;
-                case Type.Number when p.Value.ValueKind == JsonValueKind.Number:
+                case FactType.Number when p.Value.ValueKind == JsonValueKind.Number:
                     if (!p.Value.TryGetDecimal(out var n) || n < 0 || n > 1_000_000_000) return Error.Invalid("asset.facts_invalid", "The facts are not valid.");
                     kept[p.Name] = n;
                     break;
-                case Type.Day when p.Value.ValueKind == JsonValueKind.String:
+                case FactType.Day when p.Value.ValueKind == JsonValueKind.String:
                     if (p.Value.GetString() is { Length: > 0 } day) { if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return Error.Invalid("asset.facts_invalid", "The facts are not valid."); kept[p.Name] = day; }
                     break;
                 case var _ when p.Value.ValueKind == JsonValueKind.Null: break;

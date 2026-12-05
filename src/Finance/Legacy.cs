@@ -52,10 +52,6 @@ internal static class LegacyApi
         api.MapAnalysis();
         api.MapHints();
         api.MapStart();
-        api.MapRates();
-        api.MapLoans();
-        api.MapAssets();
-        api.MapWealth();
         api.MapDepots();
         api.MapShares();
         api.MapPictures();

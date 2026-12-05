@@ -31,14 +31,24 @@ public sealed class RateStore(NpgsqlDataSource db)
     public Task<DateOnly?> NeedFromAsync(CancellationToken ct) =>
         db.ScalarAsync<DateOnly?>("select least((select min(day) from bookings where day is not null), (select min(as_of) from balances))", ct);
 
+    private const string WindowSql = "select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3";
+
+    private static RateBook Book(List<(DateOnly, string, decimal)> rows) => new(rows);
+
+    private static (DateOnly, string, decimal) Row(NpgsqlDataReader r) => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2));
+
     /// <summary>The rates a window of days needs, read once: the days of the window and the lookback before it, for the currencies asked (EUR needs none).</summary>
     public async Task<RateBook> LoadAsync(IEnumerable<string> currencies, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var wanted = currencies.Where(c => c != "EUR").Distinct().ToArray();
-        if (wanted.Length == 0) return RateBook.Empty;
-        var rows = await db.QueryAsync("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3",
-            r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), ct, wanted, from.AddDays(-RateBook.LookbackDays), to);
-        return new(rows);
+        return wanted.Length == 0 ? RateBook.Empty : Book(await db.QueryAsync(WindowSql, Row, ct, wanted, from.AddDays(-RateBook.LookbackDays), to));
+    }
+
+    /// <summary><see cref="LoadAsync(IEnumerable{string}, DateOnly, DateOnly, CancellationToken)"/> on the request's own read connection (a service that reads the rates and nothing else of a person).</summary>
+    public async Task<RateBook> LoadAsync(SqlScope sql, IEnumerable<string> currencies, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var wanted = currencies.Where(c => c != "EUR").Distinct().ToArray();
+        return wanted.Length == 0 ? RateBook.Empty : Book(await sql.QueryAsync(WindowSql, Row, ct, wanted, from.AddDays(-RateBook.LookbackDays), to));
     }
 
     /// <summary>The currencies that have any fixing within the lookback of <paramref name="day"/>: what the status says is known.</summary>

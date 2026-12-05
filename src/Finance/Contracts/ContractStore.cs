@@ -239,15 +239,6 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
-    /// <summary><see cref="CreateAsync(IWriteDb, Guid, ContractFields, CancellationToken)"/> for a part that has not moved yet (the loan that makes its contract): in a transaction of its own.</summary>
-    public async Task<Result<Guid>> CreateAsync(Guid userId, ContractFields f, CancellationToken ct = default)
-    {
-        await using var tx = await SqlTx.BeginAsync(sources.Write, ct);
-        var made = await CreateAsync(new TxDb(tx), userId, f, ct);
-        if (made.Ok) await tx.CommitAsync(ct); else await tx.RollbackAsync();
-        return made;
-    }
-
     public async Task<Result> UpdateAsync(IWriteDb db, Guid userId, Guid id, ContractFields f, CancellationToken ct = default)
     {
         try

@@ -53,7 +53,7 @@ public sealed class ReadCollections : Service<CollectionsQuery, CollectionsRead>
 }
 
 /// <summary>What a collection's bookings come to in the report currency, every booking at the rate of its own day; a booking with no rate is left out and named, never counted 1:1.</summary>
-// stopgap (move to base 1.0): the rates and the report currency are read on their own connections; M6 (Vermögen: rates become Logic) makes this an Op.Read
+// stopgap (move to base 1.0): the report currency is read on its own connection (the rates have an Op.Read overload since M6a, RateStore.LoadAsync(SqlScope, ...)); ReportCurrency moves with Start (M7), then this becomes an Op.Read
 [NoTool("only feeds the form of a page")]
 public sealed class ConvertCollections(RateStore rates, ReportCurrency report) : StoreRead<CollectionsRead, IReadOnlyDictionary<Guid, CollectionConverted>>
 {

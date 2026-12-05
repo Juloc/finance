@@ -3,6 +3,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Balances;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Loans;
@@ -94,81 +95,85 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
         """;
 
+    private static readonly Error AccountUsed = Error.Conflict("loan.account_used", "That loan account is the debt of another loan.");
+    private static readonly Error AccountKind = Error.Invalid("loan.account_kind", "Only a loan account can be the debt of a loan.");
+
+    /// <summary>The loan's fields as stored, read inside the call's transaction (a write checks what is there before it changes it).</summary>
+    public async Task<Raw?> RawAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
+        (await db.QueryAsync($"select {Columns} from loans where user_id = $1 and id = $2", ReadRaw, ct, userId, id)).FirstOrDefault();
+
+    private static async Task<LoanFigure?> NewestFigureAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
+        (await db.QueryAsync("select as_of, amount from loan_balances where user_id = $1 and loan_id = $2 order by as_of desc limit 1", r => new LoanFigure(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), ct, userId, id)).FirstOrDefault();
+
+    /// <summary>The account of a loan must be the person's own loan account: another person's account and one that is no loan account are both refused (the first as "not found", before anything is written).</summary>
+    private static async Task<Error?> CheckAccountAsync(IWriteDb db, Guid userId, Guid? account, CancellationToken ct)
+    {
+        if (account is not { } id) return null;
+        return (await db.QueryAsync("select kind from accounts where user_id = $1 and id = $2", r => r.GetString(0), ct, userId, id)).FirstOrDefault() switch { null => Error.NotFound(), "loan" => null, _ => AccountKind };
+    }
+
     /// <summary>
-    /// A loan with its first figure in one transaction (a loan always has a figure, unless its debt is a loan account's balance). The plan must run from the figure: a payment below one period's interest is refused.
+    /// A loan with its first figure in the call's transaction (a loan always has a figure, unless its debt is a loan account's balance); the id of it. The plan must run from the figure: a payment below one period's interest is refused.
     /// </summary>
-    public async Task<Result<LoanRow>> CreateAsync(Guid userId, LoanFields f, LoanFigure? first, CancellationToken ct = default)
+    public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, LoanFields f, LoanFigure? first, CancellationToken ct = default)
     {
         if (first is null && f.AccountId is null) return Error.Invalid("loan.figure_required", "A loan needs the remaining debt on a day.");
         if (first is { } figure && PlanOf(f) is { } plan && Amortization.Build(figure.Amount, figure.AsOf, plan, Money.Digits(f.Currency)) is { Ok: false } bad) return bad.Error!;
         var id = Ids.New();
-        try
-        {
-            var made = await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                await PersonLock.TakeAsync(conn, tx, userId, ct);
-                if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from loans where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxLoans) return Error.Conflict("loan.too_many", "There are too many loans.");
-                if (f.AccountId is { } account && await conn.Cmd(tx, "select kind from accounts where user_id = $1 and id = $2", userId, account).ExecuteScalarAsync(ct) is string kind && kind != "loan")
-                    return Error.Invalid("loan.account_kind", "Only a loan account can be the debt of a loan.");
-                await conn.ExecAsync(tx, Insert, ct, id, userId, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
-                if (first is { } fig) await SetFigureAsync(conn, tx, userId, id, fig, "", ct);
-                return Result.Success;
-            }, ct);
-            return made.Ok ? (await GetAsync(userId, id, ct))! : made.Error!;
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("loan.account_used", "That loan account is the debt of another loan."); }
+        await PersonLock.TakeAsync(db, userId, ct);
+        if ((await db.QueryAsync("select count(*) from loans where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxLoans) return Error.Conflict("loan.too_many", "There are too many loans.");
+        if (await CheckAccountAsync(db, userId, f.AccountId, ct) is { } wrong) return wrong;
+        if (f.AccountId is { } account && (await db.QueryAsync("select count(*) from loans where user_id = $1 and account_id = $2", r => r.GetInt64(0), ct, userId, account))[0] > 0) return AccountUsed;
+        if (f.ContractId is { } contract && (await db.QueryAsync("select count(*) from contracts where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, contract))[0] == 0) return Error.NotFound();
+        await db.ExecAsync(Insert, ct, id, userId, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
+        if (first is { } fig) await SetFigureAsync(db, userId, id, fig, "", ct);
+        return id;
     }
 
     private static LoanPlan? PlanOf(LoanFields f) => f.Rate is { } r && f.Payment is { } p && f.Cycle is { } c && f.FirstPaymentOn is { } d ? new(r, p, c, f.Interval, d) : null;
 
-    public async Task<Result<LoanRow>> UpdateAsync(Guid userId, Guid id, LoanFields f, CancellationToken ct = default)
+    public async Task<Result> UpdateAsync(IWriteDb db, Guid userId, Guid id, LoanFields f, CancellationToken ct = default)
     {
-        if ((await RawsAsync(userId, ct, id)).FirstOrDefault() is not { } existing) return Error.NotFound();
+        if (await RawAsync(db, userId, id, ct) is not { } existing) return Error.NotFound();
         if (existing.Fields.Currency != f.Currency) return Error.Conflict("loan.currency_fixed", "The currency of a loan cannot change: its figures carry none.");
-        if (PlanOf(f) is { } plan && (await FiguresAsync(userId, [id], ct)).MaxBy(x => x.Figure.AsOf) is { } newest
-            && Amortization.Build(newest.Figure.Amount, newest.Figure.AsOf, plan, Money.Digits(f.Currency)) is { Ok: false } bad) return bad.Error!;
-        try
-        {
-            var done = await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                if (f.AccountId is { } account && await conn.Cmd(tx, "select kind from accounts where user_id = $1 and id = $2", userId, account).ExecuteScalarAsync(ct) is string kind && kind != "loan")
-                    return Error.Invalid("loan.account_kind", "Only a loan account can be the debt of a loan.");
-                return await conn.ExecAsync(tx,
-                    """
-                    update loans set name = $3, kind = $4, account_id = $5, contract_id = $6, in_net_worth = $7, interest_rate = $8, payment = $9, cycle = $10, interval = $11, first_payment_on = $12, ends_on = $13,
-                      fees = $14, is_active = $15, note = $16, updated_at = $17 where user_id = $1 and id = $2
-                    """, ct, userId, id, f.Name, f.Kind, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow()) == 0 ? Error.NotFound() : Result.Success;
-            }, ct);
-            return done.Ok ? (await GetAsync(userId, id, ct))! : done.Error!;
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("loan.account_used", "That loan account is the debt of another loan."); }
+        if (PlanOf(f) is { } plan && await NewestFigureAsync(db, userId, id, ct) is { } newest && Amortization.Build(newest.Amount, newest.AsOf, plan, Money.Digits(f.Currency)) is { Ok: false } bad) return bad.Error!;
+        if (await CheckAccountAsync(db, userId, f.AccountId, ct) is { } wrong) return wrong;
+        if (f.AccountId is { } account && (await db.QueryAsync("select count(*) from loans where user_id = $1 and account_id = $2 and id <> $3", r => r.GetInt64(0), ct, userId, account, id))[0] > 0) return AccountUsed;
+        if (f.ContractId is { } contract && (await db.QueryAsync("select count(*) from contracts where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, contract))[0] == 0) return Error.NotFound();
+        await db.ExecAsync(
+            """
+            update loans set name = $3, kind = $4, account_id = $5, contract_id = $6, in_net_worth = $7, interest_rate = $8, payment = $9, cycle = $10, interval = $11, first_payment_on = $12, ends_on = $13,
+              fees = $14, is_active = $15, note = $16, updated_at = $17 where user_id = $1 and id = $2
+            """, ct, userId, id, f.Name, f.Kind, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
+        return Result.Success;
     }
 
-    public Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        db.InTransactionAsync(async (conn, tx) =>
-        {
-            var kind = await conn.Cmd(tx, "delete from loans where user_id = $1 and id = $2 returning kind", userId, id).ExecuteScalarAsync(ct) as string;
-            if (kind is not null) await audit.AddAsync(conn, tx, userId, "loan.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
-            return kind is not null;
-        }, ct);
+    public async Task<Result> DeleteAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct = default)
+    {
+        if ((await db.QueryAsync("delete from loans where user_id = $1 and id = $2 returning kind", r => r.GetString(0), ct, userId, id)).FirstOrDefault() is not { } kind) return Error.NotFound();
+        await audit.AddAsync(db, userId, "loan.deleted", id, new Dictionary<string, string> { ["kind"] = kind }, ct);
+        return Result.Success;
+    }
 
     /// <summary>A figure of the remaining debt; a second figure for the same day replaces the first. A day in the future is refused by the caller.</summary>
-    public async Task<Result<LoanRow>> AddFigureAsync(Guid userId, Guid id, LoanFigure figure, string note, CancellationToken ct = default)
+    public async Task<Result> AddFigureAsync(IWriteDb db, Guid userId, Guid id, LoanFigure figure, string note, CancellationToken ct = default)
     {
-        if ((await RawsAsync(userId, ct, id)).FirstOrDefault() is not { } raw) return Error.NotFound();
+        if (await RawAsync(db, userId, id, ct) is not { } raw) return Error.NotFound();
         if (raw.Plan is { } plan && Amortization.Build(figure.Amount, figure.AsOf, plan, Money.Digits(raw.Fields.Currency)) is { Ok: false } bad) return bad.Error!;
-        await db.InTransactionAsync(async (conn, tx) => await SetFigureAsync(conn, tx, userId, id, figure, note, ct), ct);
-        return (await GetAsync(userId, id, ct))!;
+        await SetFigureAsync(db, userId, id, figure, note, ct);
+        return Result.Success;
     }
 
-    private Task SetFigureAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid loanId, LoanFigure f, string note, CancellationToken ct) =>
-        conn.ExecAsync(tx,
+    private ValueTask<int> SetFigureAsync(IWriteDb db, Guid userId, Guid loanId, LoanFigure f, string note, CancellationToken ct) =>
+        db.ExecAsync(
             """
             insert into loan_balances (id, user_id, loan_id, as_of, amount, note, captured_at) values ($1, $2, $3, $4, $5, $6, $7)
             on conflict (loan_id, as_of) do update set amount = excluded.amount, note = excluded.note, captured_at = excluded.captured_at
             """, ct, Ids.New(), userId, loanId, f.AsOf, f.Amount, note, time.GetUtcNow());
+
+    /// <summary>The loan's plan as the contract it made: the one flow of the loans that needs another store, in the call's transaction.</summary>
+    public async Task<Result> SetContractAsync(IWriteDb db, Guid userId, Guid id, Guid contractId, CancellationToken ct = default) =>
+        await db.ExecAsync("update loans set contract_id = $3, updated_at = $4 where user_id = $1 and id = $2", ct, userId, id, contractId, time.GetUtcNow()) == 0 ? Error.NotFound() : Result.Success;
 
     /// <summary>The schedule from the newest figure (or from the day asked: the newest figure on or before it); null when the loan has no plan or no figure.</summary>
     public async Task<Result<Schedule>?> ScheduleAsync(Guid userId, Guid id, CancellationToken ct = default)
@@ -179,7 +184,4 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         if (newest.Figure is null) return Error.Invalid("loan.no_figure", "The loan has no figure to start from.");
         return Amortization.Build(newest.Figure.Amount, newest.Figure.AsOf, plan, Money.Digits(raw.Fields.Currency));
     }
-
-    public Task SetContractAsync(Guid userId, Guid id, Guid contractId, CancellationToken ct = default) =>
-        db.ExecAsync("update loans set contract_id = $3, updated_at = $4 where user_id = $1 and id = $2", ct, userId, id, contractId, time.GetUtcNow());
 }
