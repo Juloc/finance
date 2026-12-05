@@ -96,129 +96,66 @@ internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly to
     public void Write(ref Html h)
     {
         if (items.Count == 0) return;
-        h.Open(Tag.Section); h.Class("group-card"u8);
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var c in items) Row(ref h, c);
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
+        new Card(null, new RowList(items.Select(Row))) { Flush = true }.Write(ref h);
     }
 
-    private void Row(ref Html h, ContractRow c)
-    {
-        h.Open(Tag.Li); h.Class("acc-row"u8); if (c.Ended) h.Class("off"u8);
-        h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/contracts/", c.Id);
-        PlanText.Mark(ref h, c.Name, c.Id, "clock");
-        h.Open(Tag.Span); h.Class("acc-text"u8);
-        h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(c.Name); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("acc-sub"u8);
-        var first = true;
-        PlanText.Dot(ref h, ref first); PlanText.Cycle(ref h, c.Cycle, c.Interval);
-        if (c.NextDay is { } next) { PlanText.Dot(ref h, ref first); h.T("contract.next", "day", PlanText.Day(next)); }
-        if (c.CancelBy is { } by && by.DayNumber - today.DayNumber <= 60) { PlanText.Dot(ref h, ref first); h.T("contract.cancel_by", "day", PlanText.Day(by)); }
-        if (c.MissingSince is not null) { PlanText.Dot(ref h, ref first); h.T("contract.missing"); }
-        if (c.CancelState == "confirmed") { PlanText.Dot(ref h, ref first); h.T("contract.cancelled"); }
-        if (!c.CountsAsFixedCost) { PlanText.Dot(ref h, ref first); h.T("contract.not_fixed"); }
-        if (c.Ended) { PlanText.Dot(ref h, ref first); h.T("contract.ended"); }
-        h.Close(Tag.Span);
-        h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("acc-balance"u8);
-        MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true);
-        h.Close(Tag.Span);
-        h.Close(Tag.A);
-        h.Close(Tag.Li);
-    }
+    private ListRow Row(ContractRow c) => new(
+        new Piece((ref Html h) => PlanText.Mark(ref h, c.Name, c.Id, "clock")), new Text(c.Name),
+        new Piece((ref Html h) =>
+        {
+            var first = true;
+            PlanText.Dot(ref h, ref first); PlanText.Cycle(ref h, c.Cycle, c.Interval);
+            if (c.NextDay is { } next) { PlanText.Dot(ref h, ref first); h.T("contract.next", "day", PlanText.Day(next)); }
+            if (c.CancelBy is { } by && by.DayNumber - today.DayNumber <= 60) { PlanText.Dot(ref h, ref first); h.T("contract.cancel_by", "day", PlanText.Day(by)); }
+            if (c.MissingSince is not null) { PlanText.Dot(ref h, ref first); h.T("contract.missing"); }
+            if (c.CancelState == "confirmed") { PlanText.Dot(ref h, ref first); h.T("contract.cancelled"); }
+            if (!c.CountsAsFixedCost) { PlanText.Dot(ref h, ref first); h.T("contract.not_fixed"); }
+            if (c.Ended) { PlanText.Dot(ref h, ref first); h.T("contract.ended"); }
+        }),
+        new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true))) { Href = "/contracts/" + c.Id.ToString("D") };
 }
 
 /// <summary>What detection found: a tile each with the name, the rhythm, the amount, the number of payments and a word for how sure it is (never a percentage), and "Anlegen" or "Nein".</summary>
 internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var p in items)
+    public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
+        new Piece((ref Html w) => PlanText.Mark(ref w, p.Name, Guid.Empty, "clock")), new Text(p.Name),
+        new Piece((ref Html w) => { PlanText.Cycle(ref w, p.Cycle, p.Interval); w.Text(" · "); w.Plural("contract.proposal_payments", p.Payments); w.Text(" · "); w.T(p.Sure ? "contract.sure" : "contract.likely"); }),
+        new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true)),
+        new Piece((ref Html w) =>
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8); h.Class("with-actions"u8);
-            h.Open(Tag.Div); h.Class("acc-main"u8);
-            PlanText.Mark(ref h, p.Name, Guid.Empty, "clock");
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(p.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8);
-            PlanText.Cycle(ref h, p.Cycle, p.Interval); h.Text(" · "); h.Plural("contract.proposal_payments", p.Payments); h.Text(" · "); h.T(p.Sure ? "contract.sure" : "contract.likely");
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-balance"u8);
-            MoneyText.Write(ref h, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true);
-            h.Close(Tag.Span);
-            h.Close(Tag.Div);
             (string, string)[] fields = [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
-            h.Open(Tag.Div); h.Class("row-actions"u8);
-            PostButton.Write(ref h, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
-            PostButton.Write(ref h, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
-            h.Close(Tag.Div);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-    }
+            w.Open(Tag.Span); w.Class("row-end"u8);
+            PostButton.Write(ref w, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
+            PostButton.Write(ref w, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
+            w.Close(Tag.Span);
+        })))).Write(ref h);
 }
 
 /// <summary>"Streaming Beispiel: 9,99 € → 11,99 € (+20 %)" with "Übernehmen" and "Ignorieren".</summary>
 internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var p in items)
+    public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
+        new Piece((ref Html w) => PlanText.Mark(ref w, p.ContractName, p.ContractId, "clock")), new Link("/contracts/" + p.ContractId.ToString("D"), new Text(p.ContractName)),
+        new Piece((ref Html w) => w.T("contract.price_change", ("from", p.OldAmount + " " + MoneyText.Sign(p.Currency)), ("to", p.NewAmount + " " + MoneyText.Sign(p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)))),
+        new Piece((ref Html w) =>
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8); h.Class("with-actions"u8);
-            h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/contracts/", p.ContractId);
-            PlanText.Mark(ref h, p.ContractName, p.ContractId, "clock");
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(p.ContractName); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8);
-            h.T("contract.price_change", ("from", p.OldAmount + " " + MoneyText.Sign(p.Currency)), ("to", p.NewAmount + " " + MoneyText.Sign(p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)));
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Close(Tag.A);
-            h.Open(Tag.Div); h.Class("row-actions"u8);
-            PostButton.Write(ref h, "/contracts", "contract.price_yes", ButtonKind.Tonal, null, false, [("do", "price_confirm"), ("id", p.Id.ToString())]);
-            PostButton.Write(ref h, "/contracts", "contract.price_no", ButtonKind.Quiet, null, false, [("do", "price_ignore"), ("id", p.Id.ToString())]);
-            h.Close(Tag.Div);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-    }
+            w.Open(Tag.Span); w.Class("row-end"u8);
+            PostButton.Write(ref w, "/contracts", "contract.price_yes", ButtonKind.Tonal, null, false, [("do", "price_confirm"), ("id", p.Id.ToString())]);
+            PostButton.Write(ref w, "/contracts", "contract.price_no", ButtonKind.Quiet, null, false, [("do", "price_ignore"), ("id", p.Id.ToString())]);
+            w.Close(Tag.Span);
+        })))).Write(ref h);
 }
 
 /// <summary>"Geteilt mit mir": a full contract of somebody else as a row (read only), a partial one with its name and the words that say why there is no figure.</summary>
 internal sealed class SharedContracts(IReadOnlyList<SharedContractDto> items) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Section); h.Class("group-card"u8);
-        h.Open(Tag.Div); h.Class("group-head"u8); h.Class("quiet"u8);
-        h.Open(Tag.Span); h.Class("group-name"u8); h.T("accounts.shared"); h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var c in items)
+    public void Write(ref Html h) => new FoldCard("accounts.shared", new RowList(items.Select(c => new ListRow(
+        new Piece((ref Html w) => PlanText.Mark(ref w, c.Name, c.Id, "clock")), new Text(c.Name),
+        new Piece((ref Html w) =>
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8);
-            h.Open(Tag.Div); h.Class("acc-main"u8);
-            PlanText.Mark(ref h, c.Name, c.Id, "clock");
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(c.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8);
-            h.T("accounts.shared_by", "name", c.Owner); h.Text(" · ");
-            if (c.Visibility == "full") PlanText.Cycle(ref h, c.Cycle, c.Interval); else h.T("share.partial_plan");
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            if (c.Visibility == "full" && c.Amount is { } amount && c.Currency is { } currency)
-            {
-                h.Open(Tag.Span); h.Class("acc-balance"u8); MoneyText.Write(ref h, PlanText.Signed(c.Direction ?? "expense", amount), currency, plusSign: true); h.Close(Tag.Span);
-            }
-            h.Close(Tag.Div);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
-    }
+            w.T("accounts.shared_by", "name", c.Owner); w.Text(" · ");
+            if (c.Visibility == "full") PlanText.Cycle(ref w, c.Cycle, c.Interval); else w.T("share.partial_plan");
+        }),
+        c.Visibility == "full" && c.Amount is { } amount && c.Currency is { } currency ? [new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(c.Direction ?? "expense", amount), currency, plusSign: true))] : [])))) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }

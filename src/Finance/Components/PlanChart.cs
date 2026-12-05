@@ -17,7 +17,6 @@ public sealed class PlanChart(IReadOnlyList<PointDto> points, int solidDays, Dat
     public void Write(ref Html h)
     {
         var n = points.Count;
-        h.Use("c/Chart.css");
         var plan = new double[n];
         var upper = new double[n];
         for (var i = 0; i < n; i++) { plan[i] = (double)PlanText.Num(points[i].Plan); upper[i] = (double)PlanText.Num(points[i].Fixed); }

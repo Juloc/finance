@@ -7,7 +7,7 @@
 .btile > .icon { display: none; }
 .btile::before { content: ""; width: 22px; height: 12px; background: var(--accent-ink); mask: url(fullworth-logo.svg) center / contain no-repeat; }
 
-/* Konten and Buchungen (docs/PAGES.md): money, the day list's extra columns, the group cards. Tokens only (COLOR-01); the rest of the look is the base's. */
+/* Money, the day list's extra columns, the group cards of Konten. Tokens only (COLOR-01); the rows are the base's (ListRow), the rest of the look too. */
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .money.in { color: var(--income); font-weight: 600; }
 .money.zero { color: var(--text-2); }
@@ -21,15 +21,9 @@
 @media (min-width: 820px) { .bk-meta { display: inline-flex; } .day-amount { display: inline-flex; align-items: center; gap: var(--s4); } }
 .chips-apart { margin-top: var(--s2); }
 
-.bk-facts { display: flex; align-items: center; gap: var(--s3); }
-.bk-facts-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.bk-facts-amount { font-size: var(--text-l); font-weight: 600; white-space: nowrap; }
-.link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.link-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hair); color: var(--text); text-decoration: none; min-height: var(--touch); }
-.link-label { flex: 0 0 auto; color: var(--text-2); }
-.link-value { flex: 1 1 auto; text-align: end; overflow-wrap: anywhere; }
 
-.group-card { background: var(--surface); border-radius: var(--r-l); box-shadow: 0 1px 2px var(--edge), 0 8px 24px color-mix(in oklab, var(--text) 6%, transparent); overflow: clip; }
+/* The group of accounts on Konten: its head folds it, remembered per person, and a group goes on over pages (the base's FoldCard has neither). */
+.group-card { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--sh); overflow: clip; }
 .group-head { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); cursor: pointer; list-style: none; }
 .group-head::-webkit-details-marker { display: none; }
 .group-head > .icon { transition: rotate 0.15s; rotate: -90deg; flex: none; }
@@ -40,26 +34,13 @@
 .group-tools { padding: 0 var(--s4) var(--s2); }
 .group-head.quiet { cursor: default; padding-block: var(--s2); color: var(--text-2); font-size: var(--text-s); }
 .acc-more { display: flex; justify-content: center; padding: var(--s2) 0; }
-.acc-rows { list-style: none; margin: 0; padding: 0; }
-.acc-row { display: flex; align-items: center; gap: var(--s2); padding-inline-end: var(--s2); border-top: 1px solid var(--hair); }
-.acc-row.off { opacity: 0.7; }
-.acc-main { display: flex; align-items: center; gap: var(--s3); flex: 1 1 auto; min-width: 0; padding: var(--s3) var(--s4); color: var(--text); text-decoration: none; }
-.acc-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.acc-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acc-sub { color: var(--text-2); font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acc-balance { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
 
-/* Bankverbindungen (docs/PAGES.md): a row of a connected bank, what is wrong with it in one line, its accounts and its last runs. Tokens only; the rows are the rows of Konten. */
-.bank-item { border-top: 1px solid var(--hair); }
-.bank-item > .acc-row { border-top: 0; }
-.bank-rows > .bank-item:first-child { border-top: 0; }
-.bank-facts { display: block; color: var(--text-2); font-size: var(--text-s); }
-.bank-concern { display: flex; align-items: flex-start; gap: var(--s1); font-size: var(--text-s); white-space: normal; }
+/* Bankverbindungen: the accounts and the last runs of a connection, inside its row. */
+.bank-concern { display: flex; align-items: flex-start; gap: var(--s1); }
 .bank-concern.warn { color: var(--warn); }
 .bank-concern.danger { color: var(--danger); }
-.bank-actions { display: flex; align-items: center; gap: var(--s2); flex: none; }
-.bank-accounts { list-style: none; margin: 0; padding: 0 var(--s4) var(--s3) calc(var(--s4) + 40px + var(--s3)); color: var(--text-2); font-size: var(--text-s); }
-.bank-runs { padding: 0 var(--s4) var(--s3) calc(var(--s4) + 40px + var(--s3)); color: var(--text-2); font-size: var(--text-s); }
+.bank-accounts { list-style: none; margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); }
+.bank-runs { color: var(--text-2); font-size: var(--text-s); }
 .bank-runs > summary { cursor: pointer; }
 .bank-runs ul, .bank-run-list { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
 .bank-run-list { padding: var(--s3) var(--s4); }
@@ -77,22 +58,14 @@ form.asking .bank-asking { visibility: visible; }
 .swatch-dot.none { background: var(--surface-2); }
 .swatch-dot.swatch-symbol { background: var(--surface-2); color: var(--text); }
 .swatch-dot.swatch-symbol .icon { width: 18px; height: 18px; }
-.acc-name.wrap { white-space: normal; overflow: visible; }
 .offer-foot { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); flex-wrap: wrap; }
 .offer-foot .muted { flex: 1 1 auto; }
-.search-row { display: flex; gap: var(--s2); align-items: center; }
-.search-row input { flex: 1 1 auto; min-width: 0; }
-/* the future of Buchungen: what contracts and budgets expect is no booking, so it cannot be chosen; the balance expected at the end of a day is a sentence, in the quiet text */
+/* Stopgap, base 1.x: a DayList row that cannot be selected (what contracts and budgets expect is no booking; CODE-07, told to the base chief). The balance expected at the end of a day is a sentence, in the quiet text. */
 .day-item:has(.day-plan) .day-check { display: none; }
 .bk-expected { color: var(--text-2); font-weight: 400; }
-/* the tiles of Planung: a meter inside a row, and the figures of a budget in its page */
-.budget-row .meter { margin-block: var(--s1); }
+/* the figures of a budget in its page */
 .budget-total { margin: 0; padding: var(--s2) var(--s4); color: var(--text-2); font-size: var(--text-s); }
 .budget-figures { display: flex; flex-direction: column; gap: var(--s2); }
 .budget-spent { font-size: var(--text-l); }
 .row-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
-.card > .acc-rows > .acc-row:first-child { border-top: 0; }
-.acc-row.with-actions { flex-wrap: wrap; row-gap: 0; }
-.acc-row.with-actions > .row-actions { flex: 1 0 100%; padding: 0 var(--s4) var(--s3); justify-content: flex-end; }
 .budget-spark .spark { display: block; width: 100%; height: 36px; }
-.dialog-body .day-row, .dialog-body .acc-main { text-decoration: none; color: inherit; }

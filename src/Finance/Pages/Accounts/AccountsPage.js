@@ -48,7 +48,7 @@ function put(edge, piece) {
   // the rest of the group that stands last joins its card: its rows go in, its quiet head is not needed
   const rest = piece.querySelector('section.group-card.continued');
   if (rest && last && rest.dataset.group === last.dataset.group) {
-    last.querySelector('.acc-rows').append(...rest.querySelectorAll('.acc-row'));
+    last.querySelector('ul.list').append(...rest.querySelectorAll('ul.list > li'));
     rest.remove();
   }
   const next = piece.querySelector('.acc-more');

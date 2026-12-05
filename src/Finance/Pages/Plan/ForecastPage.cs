@@ -152,27 +152,18 @@ internal sealed class Moves(ForecastView view, ForecastAddress address) : ICompo
         if (view.Moves.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.no_moves"); h.Close(Tag.P); }
         else
         {
-            h.Open(Tag.Ul); h.Class("acc-rows"u8);
-            foreach (var m in view.Moves)
-            {
-                var href = m.Source switch { "contract" => "/contracts/", "budget" => "/budgets/", "pending" => "/bookings/", _ => null };
-                h.Open(Tag.Li); h.Class("acc-row"u8);
-                h.Open(href is null ? Tag.Div : Tag.A); h.Class("acc-main"u8); if (href is not null) h.SetUrl(Attr.Href, href, m.RefId);
-                PlanText.Mark(ref h, m.Label.Length > 0 ? m.Label : "+", m.RefId, m.Source == "budget" ? "chart" : "clock");
-                h.Open(Tag.Span); h.Class("acc-text"u8);
-                h.Open(Tag.Span); h.Class("acc-name"u8); if (m.Label.Length > 0) h.Text(m.Label); else h.T("forecast.source.extra"); h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("acc-sub"u8);
-                h.T("forecast.source." + m.Source);
-                if (m.Spread) { h.Text(" · "); h.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(h, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
-                if (m.Late) { h.Text(" · "); h.T("booking.late"); }
-                if (!m.InPlan) { h.Text(" · "); h.T("forecast.only_upper"); }
-                h.Close(Tag.Span);
-                h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("acc-balance"u8); MoneyText.Write(ref h, PlanText.Num(m.Amount), m.Currency, plusSign: true); h.Close(Tag.Span);
-                h.Close(href is null ? Tag.Div : Tag.A);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(view.Moves.Select(m => new ListRow(
+                new Piece((ref Html w) => PlanText.Mark(ref w, m.Label.Length > 0 ? m.Label : "+", m.RefId, m.Source == "budget" ? "chart" : "clock")),
+                new Piece((ref Html w) => { if (m.Label.Length > 0) w.Text(m.Label); else w.T("forecast.source.extra"); }),
+                new Piece((ref Html w) =>
+                {
+                    w.T("forecast.source." + m.Source);
+                    if (m.Spread) { w.Text(" · "); w.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
+                    if (m.Late) { w.Text(" · "); w.T("booking.late"); }
+                    if (!m.InPlan) { w.Text(" · "); w.T("forecast.only_upper"); }
+                }),
+                new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Num(m.Amount), m.Currency, plusSign: true)))
+            { Href = m.Source switch { "contract" => "/contracts/" + m.RefId.ToString("D"), "budget" => "/budgets/" + m.RefId.ToString("D"), "pending" => "/bookings/" + m.RefId.ToString("D"), _ => null } })).Write(ref h);
         }
         new Form("/forecast", new HiddenField("state", address.Segment()), new FormControl("day", "forecast.day", Base.Ui.FormState.Empty, ControlKind.Date, start: view.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""), new Button("forecast.show_day", ButtonKind.Tonal)) { Layout = "plan-day" }.Write(ref h);
         h.Close(Tag.Section);

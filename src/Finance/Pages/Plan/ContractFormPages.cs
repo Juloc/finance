@@ -193,20 +193,10 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.payments"); h.Close(Tag.H2);
             if (items.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("contract.no_payments"); h.Close(Tag.P); h.Close(Tag.Section); return; }
             if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref h);
-            h.Open(Tag.Ul); h.Class("acc-rows"u8);
-            foreach (var p in items)
-            {
-                h.Open(Tag.Li); h.Class("acc-row"u8);
-                h.Open(Tag.A); h.Class("acc-main"u8); h.SetUrl(Attr.Href, "/bookings/", p.Id);
-                h.Open(Tag.Span); h.Class("acc-text"u8);
-                h.Open(Tag.Span); h.Class("acc-name"u8); if (p.Day is { } d) h.Text(PlanText.Day(d)); else h.T("bookings.no_day"); h.Close(Tag.Span);
-                if (p.Status == "pending") { h.Open(Tag.Span); h.Class("acc-sub"u8); h.T("booking.pending"); h.Close(Tag.Span); }
-                h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("acc-balance"u8); MoneyText.Write(ref h, p.Amount, p.Currency, plusSign: true); h.Close(Tag.Span);
-                h.Close(Tag.A);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(items.Select(p => new ListRow(null,
+                new Piece((ref Html w) => { if (p.Day is { } d) w.Text(PlanText.Day(d)); else w.T("bookings.no_day"); }),
+                p.Status == "pending" ? new T("booking.pending") : null,
+                new Piece((ref Html w) => MoneyText.Write(ref w, p.Amount, p.Currency, plusSign: true))) { Href = "/bookings/" + p.Id.ToString("D") })).Write(ref h);
             h.Close(Tag.Section);
         }
     }

@@ -103,21 +103,16 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
     private sealed class Facts(BookingDto b, string? account, decimal amount) : IComponent
     {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Div); h.Class("bk-facts"u8);
-            BookingRows.Lead(ref h, b);
-            h.Open(Tag.Div); h.Class("bk-facts-text"u8);
-            h.Open(Tag.Strong); if (b.Counterparty.Length > 0) h.Text(b.Counterparty); else h.T("booking.no_name"); h.Close(Tag.Strong);
-            if (b.Purpose.Length > 0) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(b.Purpose); h.Close(Tag.Span); }
-            h.Open(Tag.Span); h.Class("muted"u8);
-            if (b.Day is { } day) h.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else h.T("bookings.no_day");
-            if (account is not null) { h.Text(" · "); h.Text(account); }
-            h.Close(Tag.Span);
-            h.Close(Tag.Div);
-            h.Open(Tag.Div); h.Class("bk-facts-amount"u8); MoneyText.Write(ref h, amount, b.Currency); h.Close(Tag.Div);
-            h.Close(Tag.Div);
-        }
+        public void Write(ref Html h) => new RowList(new ListRow(
+            new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
+            new Piece((ref Html w) => { if (b.Counterparty.Length > 0) w.Text(b.Counterparty); else w.T("booking.no_name"); }),
+            new Piece((ref Html w) =>
+            {
+                if (b.Purpose.Length > 0) { w.Text(b.Purpose); w.Text(" · "); }
+                if (b.Day is { } day) w.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else w.T("bookings.no_day");
+                if (account is not null) { w.Text(" · "); w.Text(account); }
+            }),
+            new Piece((ref Html w) => MoneyText.Write(ref w, amount, b.Currency)))).Write(ref h);
     }
 }
 

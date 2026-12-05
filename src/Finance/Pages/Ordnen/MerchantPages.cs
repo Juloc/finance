@@ -188,15 +188,8 @@ public sealed class MerchantPage(ReadMerchant read, ReadBookingChoices choices, 
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Ul); h.Class("link-list"u8);
-            foreach (var s in spellings)
-            {
-                h.Open(Tag.Li); h.Class("link-row"u8);
-                h.Open(Tag.Span); h.Class("link-label"u8); h.Text(s); h.Close(Tag.Span);
-                if (write && spellings.Count > 1) PostButton.Write(ref h, "/merchants/" + id, "common.delete", ButtonKind.Quiet, null, false, [("do", "remove_spelling"), ("spelling", s)]);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(spellings.Select(s => new ListRow(null, new Text(s), null,
+                write && spellings.Count > 1 ? [new Piece((ref Html w) => PostButton.Write(ref w, "/merchants/" + id, "common.delete", ButtonKind.Quiet, null, false, [("do", "remove_spelling"), ("spelling", s)]))] : []))).Write(ref h);
         }
     }
 }
@@ -221,16 +214,14 @@ public sealed class MerchantProposalsPart(ReadMerchantProposals read) : Part
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Ul); h.Class("link-list"u8);
-            foreach (var p in list)
-            {
-                h.Open(Tag.Li); h.Class("link-row"u8);
-                h.Open(Tag.Span); h.Class("link-label"u8); h.Text(p.Example); h.Close(Tag.Span);
-                PostButton.Write(ref h, "/merchants/" + id, "merchant.take", ButtonKind.Tonal, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "1")]);
-                PostButton.Write(ref h, "/merchants/" + id, "merchant.no", ButtonKind.Quiet, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "0")]);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(list.Select(p => new ListRow(null, new Text(p.Example), null,
+                new Piece((ref Html w) =>
+                {
+                    w.Open(Tag.Span); w.Class("row-end"u8);
+                    PostButton.Write(ref w, "/merchants/" + id, "merchant.take", ButtonKind.Tonal, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "1")]);
+                    PostButton.Write(ref w, "/merchants/" + id, "merchant.no", ButtonKind.Quiet, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "0")]);
+                    w.Close(Tag.Span);
+                })))).Write(ref h);
         }
     }
 }

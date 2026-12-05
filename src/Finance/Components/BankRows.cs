@@ -44,51 +44,40 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
 /// </summary>
 public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnlyDictionary<Guid, IReadOnlyList<SyncRun>> runs, bool write, DateTimeOffset now) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("acc-rows"u8); h.Class("bank-rows"u8);
-        foreach (var c in connections) Row(ref h, c);
-        h.Close(Tag.Ul);
-    }
+    public void Write(ref Html h) => new RowList(connections.Select(Row)).Write(ref h);
 
-    private void Row(ref Html h, BankConnection c)
+    private ListRow Row(BankConnection c)
     {
         var concern = BankConcern.Of(c, now);
         var (word, kind) = BankConcern.Word(c);
-        h.Open(Tag.Li); h.Class("bank-item"u8);
-        h.Open(Tag.Div); h.Class("acc-row"u8);
-        h.Open(Tag.Div); h.Class("acc-main"u8);
-        new Avatar(c.Institution) { IconName = "bank", Cat = 4 }.Write(ref h);
-        h.Open(Tag.Span); h.Class("acc-text"u8);
-        h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(c.Institution); h.Text(" "); Badge.Write(ref h, word, kind); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("bank-facts"u8);
-        h.T("banks.provider." + c.Provider); h.Text(" · "); h.Plural("accounts.count", c.Accounts.Count);
-        h.Text(" · ");
-        if (c.LastOkAt is { } ok) h.T("banks.last_read", "ago", h.When(ok)); else h.T("banks.never_read");
-        if (c.ValidUntil is { } end) { h.Text(" · "); h.T("banks.valid_until", "day", h.When(end)); }
-        if (c.RestUntil is { } rest && rest > now) { h.Text(" · "); h.T("banks.rest", "time", h.When(rest)); }
-        if (c.Failures > 0) { h.Text(" · "); h.Plural("banks.failures", c.Failures); }
-        h.Close(Tag.Span);
-        if (concern is { } problem)
+        var name = new Piece((ref Html h) => { h.Text(c.Institution); h.Text(" "); Badge.Write(ref h, word, kind); });
+        var facts = new Piece((ref Html h) =>
         {
-            h.Open(Tag.Span); h.Class("bank-concern"u8); h.Class(problem.Tone);
-            Icon.Write(ref h, Ic.Alert);
-            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
-            h.Close(Tag.Span);
-        }
-        h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        if (write) Actions(ref h, c, concern);
-        h.Close(Tag.Div);
-        Accounts(ref h, c);
-        Runs(ref h, c);
-        h.Close(Tag.Li);
+            h.T("banks.provider." + c.Provider); h.Text(" · "); h.Plural("accounts.count", c.Accounts.Count);
+            h.Text(" · ");
+            if (c.LastOkAt is { } ok) h.T("banks.last_read", "ago", h.When(ok)); else h.T("banks.never_read");
+            if (c.ValidUntil is { } end) { h.Text(" · "); h.T("banks.valid_until", "day", h.When(end)); }
+            if (c.RestUntil is { } rest && rest > now) { h.Text(" · "); h.T("banks.rest", "time", h.When(rest)); }
+            if (c.Failures > 0) { h.Text(" · "); h.Plural("banks.failures", c.Failures); }
+        });
+        List<IComponent> extra = [];
+        if (concern is { } problem)
+            extra.Add(new Piece((ref Html h) =>
+            {
+                h.Open(Tag.Span); h.Class("rm"u8); h.Class("bank-concern"u8); h.Class(problem.Tone);
+                Icon.Write(ref h, Ic.Alert);
+                if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
+                h.Close(Tag.Span);
+            }));
+        if (c.Accounts.Count > 0) extra.Add(new Piece((ref Html h) => Accounts(ref h, c)));
+        if (runs.TryGetValue(c.Id, out var list) && list.Count > 0) extra.Add(new Piece((ref Html h) => Runs(ref h, c, list)));
+        return new ListRow(new Avatar(c.Institution) { IconName = "bank", Cat = 4 }, name, facts, write ? [new Piece((ref Html h) => Actions(ref h, c, concern))] : []) { Extra = extra };
     }
 
     /// <summary>The one thing to do about what is wrong, as a button on the row; everything else is in the menu.</summary>
     private static void Actions(ref Html h, BankConnection c, BankConcern? concern)
     {
-        h.Open(Tag.Div); h.Class("bank-actions"u8);
+        h.Open(Tag.Span); h.Class("row-end"u8);
         var id = c.Id.ToString();
         if (concern?.Action is { } action)
         {
@@ -108,12 +97,11 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
         menu.Add(MenuItem.Separator());
         menu.Add(MenuItem.Link("banks.action.remove", $"/settings/banks/{id}/remove", Ic.Trash, danger: true));
         new Menu("banks.menu", [.. menu]).Write(ref h);
-        h.Close(Tag.Div);
+        h.Close(Tag.Span);
     }
 
     private static void Accounts(ref Html h, BankConnection c)
     {
-        if (c.Accounts.Count == 0) return;
         h.Open(Tag.Ul); h.Class("bank-accounts"u8);
         foreach (var a in c.Accounts)
         {
@@ -129,9 +117,8 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
         h.Close(Tag.Ul);
     }
 
-    private void Runs(ref Html h, BankConnection c)
+    private static void Runs(ref Html h, BankConnection c, IReadOnlyList<SyncRun> list)
     {
-        if (!runs.TryGetValue(c.Id, out var list) || list.Count == 0) return;
         h.Open(Tag.Details); h.Class("bank-runs"u8);
         h.Open(Tag.Summary); h.T("banks.runs"); h.Close(Tag.Summary);
         h.Open(Tag.Ul);

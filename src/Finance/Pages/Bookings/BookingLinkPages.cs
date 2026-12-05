@@ -190,17 +190,19 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Ul); h.Class("link-list"u8);
-            foreach (var o in offers)
-            {
-                h.Open(Tag.Li); h.Class("link-row"u8);
-                h.Open(Tag.Span); h.Class("link-label"u8); h.Text(o.Counterparty.Length > 0 ? o.Counterparty : "–"); h.Text(" · "); h.Text(o.Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); h.Text(" · "); MoneyText.Write(ref h, ImportNumber.TryParse(o.Amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, o.Currency);
-                h.Text(" · "); h.T("booking.strength." + o.Strength); h.Close(Tag.Span);
-                PostButton.Write(ref h, "/bookings/" + booking + "/refund", "booking.refund_pick", ButtonKind.Tonal, null, false, [("do", "link"), ("original", o.Id.ToString())]);
-                PostButton.Write(ref h, "/bookings/" + booking + "/refund", "booking.refund_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("original", o.Id.ToString())]);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
+            new RowList(offers.Select(o => new ListRow(null,
+                new Piece((ref Html w) =>
+                {
+                    w.Text(o.Counterparty.Length > 0 ? o.Counterparty : "–"); w.Text(" · "); w.Text(o.Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); w.Text(" · "); MoneyText.Write(ref w, ImportNumber.TryParse(o.Amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, o.Currency);
+                    w.Text(" · "); w.T("booking.strength." + o.Strength);
+                }), null,
+                new Piece((ref Html w) =>
+                {
+                    w.Open(Tag.Span); w.Class("row-end"u8);
+                    PostButton.Write(ref w, "/bookings/" + booking + "/refund", "booking.refund_pick", ButtonKind.Tonal, null, false, [("do", "link"), ("original", o.Id.ToString())]);
+                    PostButton.Write(ref w, "/bookings/" + booking + "/refund", "booking.refund_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("original", o.Id.ToString())]);
+                    w.Close(Tag.Span);
+                })))).Write(ref h);
         }
     }
 }

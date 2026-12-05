@@ -65,77 +65,45 @@ public sealed class BudgetsPage(ReadBudgets read) : Page
     }
 }
 
-/// <summary>One period's budgets: its name, the total tile when there is more than one budget in one currency, and the tiles.</summary>
+/// <summary>One period's budgets: its name, the total line when there is more than one budget in one currency, and the rows.</summary>
 internal sealed class BudgetGroup(string period, IReadOnlyList<BudgetRow> items) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("group-card"u8);
-        h.Open(Tag.Div); h.Class("group-head"u8); h.Class("quiet"u8);
-        h.Open(Tag.H2); h.Class("group-name"u8); h.T("budget.group." + period); h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("group-count"u8); h.Number(items.Count); h.Close(Tag.Span);
-        h.Close(Tag.Div);
+        List<IComponent> body = [];
         if (items.Count > 1 && items.Select(b => b.Currency).Distinct().Count() == 1)
+            body.Add(new Piece((ref Html w) =>
+            {
+                var currency = items[0].Currency;
+                decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => PlanText.Num(f(b)));
+                w.Open(Tag.P); w.Class("budget-total"u8);
+                w.T("budget.total", ("budgeted", PlanText.Money(w, Sum(b => b.Effective), currency)), ("spent", PlanText.Money(w, Sum(b => b.Spent), currency)), ("left", PlanText.Money(w, Sum(b => b.Left), currency)));
+                // a budget whose rate is missing, or that counted spending in another currency, makes the sum incomplete: said as the row says it
+                if (items.Any(b => b.State == "unknown" || b.OtherCurrencies.Count > 0)) { w.Text(" · "); w.T("budget.unknown"); }
+                w.Close(Tag.P);
+            }));
+        body.Add(new RowList(items.Select(b => new ListRow(
+            new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name), new Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)),
+            [])
         {
-            var currency = items[0].Currency;
-            decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => PlanText.Num(f(b)));
-            h.Open(Tag.P); h.Class("budget-total"u8);
-            h.T("budget.total", ("budgeted", PlanText.Money(h, Sum(b => b.Effective), currency)), ("spent", PlanText.Money(h, Sum(b => b.Spent), currency)), ("left", PlanText.Money(h, Sum(b => b.Left), currency)));
-            // a budget whose rate is missing, or that counted spending in another currency, makes the sum incomplete: said as the row says it
-            if (items.Any(b => b.State == "unknown" || b.OtherCurrencies.Count > 0)) { h.Text(" · "); h.T("budget.unknown"); }
-            h.Close(Tag.P);
-        }
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var b in items)
-        {
-            h.Open(Tag.Li); h.Class("acc-row"u8); if (!b.IsActive) h.Class("off"u8);
-            h.Open(Tag.A); h.Class("acc-main"u8); h.Class("budget-row"u8); h.SetUrl(Attr.Href, "/budgets/", b.Id);
-            PlanText.Mark(ref h, b.Name, b.Id, "chart");
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(b.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8); h.Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)); h.Close(Tag.Span);
-            BudgetLine.Meter(ref h, b);
-            h.Open(Tag.Span); h.Class("acc-sub"u8); BudgetLine.Say(ref h, b); h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Close(Tag.A);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
+            Href = "/budgets/" + b.Id.ToString("D"),
+            Extra = [new Piece((ref Html w) => BudgetLine.Meter(ref w, b)), new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("rm"u8); BudgetLine.Say(ref w, b); w.Close(Tag.Span); })],
+        })));
+        new FoldCard("budget.group." + period, [.. body]) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
     }
 }
 
 /// <summary>"Geteilt mit mir": a full budget of somebody else with its figures (read only), a partial one with its name and period only.</summary>
 internal sealed class SharedBudgets(IReadOnlyList<SharedBudgetDto> items) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Section); h.Class("group-card"u8);
-        h.Open(Tag.Div); h.Class("group-head"u8); h.Class("quiet"u8);
-        h.Open(Tag.H2); h.Class("group-name"u8); h.T("accounts.shared"); h.Close(Tag.H2);
-        h.Close(Tag.Div);
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var b in items)
+    public void Write(ref Html h) => new FoldCard("accounts.shared", new RowList(items.Select(b => new ListRow(
+        new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name),
+        new Piece((ref Html w) =>
         {
-            h.Open(Tag.Li); h.Class("acc-row"u8);
-            h.Open(Tag.Div); h.Class("acc-main"u8);
-            PlanText.Mark(ref h, b.Name, b.Id, "chart");
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(b.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8); h.T("accounts.shared_by", "name", b.Owner); h.Text(" · "); h.T("budget.period." + b.Period);
-            if (b.Visibility != "full") { h.Text(" · "); h.T("share.partial_plan"); }
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            if (b.Visibility == "full" && b.Left is { } left && b.Currency is { } currency)
-            {
-                h.Open(Tag.Span); h.Class("acc-balance"u8); h.Text(PlanText.Money(h, PlanText.Num(left), currency)); h.Close(Tag.Span);
-            }
-            h.Close(Tag.Div);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
-    }
+            w.T("accounts.shared_by", "name", b.Owner); w.Text(" · "); w.T("budget.period." + b.Period);
+            if (b.Visibility != "full") { w.Text(" · "); w.T("share.partial_plan"); }
+        }),
+        b.Visibility == "full" && b.Left is { } left && b.Currency is { } currency ? [new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(left), currency)))] : [])))) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }
 
 /// <summary>The form of a budget and its translation to and from the request of the service: the scope is not in it (each kind has a page of its own, so a form never carries hundreds of check boxes).</summary>

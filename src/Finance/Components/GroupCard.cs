@@ -43,12 +43,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         h.Close(Tag.Details);
     }
 
-    private void WriteRows(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var a in accounts) Row(ref h, a);
-        h.Close(Tag.Ul);
-    }
+    private void WriteRows(ref Html h) => new RowList(accounts.Select(a => Row(a, write))).Write(ref h);
 
     /// <summary>What the group holds, added per currency (never across currencies: a conversion is a derived value, and a missing rate is no 1:1): the whole group's when it is known, else what the card shows.</summary>
     private static void Sums(ref Html h, GroupInfo? info, IReadOnlyList<AccountDto> accounts)
@@ -65,66 +60,47 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         }
     }
 
-    private void Row(ref Html h, AccountDto a)
+    /// <summary>One account: the whole row leads to its bookings, except where the row holds the refresh button of its bank (a link must not hold a button): there the name is the link.</summary>
+    internal static ListRow Row(AccountDto a, bool write)
     {
-        h.Open(Tag.Li); h.Class("acc-row"u8); if (!a.IsActive) h.Class("off"u8);
-        h.Open(Tag.A); h.Class("acc-main"u8); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "#today");
-        new Avatar(a.Name) { IconName = a.Kind switch { "savings" => "piggy", "credit_card" => "card", "wallet" or "cash" => "wallet", "depot" => "chart", "loan" => "debt", _ => "bank" }, Cat = (a.Id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
-        h.Open(Tag.Span); h.Class("acc-text"u8);
-        h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(a.Name); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("acc-sub"u8);
-        if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
-        h.T("kind." + a.Kind);
-        if (a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
-        if (a.Bank?.LastOkAt is { } read) { h.Text(" · "); h.T("banks.updated", "ago", h.When(read)); }
-        h.Close(Tag.Span);
-        // what is wrong with the bank that fills the account is a line of its own: the line above ends in dots on a phone, and a warning must not be cut off
-        if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem)
+        var refresh = write && a.Bank is not null;
+        var href = "/accounts/" + a.Id.ToString() + "#today";
+        IComponent name = refresh ? new Link(href, new Text(a.Name)) : new Text(a.Name);
+        var sub = new Piece((ref Html h) =>
         {
-            h.Open(Tag.Span); h.Class("acc-sub"u8); h.Class("bank-concern"u8); h.Class(problem.Tone); Icon.Write(ref h, Ic.Alert);
+            if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
+            h.T("kind." + a.Kind);
+            if (a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
+            if (a.Bank?.LastOkAt is { } read) { h.Text(" · "); h.T("banks.updated", "ago", h.When(read)); }
+        });
+        // what is wrong with the bank that fills the account is a line of its own: the line above wraps on a phone, and a warning must not be cut off
+        var concern = new Piece((ref Html h) =>
+        {
+            if (a.Bank is not { } bank || BankConcern.Of(bank, h.Context.Now) is not { } problem) return;
+            h.Open(Tag.Span); h.Class("rm"u8); h.Class("bank-concern"u8); h.Class(problem.Tone); Icon.Write(ref h, Ic.Alert);
             if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
             h.Close(Tag.Span);
-        }
-        h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("acc-balance"u8);
-        if (a.Balances.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T("accounts.no_balance"); h.Close(Tag.Span); }
-        foreach (var b in a.Balances) { h.Open(Tag.Span); MoneyText.Write(ref h, b.Value, b.Currency); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
-        h.Close(Tag.A);
-        // the refresh of one account: a button beside the row (a form cannot stand inside the link)
-        if (write && a.Bank is not null) PostButton.Write(ref h, "/accounts/", a.Id, "/refresh", "accounts.refresh", ButtonKind.Quiet, Ic.Refresh, true);
-        h.Close(Tag.Li);
+        });
+        var balances = new Piece((ref Html h) =>
+        {
+            h.Open(Tag.Span); h.Class("row-end"u8);
+            if (a.Balances.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T("accounts.no_balance"); h.Close(Tag.Span); }
+            foreach (var b in a.Balances) MoneyText.Write(ref h, b.Value, b.Currency);
+            if (refresh) PostButton.Write(ref h, "/accounts/", a.Id, "/refresh", "accounts.refresh", ButtonKind.Quiet, Ic.Refresh, true);
+            h.Close(Tag.Span);
+        });
+        return new ListRow(Mark(a.Id, a.Name, a.Kind switch { "savings" => "piggy", "credit_card" => "card", "wallet" or "cash" => "wallet", "depot" => "chart", "loan" => "debt", _ => "bank" }), name, sub, balances) { Href = refresh ? null : href, Extra = [concern] };
     }
+
+    internal static Avatar Mark(Guid id, string name, string icon) => new(name) { IconName = icon, Cat = (id.GetHashCode() & 0x7fffffff) % 10 };
 }
 
 /// <summary>The accounts other people shared with the person: listed apart, with who owns them and what the person may do, and never added to anything of their own (ARCHITECTURE 17.2).</summary>
 public sealed class SharedCard(IReadOnlyList<SharedAccountDto> accounts) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Details); h.Class("group-card"u8); h.Flag(Attr.Open);
-        h.Open(Tag.Summary); h.Class("group-head"u8);
-        Icon.Write(ref h, Ic.Down);
-        h.Open(Tag.Span); h.Class("group-name"u8); h.T("accounts.shared"); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("group-count"u8); h.Plural("accounts.count", accounts.Count); h.Close(Tag.Span);
-        h.Close(Tag.Summary);
-        h.Open(Tag.Ul); h.Class("acc-rows"u8);
-        foreach (var a in accounts)
-        {
-            h.Open(Tag.Li); h.Class("acc-row"u8);
-            h.Open(Tag.A); h.Class("acc-main"u8); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "#today");
-            new Avatar(a.Name) { IconName = "bank", Cat = (a.Id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
-            h.Open(Tag.Span); h.Class("acc-text"u8);
-            h.Open(Tag.Span); h.Class("acc-name"u8); h.Text(a.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-sub"u8); h.T("accounts.shared_by", "name", a.Owner); h.Text(" · "); h.T("share.mode." + a.Mode); h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("acc-balance"u8);
-            foreach (var b in a.Balances) MoneyText.Write(ref h, b.Value, b.Currency);
-            h.Close(Tag.Span);
-            h.Close(Tag.A);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Details);
-    }
+    public void Write(ref Html h) => new FoldCard("accounts.shared", new RowList(accounts.Select(a => new ListRow(
+        GroupCard.Mark(a.Id, a.Name, "bank"), new Text(a.Name),
+        new Piece((ref Html w) => { w.T("accounts.shared_by", "name", a.Owner); w.Text(" · "); w.T("share.mode." + a.Mode); }),
+        new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("row-end"u8); foreach (var b in a.Balances) MoneyText.Write(ref w, b.Value, b.Currency); w.Close(Tag.Span); }))
+        { Href = "/accounts/" + a.Id.ToString() + "#today" }))) { SubText = accounts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }

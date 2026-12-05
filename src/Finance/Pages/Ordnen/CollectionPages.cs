@@ -117,24 +117,21 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
     {
         public void Write(ref Html h)
         {
+            if (sums.Count == 0) { h.T("collection.empty.title"); return; }
+            List<ValueLine> lines = [];
             foreach (var s in sums)
             {
                 var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
                 var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
-                Line(ref h, "collection.out", outgoing, s.Currency);
-                Line(ref h, "collection.in", incoming, s.Currency);
-                Line(ref h, "collection.net", outgoing + incoming, s.Currency);
+                lines.Add(Line("collection.out", outgoing, s.Currency));
+                lines.Add(Line("collection.in", incoming, s.Currency));
+                lines.Add(Line("collection.net", outgoing + incoming, s.Currency));
             }
-            if (sums.Count == 0) h.T("collection.empty.title");
+            new ValuesBox([.. lines]).Write(ref h);
         }
 
-        private static void Line(ref Html h, string key, decimal amount, string currency)
-        {
-            h.Open(Tag.Div); h.Class("link-row"u8);
-            h.Open(Tag.Span); h.Class("link-label"u8); h.T(key); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("link-value"u8); MoneyText.Write(ref h, amount, currency, plusSign: key == "collection.in"); h.Close(Tag.Span);
-            h.Close(Tag.Div);
-        }
+        private static ValueLine Line(string key, decimal amount, string currency) =>
+            new(new T(key), new Piece((ref Html h) => MoneyText.Write(ref h, amount, currency, plusSign: key == "collection.in")));
     }
 }
 
