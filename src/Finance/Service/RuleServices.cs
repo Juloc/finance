@@ -37,6 +37,7 @@ public sealed record RuleMove(Guid Id, string? Direction);
 public sealed record ReapplyInput(bool? DryRun);
 
 /// <summary>The rules of the person (their own in the order they apply, then the learned ones), what transfers taught and the merchants the rules name. One trip.</summary>
+[Tool]
 public sealed class ReadRules : Service<None, RulesRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -44,6 +45,7 @@ public sealed class ReadRules : Service<None, RulesRead>
     protected override async ValueTask<Result<RulesRead>> Run(Call<None> c) => await RulesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
 }
 
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class CreateRule(TimeProvider time, IbanToken tokens) : Service<RuleInput, RuleRecord>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -57,6 +59,7 @@ public sealed class CreateRule(TimeProvider time, IbanToken tokens) : Service<Ru
     }
 }
 
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class UpdateRule(TimeProvider time, IbanToken tokens) : Service<RuleUpdate, RuleRecord>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -71,6 +74,7 @@ public sealed class UpdateRule(TimeProvider time, IbanToken tokens) : Service<Ru
 }
 
 /// <summary>Switches a rule of the person's own on or off (the switch on the page); the rest of it stays.</summary>
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class SetRuleEnabled(TimeProvider time) : Service<RuleEnabled, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -79,13 +83,15 @@ public sealed class SetRuleEnabled(TimeProvider time) : Service<RuleEnabled, Non
         await RulesLogic.SetEnabledAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Enabled, c.Ct) ? new None() : Error.NotFound();
 }
 
+[NoTool("deletes data")]
 public sealed class DeleteRule : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await RulesLogic.DeleteAsync(c.Tx, c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
 }
 
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class MoveRule : Service<RuleMove, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -100,15 +106,17 @@ public sealed class MoveRule : Service<RuleMove, None>
 }
 
 /// <summary>"Vergessen": what a confirmed transfer taught is forgotten.</summary>
+[NoTool("deletes data")]
 public sealed class DeleteTransferMemory : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await RulesLogic.DeleteMemoryAsync(c.Tx, c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
 }
 
 /// <summary>"Passt auf n von m": the same matching the engine uses, over the person's bookings, with three examples. Streamed row by row on a connection of its own under the person's scan lock (one at a time), so it holds no transaction of the request.</summary>
 // Op.Execute: a scan that streams every booking and holds a session lock must not sit inside the request's connection or a transaction (docs/ARCHITECTURE 13.3)
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class PreviewRule(RuleStore rules) : Service<RuleInput, RulePreview>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -127,6 +135,7 @@ public sealed class PreviewRule(RuleStore rules) : Service<RuleInput, RulePrevie
 /// (the one live part of the long jobs), so the page that asked answers at once and the page it leads to shows the progress; the answer is the id of the job, and its end carries the <see cref="ReapplyOutcome"/>.
 /// </summary>
 // Op.Execute: it starts work that outlives the request and holds no connection of it; the run itself takes the person's scan lock and works through the accounts one transaction each
+[NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
 public sealed class StartReapply(RuleStore rules, JobRegistry jobs) : Service<ReapplyInput, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);

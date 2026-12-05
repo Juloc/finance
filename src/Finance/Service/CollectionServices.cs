@@ -40,6 +40,7 @@ public sealed record MembersChange(Guid Id, Guid[]? Ids, bool Remove)
 }
 
 /// <summary>The collections of the person with their sums per currency, or one of them. One trip.</summary>
+[Tool(Main = true)]
 public sealed class ReadCollections : Service<CollectionsQuery, CollectionsRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -53,6 +54,7 @@ public sealed class ReadCollections : Service<CollectionsQuery, CollectionsRead>
 
 /// <summary>What a collection's bookings come to in the report currency, every booking at the rate of its own day; a booking with no rate is left out and named, never counted 1:1.</summary>
 // stopgap (move to base 1.0): the rates and the report currency are read on their own connections; M6 (Vermögen: rates become Logic) makes this an Op.Read
+[NoTool("only feeds the form of a page")]
 public sealed class ConvertCollections(RateStore rates, ReportCurrency report) : StoreRead<CollectionsRead, IReadOnlyDictionary<Guid, CollectionConverted>>
 {
     protected override async ValueTask<Result<IReadOnlyDictionary<Guid, CollectionConverted>>> Run(Call<CollectionsRead> c)
@@ -70,6 +72,7 @@ public sealed class ConvertCollections(RateStore rates, ReportCurrency report) :
     }
 }
 
+[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
 public sealed class CreateCollection(TimeProvider time) : Service<CollectionInput, CollectionRow>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -83,6 +86,7 @@ public sealed class CreateCollection(TimeProvider time) : Service<CollectionInpu
     }
 }
 
+[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
 public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpdate, CollectionRow>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -97,9 +101,10 @@ public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpda
 }
 
 /// <summary>Deletes the collection; the bookings stay. One that a budget's scope names is refused (<c>collection.in_use</c>).</summary>
+[NoTool("deletes data")]
 public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -109,6 +114,7 @@ public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 }
 
 /// <summary>Adds bookings to a collection or takes them out (up to 500; those that are not the person's are counted, never named).</summary>
+[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
 public sealed class ChangeCollectionMembers(TimeProvider time) : Service<MembersChange, BulkOutcome>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

@@ -43,6 +43,7 @@ internal static class BankCalls
 }
 
 /// <summary>Einstellungen › Bankverbindungen in one trip: the application, the connections with their bank accounts and last runs, the person's switch and what the installation says about FinTS (<see cref="BanksRead"/>).</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadBanks(SettingRules rules) : Service<None, BanksView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -51,6 +52,7 @@ public sealed class ReadBanks(SettingRules rules) : Service<None, BanksView>
 }
 
 /// <summary>One connection with the person's own accounts a bank account may fill, for the choice after connecting.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadBankChoice(SettingRules rules) : Service<ById, BankChoiceView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -59,6 +61,7 @@ public sealed class ReadBankChoice(SettingRules rules) : Service<ById, BankChoic
 }
 
 /// <summary>The last runs of a connection, newest first (up to 50); not found for one that is not the person's.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -80,6 +83,7 @@ public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>
 // ---- the person's application at Enable Banking
 
 // stopgap (move to base 1.0): Execute over BankStore, which seals the key and writes the audit on its own connection; with the audit on the call's transaction it is an Op.Write (a call to the provider checks the application first, so it stays Execute)
+[NoTool("bank connections and credentials")]
 public sealed class SaveBankProfile(BankService banks) : Service<ProfileRequest, ProfileView>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };
@@ -90,6 +94,7 @@ public sealed class SaveBankProfile(BankService banks) : Service<ProfileRequest,
 }
 
 /// <summary>Asks the provider again about the stored application (a production application becomes active only after the person linked their accounts there).</summary>
+[NoTool("bank connections and credentials")]
 public sealed class VerifyBankProfile(BankService banks) : Service<None, ProfileView>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -98,9 +103,10 @@ public sealed class VerifyBankProfile(BankService banks) : Service<None, Profile
 }
 
 // stopgap (move to base 1.0): Execute over BankStore (the row and the audit on its own connection)
+[NoTool("bank connections and credentials")]
 public sealed class DeleteBankProfile(BankService banks) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -120,6 +126,7 @@ internal static class BankPurpose
 // ---- connecting
 
 /// <summary>The banks the provider lists for a country, or why the list is empty. A call to the provider with the person's key.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadBankInstitutions(BankService banks) : Service<InstitutionsQuery, InstitutionList>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -128,6 +135,7 @@ public sealed class ReadBankInstitutions(BankService banks) : Service<Institutio
 }
 
 /// <summary>Step 1 of connecting or renewing: makes the connection and its state and answers the address of the bank's own page, where the person allows the access (a renewal names the connection it replaces).</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ConnectBank(BankService banks) : Service<ConnectRequest, string>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Connect };
@@ -141,6 +149,7 @@ public sealed class ConnectBank(BankService banks) : Service<ConnectRequest, str
 }
 
 /// <summary>Steps 3 to 5: what the bank sent the browser back with. The state works once for its person; a refusal or any failure ends the attempt.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class FinishBankConnection(BankService banks) : Service<BankFinish, BankConnection>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -154,6 +163,7 @@ public sealed class FinishBankConnection(BankService banks) : Service<BankFinish
 }
 
 // stopgap (move to base 1.0): Execute over BankStore.ChooseAsync, which makes the accounts and writes the audit on its own transaction (AccountStore and the audit take a connection, not the call's SqlTx, until the accounts become Logic)
+[NoTool("bank connections and credentials")]
 public sealed class ChooseBankAccounts(BankService banks) : Service<BankChoice, BankConnection>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -167,9 +177,10 @@ public sealed class ChooseBankAccounts(BankService banks) : Service<BankChoice, 
 }
 
 /// <summary>Disconnects a bank: its accounts and bookings stay, the runner closes the session at the bank. Takes the connection's lock (a database session's), so it says "being read" instead of waiting.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class RemoveBankConnection(BankService banks) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -183,6 +194,7 @@ public sealed class RemoveBankConnection(BankService banks) : Service<ById, None
 // ---- reading
 
 /// <summary>"Jetzt aktualisieren": starts the read beside the request and answers at once with its id (<see cref="BankReads"/>); what is not the person's is not found, an account no bank fills is <c>bank.not_linked</c>. Not Op.Execute for the database's sake: it only hands the work on.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class StartBankRead(BankReads reads) : Service<BankReadStart, BankReadStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -195,6 +207,7 @@ public sealed class StartBankRead(BankReads reads) : Service<BankReadStart, Bank
 }
 
 /// <summary>Where a read stands (the step, the place in the list) or how it ended; memory only, so no database and no trip.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadBankRead(BankReads reads) : Service<ById, BankReadView>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -206,6 +219,7 @@ public sealed class ReadBankRead(BankReads reads) : Service<ById, BankReadView>
 // ---- FinTS
 
 /// <summary>Connects a FinTS bank with a login and a PIN; a bank that wants the TAN leaves the connection being made with the challenge parked (the page of the TAN follows), and an approval in the bank's app is waited for by the server.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ConnectFinTs(FinTsService fints, ApprovalWaits waits) : Service<FinTsConnectRequest, FinTsAnswer>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };
@@ -223,6 +237,7 @@ public sealed class ConnectFinTs(FinTsService fints, ApprovalWaits waits) : Serv
 }
 
 /// <summary>What waits at the bank for this connection: the challenge, the state and the connection. Not found when nothing is parked and the connection is not the person's.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ReadFinTsTan(FinTsService fints, BankStore banks) : Service<ById, TanState>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -236,6 +251,7 @@ public sealed class ReadFinTsTan(FinTsService fints, BankStore banks) : Service<
     }
 }
 
+[NoTool("bank connections and credentials")]
 public sealed class SubmitFinTsTan(FinTsService fints) : Service<BankTan, FinTsAnswer>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -251,6 +267,7 @@ public sealed class SubmitFinTsTan(FinTsService fints) : Service<BankTan, FinTsA
 }
 
 /// <summary>One ask whether the person approved in the bank's app (the person's own button; the server asks meanwhile, <see cref="ApprovalWaits"/>).</summary>
+[NoTool("bank connections and credentials")]
 public sealed class PollFinTs(FinTsService fints) : Service<ById, FinTsAnswer>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -263,6 +280,7 @@ public sealed class PollFinTs(FinTsService fints) : Service<ById, FinTsAnswer>
     }
 }
 
+[NoTool("bank connections and credentials")]
 public sealed class CancelFinTs(FinTsService fints) : Service<ById, FinTsAnswer>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -276,6 +294,7 @@ public sealed class CancelFinTs(FinTsService fints) : Service<ById, FinTsAnswer>
 }
 
 /// <summary>A new PIN (after a wrong one, or one changed at the bank); the connection is read at once afterwards.</summary>
+[NoTool("bank connections and credentials")]
 public sealed class ChangeFinTsPin(FinTsService fints) : Service<BankPin, FinTsAnswer>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };

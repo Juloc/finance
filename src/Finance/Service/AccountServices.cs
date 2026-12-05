@@ -19,6 +19,7 @@ public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 
 /// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what each group holds, the accounts shared with the person, and the groups the person folded. One trip.</summary>
 [GuestMay(SharedAction.Read)]
+[Tool(Main = true)]
 public sealed class ReadAccounts(SettingRules rules) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -27,6 +28,7 @@ public sealed class ReadAccounts(SettingRules rules) : Service<AccountsQuery, Ac
 }
 
 /// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>
+[NoTool("only feeds the form of a page")]
 public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -34,6 +36,7 @@ public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
     protected override async ValueTask<Result<AccountFormView>> Run(Call<AccountLookup> c) => await AccountsRead.FormAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
+[NoTool("the person arranges accounts and groups on the page")]
 public sealed class CreateGroup : Service<GroupRequest, AccountGroup>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -47,6 +50,7 @@ public sealed class CreateGroup : Service<GroupRequest, AccountGroup>
     }
 }
 
+[NoTool("the person arranges accounts and groups on the page")]
 public sealed class RenameGroup : Service<GroupRename, AccountGroup>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -61,9 +65,10 @@ public sealed class RenameGroup : Service<GroupRename, AccountGroup>
 }
 
 /// <summary>Deletes a group that is not the default one; its accounts move to the default group in the same transaction.</summary>
+[NoTool("deletes data")]
 public sealed class DeleteGroup : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -72,6 +77,7 @@ public sealed class DeleteGroup : Service<ById, None>
     }
 }
 
+[NoTool("the person arranges accounts and groups on the page")]
 public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanToken tokens) : Service<AccountRequest, AccountDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -95,6 +101,7 @@ public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanTo
 }
 
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M3 (the accounts become Logic with the bank connections; the look for transfers is M4)
+[NoTool("the person arranges accounts and groups on the page")]
 public sealed class UpdateAccount(AccountStore accounts, AccountGroupStore groups, TransferService transfers) : StoreWrite<AccountChange, AccountDto>
 {
     protected override Error? Validate(AccountChange input)
@@ -118,6 +125,7 @@ public sealed class UpdateAccount(AccountStore accounts, AccountGroupStore group
 }
 
 /// <summary>Hides an account or shows it again (an owner field): a hidden one keeps everything and can still be given a balance.</summary>
+[NoTool("the person arranges accounts and groups on the page")]
 public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive, AccountDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -127,9 +135,10 @@ public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive,
 }
 
 /// <summary>Deletes a manual account that has no bookings and that no budget's scope names; one that came from a file or a bank is hidden instead.</summary>
+[NoTool("deletes data")]
 public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -139,6 +148,7 @@ public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 }
 
 /// <summary>A figure the person enters, on any of their accounts: an import that cannot know a balance must never leave the account without one (P0-4).</summary>
+[NoTool("a balance is a figure of money that the person enters")]
 public sealed class AddBalance(TimeProvider time) : Service<BalanceEntry, BalanceDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

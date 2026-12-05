@@ -30,6 +30,7 @@ public sealed record ContractName(Guid Id, string Name);
 
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
+[Tool(Main = true)]
 public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -43,6 +44,7 @@ public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimePr
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
+[NoTool("an amount or the split of a booking is entered by the person on the page")]
 public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : StoreWrite<BookingRequest, BookingDto>
 {
     protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
@@ -56,6 +58,7 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Stor
 }
 
 /// <summary>The note and the ignore mark of any booking of the person's own. A sync or an import never writes these.</summary>
+[NoTool("hides a booking from the sums among other things; the page does it (set_booking_note changes the note)")]
 public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -70,9 +73,10 @@ public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, Bo
 }
 
 /// <summary>Deletes a booking made by hand, or a pending row the bank no longer reports; any other is ignored instead (the next import would only bring it back).</summary>
+[NoTool("deletes data")]
 public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -89,6 +93,7 @@ public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Serv
 /// <see cref="ReadBookingBudgets"/>: a computation of the plan (M5) that is no read of a row.
 /// </summary>
 [GuestMay(SharedAction.Read)]
+[Tool(Main = true)]
 public sealed class ReadBooking : Service<ById, BookingView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -120,6 +125,7 @@ public sealed class ReadBooking : Service<ById, BookingView>
 
 [GuestMay(SharedAction.Split)]
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
+[NoTool("an amount or the split of a booking is entered by the person on the page")]
 public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChange, None>
 {
     protected override Error? Validate(LinesChange input) => Lines(input, out _);
@@ -147,6 +153,7 @@ public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChang
 /// <summary>The note alone: the one thing of <see cref="UpdateBooking"/> that a person who may change a shared account may set.</summary>
 [GuestMay(SharedAction.Note)]
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
+[Tool]
 public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) : StoreWrite<NoteChange, BookingDto>
 {
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
@@ -162,6 +169,7 @@ public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) :
 /// <summary>The person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule).</summary>
 [GuestMay(SharedAction.Categorise)]
 // stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic; the category rules are M4)
+[Tool(Main = true)]
 public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answers) : StoreWrite<CategoryChange, CategorySet>
 {
     protected override async ValueTask<Result<CategorySet>> Write(Call<CategoryChange> c)
@@ -173,6 +181,7 @@ public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answer
 }
 
 /// <summary>The collections of one booking become exactly the chosen ones (the person's own).</summary>
+[Tool]
 public sealed class SetBookingCollections(TimeProvider time) : Service<CollectionsChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -204,6 +213,7 @@ internal static class BulkIds
 }
 
 /// <summary>One note for the chosen rows, in ONE transaction (all or nothing).</summary>
+[Tool]
 public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutcome>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -221,9 +231,10 @@ public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutc
 }
 
 /// <summary>Deletes the chosen rows that may be deleted (made by hand, or a pending row the bank dropped), in ONE transaction; the others are counted as kept.</summary>
+[NoTool("deletes data")]
 public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Service<IdsBulk, BulkOutcome>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(IdsBulk input)
     {
@@ -240,6 +251,7 @@ public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Ser
 /// The chosen rows of Buchungen that are ordered: a category (the person's own, or none), confirm the guessed category, ignore, take the mark off, add to or take out of a collection. ONE transaction (all or nothing), at most
 /// <see cref="MaxBulk"/> rows. Rows that are not the person's are counted, never named (DATA-03).
 /// </summary>
+[Tool]
 public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutcome>
 {
     public const int MaxBulk = BookingCategories.MaxBulk;

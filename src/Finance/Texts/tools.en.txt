@@ -1,0 +1,136 @@
+# What a model reads about the tools of this app (TOOL-01). English only, written for a model: what the tool does and when to use it.
+# One line per tool, the key is the name of the tool (the class name in snake case); "tool.argument = text" describes one argument.
+# Every tool works as the one person of the token and sees only that person's own data (and what was shared with them). Amounts are exact decimals in the currency of the booking.
+
+read_accounts = Lists the person's accounts with their groups and the current balance of each, one page at a time. Use it first to learn which accounts exist and what they hold; the account ids it returns are the ones the other tools take.
+read_accounts.after = The "next" value of the previous page, to get the page after it. Leave it out for the first page.
+read_accounts.limit = How many accounts at most. Leave it out for the usual page size.
+
+read_bookings = Searches the bookings (the money moving on the accounts), newest day first, one page at a time, with each booking's counterparty, purpose, amount, currency, category and account. Use it to find a payment by a word, a range of days, an account or a category, and to see what was spent where.
+read_bookings.accountId = Only the bookings of this account (an id from read_accounts).
+read_bookings.accountIds = Only the bookings of these accounts, a list of account ids.
+read_bookings.q = A word or part of the counterparty or purpose to look for.
+read_bookings.direction = "in" for money that came in, "out" for money that went out. Leave it out for both.
+read_bookings.from = The first day to include, written 2026-01-31.
+read_bookings.to = The last day to include, written 2026-01-31.
+read_bookings.categoryIds = Only bookings of these categories, a list of category ids (from read_categories).
+read_bookings.merchantId = Only the bookings of this merchant (an id from read_merchants).
+read_bookings.collectionId = Only the bookings of this collection (an id from read_collections).
+read_bookings.contractId = Only the bookings that belong to this contract (an id from read_contracts).
+read_bookings.unconfirmed = true shows only bookings whose category is a guess the person has not confirmed.
+read_bookings.transfers = true shows only transfers between the person's own accounts.
+read_bookings.noFuture = true leaves out pending bookings and days to come.
+read_bookings.counted = true shows only bookings that count in the sums (no transfers, nothing ignored).
+read_bookings.uncategorised = true shows only bookings without a category.
+read_bookings.notSavings = true leaves out savings accounts.
+read_bookings.after = The "older" cursor of the previous page, to continue towards older days.
+read_bookings.before = The "newer" cursor of the previous page, to continue towards newer days.
+read_bookings.limit = How many bookings at most on a page.
+read_bookings.wholeDays = true (the default) never cuts a day in the middle of a page.
+
+read_booking = Reads one booking in full: its amounts, split lines, note, category, collections, contract, transfer partner and refunds. Use it after read_bookings when one booking needs a closer look.
+read_booking.id = The id of the booking.
+
+read_categories = Lists the person's categories as a tree with their ids, names and how many bookings each holds. Use it to learn the ids that set_booking_category and the booking filters take.
+
+read_budgets = Lists the person's budgets with, for the current period, what is budgeted, what is spent and what is left. Use it to answer how a budget stands.
+read_budgets.at = A day inside the period to show, written 2026-01-31. Leave it out for today.
+
+read_budget = Reads one budget with its figures for a period.
+read_budget.id = The id of the budget (from read_budgets).
+read_budget.at = A day inside the period to show. Leave it out for today.
+
+read_budget_detail = Reads one budget with its scope (which categories, accounts, merchants and collections count) and its history of periods.
+read_budget_detail.id = The id of the budget.
+read_budget_detail.at = A day inside the period to show. Leave it out for today.
+
+read_budget_bookings = Lists the bookings that count toward one budget in a period, one page at a time.
+read_budget_bookings.id = The id of the budget.
+read_budget_bookings.at = A day inside the period. Leave it out for today.
+read_budget_bookings.limit = How many bookings at most on a page.
+read_budget_bookings.cursor = The "next" value of the previous page. Leave it out for the first page.
+
+read_booking_budgets = Lists the budgets that one booking counts toward.
+read_booking_budgets.id = The id of the booking.
+
+suggest_budget = Works out what a budget for the given scope would have cost in earlier periods and proposes an amount. It changes nothing.
+suggest_budget.currency = The currency code, such as EUR.
+suggest_budget.period = The kind of period: weekly, biweekly, monthly, quarterly, yearly, pay_cycle or custom.
+suggest_budget.anchorOn = The first day of a period, written 2026-01-01.
+suggest_budget.lengthDays = The number of days of a period when the period is custom.
+suggest_budget.categories = The categories that count, each with its id and whether its sub-categories count too.
+suggest_budget.accounts = The ids of the accounts that count. Leave it out for all.
+suggest_budget.merchants = The ids of the merchants that count.
+suggest_budget.collections = The ids of the collections that count.
+
+read_contracts = Lists the person's contracts and subscriptions (recurring payments) with the amount, the rhythm, the next payment, the cancellation date and the cost per month and per year.
+read_contracts.state = Narrows the list: "active", "ended" or "income" (contracts that bring money in). Leave it out for the usual list.
+
+read_contract = Reads one contract with its payments and what its next dates are.
+read_contract.id = The id of the contract (from read_contracts).
+
+read_forecast = Calculates how the balance of the person's accounts will probably go day by day from the contracts, the budgets and the usual income, with the lowest point and the end. Use it to answer whether the money lasts. It changes nothing.
+read_forecast.to = The last day to look at, written 2026-06-30. Leave it out for the usual horizon.
+read_forecast.accounts = The ids of the accounts to include, separated by commas. Leave it out for all.
+read_forecast.skip = The ids of contracts or budgets to leave out, separated by commas, to ask what if they did not exist.
+read_forecast.extra = One-off payments to add, written 2026-03-01:-250.00, separated by commas.
+read_forecast.step = The step of the series: "day", "week" or "month".
+read_forecast.currency = The currency code to show the result in.
+read_forecast.day = One day to list the moves of, written 2026-03-01.
+
+read_ahead = Lists what is expected to come in or go out in the future (pending bookings and what contracts and budgets expect), one page at a time.
+read_ahead.from = The first day, written 2026-01-31. Leave it out for today.
+read_ahead.accountId = Only this account.
+read_ahead.q = A word to look for.
+read_ahead.direction = "in" or "out".
+read_ahead.categoryIds = Category ids, separated by commas.
+read_ahead.contractId = Only the expectations of this contract.
+read_ahead.limit = How many rows at most.
+read_ahead.cursor = The "next" value of the previous page.
+
+read_merchants = Lists the merchants (shops and companies bookings were recognised as) with their category and how many bookings each has, one page at a time.
+read_merchants.q = A word or part of a name to look for.
+read_merchants.after = The "next" value of the previous page.
+read_merchants.limit = How many merchants at most.
+
+read_merchant = Reads one merchant with its spellings and its bookings count.
+read_merchant.id = The id of the merchant.
+
+read_collections = Lists the person's collections (a second way to group bookings beside categories, such as a trip or a project) with what each adds up to.
+read_collections.id = The id of one collection to read. Leave it out for all.
+
+read_rules = Lists the person's rules that put bookings into categories, in the order they apply.
+
+read_transfer_offers = Lists pairs of bookings that look like one transfer between the person's own accounts and have not been linked yet.
+
+read_refund_candidates = Lists the outgoing bookings that an incoming booking might be a refund of, best guess first.
+read_refund_candidates.id = The id of the incoming booking.
+
+read_learn_preview = Counts how many bookings a rule "always like this" for a category would catch. It changes nothing.
+read_learn_preview.id = The id of the booking the rule would be made from.
+read_learn_preview.categoryId = The id of the category.
+
+set_booking_category = Sets the category of one booking (or takes it off). This changes data. Use read_categories for the id. A category that was only guessed becomes the person's own choice.
+set_booking_category.id = The id of the booking.
+set_booking_category.categoryId = The id of the category. Leave it out to take the category off.
+set_booking_category.learn = true also makes a rule so later bookings of the same counterparty get this category. Leave it out or false to change this booking only.
+set_booking_category.updatedAt = The "updatedAt" of the booking as you read it; the change is refused when the booking changed since. Leave it out to skip the check.
+
+set_booking_note = Sets the note of one booking, replacing the old note. An empty text clears it. This changes data.
+set_booking_note.id = The id of the booking.
+set_booking_note.note = The new note.
+set_booking_note.updatedAt = The "updatedAt" of the booking as you read it; the change is refused when the booking changed since. Leave it out to skip the check.
+
+note_bookings = Sets the same note on several bookings at once, replacing their notes. This changes data.
+note_bookings.ids = The ids of the bookings, at most 500.
+note_bookings.note = The new note.
+
+bulk_order = Orders several bookings in one step, all or nothing. This changes data. The action is "category" (set the category given in categoryId, or none), "confirm_category" (accept the guessed category), "ignore" or "unignore" (leave a booking out of or back into the sums), "collection_add" or "collection_remove" (use collectionId).
+bulk_order.ids = The ids of the bookings, at most 500.
+bulk_order.action = One of category, confirm_category, ignore, unignore, collection_add, collection_remove.
+bulk_order.categoryId = The category id for the action "category". Leave it out to take the category off.
+bulk_order.collectionId = The collection id for collection_add and collection_remove.
+
+set_booking_collections = Makes the collections of one booking exactly the ones given. This changes data.
+set_booking_collections.id = The id of the booking.
+set_booking_collections.ids = The ids of all the collections the booking should be in. An empty list takes it out of all.

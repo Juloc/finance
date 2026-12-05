@@ -24,6 +24,7 @@ public sealed record ImportRowsQuery(Guid Upload, string? Show = null, string? C
 // Every service of this file that STARTS something is an Op.Execute: a job runs beside the request on connections of its own (the stores below own them), so there is nothing for the request's connection to count (PERF-01).
 
 /// <summary>Starts the read of a file (an upload, or the column step answered): the job is the upload, its id is the upload's id. The page that follows shows its progress.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs) : Service<ImportUploadIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -72,6 +73,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
 }
 
 /// <summary>Another account for some of the file's accounts: every open run of the upload is planned again, as a job. Its id is the job's (the upload keeps its own).</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<ImportMapIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -94,6 +96,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<
 }
 
 /// <summary>Applies the runs of an upload, as a job: the digest of each is what the person saw, "keep" are the probably-same rows taken in anyway.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Service<ImportApplyIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -115,9 +118,10 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Servic
 }
 
 /// <summary>Takes an applied run back, as a job (a run of 100 000 rows takes a while).</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Service<ById, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override ValueTask<Result<Guid>> Run(Call<ById> c)
     {
@@ -128,6 +132,7 @@ public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Ser
 }
 
 /// <summary>Where a job is (what its page shows while it runs and how it ended); another person's id is "not found". The id of an upload answers its latest apply or map first, running or ended (a page opened without the job's id). Reads the memory of the registry, no database.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -136,6 +141,7 @@ public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 }
 
 /// <summary>The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written that down: a read does not write.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery, Page<ImportRun>>
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
@@ -159,6 +165,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
 }
 
 /// <summary>The column step of a CSV that waits (its first rows, the roles proposed or remembered): memory only, the file is never stored.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportColumns(ImportPending pending) : Service<ById, ColumnsDto>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -167,6 +174,7 @@ public sealed class ReadImportColumns(ImportPending pending) : Service<ById, Col
 }
 
 /// <summary>The dry run of an upload as the page shows it, read from the stored plans (sealed, in pieces: opening them is the work of this call, not a plain statement). Not found for an upload that is not the person's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -175,6 +183,7 @@ public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 }
 
 /// <summary>One list of a dry run, a page of it (the coming days beyond a cursor, the rows probably the same, the rows refused). A cursor cut from other plans is refused (409), never read against a list it does not belong to.</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, Page<ImportRowDto>>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
@@ -191,6 +200,7 @@ public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, P
 }
 
 /// <summary>One run of the person (the question before it is taken back names its file).</summary>
+[NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRun : Service<ById, ImportRun>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);

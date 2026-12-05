@@ -33,6 +33,7 @@ public sealed record PictureFetch(Guid Id, string? Domain);
 public sealed record PictureFetched(string Version, string Host);
 
 /// <summary>A page of merchants by name (search over the names, cursor to the next page).</summary>
+[Tool(Main = true)]
 public sealed class ReadMerchants : Service<MerchantsQuery, MerchantsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -41,6 +42,7 @@ public sealed class ReadMerchants : Service<MerchantsQuery, MerchantsView>
 }
 
 /// <summary>One merchant with its spellings (the proposals are <see cref="ReadMerchantProposals"/>: they scan the bookings).</summary>
+[Tool]
 public sealed class ReadMerchant : Service<ById, MerchantDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -48,6 +50,7 @@ public sealed class ReadMerchant : Service<ById, MerchantDetail>
     protected override async ValueTask<Result<MerchantDetail>> Run(Call<ById> c) => await MerchantsRead.OneAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
+[NoTool("only feeds the form of a page")]
 public sealed class ReadMerchantProposals : Service<ById, IReadOnlyList<Proposal>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -56,6 +59,7 @@ public sealed class ReadMerchantProposals : Service<ById, IReadOnlyList<Proposal
 }
 
 /// <summary>The counterparties that occur most often without a merchant, so a first visit has a start.</summary>
+[NoTool("only feeds the form of a page")]
 public sealed class ReadCommonCounterparties : Service<None, List<Proposal>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -66,6 +70,7 @@ public sealed class ReadCommonCounterparties : Service<None, List<Proposal>>
 // The merchant writes below are Op.Execute: they decide the bookings again through the Assigner, the one engine of categories that the import and the sync share and that runs on a connection and a transaction of its own;
 // stopgap (move to base 1.0): M2/M3 (import and sync become Logic) make the Assigner take the call's transaction, and these become Op.Write.
 
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class CreateMerchant(MerchantStore merchants) : StoreWrite<MerchantInput, MerchantDetail>
 {
     protected override Error? Validate(MerchantInput input) => input.Check(out _);
@@ -77,6 +82,7 @@ public sealed class CreateMerchant(MerchantStore merchants) : StoreWrite<Merchan
     }
 }
 
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class UpdateMerchant(MerchantStore merchants) : StoreWrite<MerchantUpdate, MerchantDetail>
 {
     protected override Error? Validate(MerchantUpdate input) => input.Fields.Check(out _);
@@ -88,8 +94,11 @@ public sealed class UpdateMerchant(MerchantStore merchants) : StoreWrite<Merchan
     }
 }
 
+[NoTool("deletes data")]
 public sealed class DeleteMerchant(MerchantStore merchants) : StoreWrite<ById, None>
 {
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+
     protected override async ValueTask<Result<None>> Write(Call<ById> c)
     {
         var done = await merchants.DeleteAsync(c.UserId, c.In.Id, c.Ct);
@@ -97,8 +106,11 @@ public sealed class DeleteMerchant(MerchantStore merchants) : StoreWrite<ById, N
     }
 }
 
+[NoTool("deletes data")]
 public sealed class MergeMerchant(MerchantStore merchants) : StoreWrite<MerchantMerge, None>
 {
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+
     protected override Error? Validate(MerchantMerge input) { var v = new Validator(); if (input.TargetId is null) v.Fail("targetId", Validator.Required); return v.Error; }
 
     protected override async ValueTask<Result<None>> Write(Call<MerchantMerge> c)
@@ -108,6 +120,7 @@ public sealed class MergeMerchant(MerchantStore merchants) : StoreWrite<Merchant
     }
 }
 
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class AddMerchantSpelling(MerchantStore merchants) : StoreWrite<SpellingInput, MerchantDetail>
 {
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("text", input.Text, 200); return v.Error; }
@@ -119,6 +132,7 @@ public sealed class AddMerchantSpelling(MerchantStore merchants) : StoreWrite<Sp
     }
 }
 
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class RemoveMerchantSpelling(MerchantStore merchants) : StoreWrite<SpellingInput, MerchantDetail>
 {
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("spelling", input.Text, 200); return v.Error; }
@@ -131,6 +145,7 @@ public sealed class RemoveMerchantSpelling(MerchantStore merchants) : StoreWrite
 }
 
 /// <summary>"Dazunehmen" adds the proposed text as a spelling; "Nein" remembers it so it is not proposed again.</summary>
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class AnswerMerchantProposal(MerchantStore merchants) : StoreWrite<ProposalAnswer, MerchantDetail>
 {
     protected override Error? Validate(ProposalAnswer input) { var v = new Validator(); v.Text("spelling", input.Spelling, 200); return v.Error; }
@@ -143,6 +158,7 @@ public sealed class AnswerMerchantProposal(MerchantStore merchants) : StoreWrite
 }
 
 /// <summary>The person's own picture of a merchant (up to 256 KB, a png, jpeg, gif or webp checked by its signature, size and dimensions, never decoded).</summary>
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class SetMerchantPicture(TimeProvider time) : Service<PictureUpload, PictureFetched>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -162,9 +178,10 @@ public sealed class SetMerchantPicture(TimeProvider time) : Service<PictureUploa
     }
 }
 
+[NoTool("deletes data")]
 public sealed class RemoveMerchantPicture(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -178,6 +195,7 @@ public sealed class RemoveMerchantPicture(TimeProvider time) : Service<ById, Non
 /// keeps the first picture that passes the image checks (<see cref="PictureFetcher"/>). An administrator can switch it off for the installation.
 /// </summary>
 // Op.Execute: a call to another server (up to 20 seconds) must not hold a connection or a transaction of the request; the picture is written in a transaction of its own after the answer is in
+[NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class FetchMerchantPicture(NpgsqlDataSource db, PictureFetcher fetcher, SettingsStore settings, TimeProvider time) : Service<PictureFetch, PictureFetched>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);

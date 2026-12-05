@@ -25,6 +25,7 @@ public sealed record CategoryMove(Guid Id, string? Direction);
 public sealed record LearnQuery(Guid Id, Guid? CategoryId);
 
 /// <summary>The category tree with the bookings and rules each holds, and whether the default set exists yet. One trip.</summary>
+[Tool(Main = true)]
 public sealed class ReadCategories : Service<None, CategoriesRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -33,6 +34,7 @@ public sealed class ReadCategories : Service<None, CategoriesRead>
 }
 
 /// <summary>Makes the person's default categories once (a person who has them already costs nothing but the marker's check).</summary>
+[NoTool("the person arranges the category tree on the page")]
 public sealed class SeedCategories(TimeProvider time) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -44,6 +46,7 @@ public sealed class SeedCategories(TimeProvider time) : Service<None, None>
     }
 }
 
+[NoTool("the person arranges the category tree on the page")]
 public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, Category>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -59,6 +62,7 @@ public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, C
     }
 }
 
+[NoTool("the person arranges the category tree on the page")]
 public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, Category>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -77,9 +81,10 @@ public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, 
 }
 
 /// <summary>Deletes a category nothing uses; otherwise <c>category.in_use</c> says what does.</summary>
+[NoTool("deletes data")]
 public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -89,9 +94,10 @@ public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 }
 
 /// <summary>Everything of a category goes to another one (bookings, split lines, rules, budgets, contracts, children); the first is archived or deleted.</summary>
+[NoTool("deletes data")]
 public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(CategoryMerge input)
     {
@@ -108,6 +114,7 @@ public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, No
     }
 }
 
+[NoTool("the person arranges the category tree on the page")]
 public sealed class MoveCategory : Service<CategoryMove, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -122,6 +129,7 @@ public sealed class MoveCategory : Service<CategoryMove, None>
 }
 
 /// <summary>How many other bookings "Immer so zuordnen" would give this category: those that are not protected and have the same merchant (else counterparty) and direction.</summary>
+[Tool]
 public sealed class ReadLearnPreview : Service<LearnQuery, long>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);

@@ -23,6 +23,7 @@ public sealed record ChoiceQuery(Guid? Booking = null);
 /// The choices of the filter, of the picker of a category and of the forms of a booking: names of what the person made, bounded, in ONE trip, and nothing else. It reads: it counts nothing, sums nothing and seeds nothing (a
 /// seed is a write and belongs to a path that writes).
 /// </summary>
+[NoTool("only feeds the form of a page")]
 public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
 {
     private const int Most = 300;

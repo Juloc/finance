@@ -25,6 +25,7 @@ public sealed record AheadQuery(DateOnly? From = null, Guid? AccountId = null, s
 
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and the budgets other people shared with them. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
+[Tool(Main = true)]
 public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -35,6 +36,7 @@ public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, Time
 }
 
 /// <summary>One budget with its figures and the spends of its last periods. Two trips; another person's budget is "not found".</summary>
+[Tool]
 public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -46,6 +48,7 @@ public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service
 }
 
 /// <summary>One budget for its page: the figures, the spends of the last periods and the names of what it counts. Two trips; another person's budget is "not found".</summary>
+[Tool]
 public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -59,6 +62,7 @@ public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : S
 public sealed record BudgetScopeQuery(Guid Id, string Kind);
 
 /// <summary>The rows of one kind a budget could count, with what it counts now (the page of its scope). One trip. A kind that is none of the four is "not found": it is an address, not a field of a form.</summary>
+[NoTool("only feeds the form of a page")]
 public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQuery, BudgetScopeChoices>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -68,6 +72,7 @@ public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQu
 }
 
 /// <summary>The bookings a budget counts in the period that holds the asked day, newest first, a page of them by cursor (LIST-01).</summary>
+[Tool]
 public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) : Service<BudgetRowsQuery, Page<BookingDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -81,6 +86,7 @@ public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) :
     }
 }
 
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -95,6 +101,7 @@ public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Servi
         await budgets.CreateAsync(new TxDb(c.Tx), c.UserId, BudgetInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
 }
 
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -112,9 +119,10 @@ public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Servi
     }
 }
 
+[NoTool("deletes data")]
 public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -124,6 +132,7 @@ public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 }
 
 /// <summary>"Vorschlag aus meinen Ausgaben": the amount a budget could have, from the closed periods. A scope that names a row of somebody else is "not found".</summary>
+[Tool]
 public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Service<SuggestRequest, SuggestionRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -150,6 +159,7 @@ public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Serv
 }
 
 /// <summary>The budgets a booking of the person's own counts toward ("Zählt zu: Lebensmittel, Dezember 2026"): a computation of the plan over the counted rows, two trips.</summary>
+[Tool]
 public sealed class ReadBookingBudgets(BudgetStore budgets) : Service<ById, IReadOnlyList<BudgetHit>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -159,6 +169,7 @@ public sealed class ReadBookingBudgets(BudgetStore budgets) : Service<ById, IRea
 
 /// <summary>Everything Verträge shows (the contracts, the fixed costs per currency, the proposals, the price changes, the contracts shared with the person), from one read. One trip.</summary>
 [GuestMay(SharedAction.Read)]
+[Tool(Main = true)]
 public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared) : Service<ContractsQuery, ContractsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -174,6 +185,7 @@ public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared
 }
 
 /// <summary>One contract with its latest payments, the price change waiting and the contracts it could be merged with. One trip; another person's contract is "not found".</summary>
+[Tool]
 public sealed class ReadContract(ContractStore contracts) : Service<ById, ContractDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -181,6 +193,7 @@ public sealed class ReadContract(ContractStore contracts) : Service<ById, Contra
     protected override async ValueTask<Result<ContractDetail>> Run(Call<ById> c) => await contracts.DetailAsync(c.Sql, c.UserId, c.In.Id, c.Ct) is { } detail ? detail : Error.NotFound();
 }
 
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class CreateContract(ContractStore contracts, TimeProvider time) : Service<ContractRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -195,6 +208,7 @@ public sealed class CreateContract(ContractStore contracts, TimeProvider time) :
         await contracts.CreateAsync(new TxDb(c.Tx), c.UserId, ContractInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
 }
 
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class UpdateContract(ContractStore contracts, TimeProvider time) : Service<ContractChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -212,9 +226,10 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
     }
 }
 
+[NoTool("deletes data")]
 public sealed class DeleteContract(ContractStore contracts) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -224,6 +239,7 @@ public sealed class DeleteContract(ContractStore contracts) : Service<ById, None
 }
 
 /// <summary>"Anlegen": the person's yes to one proposal, found again by what identifies it. The id of the contract.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -239,6 +255,7 @@ public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRe
 }
 
 /// <summary>"Nein" to a proposal: remembered per size, so it is not offered again; one provider's other plan still is.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class DismissProposal(ContractStore contracts) : Service<ProposalRequest, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -257,9 +274,10 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
 }
 
 /// <summary>Two rows for one provider become one: the survivor stays, the others' payments move to it. With <c>Preview</c> nothing is written.</summary>
+[NoTool("deletes data")]
 public sealed class MergeContracts(ContractStore contracts) : Service<MergeRequest, MergePreview>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(MergeRequest input)
     {
@@ -274,6 +292,7 @@ public sealed class MergeContracts(ContractStore contracts) : Service<MergeReque
 }
 
 /// <summary>"Übernehmen" or "Ignorieren" for a price change; another person's change is "not found".</summary>
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceChangeAnswer, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -286,6 +305,7 @@ public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceC
 }
 
 /// <summary>By hand: the contract a booking pays (manual), "not a payment of any contract" (none), or back to what the app judges (neither).</summary>
+[NoTool("budgets and contracts are set up on their pages")]
 public sealed class SetBookingContract(ContractStore contracts) : Service<BookingContractChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -309,6 +329,7 @@ public sealed class SetBookingContract(ContractStore contracts) : Service<Bookin
 /// What is coming, a year at a time (ARCHITECTURE 14.4): the real rows that are pending or dated after today, and the expected payments of the contracts and the rest of the budgets, one list in order. The account, the contract and the
 /// categories the question names must be the person's own. Two trips (three with a foreign currency).
 /// </summary>
+[Tool]
 public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Service<AheadQuery, AheadPage>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -361,6 +382,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
 }
 
 /// <summary>The forecast (ARCHITECTURE 16.3): the series, the moves of a day and the names a chip speaks of, from one plan. The scenario (<c>skip</c>, <c>extra</c>) is in the question; nothing is saved.</summary>
+[Tool(Main = true)]
 public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : Service<ForecastAsk, ForecastView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -380,6 +402,7 @@ public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : 
 /// <summary>What the pages of the forecast offer to choose from: the person's accounts (which of them the forecast counts when none is chosen) and the contracts it knows (what a scenario may leave out). One trip, no forecast.</summary>
 public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts);
 
+[NoTool("only feeds the form of a page")]
 public sealed class ReadForecastChoices : Service<None, ForecastChoices>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
