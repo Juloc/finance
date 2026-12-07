@@ -99,7 +99,7 @@ A form is a `Form` of fields (`FormControl`, `FormSelect`, `FormCheck`, ...) tha
 What a post leaves the page with (read from the host): `PageResult.Redirect` leaves for another request, which loads as a visit. `PageResult.Again(error)` and `PageResult.From(error)` with fields (`ShowAgain`) render the same page object again with what was entered, and run `Load` once for it (after `Post`, never before it; a post does not load first), so a field that `Post` set stays set, and `Load` may overwrite it. `PageResult.Render()` runs **no** `Load`: the page is written as `Post` left it, so what the answer needs (a code to show once, the row just made) must be in the page's own fields, set by `Post`; nothing is kept for a later request. A page that answers a post with `Render` and reads its list in `Load` shows an empty list unless `Post` filled it.
 A page works without script (PAGE-01): links lead somewhere and forms can be sent. A file `ItemPage.css` or `ItemPage.js` beside the class is linked exactly when the page is shown; a script only improves a page that already works.
 
-**The look (Lavender crisp, 1.1).** A lavender gradient, frosted cards with accent lines, round buttons, Inter Tight bundled in the base (nothing is asked from another server), and on a phone one floating pill with the places, the "+" (the primary link of the page's `ActionBar`) and the "⋯" (its other actions). An app changes none of it except its colour (`--accent-color` or `--accent-hue`, COLOR-01); `--font` and `--font-head` are tokens, not something to set. A row button with the check icon (`RowKind.Main`, `Ic.Check`) is a round tick left of the title on a phone, `RowKind.Done` is the same ticked, for a done row. The main button of a row of buttons is the last one, at the right.
+**The look (Lavender crisp, 1.1).** A flat page colour (no gradient, decision 368), frosted cards with accent lines, round buttons, Inter Tight bundled in the base (nothing is asked from another server), and on a phone one floating pill with the places, the "+" (the primary link of the page's `ActionBar`) and the "⋯" (its other actions). An app changes none of it except its colour (`--accent-color` or `--accent-hue`, COLOR-01); `--font` and `--font-head` are tokens, not something to set. A row button with the check icon (`RowKind.Main`, `Ic.Check`) is a round tick left of the title on a phone, `RowKind.Done` is the same ticked, for a done row. The main button of a row of buttons is the last one, at the right.
 
 Look at `/base/catalog` for the parts: `PageHead`, `Card`, `Table`, `Form`, `EmptyState`, `Pager`, `Badge`, `Capsule`, `Tabs`, `ActionBar`, `DialogCard`, `Confirm` and more. A permission a page names must exist in the table of roles; a role the table does not know has none.
 
@@ -359,6 +359,34 @@ public sealed class DeleteItem : Service<Guid, None>
 
 Protocol: JSON-RPC 2.0 over HTTP, stateless, no stream, written by hand: `initialize` (answers the version the client asks for out of `2025-06-18`, `2025-03-26`, `2024-11-05`, else the newest), `notifications/initialized` (202), `ping`, `tools/list`, `tools/call`. A batch is refused with 400, any other method is the JSON-RPC error `-32601` on a 200, a failed tool call is a result with `isError`. The tool's own `readOnlyHint` and `destructiveHint` come from its operation and its danger.
 
+## AI changes: before and after, the archive, the notice (1.4, TOOL-06)
+
+**An AI may change anything the person may; the base records it, keeps what it deletes and tells the administrators once.** Nothing to wire for a tool that only creates or changes data: it gets a plain row on the page "what my AI did". What an app adds, to make that page useful:
+
+1. **Tell what you changed.** In a write tool, after the change: `c.Changed("update", "item", id.ToString("D"), before, after)` (`before` and `after` are `JsonNode`s with the fields a person needs to see; null before a create). `c.Recording` is true only for a call through the tool door, so build the sides only then (`c.Recording ? Shown(...) : null`); a page's own call records nothing and costs nothing. Secrets are taken out of both sides as the answer of a tool is cleaned, and a side over 16000 characters is replaced by a note. The words on the page come from `aiact.entity.<entity>` in your texts (a thing's name, "Entry"); a kind has `aiact.kind.create`, `update`, `delete` from the base.
+2. **Archive what you delete.** A delete tool calls `c.Archive("item", id.ToString("D"), rowAsJson)` in the same transaction (the row may come from `delete ... returning`) and names its restore: `new(Op.Write, "items.write") { Danger = Danger.Dangerous, Restore = typeof(RestoreItem) }`. The base keeps the row exactly as given and records the change `delete` itself, so do not also call `Changed`. The restore is a service `Service<AiArchived, None>` marked `[NoTool("...")]` that writes the row back FOR THE CALLER (`c.UserId`): `AiArchived` has the entity, the id and the row as JSON text. It answers with an error when it cannot (a row with that id exists again). The start checks the shape; at the call, a tool that names a restore and archives nothing, or archives without naming one, is refused and rolled back, and so is a row over 262144 characters or a person whose archive holds 2000 rows. A page's call gets `false` from `Archive`: delete as you did.
+3. **Words:** `err.<code>` for the errors of your restore (the person may meet them), and `aiact.entity.<entity>`.
+
+```csharp
+[Tool(Main = true)]
+public sealed class DeleteItem : Service<Guid, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "items.write") { Danger = Danger.Dangerous, Restore = typeof(RestoreItem) };
+
+    protected override async ValueTask<Result<None>> Run(Call<Guid> c)
+    {
+        var rows = await c.Tx.QueryAsync("delete from sk_items where id = $1 and user_id = $2 returning id, title, note, done, created_at", Row, c.Ct, c.In, c.UserId);
+        if (rows.Count != 1) return Error.NotFound();
+        c.Archive("item", c.In.ToString("D"), rows[0]);       // false and nothing stored for a page
+        return new None();
+    }
+}
+```
+
+**What the person sees and does:** `/settings/ai-activity` lists the changes (and the calls); a change opens a dialog with the values before and after, **Undo** (for a call that was done and told) and **Restore** (for a deleted row). Both are normal posts with the person's own session, once, for their own rows; the restore runs your restore service as them. **Keep time:** the instance setting `ai.keepDays` (default 90, 7 to 365): the archive and the changes older than that are purged by a hosted job; a person keeps at most 500 changes and 2000 archived rows.
+
+**The notice:** at most one per person and 15 minutes, only when something changed, "The AI made N changes" / "Die KI hat N Änderungen gemacht" with the link `/settings/ai-activity`, for the administrators, through `IAiChangeNotifier` (`AiChangeNotice`: the person, the count, the start, the link, the names of the administrators, both texts). The default writes a line to the person's history. To send it elsewhere register your own `IAiChangeNotifier` (it replaces the default; one that throws is tried again next minute). **What breaks:** a delete tool's preview text said "for good"; the start app's now says that a copy is kept. A `ToolWriteFrame` and `WriteHooks` carry a journal; `AuditStore.AddToolCallAsync(tx, ...)` now returns the number of the line.
+
 ## The AI through the hub
 
 An app asks the AI of the hub in one line and gets the text or a fixed code (AI-01): `await ai.AskAsync(person, "tasks.sort", system, text)` (`HubAi`, registered by the base; the start app's question page shows it in a service and a page). The administrator pastes the hub's address and the app key on the connections page of the base (`/settings/connections`); when the AI lives in the system app `ai` at an address of its own (1.0.3), the card "AI at its own address" there takes that address and key instead, and while it is off the AI uses the hub's connection; each person switches the AI on in the account. Without a hub every AI feature says "not available" and everything else works. The prompts and reading the answer stay in the app. The plan and the hub's answers: [docs/AI-CLIENT.md](AI-CLIENT.md).
@@ -376,7 +404,7 @@ Doors = [new ApiDoor("/api/things", ctx => ctx.RequestServices.GetRequiredServic
 
 2. **Check the key at the door** with `ConnectedApps` (registered by the base): `PassAsync(ctx, scope)` is the check of an `ApiDoor` (wrong keys are counted per address, a revoked key stops at once, and `ConnectedApps.Current(ctx)` names the app that passed); `CheckAsync(bearer, scope, ct, client)` is the same for code that has the key in hand (give it the address key of the caller and it counts and limits wrong keys too). A right key is never locked out by the wrong keys of others; the base lists the connected apps for the administrator at `/settings/connected-apps`, where a key can be taken back. A route under `/api/things/…` maps as any route under a door (SEC-07).
 3. **That is all.** The base maps `GET /connect` (the consent page: for the person with the permission of the settings, with a fresh proof, tickable scopes), `POST /api/connect/token` (the exchange) and `DELETE /api/connect/me` (the app unlinks itself); an app without `Connect` has none of them. The asking app sends the browser to `https://<this app>/connect?app=<name>&return=<url>&want=things.read&state=<random>&code_challenge=<S256 of its verifier>&code_challenge_method=S256`, and gets `return?code=…&state=…&iss=<this app's origin>` back; its server then posts `{code, code_verifier, return}` to the token door and keeps the key (it is shown once; this app keeps only a hash). The steps, the limits and the answers are CONTRACT-03.
-4. **Extras:** `ConnectOptions.Extra` may add fields to the answer of the exchange (a hub's sign-in client, say); it cannot change `appId`, `scopes`, `key` or `base`.
+4. **Extras:** `ConnectOptions.Extra` may add fields to the answer of the exchange (a hub's sign-in client, say); it cannot change `appId`, `scopes`, `key` or `base`. `ExtraForAsync(app, made, ct)` is the same but may await, and `made` says whether the exchange made a key (used before the other two). `OnChanged(tx, app, scopesBefore, scopesAfter, ct)` runs inside the transaction of a revoke, an unlink and an exchange that changes the scopes, so what you keep beside a grant (a second key, a table) follows it without a trigger; use `tx` for your statements, do not commit it, and a throw undoes the whole change.
 5. **Two framework pieces you may use in your own steps:** `ServiceInfo.SpendsProof` on a `Write` service with a step-up (the proof is used up by the call, so one confirmation is one step), and `PageResult.GoOn(url)` for a post that goes on to another origin by a page that moves on (a 303 would be refused by `form-action 'self'`); use it only for an address the request itself checked. `[Page(..., BounceCrossSite = true)]` marks a page other sites send people to, so a signed-in person is not asked to sign in again after a cross-site arrival (the cookie is `SameSite=Strict`).
 
 The start app grants one demo scope behind the flag `--connect-demo` (off by default): `dotnet run --project samples/StartApp -- --connect-demo`.
@@ -397,6 +425,37 @@ if (link is not null) { /* send link.Key, as Bearer, only to link.Base; link.Sco
 - **Errors are words, never the other side's text:** an expired link, a denial, an answer from another address than the one you asked, a refusal, an answer that is not valid, a side that cannot be reached; each is a sentence in the person's language and the form to start again is on the same page.
 - **For tests of your own app:** `new ConnectClient(handler)` takes a handler that reaches the other side in memory; register it before `AddBase` (it is `TryAdd`). `tests/Base.Tests/ConnectAskTests.cs` runs two hosts of the base against each other.
 
+## Installed by JulOS (decision 370)
+
+An app that the Docker app of JulOS installs needs nothing in its code: it links itself to the hub at its first start. The installer writes `install.json` into the app's data folder (`BASE_DATA`, mode `0600`, readable by the user the app runs as):
+
+```json
+{"hub": "https://hub.example", "origin": "https://app.example", "code": "jos_inst_..."}
+```
+
+The base reads it right after the migration and **deletes it at once**, whatever follows. It is used only when all of this holds, and otherwise ignored with one warning in the log (never with the code):
+
+- the app is fresh: no account, no hub setting (`hub.*`) and no connection row;
+- the file is exactly `hub`, `origin` and `code`, nothing more, nothing twice;
+- `hub` and `origin` are lowercase https origins (no path, query, fragment or user) and are not the same; `origin` is the address people use for this app, as the hub made the code for it;
+- `code` starts with `jos_inst_` and has a plain shape.
+
+Then it posts `{grant: "install", code, origin}` to `{hub}/api/connect/token` (at most fifteen seconds; the start never waits longer) and keeps the answer only when `base` and the sign-in issuer are that hub and the key is a real one. The key, the sign-in client (switched on) and the AI connection are stored sealed in one transaction, like a connect from the settings page, and the history has one line `connect.install`.
+
+The file must be a regular file with content (a FIFO, a device, a link or a file over 4 KiB is refused unopened) and it is deleted even when reading it fails. "Fresh" also means that no AI connection was typed by hand (`ai.api_url`, `ai.inner_url`, `ai.app_key`). If the hub answers but this app cannot store the answer (it is not the named hub, the app is no longer fresh, the database fails, or no answer arrives in time), the hub may hold a link for the app that nobody here has: the log then says `The hub <hub> may hold a link for <origin>: unlink it there, or reinstall with replace`, and the installer or the owner takes it back at the hub. **Start time:** the link adds at most fifteen seconds (the whole exchange, the connect timeout included) to the start, before the page is served. The Dockerfile of the app template has `--start-period=40s` and then three failed checks of 30 s before the container is called unhealthy, so a slow hub cannot make a restart loop and the template is unchanged. 
+
+After that the first person who signs in through the hub **with the role `admin`** becomes the administrator (the hub gives its owner that role in every app); a central sign-in with another role is refused until an administrator exists (AUTH-09). If the link fails the app is a fresh installation: the setup code in the log still works. An app that wants to test this against its own tests registers `new ConnectClient(handler)` first, as for the asking half, and writes the file before `StartBaseAsync` (see `tests/Base.Tests/InstallLinkTests.cs`).
+
+## If nobody can sign in: the emergency access (decision 384, AUTH-16)
+
+The hub decides the role, also of the last administrator, so an app can end up with no administrator (the hub took the role, or the hub is gone). Every app has an emergency access that needs only access to the server, and nothing in the app's code. Tell the person who runs the app these three lines (the README that `new-app.sh` writes has them):
+
+1. Create an empty file `emergency` in the data folder and restart the app: `docker compose exec app touch /data/emergency && docker compose restart app`.
+2. Read the emergency code in the log (`docker compose logs app`, the line `EMERGENCY ACCESS`), open `/emergency` within 30 minutes and make a new administrator with a password and an authenticator app.
+3. The file is deleted at the start and the code works once. The new account is local: the hub never changes its role. Give the role admin to somebody at the hub, or keep this account, and remove it or demote it in the app when it is not needed.
+
+The page does not exist (404) in an app that was not opened this way, and the history shows `emergency.opened` and `emergency.admin`.
+
 ## Connect an outside account: Google and others (decision 367)
 
 An app that works for a person at another service (Google Tasks, a calendar, a bank) lets the person connect their account there. The base does the whole OAuth 2 flow with PKCE `S256` and keeps the tokens; the app names the provider and uses the token. Nothing of this is mapped until the app names a provider.
@@ -411,7 +470,7 @@ Outside = new OutsideOptions([OutsideProviders.Google(
     permission: "items.write")])                                  // who may connect (default: any signed-in person)
 ```
 
-**2. An administrator enters the client** (the id and the secret from the provider's console) with `SaveOutsideClient` (`base.settings`, behind a step-up; the secret is sealed and never shown again). In the console the redirect address is `https://<address>/outside/google/callback` (`http://localhost:<port>/outside/google/callback` for a real client on your machine).
+**2. An administrator enters the client** (the id and the secret from the provider's console) with `SaveOutsideClient` (`base.settings`, behind a step-up; the secret is sealed and never shown again). In the console the redirect address is `https://<address>/outside/google/callback` (`http://localhost:<port>/outside/google/callback` for a real client on your machine). The page for it is `/settings/outside` (in the person menu of an administrator, only for an app that names a provider): the redirect address to copy, the client id, and a secret field that stays empty and says whether one is stored; an empty secret keeps the stored one (decision 381).
 
 **3. The page of the app** carries a form that posts to `/outside/google/connect` (a button with the session's form token, like any form of a page). The person goes to the provider, comes back, and lands on the return path with `?outside=google&result=ready` (or `denied`, `failed`, `noclient`: a fixed word, never a word of the provider's). On `ready` the page shows a button that runs `FinishOutsideConnect` (`new OutsideProviderInput("google")`, answer: the label and whether it replaced another account) under the person's own session. `ReadOutsideAccount` gives the state to show (`none`, `connected`, `needs_reconnect`, the label, the scopes; never a token), `DisconnectOutside` takes the connection back (the token is revoked at the provider; a revoke that is not answered is tried again for up to a week).
 
