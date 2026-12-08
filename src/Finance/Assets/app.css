@@ -1,6 +1,10 @@
 /* The app's own styles. The look comes from the base; here stands only what is special to this app.
  * The colour of the app is ONE variable (COLOR-01). The app is black and white (owner, 2026-12-04): colour only for incoming money (green) and for categories. */
-:root { --accent-color: #121212; }
+:root { --accent-color: #1f1f1f; }
+/* graphite on light, near white on dark, like Caddy (the owner's choice of 2026-12-08), set per scheme because a relative colour cannot read through light-dark() */
+@media (prefers-color-scheme: dark) { :root { --accent-color: #e8e8e8; } }
+:root[data-scheme="dark"] { --accent-color: #e8e8e8; }
+:root[data-scheme="light"] { --accent-color: #1f1f1f; }
 
 /* The mark where the app's name sits: the FullWorth logo (three bars and a W) instead of the sprite icon.
  * Stopgap: the base takes an icon of its own sprite only, no mark of an app's own (CODE-07, told to the base chief chat). The file lies beside this one, so its address needs no build id. */
