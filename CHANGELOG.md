@@ -4,6 +4,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.1.0-dev.2 (dev release, 2026-12-11)
+
+- On base 2.0.0-dev.68: a confirmation is one button (no password), the patched cryptography package is pinned, the build is green again.
+- The first image for the store: a test copy for the server, with Konten, Buchungen, Import, Planung and Vermögen; Start, Analyse, Depot, Steuern and Teilen are still being moved.
+
 - Added: the image is published as `ghcr.io/juloc/finance` on every version tag (dev tags too), and `store/install.json` lets the docker app's store install the app.
 - Bank connections (milestone 2, B2): the person's own Enable Banking application, the client, the connect flow with its callback page and the choice of accounts.
 - The background runner with its job table, the first job (expiring import plans) and the settings of the bank connections (milestone 2, B1).
