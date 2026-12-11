@@ -2468,6 +2468,7 @@ Designed in I0 (2026-11-30, under the owner's mandate) from `base/docs/CONTRACT.
 | **Offered** | Finanzen answers | `finance.bookings` v1, `finance.balances` v1, `finance.fixedcosts` v1, `finance.spending` v1 (19.2) | Finanzen |
 | **Used** | Finanzen asks | `receipts.documents` v1 (Belege): the receipt with its items on a booking | Belege; Finanzen stores nothing of it |
 | **Used** | Finanzen asks | `compensation.salary` v1 (Gehalt): the expected pay and gross and net per month | Gehalt |
+| **Used (planned 2026-12-11)** | Finanzen asks | `utilities.payments` v1 (home-utilities): house fee, back payment or credit, electricity advance, as expected rows (never bookings); a recurring item is a standing entry with `from`, the amount an estimate until the bill is in | home-utilities |
 | **AI** | Finanzen asks the hub | purposes `finance.categorize` and `finance.coach` (19.4) | the hub; Finanzen has no key of the provider |
 | **Push** | Finanzen tells the hub | `notify` (19.5), after the in-app inbox | the hub |
 | **The hub's card** | the hub asks Finanzen | `finance.balances` by the hub as a consumer (19.6) | Finanzen |
