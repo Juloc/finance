@@ -128,3 +128,4 @@ The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 a
 - **M6a: the history uses `PlanChart` (the Planung stopgap), now with gaps and a faint estimated stretch.** Reason: one chart for lines until the base has it; a gap must end the line, never bridge it.
 - **M6a: the kind of an asset is chosen first, then fixed.** Reason: its facts depend on it, and a changed kind would orphan them.
 - **M6a: a late-joining account is said in words under the history, not as a tick on the line.** Reason: the line is a plain chart; the words carry the name and the day.
+- **2026-12-11 Store image and install block:** the store installs it from `ghcr.io/juloc/finance` with the install block in `store/install.json`; a GitHub workflow builds and pushes that image on every version tag, dev tags (`-dev.N`) included. Reason: the docker app's store runs the image by digest, and the owner decided on 2026-12-11 that GitHub builds public images.
