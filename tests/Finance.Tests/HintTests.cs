@@ -36,4 +36,16 @@ public class HintTests
         Assert.False(HintRules.ValuationOld(D("2025-12-01"), today));      // exactly twelve months
         Assert.True(HintRules.ValuationOld(D("2025-11-30"), today));
     }
+
+    [Fact]
+    public void No_hint_links_to_a_hash_route()
+    {
+        // the hints are made from the database, so the check reads the source of the one place that writes a link: every link is a path of the 1.0 pages
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "Finance", "Hints", "HintService.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var source = File.ReadAllText(Path.Combine(dir!.FullName, "src", "Finance", "Hints", "HintService.cs"));
+        Assert.DoesNotContain("\"#/", source);
+        Assert.DoesNotContain("$\"#/", source);
+    }
 }
