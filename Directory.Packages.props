@@ -1,12 +1,17 @@
 <Project>
-  <!-- Every package version stands here; projects name the package only. Runtime: Npgsql, Argon2 and the token library of Microsoft, nothing else (CODE-02). -->
+  <!-- Every package version stands here; projects name the package only. Runtime: Npgsql, Argon2 and the token library of Microsoft, plus what the base copy references (Fido2 for passkeys, NetVips for thumbnails) and the patched Microsoft.Bcl.Cryptography the base asks every app to pin (CODE-02). Versions as in the base. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Npgsql" Version="10.0.4" />
     <PackageVersion Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Fido2" Version="4.3.3" />
+    <PackageVersion Include="NetVips" Version="3.2.0" />
+    <PackageVersion Include="NetVips.Native" Version="8.18.8" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
   </ItemGroup>

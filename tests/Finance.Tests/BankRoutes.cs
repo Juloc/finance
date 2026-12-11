@@ -85,7 +85,7 @@ public sealed partial class ServiceRoutes
         {
             var proved = await RunAsync(cookie, async (scope, sp) =>
             {
-                var done = await scope.Run(sp.GetRequiredService<Base.Accounts.ConfirmIdentity>(), new Base.Accounts.ConfirmInput(current.GetString()!, "bank.key"), CancellationToken.None);
+                var done = await scope.Run(sp.GetRequiredService<Base.Accounts.ConfirmIdentity>(), new Base.Accounts.ConfirmInput("bank.key"), CancellationToken.None);
                 return done.Ok ? (HttpStatusCode.NoContent, default) : Fail(done.Error!);
             });
             if (proved.Status != HttpStatusCode.NoContent) return proved;

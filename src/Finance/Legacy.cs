@@ -83,11 +83,11 @@ internal static class LegacyApi
         });
 }
 
-/// <summary>"Confirm it is you" before a dangerous step (AUTH-15) as 0.x had it: a proof sent with the request confirms first, a wrong one counts like a sign-in. The 1.0 way is a declaration on the service (<c>ServiceInfo(StepUp: ...)</c>).</summary>
+/// <summary>"Confirm it is you" before a dangerous step (AUTH-15) for the 0.x endpoints: passes only while a confirmation of the last minutes stands for the session (since base 2.0 the confirmation is the button on <c>/confirm</c>, decision 418; the purpose is kept for the callers). The 1.0 way is a declaration on the service (<c>ServiceInfo(StepUp: ...)</c>).</summary>
 public sealed class StepUp(AccountService accounts)
 {
-    public Task<Result> RequireAsync(HttpContext ctx, string purpose, string? proof = null) =>
-        accounts.RequireConfirmedAsync(ctx.Person(), proof, ctx.ClientIp(), purpose, ctx.RequestAborted);
+    public Task<Result> RequireAsync(HttpContext ctx, string purpose) =>
+        accounts.RequireConfirmedAsync(ctx.Person(), ctx.RequestAborted);
 }
 
 /// <summary>The guard of the 0.x endpoints (SEC-03, SEC-04), as <c>ApiGuard</c> was: the order is the same as the base's service endpoints, the answers are the same shape.</summary>

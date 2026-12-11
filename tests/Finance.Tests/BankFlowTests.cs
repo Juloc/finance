@@ -46,7 +46,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     // --- the profile
 
     [Fact]
-    public async Task The_profile_needs_the_current_password_a_key_that_signs_and_an_application_the_provider_knows()
+    public async Task The_profile_needs_a_fresh_confirmation_a_key_that_signs_and_an_application_the_provider_knows()
     {
         FinanceApp.SkipIfMissing();
         await PersonWithProfileAsync();
@@ -54,7 +54,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("delete from bank_profiles where user_id = $1", None, anna.Id);
         var good = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox", current = FinanceApp.Password };
 
-        await ErrorIs(anna.Put("/api/bank/profile", good with { current = "wrong password here" }), HttpStatusCode.Forbidden, "password.current");
+        // since base 2.0 the confirmation is the button on /confirm (base decision 418, AUTH-15): no password is checked, only a fresh confirmation counts
         // without a proof the key passes only while the session was confirmed in the last five minutes (AUTH-15)
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
         await ErrorIs(anna.Put("/api/bank/profile", new { good.appId, good.privateKey, good.environment }), HttpStatusCode.Forbidden, "stepup.needed");
