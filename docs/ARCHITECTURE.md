@@ -2670,7 +2670,7 @@ All under `/api`, session unless a door, SEC-04, each with an isolation test and
 
 | Route | What |
 |---|---|
-| `GET /cap/finance.bookings/v1/search`, `/bookings/{id}`; `GET /cap/finance.balances/v1/summary`, `/accounts`; `GET /cap/finance.fixedcosts/v1/fixed-costs`; `GET /cap/finance.spending/v1/spending` | the door of 19.2 (key, `X-Person`) |
+| `GET /cap/finance.bookings/v1/search`, `/bookings/{id}`; `GET /cap/finance.balances/v1/summary`, `/accounts`; `GET /cap/finance.fixedcosts/v1/fixed-costs`; `GET /cap/finance.spending/v1/spending` | the door of 19.2 (key; `person=` only a filter) |
 | `GET /apps`, `POST /apps/grants {capability, consumer, scopes}` (shows the key once), `POST /apps/grants/{id}/rotate`, `DELETE /apps/grants/{id}`, `PUT /apps/consents/{capability}/{consumer} {granted, scopes}` | Einstellungen › Apps: a person's own keys and consents |
 | `GET /apps/bindings`, `PUT /apps/bindings/{capability} {address, key}`, `DELETE /apps/bindings/{capability}` | the other direction (role `admin`; the base's Connections page replaces it); the key is sealed |
 | `GET /ai/status`, `PUT /ai/consent/{feature} {on, level}`, `GET /ai/preview/{feature}` | the consent card and its example (the preview builds the real payload, sends nothing) |
@@ -2750,7 +2750,7 @@ For the project chat to request. **Every item has a stopgap or a "feature absent
 2. **To use `finance.bookings` v1** (the search and the lookup, 19.2), with the person's `sub`.
 
 **From Gehalt (its chief chat):**
-1. **`compensation.salary` v1:** `GET /expected` → `{nextPayDay, net, currency, gross?}` and `GET /months?from=YYYY-MM&to=YYYY-MM` → `[{month, gross, net, currency}]`, keyed by a pair key with `X-Person`.
+1. **`compensation.salary` v1:** `GET /expected` → `{nextPayDay, net, currency, gross?}` and `GET /months?from=YYYY-MM&to=YYYY-MM` → `[{month, gross, net, currency}]`, keyed by a pair key with `person=` (CONTRACT §4), every answer naming its `person`.
 2. **To use `finance.bookings`** (find the salary payment), **`finance.fixedcosts`**, **`finance.balances`** and **`finance.spending`** as listed in SCOPE.
 
 ## 20. Taxes
