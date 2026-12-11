@@ -1,0 +1,10 @@
+.start-hero { display: block; color: inherit; text-decoration: none; }
+.start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }
+.start-hero-line { margin: 0; color: var(--text-2); font-size: 13px; }
+.start-chips .chip { max-width: 18rem; white-space: normal; height: auto; align-items: flex-start; text-align: left; }
+.start-cols { display: grid; gap: var(--s3); align-items: start; }
+@media (min-width: 900px) { .start-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.start-bar { margin: 0 0 var(--s2); }
+.start-day { display: inline-block; min-width: 3.2rem; font-size: 12px; color: var(--text-2); }
+.start-more { display: flex; justify-content: flex-end; margin: var(--s2) 0 0; }
+.start-next .row .dot { margin-left: 0; }
