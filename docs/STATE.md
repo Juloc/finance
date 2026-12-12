@@ -2,6 +2,15 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Paused (2026-12-12, the owner's decision: focus on JulOS and the main apps)
+
+Pick up here. Nothing half-done is left in a working tree.
+- **Branch `finance-chief`** (pushed, not merged into `dev`): base 2.0.0-dev.68 is already on `dev` with 0.1.0-dev.2. On top: the store install block on the shared PostgreSQL (`"database": true`, `BASE_DB: ${DB_CONNECTION}`, networks default + proxy + db-apps; the owner's decision of 2026-12-11, confirmed by the docker app), ARCHITECTURE 19 on CONTRACT §4 (`person=` filter, `person` on every row, shared bookings only with `person=`, the owner's decision via Belege), the planned capability `utilities.payments` of home-utilities, the plan `docs/plans/START-B.md`.
+- **Branch `start-b`** (pushed): the start page B "Banking" (the owner chose it from two drafts on 2026-12-11). Built: `ReadStart`, `StartPage` and its parts, hint links on 1.0 paths, `StartPageTests`, seed rows relative to today, the docs. **Not yet run:** the `[Budget]` measurement (the values are a guess), the full test suite, the walkthrough, and the chief's own look at 375 and 1440 px, light and dark. Do these, then merge `start-b` into `finance-chief`, `finance-chief` into `dev`, and tag `v0.1.0-dev.3`.
+- **Then:** tell the docker-app chat to rebuild the live catalog. The owner installs with one click (Finanzen is not installed on the server yet). Check the server: health, sign-in through the hub, the window in the JulOS desk.
+- **The owner's order of work after that** (form of 2026-12-11): Buchungen (today at the top, the future folded; a dense table on the PC), the small faults (forecast figures overlap, Vermögen too wide on the phone, the account group head, an icon on every button: 600 walkthrough faults of KIT), then the missing parts (Depot, Analyse, Steuern, Teilen). The first real bank comes after Start and Buchungen; the owner types its access himself.
+- **Belege and Gehalt** have their own chief chats (started from this chat on 2026-12-11). **FullWorth** goes off once Finanzen, Belege and Gehalt run and Finanzen shows the bank's balance on every account; the switch-off itself needs the owner's yes that day.
+
 ## Where it stands
 
 - **In `dev` (31b06f9 at the hand-over of 2026-12-05, pushed; base sync to 2.0.0-dev.3 since):** the move to base 1.0 has M0 to M5 and **M6a Vermögen** (net worth and history, assets, loans, rates as server pages; 20 endpoints are services) done, plus the 22 fixes of the light reviews of M2 to M5, the sync to base dev (black accent, base kit parts, `PageResult.RedirectOut` for the bank's authorization address with `BankUrls.AuthHosts`, `BounceCrossSite = true` on the bank callback, `[Tool]`/`[NoTool]` on all 125 services with `Texts/tools.en.txt`). Full suite on M6a: 1 346 of 1 347; the one failure is the flaky FinTS test below. State per step: [MOVE-1.0.md](MOVE-1.0.md).
