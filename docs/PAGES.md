@@ -221,13 +221,13 @@ The app is growing from two entries to a dozen places; a phone's pill can hold a
 | **Start** | `#/` | the overview: balances, what is due, budgets at a glance | 6 |
 | **Konten** | `#/accounts` | the accounts (today's Konten) | 1 |
 | **Buchungen** | `#/bookings` | the timeline with the future in it | 1, 3, 4 |
-| **Planung** | `#/contracts` | a capsule on top: **Verträge** (`#/contracts`), **Budgets** (`#/budgets`), **Prognose** (`#/forecast`) | 4, 6 |
+| **Planung** | `#/contracts` | a capsule on top: **Verträge** (`#/contracts`), **Budgets** (`#/budgets`), **Sparziele** (`/goals`), **Prognose** (`#/forecast`) | 4, 6 |
 | **Vermögen** | `#/wealth` | net worth, assets, depot, loans | 5 |
 | **Analyse** | `#/analysis` | a capsule: **Auswertung**, **Sammlungen** (`#/collections`) | 6 |
 | **Einstellungen** (foot) | `#/settings` | a card "Ordnen": **Kategorien**, **Regeln**, **Händler**; a card "Finanzen": Import aus Datei, Bankverbindungen, Teilen; a card "Allgemein": the base's parts | 1, 3 |
 
 - **Seven places, in the order of how often they are used.** An entry appears when its milestone is built; until then the menu is shorter, and it is never a menu of promises.
-- **Sub-places are a capsule on top of the page, not a menu entry** (the base's `capsule()`): Planung is one place with three pages, so the pill stays short and the three belong together.
+- **Sub-places are a capsule on top of the page, not a menu entry** (the base's `capsule()`): Planung is one place with four pages, so the pill stays short and the three belong together.
 - **Where the sorting pages sit:** Kategorien, Regeln and Händler are *how the data is kept in order*, visited rarely, so they live under Einstellungen › Ordnen, each a page with its name and the back arrow to Einstellungen. They are also reached **from where they are used**: the booking's dialog ("Kategorie", "Empfänger bearbeiten"), the category picker ("Kategorien bearbeiten") and a rule's category. **Sammlungen** are looked at, not just kept: until Analyse exists (milestone 6) they are reached from Einstellungen › Ordnen and from the filter of Buchungen, and then they move into Analyse's capsule; the address `#/collections` does not change.
 - **Not in the menu:** Import (Einstellungen), Bankverbindungen (Einstellungen), the callback page.
 - **Every address is a page of its own** and a detail has an address (`#/collections/<id>`, `#/contracts/<id>`), so back and a shared link work.
@@ -299,6 +299,12 @@ All in the decided look; nothing is moved.
 - **The list:** a white card of soft tiles. Each: the round mark (the merchant's picture, else the category's symbol, else the initial), the name, a second line "monatlich · nächste Zahlung 3. Dez." and at the right the amount per payment (incoming in the strong green with "+"). **Marks** in the one look: *Kündigung bis 15. Jan.* (from 60 days before), *Zahlung fehlt*, *gekündigt*, *zählt nicht als Fixkosten*. A tap opens the dialog.
 - **The contract's dialog** in three groups: **Allgemein** (Name, Ausgabe/Einnahme, Betrag, Rhythmus "alle [1] [Monate]", "Letzte oder nächste Zahlung am", Konto, Kategorie, "Zählt als Fixkosten"); **Laufzeit und Kündigung** (Mindestlaufzeit bis, Kündigungsfrist "[3] [Monate]", verlängert sich automatisch, Stand: nicht geplant · geplant · gesendet · bestätigt with their dates, Kundennummer, Kontakt, Notiz; the line "Zu kündigen bis 15. Jan. 2027" computed); **Zahlungen** (the linked bookings as a small list with a `spark()` of the amounts, "Zu diesem Vertrag" / "Nicht zu diesem Vertrag" in their ⋯). Beendet/Reaktivieren and Löschen at the foot.
 - **A merge** is a dialog: choose the survivor, see "12 Buchungen ziehen um", "Zusammenführen".
+
+### Planung › Sparziele (`/goals`)
+
+- **No title** (Planung's capsule is the head). A row per goal, newest first: the round mark, the name, "bis <Tag>" when it has a day, the meter of saved against target and the words "1.240,00 € von 3.000,00 €" with "· 147,00 € im Monat" while a day in the future is set and the goal is not reached ("erreicht" when it is). An empty state with "+ Sparziel". A floating bar "+ Sparziel" (write permission).
+- `/goals/new` and `/goals/{id}` are dialog pages with the plain form: name, target, currency (only when new), saved so far (typed by the person; no link to an account), due day. `/goals/{id}/delete` is a confirmation page. Another person's goal is "not found".
+- **Einstellungen › KI** (`/settings/ai-access`): one switch "KI darf meine Finanzen lesen" (off until turned on) with a sentence about what it means. The person's own pages never depend on it.
 
 ### Planung › Budgets (`#/budgets`)
 
