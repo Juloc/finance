@@ -28,14 +28,15 @@
 
 /* The group of accounts on Konten: its head folds it, remembered per person, and a group goes on over pages (the base's FoldCard has neither). */
 .group-card { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--sh); overflow: clip; }
-.group-head { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); cursor: pointer; list-style: none; }
+.group-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: var(--s1); padding: var(--s4); cursor: pointer; list-style: none; }
 .group-head::-webkit-details-marker { display: none; }
 .group-head > .icon { transition: rotate 0.15s; rotate: -90deg; flex: none; }
 .group-card[open] > .group-head > .icon { rotate: 0deg; }
-.group-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.group-count { color: var(--text-2); font-size: var(--text-s); }
-.group-sum { font-weight: 600; text-align: end; }
-.group-tools { padding: 0 var(--s4) var(--s2); }
+.group-name { font-weight: 600; flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.group-count { color: var(--text-2); font-size: var(--text-s); white-space: nowrap; }
+.group-sum { font-weight: 600; text-align: end; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: 0 var(--s3) var(--s2); }
+.group-tools > form { display: contents; }
 .group-head.quiet { cursor: default; padding-block: var(--s2); color: var(--text-2); font-size: var(--text-s); }
 .acc-more { display: flex; justify-content: center; padding: var(--s2) 0; }
 
