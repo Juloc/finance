@@ -11,8 +11,8 @@ namespace Finance.Pages;
 /// (<see cref="StartService"/>); the page only lays them out. One column on a phone; on a wide screen the month and the next days stand side by side.
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
-// stopgap: StartService opens its own connections (0.x stores); the reads move onto the request's connection in M7
-[Budget(Calls = 2, Trips = 60, Kb = 100, Ms = 150)]
+// measured with budget-seed.sql: 2 calls, 47 trips (StartService opens its own connections, 0.x stores), under 100 kB; 55 trips is the measure plus a margin. Stopgap: the reads move onto the request's connection in M7
+[Budget(Calls = 2, Trips = 55, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadBookings bookings, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
