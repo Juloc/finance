@@ -23,7 +23,7 @@ Pick up here. Nothing half-done is left in a working tree.
 1. Run the walkthrough of M6a once (the pages of M6a were never looked at in a browser; on Debian the script should run as is).
 2. **M6b depot** (15 endpoints). In the same slice give `FinTsFlowTests.One_FinTS_bank_to_a_person` its own PIN and login like the PIN tests, so it counts only its own requests (leftover reads of other tests on the shared `FakeFinTsBank` make it flaky); no retry.
 3. M6c Analyse and Steuern (14 endpoints), then M7 Teilen (10) with the Start editor and the hints, from `docs/drafts/finanzen-m6-m7.html` with the first option of each open choice. The PC view must feel like a desktop program (dense tables, list and detail side by side), the phone stays compact; look at both at the end of a phase.
-4. M8 full check (suite, walkthrough, `dev/measure.sh`), then phase I (capabilities, AI suggestions and coach under the owner's AI rule, inbox and hub push, hub card), the test copy with the owner's export; 1.0 only with the owner's yes.
+4. M8 full check (suite, walkthrough, `dev/measure.sh`), then phase I (capabilities, AI suggestions and the tools the AI app asks for: bookings, summary, budgets, savings goals, off until the person turns them on, answers not kept; no coach of its own, DECISIONS 2026-12-12, inbox and hub push, hub card), the test copy with the owner's export; 1.0 only with the owner's yes.
 - `/wealth` declares 30 trips as a stopgap until M6b/M7 move the reads of accounts, bookings and the depot onto the request's connection (the net worth reads are `Op.Execute` wrappers until then).
 
 ## How to start, test, publish
