@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- On base 2.0.0-dev.71: the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
+
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
 
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
