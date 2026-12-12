@@ -76,7 +76,7 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
         page.Add(new Card("banks.auto.title", new Form("/settings/banks",
             new HiddenField("do", "auto"),
             new FormSwitch(BankSettings.AutoSync, "banks.auto.label", Form, _view.AutoSync, "banks.auto.hint"),
-            new El(Tag.Div, new Button("common.save")).Class("form-actions")) { Id = "auto" }));
+            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = "auto" }));
         if (_admin)
             page.Add(new SettingsGroup("banks.set.title", InstanceFields, _instance, Form, "/settings/banks") { Id = "instance", SaveKey = "common.save" });
         if (_write)

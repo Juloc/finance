@@ -102,10 +102,10 @@ public sealed class ExportJobPage(ReadJob read) : Page
         if (_job is { State: "done", Result: ExportDownload file })
         {
             page.Add(new Card("data.export_ready", new El(Tag.P, new Say("data.export_ready_text", ("name", file.Name))),
-                new El(Tag.Div, new LinkButton(here + "/file", "data.download", true) { IconName = Ic.Down }, new LinkButton("/settings/data", "common.back", false)).Class("form-actions")));
+                new El(Tag.Div, new LinkButton(here + "/file", "data.download", true) { IconName = Ic.Down }, new LinkButton("/settings/data", "common.back", false) { IconName = Ic.Left }).Class("form-actions")));
             return;
         }
-        if (_job is { State: "done" }) page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_sent")), new El(Tag.Div, new LinkButton("/settings/data", "common.back", true)).Class("form-actions")));
+        if (_job is { State: "done" }) page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_sent")), new El(Tag.Div, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("form-actions")));
         else page.Add(JobAddress.Region(_id, _job, here, "/settings/data"));
     }
 }
@@ -189,7 +189,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
                 page.Add(new Card("data.done_title", new El(Tag.P, new Say("data.done", ("n", total.ToString(CultureInfo.InvariantCulture)))), new El(Tag.P, new T("data.done_banks")).Class("muted")));
                 page.Add(new RestoreKinds(_plan));
                 if (Reasons(_plan) is { } reasons) page.Add(reasons);
-                page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", "data.again", false), new LinkButton("/settings/data", "common.back", true)).Class("form-actions"));
+                page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", "data.again", false) { IconName = Ic.Refresh }, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("form-actions"));
                 break;
         }
     }
@@ -221,7 +221,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
         if (totals.New > 0)
             page.Add(new Card("data.apply_title", new El(Tag.P, new T("data.apply_text")),
                 new FileDrop("/settings/data/restore?digest=" + Uri.EscapeDataString(plan.Digest), "file") { TitleKey = "data.drop_again", HintKey = "data.hint", Accept = ".zip,application/zip", SubmitKey = "data.apply_send", Id = "again" }));
-        page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", totals.New > 0 ? "common.back" : "data.again", totals.New == 0)).Class("form-actions"));
+        page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", totals.New > 0 ? "common.back" : "data.again", totals.New == 0) { IconName = Ic.Left }).Class("form-actions"));
     }
 
     private static IComponent? Reasons(RestorePlan plan)
@@ -273,7 +273,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
                 }
             }
             h.Close(Tag.Ul);
-            if (plan.Kinds.Any(k => k.NeedsAction.ContainsKey("iban_needed"))) new LinkButton("/rules", "data.to_rules", false).Write(ref h);
+            if (plan.Kinds.Any(k => k.NeedsAction.ContainsKey("iban_needed"))) new LinkButton("/rules", "data.to_rules", false) { IconName = Ic.Right }.Write(ref h);
         }
 
         private static string Kind(ref Html h, string kind) => h.Texts.Has("data.kind." + kind) ? System.Text.Encoding.UTF8.GetString(h.Texts.Get("data.kind." + kind)) : kind;

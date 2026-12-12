@@ -43,7 +43,7 @@ public sealed class BankFinTsPage(ConnectFinTs connect) : Page
             // the bank is asked and may take a while: the sentence holds its room from the start and shows when the form is sent
             new El(Tag.Div, new Notice("", new T("banks.fints.asking"))).Class("bank-asking")) { Id = id });
         page.Title("banks.fints.title").AddDialog(new DialogCard("banks.fints.title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("banks.fints.connect", ButtonKind.Primary) { FormId = id, IconName = Ic.Lock }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.fints.connect", ButtonKind.Primary) { FormId = id, IconName = Ic.Lock }], 's'));
     }
 }
 
@@ -70,7 +70,7 @@ public sealed class BankPinPage(ChangeFinTsPin change) : Page
         body.Add(new El(Tag.P, new T("banks.fints.pin_text")).Class("muted"));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
         page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
 
@@ -126,9 +126,9 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
                 ? new Form($"/settings/banks/{_id}/tan", new HiddenField("do", "poll")) { Id = id, Layout = "" }
                 : new Form($"/settings/banks/{_id}/tan", new FormControl("tan", "banks.tan.field", Form, maxLength: 40).Required().Autofocus().NoEcho().InputClass("code").Hints("one-time-code", "numeric")) { Id = id });
         }
-        List<IComponent> end = [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet)];
-        if (challenge is not null) end.Add(new Button(challenge.Decoupled ? "banks.tan.check" : "banks.tan.send", ButtonKind.Primary) { FormId = id });
-        List<IComponent> start = challenge is null ? [] : [new PostButton($"/settings/banks/{_id}/tan", "banks.tan.drop") { Fields = [("do", "cancel")], Mini = false, Kind = ButtonKind.QuietDanger }];
+        List<IComponent> end = [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }];
+        if (challenge is not null) end.Add(new Button(challenge.Decoupled ? "banks.tan.check" : "banks.tan.send", ButtonKind.Primary) { IconName = Ic.Check, FormId = id });
+        List<IComponent> start = challenge is null ? [] : [new PostButton($"/settings/banks/{_id}/tan", "banks.tan.drop") { IconName = Ic.X, Fields = [("do", "cancel")], Mini = false, Kind = ButtonKind.QuietDanger }];
         page.Title("banks.tan.title").AddDialog(new DialogCard("banks.tan.title", "/settings/banks", [.. body], [.. start], [.. end], 's'));
     }
 }
@@ -161,5 +161,5 @@ public sealed class BankTanPart(ReadFinTsTan read) : Part
 
     public override IComponent Define() => _state.Challenge is { } challenge
         ? new TanText(challenge)
-        : new El(Tag.Div, new Notice("ok", new T("banks.tan.done")), new LinkButton(_state.Connection is { } c && BankConcern.Unchosen(c) ? $"/settings/banks/choose/{_id}" : "/settings/banks", "banks.tan.next", ButtonKind.Primary));
+        : new El(Tag.Div, new Notice("ok", new T("banks.tan.done")), new LinkButton(_state.Connection is { } c && BankConcern.Unchosen(c) ? $"/settings/banks/choose/{_id}" : "/settings/banks", "banks.tan.next", ButtonKind.Primary) { IconName = Ic.Right });
 }
