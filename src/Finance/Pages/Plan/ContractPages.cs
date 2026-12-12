@@ -74,7 +74,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         else page.Add(new ContractList(items, _today));
         if (_view.Shared.Count > 0) page.Add(new SharedContracts(_view.Shared));
         if (_write)
-            page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
+            page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
     }
 
     private NumberStrip Strip()

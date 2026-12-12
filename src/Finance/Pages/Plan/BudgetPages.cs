@@ -168,7 +168,7 @@ public sealed class BudgetNewPage(CreateBudget create) : Page
     {
         const string id = "dialog-form";
         page.Title("budget.new").AddDialog(new DialogCard("budget.new", "/budgets", [new Form("/budgets/new", BudgetForm.Fields(Form, null)) { Id = id }], [],
-            [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -216,7 +216,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         if (_write) body.Add(new LinkRow("budget.suggest", null, $"/budgets/{b.Id}/suggest", "budget.suggest_hint"));
         page.Title("plan.budgets").AddDialog(new DialogCard("plan.budgets", "/budgets", [.. body],
             _write ? [new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/budgets", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/budgets", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>A part in a box of a class of the app's stylesheet (a small line needs a height of its own).</summary>
@@ -313,7 +313,7 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Upd
         var rows = _choices.Choices.Select(x => new CheckRow(x.Id.ToString(), null, on.Contains(x.Id), x.Name)).ToArray();
         page.Title("budget.scope").AddDialog(new DialogCard("budget.scope." + _kind, back, [new Notice("", new T("budget.scope_hint")),
             new Form(back + "/scope/" + _kind, new CheckList("ids", "budget.scope." + _kind, Form, rows)) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -363,7 +363,7 @@ public sealed class BudgetSuggestPage(ReadBudget budget, SuggestBudget suggest, 
             body.Add(new SuggestionFigures(_suggestion, _row.Currency));
             body.Add(new Form("/budgets/" + _row.Id + "/suggest") { Id = id, Layout = "" });
         }
-        page.Title("budget.suggest").AddDialog(new DialogCard("budget.suggest", back, [.. body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _suggestion is { PeriodsUsed: > 0 } ? [new Button("budget.suggest_take", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 's'));
+        page.Title("budget.suggest").AddDialog(new DialogCard("budget.suggest", back, [.. body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _suggestion is { PeriodsUsed: > 0 } ? [new Button("budget.suggest_take", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 's'));
     }
 
     private sealed class SuggestionFigures(SuggestionRow s, string currency) : IComponent

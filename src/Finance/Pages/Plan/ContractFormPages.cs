@@ -93,7 +93,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today)) { Id = id }], [],
-            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l'));
+            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -167,10 +167,10 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         if (_write)
         {
             start.Add(new LinkButton("/contracts/" + row.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
-            start.Add(new PostButton("/contracts/" + row.Id, row.IsActive ? "contract.end" : "contract.reactivate") { Mini = false, Fields = [("do", row.IsActive ? "end" : "reactivate")] });
+            start.Add(new PostButton("/contracts/" + row.Id, row.IsActive ? "contract.end" : "contract.reactivate") { IconName = Ic.Pause, Mini = false, Fields = [("do", row.IsActive ? "end" : "reactivate")] });
         }
         page.Title("plan.contracts").AddDialog(new DialogCard("plan.contracts", "/contracts", [.. body], [.. start],
-            [new LinkButton("/contracts", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>Two buttons side by side.</summary>
@@ -268,14 +268,14 @@ public sealed class ContractMergePage(ReadContracts read, MergeContracts merge) 
             var fields = new List<IComponent> { new HiddenField("do", "merge"), new HiddenField("survivorId", _survivor.ToString()) };
             fields.AddRange(_absorbed.Select(a => new HiddenField("absorbedIds", a.ToString())));
             page.Title("contract.merge").AddDialog(new DialogCard("contract.merge", "/contracts", [new Notice("", new Say("contract.merge_keep", ("name", preview.Survivor))), new Notice("", new Say("contract.merge_count", ("n", preview.Bookings.ToString(CultureInfo.InvariantCulture)))),
-                new Form("/contracts/merge", [.. fields]) { Id = id }], [], [new LinkButton("/contracts/merge", "common.cancel", ButtonKind.Quiet), new Button("contract.merge_do", ButtonKind.Primary) { FormId = id }], 's'));
+                new Form("/contracts/merge", [.. fields]) { Id = id }], [], [new LinkButton("/contracts/merge", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.merge_do", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
             return;
         }
         var names = _view.Items.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
         var rows = _view.Items.Select(x => new CheckRow(x.Id.ToString(), null, _absorbed.Contains(x.Id), x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
         page.Title("contract.merge").AddDialog(new DialogCard("contract.merge", "/contracts",
             [new Notice("", new T("contract.merge_text")), new Form("/contracts/merge", new HiddenField("do", "preview"), new FormSelect("survivorId", "contract.keep", Form, names, _survivor.ToString()) { Search = names.Length > 10 }, new CheckList("absorbedIds", "contract.absorb", Form, rows)) { Id = id }], [],
-            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet), new Button("contract.merge_preview", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.merge_preview", ButtonKind.Primary) { IconName = Ic.Right, FormId = id }], 'm'));
     }
 }
 
@@ -319,6 +319,6 @@ public sealed class BookingContractPage(ReadBooking read, ReadBookingChoices cho
         var back = "/bookings/" + b.Id;
         page.Title("booking.contract_label").AddDialog(new DialogCard("booking.contract_label", back,
             [new Form("/bookings/" + b.Id + "/contract", new FormSelect("contract", "booking.contract_label", Form, [.. options], start) { Search = options.Count > 10 }) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 's'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
