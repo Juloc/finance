@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
+
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
 
 - On base 2.0.0-dev.68: a confirmation is one button (no password), the patched cryptography package is pinned, the build is green again.

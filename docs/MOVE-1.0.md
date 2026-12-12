@@ -69,7 +69,7 @@ Each step: the lead writes the brief, a Sonnet builder builds on `migrate-1.0`, 
 | M4 | Ordnen: Kategorien, Regeln (with reapply and its progress), Händler (logos, pictures, spellings, merge), Sammlungen; transfers and refunds offered, with "Keine Umbuchung" (16.11) | the share probe and the owner-field gate hold |
 | M5 | Planung: Verträge, Budgets, Prognose; the future in Buchungen | the plan targets of `measure.sh` hold |
 | M6 | Vermögen (net worth and history, assets, loans, depot, rates), Analyse (Auswertung, Sammlungen), Steuern (Analyse › Steuern, Einstellungen › Steuern, print view, exports) | the wealth, analysis and tax targets hold |
-| M7 | Teilen (invite, accept, Lesen/Schreiben, revoke) and the guest's views; Start with the editor (16.11) | every service and page passes the five-role probe; the start page keeps its budget |
+| M7 | **Start moved (2026-12-11, `StartPage`, `ReadStart`; the start page editor stays open):** Teilen (invite, accept, Lesen/Schreiben, revoke) and the guest's views; Start with the editor (16.11) | every service and page passes the five-role probe; the start page keeps its budget |
 | M8 | The whole: `check.sh` green, the walkthrough (every page, three sizes, light and dark, with and without script), all smokes, `dev/measure.sh`, an independent review of the whole move, the cleanup (C-21) | merged into `dev`, pre-release `v0.2.0-dev.1` |
 
 After the move, on 1.0: phase I (capabilities with the owner's rule of 2026-11-30, AI through the hub, the inbox, the hub card), then the **test copy with the owner's Finanzguru export**, then phase K, the first release, with the owner's yes.
