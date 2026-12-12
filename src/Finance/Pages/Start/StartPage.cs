@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
 // stopgap: StartService opens its own connections (0.x stores); the reads move onto the request's connection in M7
-[Budget(Calls = 2, Trips = 40, Kb = 100, Ms = 150)]
+[Budget(Calls = 2, Trips = 60, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadBookings bookings, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
@@ -28,10 +28,10 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, TimeProvid
         if (!a.Ok) { c.Fail(a.Error!); return; }
         _answer = a.Value;
         if (!_answer.HasAccounts) return;
-        // the five newest booked rows (no pending, none after today); WholeDays false so that the page really holds five
-        var b = await c.Run(bookings, new BookingsQuery(NoFuture: true, Limit: 5, WholeDays: false));
+        // the five newest booked rows. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows and drops the pending ones; WholeDays false so that the cap holds
+        var b = await c.Run(bookings, new BookingsQuery(To: _today, NoFuture: true, Limit: 25, WholeDays: false));
         if (!b.Ok) { c.Fail(b.Error!); return; }
-        _last = b.Value.Rows;
+        _last = [.. b.Value.Rows.Where(r => r.Status != "pending" && r.Day is { } d && d <= _today).Take(5)];
     }
 
     public override void Define(PageBody page)
