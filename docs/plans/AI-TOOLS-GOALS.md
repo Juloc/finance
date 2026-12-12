@@ -21,9 +21,9 @@ The owner's choices of 2026-12-12: the coach lives in the AI app; savings goals 
 ## 3. The AI switch (off until the person turns it on)
 
 - A per-person setting "KI darf meine Finanzen lesen" (default off), on a page under Einstellungen (`/settings/ai` or the settings group the app uses), one switch, a sentence what it means ("Die KI-App liest Buchungen, Budgets, Sparziele und Summen. Sie ändert nur nach deiner Bestätigung.").
-- **When a call came through the tool door** (the request's caller has the tool door's way in; find how `RequestScope` / the caller tells it) **and the switch is off**, every `[Tool]` service answers the error code `finance.ai_off` with the text "KI-Zugriff ist in Finanzen aus. Einschalten unter Einstellungen › KI." Not empty rows.
+- **When a call came through the tool door** (the request's caller has the tool door's way in; find how `RequestScope` / the caller tells it) **and the switch is off**, every `[Tool]` service answers the error code `ai_off` (the code the base will use, so the switch to the base part changes nothing for the AI) with the text "KI-Zugriff ist in Finanzen aus. Einschalten unter Einstellungen › KI." Not empty rows.
 - **Where the check sits:** ONE place, not in each service. The base has no hook for an app to gate its tools (looked at: `ToolDoorOptions` has only limits). Build it as a stopgap in the app, marked `// stopgap (base: per-app tool switch, asked of the base chief 2026-12-12)`: the narrowest place that every `[Tool]` call of the app passes (for example a base `IServiceFilter` or the app's own wrapper if one exists; if there is truly no single place, check it in the base class or helper the app's services share and list every service that does not pass it). Calls from the person's own pages (session cookie) are never touched.
-- Tests: with the switch off a tool call answers `finance.ai_off`; on, it answers; a page of the person works either way; another person's switch does not count.
+- Tests: with the switch off a tool call answers `ai_off` (the code the base will use, so the switch to the base part changes nothing for the AI); on, it answers; a page of the person works either way; another person's switch does not count.
 
 ## 4. "Not kept"
 
