@@ -50,3 +50,18 @@ select '00000000-0000-7000-8000-000000000a01', u.id, 'Lebensmittel', 350, 'EUR',
 
 insert into budget_categories (user_id, budget_id, category_id, include_children)
 select u.id, '00000000-0000-7000-8000-000000000a01', '00000000-0000-7000-8000-000000000401', true from (select id from users order by created_at limit 1) u;
+
+-- Start (docs/plans/START-B.md): rows relative to today so every card of the start page shows. Seven booked rows in this month (one income, four on Lebensmittel to bring the budget to about 85 %, two others) and one pending row in two days.
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000009' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walks' || n, 'booked',
+       least(current_date, date_trunc('month', current_date)::date + (n - 1) * 2),
+       (array[2450.00, -92.40, -78.15, -71.80, -55.65, -24.90, -41.20])[n], 'EUR',
+       (array['Arbeitgeber Beispiel GmbH', 'Markthalle', 'Bäckerei Beispiel', 'Markthalle', 'Bäckerei Beispiel', 'Buchhandlung am Eck', 'Kino Beispiel'])[n],
+       upper((array['Arbeitgeber Beispiel GmbH', 'Markthalle', 'Bäckerei Beispiel', 'Markthalle', 'Bäckerei Beispiel', 'Buchhandlung am Eck', 'Kino Beispiel'])[n]),
+       (array['Gehalt', 'Wocheneinkauf', 'Brot', 'Wocheneinkauf', 'Brot', 'Buch', 'Kino'])[n],
+       case when n between 2 and 5 then '00000000-0000-7000-8000-000000000401'::uuid end, case when n between 2 and 5 then 'manual' end, now(), now()
+from generate_series(1, 7) n, (select id from users order by created_at limit 1) u;
+
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select '00000000-0000-7000-8000-000000000603', u.id, '00000000-0000-7000-8000-000000000201', 'walkp3', 'pending', current_date + 2, -34.90, 'EUR', 'Vorgemerkt Beispiel 3', 'VORGEMERKT BEISPIEL 3', 'Vorgemerkt', now(), now()
+from (select id from users order by created_at limit 1) u;

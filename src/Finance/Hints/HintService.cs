@@ -54,7 +54,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     {
         if (HintRules.TaxYearToReview(today) is not { } year || !GermanyTax.Supports(year) || !(await tax.SettingsAsync(userId, ct)).Enabled) return [];
         var open = await tax.OpenSuggestionsAsync(userId, year, ct);
-        return open == 0 ? [] : [new($"tax:{year}", HintRules.Deadline, "hint.tax.year", HintRules.Args(("year", year.ToString()), ("n", open.ToString())), $"#/tax/{year}")];
+        return open == 0 ? [] : [new($"tax:{year}", HintRules.Deadline, "hint.tax.year", HintRules.Args(("year", year.ToString()), ("n", open.ToString())), $"/tax/{year}")];
     }
 
     private async Task<List<Hint>> BanksAsync(Guid userId, CancellationToken ct)
@@ -62,7 +62,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var hints = new List<Hint>();
         foreach (var c in (await banks.ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, null), ct)).Items)
             if (c.State is "tan_needed" or "consent_ended" || c is { State: "failing", NextRunAt: null })
-                hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), "#/settings/banks"));
+                hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), "/settings/banks"));
         return hints;
     }
 
@@ -73,7 +73,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         {
             if (!b.IsActive || b.State is not ("near" or "over")) continue;      // an incomplete budget ("unknown") only speaks once its lower bound is over, which is "over"
             hints.Add(new($"budget:{b.Id:N}:{b.PeriodStart:yyyy-MM-dd}:{b.State}", b.State == "over" ? HintRules.Over : HintRules.Near, "hint.budget." + b.State,
-                HintRules.Args(("name", b.Name), ("percent", decimal.Round(b.Percent).ToString("0"))), $"#/budgets/{b.Id}"));
+                HintRules.Args(("name", b.Name), ("percent", decimal.Round(b.Percent).ToString("0"))), $"/budgets/{b.Id}"));
         }
         return hints;
     }
@@ -85,18 +85,18 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         {
             if (c.Ended) continue;
             if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
-                hints.Add(new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd"))), $"#/contracts/{c.Id}"));
+                hints.Add(new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd"))), $"/contracts/{c.Id}"));
             if (c.MissingSince is { } since)
-                hints.Add(new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"#/contracts/{c.Id}"));
+                hints.Add(new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}"));
         }
         foreach (var p in await contracts.PriceChangesAsync(userId, ct))
-            hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(p.Percent, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"#/contracts/{p.ContractId}"));
+            hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(p.Percent, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"/contracts/{p.ContractId}"));
         return hints;
     }
 
     private async Task<List<Hint>> TransfersAsync(Guid userId, CancellationToken ct)
     {
-        return await transfers.OfferCountAsync(userId, ct) is > 0 and var n ? [new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "#/bookings/transfers")] : [];
+        return await transfers.OfferCountAsync(userId, ct) is > 0 and var n ? [new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "/bookings/transfers")] : [];
     }
 
     /// <summary>The balance goes below zero in the next days. Not when a currency had no rate: the forecast is then a lower bound that may be too low, and a hint on it would be a guess.</summary>
@@ -104,7 +104,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     {
         var f = (shared is null ? null : await shared.Forecast) ?? await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
         return f is { FirstNegative: { } n, Start.Count: > 0, Missing.Count: 0 }
-            ? [new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "#/forecast")] : [];
+            ? [new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "/forecast")] : [];
     }
 
     /// <summary>A category whose spending in the month so far is far above its usual (the median of its last six closed months).</summary>
@@ -138,7 +138,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             // only the closed months that can be trusted; with fewer than the rule's three with spending, the category says nothing
             var closed = Enumerable.Range(1, HintRules.UsualPeriods).Select(i => Spent(i, key)).OfType<decimal>().ToList();
             if (HintRules.SpendingAboveUsual(current, closed))
-                hints.Add(new($"spending:{key.Replace("-", "")}:{first:yyyy-MM}", HintRules.Spending, "hint.spending", HintRules.Args(("categoryId", key), ("usual", MoneyJson.Text(decimal.Round(HintRules.Median(closed)))), ("currency", currency)), "#/analysis/period=month"));
+                hints.Add(new($"spending:{key.Replace("-", "")}:{first:yyyy-MM}", HintRules.Spending, "hint.spending", HintRules.Args(("categoryId", key), ("usual", MoneyJson.Text(decimal.Round(HintRules.Median(closed)))), ("currency", currency)), "/analysis/period=month"));
         }
         return hints;
     }
@@ -148,14 +148,14 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var hints = new List<Hint>();
         var covered = (await rates.CoveredAsync(today, ct)).ToHashSet();
         foreach (var c in await rates.HeldAsync(userId, ct))
-            if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "#/wealth"));
+            if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "/wealth"));
         // an account has "no balance" when nothing of it counts toward the net worth: a depot valued by its positions has one though it has no entered figure
         var valued = (shared?.Sources ?? await sources.TodayAsync(userId, ct)).Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).ToHashSet();
         foreach (var a in (shared?.Accounts ?? await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
-            hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance", HintRules.Args(("name", a.Name)), "#/accounts"));
+            hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance", HintRules.Args(("name", a.Name)), "/accounts"));
         foreach (var a in await assets.ListAsync(userId, ct))
             if (a.Fields.InNetWorth && a.Current is { } v && HintRules.ValuationOld(v.ValuedOn, today))
-                hints.Add(new($"valuation:{a.Id:N}", HintRules.Data, "hint.valuation", HintRules.Args(("name", a.Fields.Name)), "#/wealth"));
+                hints.Add(new($"valuation:{a.Id:N}", HintRules.Data, "hint.valuation", HintRules.Args(("name", a.Fields.Name)), "/wealth"));
         return hints;
     }
 }

@@ -80,7 +80,7 @@ public class StartApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var hint = (await p.OkAsync(p.Get("/api/hints"))).GetProperty("items").EnumerateArray().Single(h => h.GetProperty("code").GetString() == "hint.forecast");
         Assert.Equal(Day(10), hint.GetProperty("args").GetProperty("day").GetString());
         Assert.Equal("-400", hint.GetProperty("args").GetProperty("amount").GetString());
-        Assert.Equal("#/forecast", hint.GetProperty("link").GetString());
+        Assert.Equal("/forecast", hint.GetProperty("link").GetString());
     }
 
     [Fact]
