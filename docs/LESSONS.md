@@ -39,3 +39,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** targets 10, 11, 13 and 14 of `dev/measure.sh` failed because it still called JSON addresses that base 1.0 removed (`/api/accounts`, `/api/auth/step-up`); one branch printed an empty error when the server answered 500 in plain text.
 - **Why:** the script was not moved with the pages, and its failure branches printed no status.
 - **What prevents it now:** accounts are made through their form and the step-up is the page `/confirm`; every failure branch prints the HTTP status, the start of the body and the count of OutOfMemoryException in the app's log.
+
+## A core dump nearly went into the repository (2026-12-11)
+- **What happened:** a local app run crashed on a taken port and left a 220 MB core dump in `src/Finance/`; a later `git add -A` committed it. GitHub refused the push for its size, so it never left the machine; it was removed from the unpushed commits.
+- **Why:** `git add -A` takes every new file, and `.gitignore` had no rule for core dumps.
+- **What prevents it now:** `.gitignore` ignores `core` and `core.*`; look at `git status` before `git add -A`, and run a local app from a scratch folder, not from the project folder.
