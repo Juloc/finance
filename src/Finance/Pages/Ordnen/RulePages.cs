@@ -133,7 +133,7 @@ internal static class RuleForm
                 new FormSwitch("more", "rule.more_rules", state, !(r?.Stop ?? true)),
                 new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true)) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new Button("rule.preview", ButtonKind.Quiet) { FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l');
+            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("rule.preview", ButtonKind.Quiet) { IconName = Ic.Eye, FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static RuleInput Read(FormData f) => new(f.Get("isEnabled") == "on", f.Get("matchField"), f.Get("matchMode"), f.Get("pattern"), Guid.TryParse(f.Get("merchantId"), out var m) ? m : null, f.Get("iban") is { Length: > 0 } iban ? iban : null,
@@ -192,9 +192,9 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
     public override void Define(PageBody page) =>
         page.Title("rule.edit").AddDialog(RuleForm.Dialog("rule.edit", "/rules/" + _rule.Id, Form, _rule, _choices, _rules.Merchants, $"/rules/{_rule.Id}/delete",
             new Card(null,
-                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
-                new PostButton("/rules", "category.up") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/rules", "category.down") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
+                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { IconName = Ic.Pause, Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
+                new PostButton("/rules", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/rules", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
 }
 
 /// <summary>"Passt auf n von m": the rule as the form describes it is counted over the person's bookings, with three examples; nothing is saved.</summary>
@@ -221,7 +221,7 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
         List<IComponent> body = [new Notice("ok", new Say("rule.preview.count", ("n", r.Matches.ToString(CultureInfo.InvariantCulture)), ("total", r.Total.ToString(CultureInfo.InvariantCulture))))];
         if (r.Examples.Count > 0) body.Add(new OrderRows([.. r.Examples.Select(e => new OrderRow(null, e.Counterparty.Length > 0 ? e.Counterparty : "–", e.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), Sym.Tag, 0, null,
             new MoneyAmount(e.Amount, e.Currency)))]));
-        page.Title("rule.preview").AddDialog(new DialogCard("rule.preview", "/rules", [.. body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
+        page.Title("rule.preview").AddDialog(new DialogCard("rule.preview", "/rules", [.. body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
 
@@ -288,7 +288,7 @@ public sealed class ReapplyPage(StartReapply start) : Page
 
     public override void Define(PageBody page) =>
         page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [new T("reapply.protected")], [],
-            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new PostButton("/rules/reapply", "reapply.check") { Fields = [("do", "check")], Mini = false, Kind = ButtonKind.Primary }]));
+            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new PostButton("/rules/reapply", "reapply.check") { IconName = Ic.Check, Fields = [("do", "check")], Mini = false, Kind = ButtonKind.Primary }]));
 }
 
 /// <summary>What an ended run shows: what it found (or did) and, after a check, the button that applies it.</summary>
@@ -323,6 +323,6 @@ public sealed class ReapplyRunPage(ReadJob read) : Page
     {
         var here = "/rules/reapply/" + _job;
         IComponent body = _view is { State: "done", Result: ReapplyOutcome outcome } ? new ReapplyBody(outcome) : JobAddress.Region(_job, _view, here, "/rules/reapply");
-        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
+        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
