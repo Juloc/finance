@@ -126,7 +126,7 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today) : IComponent
     {
         if (a.ThisMonth is not { } month) return;
         var f = month.Figures;
-        StartText.Open(ref h);
+        StartText.Open(ref h, "start-month");
         h.Open(Tag.H2); h.Class("ct"u8); h.T("start.month_to_date", "month", h.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.H2);
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         if (income > 0)
