@@ -105,7 +105,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");
         page.Add(BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty));
-        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
     }
 
     /// <summary>The filters that narrow the list besides the account and the search (each one is a chip).</summary>

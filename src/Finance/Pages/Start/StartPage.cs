@@ -50,6 +50,6 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, TimeProvid
         page.Add(new StartColumns(new StartMonth(a, _today), new StartNext(a, _today)));
         page.Add(new StartLast(_last, _today));
         if (a.Failed.Count > 0) page.Add(new Piece(static (ref Html h) => { h.Open(Tag.P); h.Class("rm"u8); h.T("start.parts_incomplete"); h.Close(Tag.P); }));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new", "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new", "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
     }
 }
