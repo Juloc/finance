@@ -88,7 +88,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints) : IComponent
             {
                 h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link);
                 Icon.Write(ref h, hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info);
-                h.T(hint.Key, Args(h, hint));
+                h.T(hint.Code, Args(h, hint));
                 h.Close(Tag.A);
             }
             h.Close(Tag.Div);

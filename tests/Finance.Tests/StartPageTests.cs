@@ -51,7 +51,8 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         for (var i = 0; i < 7; i++) await p.BookingAsync(account, Day(-i), -(10 + i), $"Laden{i} Beispiel");
         var pending = await p.BookingAsync(account, Day(0), -7m, "Vorgemerkt Beispiel");
         await app.Db.ExecAsync("update bookings set status = 'pending' where id = any($1)", None, new[] { pending });
-        await p.BookingAsync(account, Day(2), -8m, "Zukunft Beispiel");
+        var future = await p.BookingAsync(account, Day(0), -8m, "Zukunft Beispiel");
+        await app.Db.ExecAsync("update bookings set booking_day = $2 where id = $1", None, future, Today.AddDays(2));
         await p.OkAsync(p.Post("/api/contracts", new { name = "Vertrag Drei", amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = Day(3) }));
         await p.OkAsync(p.Post("/api/contracts", new { name = "Vertrag Zehn", amount = 5m, currency = "EUR", cycle = "monthly", anchorOn = Day(10) }));
 
