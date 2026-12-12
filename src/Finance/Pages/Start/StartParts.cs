@@ -33,7 +33,7 @@ internal static class StartText
     public static void Link(ref Html h, string href, string key, string? icon = null)
     {
         h.Open(Tag.P); h.Class("start-more"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("quiet"u8); h.Set(Attr.Href, href); if (icon is not null) Icon.Write(ref h, icon); h.T(key); h.Close(Tag.A);
+        h.Open(Tag.A); h.Set(Attr.Href, href); h.T(key); Icon.Write(ref h, icon ?? Ic.Right); h.Close(Tag.A);
         h.Close(Tag.P);
     }
 
@@ -86,9 +86,10 @@ internal sealed class StartHints(Finance.Start.StartHints hints) : IComponent
             h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8); h.Class("start-chips"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");
             foreach (var hint in hints.Items)
             {
-                h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link);
+                var args = Args(h, hint);
+                h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link); h.AttrT(Attr.Title, hint.Code, args);
                 Icon.Write(ref h, hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info);
-                h.T(hint.Code, Args(h, hint));
+                h.Open(Tag.Span); h.T(hint.Code, args); h.Close(Tag.Span);
                 h.Close(Tag.A);
             }
             h.Close(Tag.Div);
