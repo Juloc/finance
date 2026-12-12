@@ -35,6 +35,6 @@ public sealed class RatesPage(ReadRateStatus read) : Page
         }));
         if (s.Missing.Count > 0) lines.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.T("rates.missing", "what", string.Join(", ", s.Missing)); w.Close(Tag.P); }));
         page.Add(new Card("rates.title", [.. lines]));
-        page.Add(new ActionBar(null, null, new LinkButton("/wealth", "common.back", ButtonKind.Quiet)));
+        page.Add(new ActionBar(null, null, new LinkButton("/wealth", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }));
     }
 }

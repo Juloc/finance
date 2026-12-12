@@ -42,7 +42,7 @@ public sealed class WealthPage(ReadWealth read) : Page
             page.Add(new HiddenHeading("wealth.loans"));
             foreach (var loan in v.Loans) page.Add(new LoanCard(loan, _write));
         }
-        List<IComponent> actions = [new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet)];
+        List<IComponent> actions = [new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet) { IconName = Ic.Coin }];
         if (_write) actions.AddRange([new LinkButton("/wealth/loans/new", "wealth.add_loan", ButtonKind.Tonal) { IconName = Ic.Plus }, new LinkButton("/wealth/assets/new", "wealth.add_value", ButtonKind.Primary) { IconName = Ic.Plus }]);
         page.Add(new ActionBar(null, null, [.. actions]));
     }
