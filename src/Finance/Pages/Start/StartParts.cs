@@ -162,7 +162,8 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today) : IComponent
         Extra = [new Piece((ref Html h) => new Meter((double)Math.Min(100m, b.Percent), 100)
         {
             Tone = b.State == "over" ? "danger" : "warn", LabelText = b.Name,
-            Text = h.Plain("start.budget_percent").Replace("{percent}", decimal.Round(b.Percent, 0).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{left}", PlanText.Whole(h, PlanText.Num(b.Left), b.Currency), StringComparison.Ordinal),
+            // an over-spent budget says how much it is over, never "left"
+            Text = h.Plain(b.State == "over" ? "start.budget_over" : "start.budget_percent").Replace("{percent}", decimal.Round(b.Percent, 0).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{left}", PlanText.Whole(h, Math.Abs(PlanText.Num(b.Left)), b.Currency), StringComparison.Ordinal),
         }.Write(ref h))],
     };
 }

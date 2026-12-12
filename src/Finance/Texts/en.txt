@@ -1422,6 +1422,7 @@ start.in = in
 start.out = out
 start.rate = Savings rate
 start.budget_percent = {percent} % · {left} left
+start.budget_over = {percent} % · {left} over
 start.next_week = Next up · 7 days
 start.next_none = Nothing is planned for the next 7 days.
 start.next_all = The whole future

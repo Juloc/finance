@@ -1422,6 +1422,7 @@ start.in = rein
 start.out = raus
 start.rate = Sparquote
 start.budget_percent = {percent} % · noch {left}
+start.budget_over = {percent} % · {left} drüber
 start.next_week = Als Nächstes · 7 Tage
 start.next_none = In den nächsten 7 Tagen ist nichts geplant.
 start.next_all = Ganze Zukunft
