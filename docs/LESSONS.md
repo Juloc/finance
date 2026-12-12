@@ -44,3 +44,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** a local app run crashed on a taken port and left a 220 MB core dump in `src/Finance/`; a later `git add -A` committed it. GitHub refused the push for its size, so it never left the machine; it was removed from the unpushed commits.
 - **Why:** `git add -A` takes every new file, and `.gitignore` had no rule for core dumps.
 - **What prevents it now:** `.gitignore` ignores `core` and `core.*`; look at `git status` before `git add -A`, and run a local app from a scratch folder, not from the project folder.
+
+## The shared base checkout was switched to a tag for a few seconds (2026-12-12)
+- **What happened:** to read base's newest tag, `git checkout --detach v2.0.0-dev.70` ran in the base repository's own folder, which the base chief chat works in; it was switched back to `dev` at once, with nothing changed.
+- **Why:** reading another version was done by checking it out instead of reading it.
+- **What prevents it now:** another repository's folder is only read, and another version only with `git show <tag>:<path>` or a worktree of one's own.
