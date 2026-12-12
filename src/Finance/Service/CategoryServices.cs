@@ -26,11 +26,11 @@ public sealed record LearnQuery(Guid Id, Guid? CategoryId);
 
 /// <summary>The category tree with the bookings and rules each holds, and whether the default set exists yet. One trip.</summary>
 [Tool(Main = true)]
-public sealed class ReadCategories : Service<None, CategoriesRead>
+public sealed class ReadCategories : AiService<None, CategoriesRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<CategoriesRead>> Run(Call<None> c) => await CategoriesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
+    protected override async ValueTask<Result<CategoriesRead>> RunTool(Call<None> c) => await CategoriesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
 }
 
 /// <summary>Makes the person's default categories once (a person who has them already costs nothing but the marker's check).</summary>
@@ -130,13 +130,13 @@ public sealed class MoveCategory : Service<CategoryMove, None>
 
 /// <summary>How many other bookings "Immer so zuordnen" would give this category: those that are not protected and have the same merchant (else counterparty) and direction.</summary>
 [Tool]
-public sealed class ReadLearnPreview : Service<LearnQuery, long>
+public sealed class ReadLearnPreview : AiService<LearnQuery, long>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(LearnQuery input) { var v = new Validator(); if (input.CategoryId is null) v.Fail("categoryId", Validator.Required); return v.Error; }
 
-    protected override async ValueTask<Result<long>> Run(Call<LearnQuery> c)
+    protected override async ValueTask<Result<long>> RunTool(Call<LearnQuery> c)
     {
         var batch = c.Sql.Batch();
         var find = batch.Add("select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2",

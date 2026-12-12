@@ -34,20 +34,20 @@ public sealed record PictureFetched(string Version, string Host);
 
 /// <summary>A page of merchants by name (search over the names, cursor to the next page).</summary>
 [Tool(Main = true)]
-public sealed class ReadMerchants : Service<MerchantsQuery, MerchantsView>
+public sealed class ReadMerchants : AiService<MerchantsQuery, MerchantsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<MerchantsView>> Run(Call<MerchantsQuery> c) => await MerchantsRead.ListAsync(c.Sql, c.UserId, c.In, c.Ct);
+    protected override async ValueTask<Result<MerchantsView>> RunTool(Call<MerchantsQuery> c) => await MerchantsRead.ListAsync(c.Sql, c.UserId, c.In, c.Ct);
 }
 
 /// <summary>One merchant with its spellings (the proposals are <see cref="ReadMerchantProposals"/>: they scan the bookings).</summary>
 [Tool]
-public sealed class ReadMerchant : Service<ById, MerchantDetail>
+public sealed class ReadMerchant : AiService<ById, MerchantDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<MerchantDetail>> Run(Call<ById> c) => await MerchantsRead.OneAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
+    protected override async ValueTask<Result<MerchantDetail>> RunTool(Call<ById> c) => await MerchantsRead.OneAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 [NoTool("only feeds the form of a page")]

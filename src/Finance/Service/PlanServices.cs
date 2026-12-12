@@ -26,36 +26,36 @@ public sealed record AheadQuery(DateOnly? From = null, Guid? AccountId = null, s
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and the budgets other people shared with them. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
+public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, TimeProvider time) : AiService<BudgetsQuery, BudgetsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct);
+    protected override async ValueTask<Result<BudgetsView>> RunTool(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct);
 }
 
 /// <summary>One budget with its figures and the spends of its last periods. Two trips; another person's budget is "not found".</summary>
 [Tool]
-public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetRow>
+public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : AiService<BudgetQuery, BudgetRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<BudgetRow>> Run(Call<BudgetQuery> c) =>
+    protected override async ValueTask<Result<BudgetRow>> RunTool(Call<BudgetQuery> c) =>
         await budgets.GetAsync(c.Sql, c.UserId, c.In.Id, c.In.At, c.Ct) is { } row ? row : Error.NotFound();
 }
 
 /// <summary>One budget for its page: the figures, the spends of the last periods and the names of what it counts. Two trips; another person's budget is "not found".</summary>
 [Tool]
-public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetDetail>
+public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : AiService<BudgetQuery, BudgetDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<BudgetDetail>> Run(Call<BudgetQuery> c) =>
+    protected override async ValueTask<Result<BudgetDetail>> RunTool(Call<BudgetQuery> c) =>
         await budgets.DetailAsync(c.Sql, c.UserId, c.In.Id, c.In.At, true, c.Ct) is { } detail ? detail : Error.NotFound();
 }
 
@@ -73,13 +73,13 @@ public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQu
 
 /// <summary>The bookings a budget counts in the period that holds the asked day, newest first, a page of them by cursor (LIST-01).</summary>
 [Tool]
-public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) : Service<BudgetRowsQuery, Page<BookingDto>>
+public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) : AiService<BudgetRowsQuery, Page<BookingDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BudgetRowsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<Page<BookingDto>>> Run(Call<BudgetRowsQuery> c)
+    protected override async ValueTask<Result<Page<BookingDto>>> RunTool(Call<BudgetRowsQuery> c)
     {
         if (await budgets.BookingIdsAsync(c.Sql, c.UserId, c.In.Id, c.In.At, c.Ct) is not { } ids) return Error.NotFound();
         return await BookingsRead.ByIdsAsync(c.Sql, c.UserId, ids, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
@@ -133,7 +133,7 @@ public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 
 /// <summary>"Vorschlag aus meinen Ausgaben": the amount a budget could have, from the closed periods. A scope that names a row of somebody else is "not found".</summary>
 [Tool]
-public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Service<SuggestRequest, SuggestionRow>
+public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : AiService<SuggestRequest, SuggestionRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -151,7 +151,7 @@ public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Serv
 
     protected override Error? Validate(SuggestRequest input) => Read(input, out _, out _, out _);
 
-    protected override async ValueTask<Result<SuggestionRow>> Run(Call<SuggestRequest> c)
+    protected override async ValueTask<Result<SuggestionRow>> RunTool(Call<SuggestRequest> c)
     {
         Read(c.In, out var currency, out var period, out var scope);
         return await budgets.SuggestAsync(c.Sql, c.UserId, currency, period, c.In.AnchorOn, period == "custom" ? c.In.LengthDays : null, scope, c.Ct) is { } row ? row : Error.NotFound();
@@ -160,17 +160,17 @@ public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Serv
 
 /// <summary>The budgets a booking of the person's own counts toward ("Zählt zu: Lebensmittel, Dezember 2026"): a computation of the plan over the counted rows, two trips.</summary>
 [Tool]
-public sealed class ReadBookingBudgets(BudgetStore budgets) : Service<ById, IReadOnlyList<BudgetHit>>
+public sealed class ReadBookingBudgets(BudgetStore budgets) : AiService<ById, IReadOnlyList<BudgetHit>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<IReadOnlyList<BudgetHit>>> Run(Call<ById> c) => await budgets.CountsTowardAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
+    protected override async ValueTask<Result<IReadOnlyList<BudgetHit>>> RunTool(Call<ById> c) => await budgets.CountsTowardAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 /// <summary>Everything Verträge shows (the contracts, the fixed costs per currency, the proposals, the price changes, the contracts shared with the person), from one read. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared) : Service<ContractsQuery, ContractsView>
+public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared) : AiService<ContractsQuery, ContractsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -181,16 +181,16 @@ public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared
         return v.Error;
     }
 
-    protected override async ValueTask<Result<ContractsView>> Run(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, c.In.State, c.Ct);
+    protected override async ValueTask<Result<ContractsView>> RunTool(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, c.In.State, c.Ct);
 }
 
 /// <summary>One contract with its latest payments, the price change waiting and the contracts it could be merged with. One trip; another person's contract is "not found".</summary>
 [Tool]
-public sealed class ReadContract(ContractStore contracts) : Service<ById, ContractDetail>
+public sealed class ReadContract(ContractStore contracts) : AiService<ById, ContractDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<ContractDetail>> Run(Call<ById> c) => await contracts.DetailAsync(c.Sql, c.UserId, c.In.Id, c.Ct) is { } detail ? detail : Error.NotFound();
+    protected override async ValueTask<Result<ContractDetail>> RunTool(Call<ById> c) => await contracts.DetailAsync(c.Sql, c.UserId, c.In.Id, c.Ct) is { } detail ? detail : Error.NotFound();
 }
 
 [NoTool("budgets and contracts are set up on their pages")]
@@ -330,7 +330,7 @@ public sealed class SetBookingContract(ContractStore contracts) : Service<Bookin
 /// categories the question names must be the person's own. Two trips (three with a foreign currency).
 /// </summary>
 [Tool]
-public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Service<AheadQuery, AheadPage>
+public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : AiService<AheadQuery, AheadPage>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -350,7 +350,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
 
     protected override Error? Validate(AheadQuery input) => Read(input, out _, out _);
 
-    protected override async ValueTask<Result<AheadPage>> Run(Call<AheadQuery> c)
+    protected override async ValueTask<Result<AheadPage>> RunTool(Call<AheadQuery> c)
     {
         Read(c.In, out var text, out var ids);
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
@@ -383,13 +383,13 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
 
 /// <summary>The forecast (ARCHITECTURE 16.3): the series, the moves of a day and the names a chip speaks of, from one plan. The scenario (<c>skip</c>, <c>extra</c>) is in the question; nothing is saved.</summary>
 [Tool(Main = true)]
-public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : Service<ForecastAsk, ForecastView>
+public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : AiService<ForecastAsk, ForecastView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ForecastAsk input) => input.Read(DateOnly.FromDateTime(time.GetLocalNow().DateTime), forecast.Cap, out _);
 
-    protected override async ValueTask<Result<ForecastView>> Run(Call<ForecastAsk> c)
+    protected override async ValueTask<Result<ForecastView>> RunTool(Call<ForecastAsk> c)
     {
         c.In.Read(DateOnly.FromDateTime(time.GetLocalNow().DateTime), forecast.Cap, out var query);
         if (query!.Skip is { Length: > 0 } skip

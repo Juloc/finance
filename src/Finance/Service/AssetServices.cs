@@ -18,7 +18,7 @@ public sealed record DebtsChange(Guid Id, DebtRequest[]? Debts);
 [Tool]
 public sealed class ReadAssets(AssetService assets) : StoreRead<None, List<AssetRow>>
 {
-    protected override async ValueTask<Result<List<AssetRow>>> Run(Call<None> c) => await assets.ListAsync(c.UserId, c.Ct);
+    protected override async ValueTask<Result<List<AssetRow>>> RunTool(Call<None> c) => await assets.ListAsync(c.UserId, c.Ct);
 }
 
 /// <summary>One asset with its whole valuation history and the loans against it. Another person's asset is "not found".</summary>
@@ -26,7 +26,7 @@ public sealed class ReadAssets(AssetService assets) : StoreRead<None, List<Asset
 [Tool]
 public sealed class ReadAsset(AssetService assets) : StoreRead<ById, AssetRow>
 {
-    protected override async ValueTask<Result<AssetRow>> Run(Call<ById> c) => await assets.GetAsync(c.UserId, c.In.Id, c.Ct) is { } row ? row : Error.NotFound();
+    protected override async ValueTask<Result<AssetRow>> RunTool(Call<ById> c) => await assets.GetAsync(c.UserId, c.In.Id, c.Ct) is { } row ? row : Error.NotFound();
 }
 
 /// <summary>Writes down an asset, with its first value when an amount and the day it is true for come with it.</summary>

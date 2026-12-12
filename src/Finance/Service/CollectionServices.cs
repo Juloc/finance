@@ -41,11 +41,11 @@ public sealed record MembersChange(Guid Id, Guid[]? Ids, bool Remove)
 
 /// <summary>The collections of the person with their sums per currency, or one of them. One trip.</summary>
 [Tool(Main = true)]
-public sealed class ReadCollections : Service<CollectionsQuery, CollectionsRead>
+public sealed class ReadCollections : AiService<CollectionsQuery, CollectionsRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<CollectionsRead>> Run(Call<CollectionsQuery> c)
+    protected override async ValueTask<Result<CollectionsRead>> RunTool(Call<CollectionsQuery> c)
     {
         var read = await CollectionsLogic.ReadAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
         return c.In.Id is not null && read.Rows.Count == 0 ? Error.NotFound() : read;

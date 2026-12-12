@@ -23,11 +23,11 @@ public sealed record DetectInput(bool? Apply);
 
 /// <summary>The pairs of bookings the app thinks are transfers between the person's own accounts but is not sure of, sure ones first, each with both legs. Two trips.</summary>
 [Tool]
-public sealed class ReadTransferOffers(TimeProvider time) : Service<None, TransferOffers>
+public sealed class ReadTransferOffers(TimeProvider time) : AiService<None, TransferOffers>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
+    protected override async ValueTask<Result<TransferOffers>> RunTool(Call<None> c) =>
         await TransfersLogic.OffersAsync(c.Sql, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
 }
 
@@ -129,11 +129,11 @@ public sealed class SetRefundOf(TimeProvider time) : Service<RefundChange, None>
 
 /// <summary>The outgoing bookings a refund might refund, the best guesses first.</summary>
 [Tool]
-public sealed class ReadRefundCandidates : Service<ById, List<RefundCandidate>>
+public sealed class ReadRefundCandidates : AiService<ById, List<RefundCandidate>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<List<RefundCandidate>>> Run(Call<ById> c) => await RefundsLogic.CandidatesAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
+    protected override async ValueTask<Result<List<RefundCandidate>>> RunTool(Call<ById> c) => await RefundsLogic.CandidatesAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 /// <summary>"Nicht diese Ausgabe": the original is not offered for this refund again.</summary>

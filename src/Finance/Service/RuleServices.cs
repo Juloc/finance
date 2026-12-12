@@ -38,11 +38,11 @@ public sealed record ReapplyInput(bool? DryRun);
 
 /// <summary>The rules of the person (their own in the order they apply, then the learned ones), what transfers taught and the merchants the rules name. One trip.</summary>
 [Tool]
-public sealed class ReadRules : Service<None, RulesRead>
+public sealed class ReadRules : AiService<None, RulesRead>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<RulesRead>> Run(Call<None> c) => await RulesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
+    protected override async ValueTask<Result<RulesRead>> RunTool(Call<None> c) => await RulesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
 }
 
 [NoTool("a rule rewrites the category of many bookings; the person sets it on the page")]
