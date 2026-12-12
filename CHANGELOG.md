@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Buchungen (0.1.0-dev.3): the page opens at today and the future is one closed fold above it ("Kommt noch"); on a PC from 1100 px the days are one dense card with one line per booking.
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
 
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
