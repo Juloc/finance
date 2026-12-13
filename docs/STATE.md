@@ -11,6 +11,14 @@ Pick up here. Nothing half-done is left in a working tree.
 - **The owner's order of work after that** (form of 2026-12-11): Buchungen (today at the top, the future folded; a dense table on the PC), the small faults (forecast figures overlap, Vermögen too wide on the phone, the account group head, an icon on every button: 600 walkthrough faults of KIT), then the missing parts (Depot, Analyse, Steuern, Teilen). The first real bank comes after Start and Buchungen; the owner types its access himself.
 - **Belege and Gehalt** have their own chief chats (started from this chat on 2026-12-11). **FullWorth** goes off once Finanzen, Belege and Gehalt run and Finanzen shows the bank's balance on every account; the switch-off itself needs the owner's yes that day.
 
+## Where it stands (2026-12-13, 17:15, stop until midnight)
+
+- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, the AI switch, on base v2.0.0. Its full check has not run.
+- Local branches from `int-1`, each in `.claude/worktrees/<name>`, none compiled green yet, none pushed: `m6b-depot-2` (Depot, build fixed to tests red), `m7a-2` (Teilen, build red then fixed), `m6c-2` (Analyse and Steuern, not compiled), `m7b-2` (Start editor and hints, not compiled), `fix-banks`, `fix-import`, `fix-plan` (confirmed review findings, not compiled).
+- Branch `reviews-2026-12-13` (pushed): six area reviews, their verification and `docs/reviews/2026-12-13-FIXES.md`; `docs/BASE-SWITCH.md` plans the switch of every stopgap to its base part.
+- Next: one quick check per branch through devq, fix to green, read each diff, merge into `int-1` (expect overlaps in Pages/Plan, Forecast, RulePages, CollectionPages between fix-import and fix-plan), then the accounts and Ordnen fixes (they wait for M7a), the "today in the person's zone" slice, the end of the move, one full check, pictures to the owner, then `dev`.
+- Owner questions (sent to the coordinator): the depot and Teilen look questions, and whether a shared account reaches the guest's AI while the owner's switch is off.
+
 ## Where it stands
 
 - **In `dev` (31b06f9 at the hand-over of 2026-12-05, pushed; base sync to 2.0.0-dev.3 since):** the move to base 1.0 has M0 to M5 and **M6a Vermögen** (net worth and history, assets, loans, rates as server pages; 20 endpoints are services) done, plus the 22 fixes of the light reviews of M2 to M5, the sync to base dev (black accent, base kit parts, `PageResult.RedirectOut` for the bank's authorization address with `BankUrls.AuthHosts`, `BounceCrossSite = true` on the bank callback, `[Tool]`/`[NoTool]` on all 125 services with `Texts/tools.en.txt`). Full suite on M6a: 1 346 of 1 347; the one failure is the flaky FinTS test below. State per step: [MOVE-1.0.md](MOVE-1.0.md).
