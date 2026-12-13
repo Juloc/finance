@@ -34,7 +34,7 @@ public sealed class ReadDepots(DepotService depots) : StoreRead<DepotsQuery, Lis
 {
     protected override Error? Validate(DepotsQuery input) => TradeInput.Currency(input.Currency);
 
-    protected override async ValueTask<Result<List<DepotSummary>>> Run(Call<DepotsQuery> c) => await depots.ListAsync(c.UserId, c.In.Currency, c.Ct);
+    protected override async ValueTask<Result<List<DepotSummary>>> RunTool(Call<DepotsQuery> c) => await depots.ListAsync(c.UserId, c.In.Currency, c.Ct);
 }
 
 /// <summary>One depot on a day (today when it is left out): each position with its quantity, price (and the day of it), value, cost and gain, and what the ledger does not explain or no price covers. An account that is no depot is "not found".</summary>
@@ -44,16 +44,16 @@ public sealed class ReadDepot(DepotService depots) : StoreRead<DepotQuery, Depot
 {
     protected override Error? Validate(DepotQuery input) => TradeInput.Currency(input.Currency);
 
-    protected override async ValueTask<Result<DepotView>> Run(Call<DepotQuery> c) => await depots.GetAsync(c.UserId, c.In.Id, c.In.On, c.In.Currency, c.Ct) is { } view ? view : Error.NotFound();
+    protected override async ValueTask<Result<DepotView>> RunTool(Call<DepotQuery> c) => await depots.GetAsync(c.UserId, c.In.Id, c.In.On, c.In.Currency, c.Ct) is { } view ? view : Error.NotFound();
 }
 
 /// <summary>The ledger of a depot, newest day first, page after page.</summary>
 [Tool]
-public sealed class ReadTrades : Service<TradesQuery, Page<TradeDto>>
+public sealed class ReadTrades : AiService<TradesQuery, Page<TradeDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<Page<TradeDto>>> Run(Call<TradesQuery> c)
+    protected override async ValueTask<Result<Page<TradeDto>>> RunTool(Call<TradesQuery> c)
     {
         if (!await DepotStore.IsDepotAsync(c.Sql, c.UserId, c.In.Id, c.Ct)) return Error.NotFound();
         var page = await DepotStore.ListAsync(c.Sql, c.UserId, c.In.Id, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
@@ -143,7 +143,7 @@ public sealed class DeleteTrade(DepotStore depot) : Service<TradeRef, None>
 [Tool]
 public sealed class ReadProposals(DepotService depots, AccountStore accounts) : StoreRead<ById, Proposals>
 {
-    protected override async ValueTask<Result<Proposals>> Run(Call<ById> c) =>
+    protected override async ValueTask<Result<Proposals>> RunTool(Call<ById> c) =>
         await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is { Kind: "depot" } ? new Proposals(await depots.ProposalsAsync(c.UserId, c.In.Id, c.Ct)) : Error.NotFound();
 }
 
@@ -183,7 +183,7 @@ public sealed class DismissProposals(DepotStore depot) : Service<ProposalsDismis
 [Tool]
 public sealed class ReadPerformance(DepotService depots, AccountStore accounts, TimeProvider time) : StoreRead<PerformanceQuery, PerformanceDto>
 {
-    protected override async ValueTask<Result<PerformanceDto>> Run(Call<PerformanceQuery> c)
+    protected override async ValueTask<Result<PerformanceDto>> RunTool(Call<PerformanceQuery> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is not { Kind: "depot" }) return Error.NotFound();
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
@@ -201,11 +201,11 @@ public sealed class ReadPerformance(DepotService depots, AccountStore accounts, 
 
 /// <summary>The securities of the person: ISIN, WKN, name, the symbol of the price source and the last error of asking it (a code).</summary>
 [Tool]
-public sealed class ReadSecurities : Service<None, List<SecurityDto>>
+public sealed class ReadSecurities : AiService<None, List<SecurityDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<List<SecurityDto>>> Run(Call<None> c) =>
+    protected override async ValueTask<Result<List<SecurityDto>>> RunTool(Call<None> c) =>
         [.. (await SecurityStore.ListAsync(c.Sql, c.UserId, c.Ct)).Select(s => new SecurityDto(s.Id, s.Isin, s.Wkn, s.Name, s.PriceSymbol, s.PriceError))];
 }
 
