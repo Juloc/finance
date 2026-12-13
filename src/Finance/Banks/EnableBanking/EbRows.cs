@@ -45,6 +45,8 @@ public static class EbRows
 
     private static BankRow Row(JsonElement t, string sourceAccount, string accountCurrency, IbanToken tokens)
     {
+        // an element of another kind (a text, a number, null) is one row that cannot be read, never a crash of the whole read (BANKS-7)
+        if (t.ValueKind != JsonValueKind.Object) throw new ImportFile.Refusal(StatusUnreadable);
         var amount = t.TryGetProperty("transaction_amount", out var a) ? a : default;
         var money = ImportFile.Money(Raw(amount, "amount"), ImportNumber.ThreeDigitTail.Decimal, Text(amount, "currency") ?? accountCurrency);
         // the sign comes from the indicator when there is one: the sign of the number is then ignored
@@ -67,8 +69,10 @@ public static class EbRows
         var iban = Iban(t, debit ? "creditor_account" : "debtor_account") ?? Iban(t, debit ? "debtor_account" : "creditor_account");
         var candidate = new Candidate(sourceAccount, null, Day(bookingDate ?? Text(t, "transaction_date") ?? valueDate), Day(valueDate), signed, counterparty,
             ImportFile.Clean(Purpose(t, counterparty), BookingLimits.Purpose), status, null, null, Encoding.UTF8.GetBytes(t.GetRawText()));
+        // the last four of the reference after the blanks are taken out: the raw text may be longer than what is left of it
+        var shown = iban is null ? null : IbanToken.Normalise(iban);
         return new(candidate, Text(t, "entry_reference") is { Length: > 0 and <= 200 } reference ? reference.Trim() : null,
-            Text(t, "merchant_category_code") is { Length: > 0 and <= 10 } mcc ? mcc : null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)), iban is { Length: >= 4 } ? IbanToken.Normalise(iban)[^4..] : null);
+            Text(t, "merchant_category_code") is { Length: > 0 and <= 10 } mcc ? mcc : null, iban is null ? null : Convert.FromHexString(tokens.Of(iban)), shown is { Length: >= 4 } ? shown[^4..] : null);
     }
 
     /// <summary>A date of a day or of a moment: the first ten characters when the eleventh is the <c>T</c>; any other format is not guessed (O-1).</summary>
@@ -104,6 +108,7 @@ public static class EbRows
         if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("balances", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var b in list.EnumerateArray())
             {
+                if (b.ValueKind != JsonValueKind.Object) { unreadable++; continue; }
                 var amount = b.TryGetProperty("balance_amount", out var a) ? a : default;
                 try
                 {
