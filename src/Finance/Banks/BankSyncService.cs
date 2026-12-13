@@ -44,9 +44,14 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         if (target.State != "consent_ended" && target.ValidUntil <= now) await store.EndExpiredConsentsAsync(now, ct);
         if (target.State == "consent_ended" || target.ValidUntil <= now) return Error.Conflict("bank.consent_ended", "The access to this bank has ended.");
         if (manual && target.RestUntil > now) return new Error(ErrorKind.TooMany, "bank.resting", "The bank asked to be left alone for a while.", RetryAfter: (int)Math.Max(1, (target.RestUntil.Value - now).TotalSeconds));
-        if (await banks.LoadAppAsync(userId, ct) is not { } loaded) return Error.Conflict("bank.no_profile", "Enter the application of your Enable Banking account first.");
-
         var started = time.GetUtcNow();
+        if (await banks.LoadAppAsync(userId, ct) is not { } loaded)
+        {
+            // a key that does not open (the server key changed, the row was moved) is a failed run, not a silent refusal: the connection backs off and the page says why it is old (BANKS-6)
+            await store.RecordCrashAsync(userId, connectionId, trigger, started, await config.MinIntervalAsync(ct), ct, "bank.no_profile");
+            return Error.Conflict("bank.no_profile", "Enter the application of your Enable Banking account first.");
+        }
+
         var (counts, session) = (new SyncCounts(), await GetSessionAsync(userId, loaded.App, target, ct));
         EbFailure? connectionFailure = session.Failure;
         EbFailure? accountFailure = null;
@@ -65,7 +70,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
             }
         }
 
-        var (result, error, update) = await ConcludeAsync(target, connectionFailure, accountFailure, complete, session.ValidUntil, ct);
+        var (result, error, update) = await ConcludeAsync(target, connectionFailure, accountFailure, complete, session.ValidUntil, onlyBankAccount is not null, ct);
         await store.RecordRunAsync(userId, connectionId, trigger, started, result, error?.Code ?? accountFailure?.Code, error?.ProviderCode ?? accountFailure?.ProviderCode, error?.Class.ToString().ToLowerInvariant(), counts, update, ct);
         log.LogInformation("Bank: a {Trigger} read ended {Result}", trigger, result);
         return new SyncSummary(result, error?.Code ?? accountFailure?.Code, JsonDocument.Parse(counts.ToJson()).RootElement.Clone());
@@ -155,11 +160,12 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
     /// the connection and is no fault: <c>failures</c> stays. A consent that ended needs the person. The application's refusal needs a person to look.
     /// Every other failure, and a partial run, counts and backs off (6 h, 12 h, 24 h ...); from the third in a row the state is <c>failing</c>.
     /// </summary>
-    private async Task<(string Result, EbFailure? Error, ConnectionUpdate Update)> ConcludeAsync(SyncTarget target, EbFailure? failure, EbFailure? accountFailure, bool complete, DateTimeOffset? validUntil, CancellationToken ct)
+    private async Task<(string Result, EbFailure? Error, ConnectionUpdate Update)> ConcludeAsync(SyncTarget target, EbFailure? failure, EbFailure? accountFailure, bool complete, DateTimeOffset? validUntil, bool oneAccount, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var interval = await config.MinIntervalAsync(ct);
-        if (failure is null && complete) return ("success", null, new("active", now + interval, null, 0, null, true, validUntil));
+        // a read of one account says nothing about the others: the connection keeps its schedule, its failures and its last success (BANKS-5)
+        if (failure is null && complete) return ("success", null, oneAccount ? new(target.State, null, null, target.Failures, target.ErrorCode, false, validUntil, Keep: true) : new("active", now + interval, null, 0, null, true, validUntil));
         var failures = target.Failures + 1;
         ConnectionUpdate backoff(EbFailure? f) => new(failures >= BankRunner.FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, f?.Code, false, validUntil);
         if (failure is null) return ("partial", null, backoff(accountFailure));

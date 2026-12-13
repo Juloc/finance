@@ -137,9 +137,10 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             var failure = FinTsFailure.Of(e, log, poll ? "poll" : "submit-tan", secret.Login, secret.Pin);
-            // a wrong PIN or a locked access leaves nothing to try; an approval that was refused or timed out ends the dialog and drops the challenge
-            // (a connection that was only being made goes with it, one that exists stays in tan_needed and the next refresh makes a new challenge)
-            if (failure.NeedsPerson || poll)
+            // a wrong PIN or a locked access leaves nothing to try; an approval that the bank refused ends the dialog and drops the challenge
+            // (a connection that was only being made goes with it, one that exists stays in tan_needed and the next refresh makes a new challenge).
+            // A hiccup on the way (network, a timeout, a 5xx: kind transport or other) is not an answer of the bank: the challenge stays parked and the next poll asks again (BANKS-2)
+            if (failure.NeedsPerson || (poll && failure.Kind is "bank_error"))
             {
                 if (stored.State == "connecting") await fints.DeleteConnectingAsync(userId, id, ct);
                 else if (failure.NeedsPerson) await fints.SetFailingAsync(userId, id, failure.Code, ct);
@@ -187,6 +188,8 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (CheckPin(r) is { } invalid) return invalid;
         var pin = r.Pin!;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
+        // every new PIN is tried at the bank by the next read, and three wrong ones lock the access: the same two tries in fifteen minutes as when connecting (BANKS-4)
+        if (attempts.Try(userId, 2, PinWindow, "fints_pin") is > 0 and var wait) return Error.TooMany(wait);
         await using var lease = await syncStore.TryLockAsync(id, ct);
         if (lease is null) return Running;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");

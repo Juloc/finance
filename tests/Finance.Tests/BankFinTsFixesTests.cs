@@ -1,0 +1,110 @@
+using System.Net;
+using Base.Accounts;
+using Base.Data;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// The fixes of the bank review of 2026-12-13 that concern the FinTS bank: the TAN page posts to its own connection (BANKS-1), a hiccup during a poll keeps the
+/// challenge (BANKS-2) and a new PIN has a limit of tries (BANKS-4). Against the bank's side in memory; all data is invented (SEC-06).
+/// </summary>
+public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+    private static readonly Lazy<Task<string>> PasswordHash = new(() => new PasswordHasher().HashAsync(FinanceApp.Password));
+    private FakeFinTsBank Bank => app.FinTs;
+
+    private async Task<Person> PersonAsync()
+    {
+        Bank.Reset();
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.fints_product_id", new { value = "TEST-PRODUCT-ID" })).Status);
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", None, person.Id, await PasswordHash.Value);
+        return person;
+    }
+
+    private static async Task<Guid> ConnectAsync(Person person, string pin = FakeFinTsBank.FirstPin) =>
+        (await person.OkAsync(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin, current = FinanceApp.Password }))).GetProperty("id").GetGuid();
+
+    private static async Task<(HttpStatusCode Status, string? Location)> PostPageAsync(Person p, string url, params (string, string)[] fields)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, r.Headers.Location?.OriginalString);
+    }
+
+    private static async Task<string> StateAsync(Person p, Guid id) => (await p.Get($"/api/bank/connections/{id}/challenge")).Status == HttpStatusCode.OK ? "challenge" : "none";
+
+    [Fact]
+    public async Task A_TAN_posted_to_the_TAN_page_reaches_its_own_connection()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        Bank.TanAtOpen = true;
+        var id = await ConnectAsync(person);
+
+        // BANKS-1: the page's Post runs on a fresh page without Load, so it must read the id from the route
+        var wrong = await PostPageAsync(person, $"/settings/banks/{id}/tan", ("tan", "000000"));
+        Assert.DoesNotContain("00000000-0000-0000-0000-000000000000", wrong.Location ?? "");
+        Assert.Equal("challenge", await StateAsync(person, id));                  // a refused TAN leaves the challenge: the person may try again
+
+        var right = await PostPageAsync(person, $"/settings/banks/{id}/tan", ("tan", FakeFinTsBank.TanCode));
+        Assert.Equal(HttpStatusCode.SeeOther, right.Status);
+        Assert.Equal("active", (await person.OkAsync(person.Get($"/api/bank/connections/{id}"))).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task The_TAN_page_polls_and_cancels_its_own_connection()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        Bank.TanAtOpen = Bank.Decoupled = true;
+        var id = await ConnectAsync(person);
+
+        var pending = await PostPageAsync(person, $"/settings/banks/{id}/tan", ("do", "poll"));
+        Assert.DoesNotContain("00000000-0000-0000-0000-000000000000", pending.Location ?? "");
+        Bank.Approved = true;
+        var done = await PostPageAsync(person, $"/settings/banks/{id}/tan", ("do", "poll"));
+        Assert.Equal(HttpStatusCode.SeeOther, done.Status);
+        Assert.Equal("active", (await person.OkAsync(person.Get($"/api/bank/connections/{id}"))).GetProperty("state").GetString());
+
+        Bank.Approved = false;
+        Bank.TanAtOpen = true;
+        var other = await PersonAsync();
+        Bank.TanAtOpen = Bank.Decoupled = true;
+        var attempt = await ConnectAsync(other);
+        await PostPageAsync(other, $"/settings/banks/{attempt}/tan", ("do", "cancel"));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Get($"/api/bank/connections/{attempt}/challenge")).Status);
+    }
+
+    [Fact]
+    public async Task A_network_hiccup_during_a_poll_keeps_the_attempt_and_its_challenge()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        Bank.TanAtOpen = Bank.Decoupled = true;
+        var id = await ConnectAsync(person);
+
+        Bank.FailNext = 1;
+        var (status, _) = await person.Post($"/api/bank/connections/{id}/poll");
+        Assert.NotEqual(HttpStatusCode.OK, status);
+        Assert.Equal("challenge", await StateAsync(person, id));                  // BANKS-2: the attempt is still there
+
+        Bank.Approved = true;
+        Assert.Equal("active", (await person.OkAsync(person.Post($"/api/bank/connections/{id}/poll"))).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_new_PIN_has_two_tries_in_fifteen_minutes()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        var id = await ConnectAsync(person);
+
+        var tries = new List<HttpStatusCode>();
+        for (var i = 0; i < 3; i++) tries.Add((await person.Put($"/api/bank/connections/{id}/pin", new { pin = "9999" + i, current = FinanceApp.Password })).Status);
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], tries);
+    }
+}
