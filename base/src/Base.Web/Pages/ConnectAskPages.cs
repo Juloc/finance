@@ -32,8 +32,8 @@ internal sealed class ConnectAskPage(ReadConnectAsk read, BeginConnectAsk begin,
             if (r.SigninIssuer is not null) { h.Open(Tag.Div); h.T("linkto.uses_signin", ("host", AskRules.NameOf(r.SigninIssuer))); h.Close(Tag.Div); }
             if (r.AiBase is not null) { h.Open(Tag.Div); h.T("linkto.uses_ai", ("host", AskRules.NameOf(r.AiBase))); h.Close(Tag.Div); }
         }) { PhoneHide = true },
-        new("linkto.col.linked", static (ref Html h, ConnectionRow r) => h.Moment(r.LinkedAt)) { PhoneHide = true },
-        new("linkto.col.action", static (ref Html h, ConnectionRow r) => { h.Open(Tag.A); h.Set(Attr.Href, $"{Address}/{r.Id}/unlink"); h.T("linkto.unlink"); h.Close(Tag.A); }),
+        new("linkto.col.linked", static (ref Html h, ConnectionRow r) => h.Stamp(r.LinkedAt)) { PhoneHide = true },
+        new("linkto.col.action", static (ref Html h, ConnectionRow r) => { h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("danger-ink"u8); h.Set(Attr.Href, $"{Address}/{r.Id}/unlink"); h.T("linkto.unlink"); h.Close(Tag.A); }),
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -70,13 +70,13 @@ internal sealed class ConnectAskPage(ReadConnectAsk read, BeginConnectAsk begin,
     {
         yield return new FormSegmented("kind", "linkto.kind", Form, Kinds, ConnectionKind.Hub);
         yield return new FormControl("granter", "linkto.granter", Form, maxLength: 200).Hint("linkto.granter_hint").Hints("off").Raw();
-        yield return new El(Tag.P, new T("linkto.want_hub")).Class("muted");
-        yield return new FormCheck("want_signin", "linkto.want_signin", Form, true);
-        yield return new FormCheck("want_ai", "linkto.want_ai", Form, true);
-        if (options.SendsHubMessages) yield return new FormCheck("want_notify", "linkto.want_notify", Form, true);
+        // what the centre gives (sign-in, AI, messages, extra rights) belongs to "Another app" never: the stylesheet hides this block while that kind is chosen, so no tick shows ticked there (2.0.1; the post ignores them for it anyway)
+        var hub = new List<IComponent> { new El(Tag.P, new T("linkto.want_hub")).Class("muted"), new FormCheck("want_signin", "linkto.want_signin", Form, true), new FormCheck("want_ai", "linkto.want_ai", Form, true) };
+        if (options.SendsHubMessages) hub.Add(new FormCheck("want_notify", "linkto.want_notify", Form, true));
         // one tick per extra right of the hub (BaseAppOptions.HubScopes, decision 416): the text linkto.want.<name> of the app when it has one (both languages), else the name itself
         foreach (var scope in options.HubScopes)
-            yield return HasText("linkto.want." + scope) ? new FormCheck("want_hub_" + scope, "linkto.want." + scope, Form, false) : new FormCheck("want_hub_" + scope, "", Form, false) { PlainLabel = scope };
+            hub.Add(HasText("linkto.want." + scope) ? new FormCheck("want_hub_" + scope, "linkto.want." + scope, Form, false) : new FormCheck("want_hub_" + scope, "", Form, false) { PlainLabel = scope });
+        yield return new El(Tag.Div, [.. hub]).Class("stack").Class("only-hub");
         yield return new FormControl("scopes", "linkto.scopes", Form, maxLength: 400).Hint("linkto.scopes_hint").Hints("off").Raw();
         yield return new El(Tag.Div, new Button("linkto.connect") { Name = "do", Value = "start", IconName = Ic.Check }).Class("form-actions").Class("reverse");
     }

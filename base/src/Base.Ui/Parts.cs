@@ -129,6 +129,9 @@ public sealed class StateTag(string state) : IComponent
 /// </summary>
 public sealed class EmptyState(string icon, string titleKey, string? textKey = null, string? actionHref = null, string? actionKey = null, string actionIcon = Ic.Plus) : IComponent
 {
+    /// <summary>The first step opens as a dialog over the page, as the same button in the page head does (decision 525), and stays a link to its own page without script.</summary>
+    public bool Dialog { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("empty"u8);
@@ -138,6 +141,7 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
         if (actionHref is not null && actionKey is not null)
         {
             h.Open(Tag.A); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Href, actionHref);
+            if (Dialog) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
             Icon.Write(ref h, actionIcon); h.T(actionKey);
             h.Close(Tag.A);
         }
@@ -160,9 +164,12 @@ public sealed class Card(string? titleKey, params IComponent[] children) : IComp
     /// <summary>On a page of the layout <c>columns</c>: the card stands as high as two rows, so a column of two cards beside it ends level (decision 425).</summary>
     public bool Tall { get; init; }
 
+    /// <summary>The id of the card, so a link inside the page (<c>#new-link</c>) can lead to it. Written escaped like every value.</summary>
+    public string? Id { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("card"u8); if (!Flush) h.Class("pad"u8); h.Class(Flush ? "flush"u8 : "stack"u8);
+        h.Open(Tag.Section); if (Id is { } id) h.Set(Attr.Id, id); h.Class("card"u8); if (!Flush) h.Class("pad"u8); h.Class(Flush ? "flush"u8 : "stack"u8);
         if (Wide) h.Class("wide"u8);
         if (Tall) h.Class("tall"u8);
         if (Variant is { } v) h.Class(Look.CardClasses[(int)v]);
@@ -183,7 +190,7 @@ public sealed class Capsule(string labelKey, params NavLink[] items) : IComponen
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Nav); h.Class("capsule"u8); h.Class("swipe"u8); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Use("c/Swipe.js"); h.Open(Tag.Nav); h.Class("capsule"u8); h.Class("swipe"u8); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var i in items)
         {
             h.Open(Tag.A); h.Class("capsule-item"u8); h.Set(Attr.Href, i.Href); if (i.Current) h.Set(Attr.AriaCurrent, "page");
@@ -191,6 +198,7 @@ public sealed class Capsule(string labelKey, params NavLink[] items) : IComponen
             h.T(i.TextKey);
             h.Close(Tag.A);
         }
+        h.Open(Tag.BSwipe); h.Close(Tag.BSwipe);
         h.Close(Tag.Nav);
     }
 }
@@ -205,7 +213,7 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Nav); h.Class("tabbar"u8); h.Class("swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Use("c/Swipe.js"); h.Open(Tag.Nav); h.Class("tabbar"u8); h.Class("swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var i in items)
         {
             h.Open(Tag.A); h.Class("tabbar-item"u8); h.Set(Attr.Href, i.Href);
@@ -214,6 +222,7 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
             h.Open(Tag.Span); h.T(i.TextKey); h.Close(Tag.Span);
             h.Close(Tag.A);
         }
+        h.Open(Tag.BSwipe); h.Close(Tag.BSwipe);
         h.Close(Tag.Nav);
     }
 }
@@ -298,6 +307,11 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     public bool IconOnly { get; init; }
     public bool Wide { get; init; }
 
+    /// <summary>The small size of a row (<c>sm</c>), like <see cref="PostButton.Mini"/>: a row with a small icon link beside a small post button stays on one line on a phone. False (the default) is the full size.</summary>
+    public bool Mini { get; init; }
+    /// <summary>The address is a hand-back address of a native app (<see cref="PageResult.HandBack"/>, decision 587): its custom scheme is written as it is, which the check of an address would refuse. Only that page sets it.</summary>
+    internal bool NativeApp { get; init; }
+
     /// <summary>The link opens in a new tab (<c>target="_blank"</c> with <c>rel="noopener noreferrer"</c>): for a page of another place the person comes back from (a help page, a document). The address is checked as every address is.</summary>
     public bool NewTab { get; init; }
 
@@ -306,7 +320,7 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.A); ButtonLook.Classes(ref h, kind, IconOnly, Wide); h.Set(Attr.Href, href); if (NewTab) h.NewTab();
+        h.Open(Tag.A); ButtonLook.Classes(ref h, kind, IconOnly, Wide); if (Mini) h.Class("sm"u8); if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
         if (Dialog) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
         ButtonLook.Content(ref h, labelKey, IconName, IconOnly);
         ButtonLook.Inside(ref h, labelKey, IconName, IconOnly);
@@ -327,11 +341,11 @@ public sealed class Pager(string? nextHref) : IComponent
 }
 
 /// <summary>The head of a page (<c>.page-head</c> of the 0.x shell): a way back, one title, a second line and the main action at the right.</summary>
-public sealed class PageHead(string? titleKey, string? titleText, string? subKey, string? subText, string? back, IReadOnlyList<IComponent> actions, IReadOnlyList<IComponent>? wide = null) : IComponent
+public sealed class PageHead(string? titleKey, string? titleText, string? subKey, string? subText, string? back, IReadOnlyList<IComponent> actions, IReadOnlyList<IComponent>? wide = null, bool keepOnPhone = false) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("page-head"u8);
+        h.Open(Tag.Div); h.Class("page-head"u8); if (keepOnPhone) h.Class("keep-title"u8);
         if (back is not null)
         {
             h.Open(Tag.Span); h.Class("page-back"u8);
@@ -391,6 +405,7 @@ public sealed class DialogCard(string titleKey, string closeHref, IComponent[] b
         if (start.Length > 0) { h.Open(Tag.Div); h.Class("sheet-foot-start"u8); foreach (var s in start) s.Write(ref h); h.Close(Tag.Div); }
         h.Open(Tag.Div); h.Class("sheet-foot-end"u8); foreach (var e in end) e.Write(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
+        h.Open(Tag.I); h.Class("sheet-end"u8); h.Flag(Attr.Hidden); h.Close(Tag.I);       // the mark that the browser has read the whole card: a phone's small dialog page shows only then (decision 722)
         h.Close(Tag.Dialog);
     }
 }

@@ -56,13 +56,14 @@ internal static partial class CatalogueExamples
     private static IComponent LiveFeedExample()
     {
         // show
+        var day = new DateTimeOffset(2026, 12, 4, 0, 0, 0, TimeSpan.Zero);
         FeedItem[] items =
         [
-            new("Backup finished", FeedTone.Ok, Sub: "12 files, 3.4 MB", Time: "10:42", Href: "/base/catalog", MarkKey: "catalog.live.feed.new"),
-            new("Disk almost full", FeedTone.Warn, Sub: "91 % of 40 GB used", Time: "10:31"),
-            new("Sign-in from a new device", FeedTone.Info, Time: "10:12", Meta: "192.0.2.17"),
-            new("Update failed", FeedTone.Danger, Sub: "The package source did not answer", Time: "09:58"),
-            new("Idle", FeedTone.Muted, Time: "09:00"),
+            new(Base.Ui.Words.Data("Backup finished"), FeedTone.Ok, Sub: Base.Ui.Words.Join(" · ", Base.Ui.Words.Data("12 files"), Base.Ui.Words.Data("3.4 MB")), At: day.AddHours(10).AddMinutes(42), Href: "/base/catalog", MarkKey: "catalog.live.feed.new"),
+            new("Disk almost full", FeedTone.Warn, Sub: "91 % of 40 GB used", At: day.AddHours(10).AddMinutes(31)),
+            new("Sign-in from a new device", FeedTone.Info, At: day.AddHours(10).AddMinutes(12), Meta: "192.0.2.17"),
+            new("Update failed", FeedTone.Danger, Sub: "The package source did not answer", At: day.AddHours(9).AddMinutes(58)),
+            new("Idle", FeedTone.Muted, At: day.AddHours(9).AddMinutes(0)),
         ];
         return new LiveFeed("catalog.live.feed.label", items) { TitleKey = "catalog.live.feed.title" };
         // a feed that follows events: new LiveFeed(label, items) { Stream = "/events" } and, in the stream, data: <the markup of LiveFeed.Row(texts, item)>
@@ -134,7 +135,8 @@ internal static partial class CatalogueExamples
             Link = static (ref Html h, Spend r) => h.SetUrl(Attr.Href, "/base/catalog?spend=", r.Id),
             Today = Today,
             Earlier = new DayMore("/base/catalog/days", Part: "/base/catalog/days"),
-            Selection = new TableSelection<Spend>("/base/catalog", "spend", static (ref Html h, Spend r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
+            Selectable = static r => r.Place != "Landlord",      // the rent is only expected: a line with a link and no box
+            Selection = new TableSelection<Spend>(Here, "spend", static (ref Html h, Spend r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
         };
         // the part that answers the earlier days: a class with [Part(route, permission)] whose Define returns the same list with Fragment = true (see CatalogueDaysPart)
         // end
@@ -154,7 +156,7 @@ internal static partial class CatalogueExamples
                 Id = "days-bar",
                 Undated = static r => r.Day == default,
                 SelectInBar = true,
-                Selection = new TableSelection<Spend>("/base/catalog", "spend-bar", static (ref Html h, Spend r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
+                Selection = new TableSelection<Spend>(Here, "spend-bar", static (ref Html h, Spend r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
             },
             new ActionBar(null, null, new DaySelectButton("days-bar"), new LinkButton("/base/catalog", "catalog.btn.primary", ButtonKind.Primary) { IconName = Ic.Check }));
         // end

@@ -42,8 +42,11 @@ step() {
   else
     printf '  FAIL %s (%s s)\n' "$name" "$((SECONDS - t))"
     # the lines that name a failure first (a failed test, a compiler error, a fault of the walkthrough), else the end of the log
-    if grep -qE '^failed |^- |: error |^error' "$log"; then grep -E -A4 '^failed |^- |: error |^error' "$log" | head -n 30 | sed 's/^/       /'
-    else tail -n 25 "$log" | sed 's/^/       /'; fi
+    # colour codes off first (decision 620): on a GitHub runner the test lines start with them, and the grep found nothing
+    local plain="$log.plain"
+    sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$log" >"$plain"
+    if grep -qE '^failed |^- |: error |^error' "$plain"; then grep -E -A4 '^failed |^- |: error |^error' "$plain" | head -n 30 | sed 's/^/       /'
+    else tail -n 25 "$plain" | sed 's/^/       /'; fi
     printf '       log: %s\n' "$log"
     failed+=("$name")
   fi
@@ -69,7 +72,9 @@ tests() {
     export BASE_TEST_DB="Host=127.0.0.1;Port=$port;Database=base;Username=base;Password=test-throwaway"
   fi
   local p code=0
-  for p in $projects; do nice -n 10 dotnet test --project "$p" || code=1; done
+  # `--project` is the form of Microsoft.Testing.Platform (global.json "test": {"runner": ...}, xunit.v3); an app still on the older runner (xunit 2) takes the project as a plain argument (decision 573)
+  local mtp=""; grep -qs 'Microsoft.Testing.Platform' "$root/global.json" && mtp="--project"
+  for p in $projects; do nice -n 10 dotnet test $mtp "$p" || code=1; done
   return $code
 }
 
