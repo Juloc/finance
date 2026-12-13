@@ -30,12 +30,12 @@ public static class BudgetCarryOver
     }
 
     /// <summary>
-    /// From which period a carry counts. <c>first</c>: the budget's own start, else the period of the day it was made; <c>this_period</c>: older history does not
-    /// matter; <c>from_date</c>: the whole period that holds the date (a half carry exists in no statement), and with no date the first start.
+    /// From which period a carry counts. <c>first</c>: the budget's own start, else the period of the day it was made; <c>this_period</c>: the period of the day the choice was saved
+    /// (<paramref name="from"/>; a budget saved before that day was stored has the period it was made in), so older history does not matter and every later period carries; <c>from_date</c>: the whole period that holds the date (a half carry exists in no statement), and with no date the first start.
     /// </summary>
-    public static DateOnly ActiveFrom(string start, DateOnly? from, DateOnly? startsOn, DateOnly madeOn, BudgetCycle cycle, DateOnly reference)
+    public static DateOnly ActiveFrom(string start, DateOnly? from, DateOnly? startsOn, DateOnly madeOn, BudgetCycle cycle)
     {
-        if (start == "this_period") return cycle.Current(reference).Start;
+        if (start == "this_period") return cycle.Current(from ?? madeOn).Start;
         if (start == "from_date" && from is { } chosen) return cycle.Current(chosen).Start;
         return startsOn ?? cycle.Current(madeOn).Start;
     }
