@@ -295,7 +295,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Falte Zeitung", fold);
         Assert.Contains("Falte Spaeter", fold);
         Assert.True(fold.IndexOf($"data-day=\"{Ahead(2)}\"", StringComparison.Ordinal) < fold.IndexOf($"data-day=\"{Ahead(5)}\"", StringComparison.Ordinal));   // the nearest day first
-        var rest = html[(html.IndexOf("</details>", StringComparison.Ordinal))..];
+        var rest = html[(html.IndexOf("</details>", html.IndexOf("<details class=\"bk-future\"", StringComparison.Ordinal), StringComparison.Ordinal))..];
         Assert.Contains("id=\"today\"", rest);                                                  // today's head is in the list under the fold
         Assert.DoesNotContain("data-day=\"" + Ahead(2) + "\"", rest);
         Assert.True(rest.IndexOf("Heute Laden", StringComparison.Ordinal) < rest.IndexOf("Gestern Laden", StringComparison.Ordinal));
