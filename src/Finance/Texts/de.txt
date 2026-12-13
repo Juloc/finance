@@ -347,6 +347,7 @@ err.bank.already_linked = Dieses Bankkonto füllt schon ein Konto.
 err.bank.currency_unknown = Die Bank nennt für dieses Konto keine Währung, deshalb kann kein Konto dafür angelegt werden.
 err.bank.account_has_bookings = Ein Konto mit Buchungen kann nicht von einer Bank gefüllt werden: Seine Zeilen würden doppelt gelesen.
 err.bank.account_taken = Ein anderes Bankkonto füllt dieses Konto schon.
+err.bank.currency_mismatch = Dieses Konto hat eine andere Währung als das Bankkonto.
 err.bank.provider_unreadable = Die Antwort des Anbieters konnte nicht gelesen werden.
 err.bank.session_unreadable = Die Sitzung der Bank konnte nicht gelesen werden. Verbinde die Bank noch einmal.
 err.bank.rate_limited = Die Bank möchte eine Weile in Ruhe gelassen werden. Versuche es später wieder.
