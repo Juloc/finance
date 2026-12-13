@@ -67,6 +67,7 @@ public sealed class TaxExportedPage(ReadJob read) : Page
 /// Two hundred cases a page; the next page is a link that does not print.
 /// </summary>
 [Page("/tax/{year:int}/print", FinanzenHost.Perm.Read)]
+[Budget(Trips = 10)]    // measured: the cases, the overview and the settings are three services that read on their own connections (the stopgap of M6c)
 public sealed class TaxPrintPage(ReadTaxCandidates read, ReadTaxYear overview, ReadTaxSettings settings) : Page
 {
     private static readonly Attr PrintMark = Attr.Of("data-print");
