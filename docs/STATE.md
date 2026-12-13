@@ -13,7 +13,7 @@ Pick up here. Nothing half-done is left in a working tree.
 
 ## Where it stands (2026-12-13, 17:15, stop until midnight)
 
-- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, the AI switch, on base 2.0.1-dev.4. Its full check has not run.
+- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, on base 2.0.1-dev.4 (19:30): the AI tool switch is the base's now (`AiToolsOffByDefault`, `/settings/ai-tools`), Finance's own gate is gone. Builds with 0 errors; its full check has not run.
 - Local branches from `int-1`, each in `.claude/worktrees/<name>`, none compiled green yet, none pushed: `m6b-depot-2` (Depot, build fixed to tests red), `m7a-2` (Teilen, build red then fixed), `m6c-2` (Analyse and Steuern, not compiled), `m7b-2` (Start editor and hints, not compiled), `fix-banks`, `fix-import`, `fix-plan` (confirmed review findings, not compiled).
 - Branch `reviews-2026-12-13` (pushed): six area reviews, their verification and `docs/reviews/2026-12-13-FIXES.md`; `docs/BASE-SWITCH.md` plans the switch of every stopgap to its base part.
 - Next: one quick check per branch through devq, fix to green, read each diff, merge into `int-1` (expect overlaps in Pages/Plan, Forecast, RulePages, CollectionPages between fix-import and fix-plan), then the accounts and Ordnen fixes (they wait for M7a), the "today in the person's zone" slice, the end of the move, one full check, pictures to the owner, then `dev`.
