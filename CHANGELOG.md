@@ -10,6 +10,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - On base 2.0.0 (released 2026-12-13; a form in a dialog posts to its own action): the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
 - Buchungen (0.1.0-dev.3): the page opens at today and the future is one closed fold above it ("Kommt noch"); on a PC from 1100 px the days are one dense card with one line per booking.
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
+- Banks (review fixes): the TAN page posts to its own connection (a typed TAN reaches the bank), a network hiccup while waiting for an approval no longer drops the attempt, a new FinTS PIN has a limit of tries, a chosen existing account must have the bank account's currency, a refresh of one account no longer counts as a success of the whole connection, a connection whose application key does not open shows a failed run, an odd answer of the provider is a refused row, starting reads is limited, and removing the Enable Banking application is no longer refused because of a FinTS bank.
 - Small faults: every button in an action row has an icon (Konten, Verträge, Budgets, Prognose, Vermögen, Ordnen, Banks, Import, Data); Prognose figures wrap instead of overlapping; Vermögen fits a phone; the head of a group on Konten wraps cleanly.
 
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
