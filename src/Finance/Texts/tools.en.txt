@@ -186,3 +186,27 @@ read_spending_summary.from = The first day, written 2026-01-31. Leave it out for
 read_spending_summary.to = The last day, written 2026-01-31. Leave it out for today. The period is at most 3 years.
 read_spending_summary.group = "category" (default), "weekday" or "month".
 read_spending_summary.direction = "out" for money that went out (default), "in" for money that came in, "both".
+
+read_depots = Reads the depots: for each its value, bank, the day of the bank's report and the number of positions. A depot with no positions shows the balance entered by hand, marked so.
+read_depots.currency = The currency code to show the values in, such as EUR. Leave it out for the person's own.
+
+read_depot = Reads one depot on a day: each position with its pieces, price and the day of the price, value, cost and gain, and what the ledger does not explain or no price covers. An account that is no depot is reported as not found.
+read_depot.id = The id of the depot (an account of kind depot).
+read_depot.on = The day, written 2026-01-31. Leave it out for today.
+read_depot.currency = The currency code to show the values in.
+
+read_trades = Reads the ledger of a depot (buys, sales, payouts, fees), newest day first, one page at a time.
+read_trades.id = The id of the depot.
+read_trades.limit = How many trades to read at most.
+read_trades.cursor = The cursor of the page before, to read the next one.
+
+read_proposals = Reads the purchases the giro bookings suggest for a depot: the booking, the security, the amount and the pieces when they can be told.
+read_proposals.id = The id of the depot.
+
+read_performance = Reads how a depot did over a span: the time-weighted and the money-weighted return as fractions, or the reason there is none.
+read_performance.id = The id of the depot.
+read_performance.from = The first day, written 2026-01-31. Leave it out for a year back.
+read_performance.to = The last day. Leave it out for today.
+read_performance.security_id = Only one security of the depot; leave it out for the whole depot.
+
+read_securities = Reads the securities of the person: ISIN, WKN, name, the symbol of the price source and the last error of asking it.

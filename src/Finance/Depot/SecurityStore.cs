@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Data;
 using Finance.Accounts;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Depot;
@@ -20,6 +21,52 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
         db.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
 
     public Task<Security?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => db.FirstAsync($"select {Columns} from securities where user_id = $1 and id = $2", Read, ct, userId, id);
+
+    /// <summary>The securities of the person on the request's own read connection (the page's read).</summary>
+    public static Task<List<Security>> ListAsync(SqlScope sql, Guid userId, CancellationToken ct) =>
+        sql.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
+
+    /// <summary>The security with this ISIN (else WKN) or a new one, in the transaction of the caller, which holds the person's lock.</summary>
+    public async Task<Result<Security>> FindOrCreateAsync(IWriteDb w, Guid userId, string? isin, string? wkn, string name, CancellationToken ct)
+    {
+        if (isin is null && wkn is null) return Error.Invalid("security.no_identifier", "A security needs an ISIN or a WKN.");
+        var rows = await w.QueryAsync($"select {Columns} from securities where user_id = $1 and (($2::text is not null and isin = $2) or ($2::text is null and $3::text is not null and isin is null and wkn = $3)) limit 1", Read, ct, userId, isin, wkn);
+        if (rows.Count > 0) return rows[0];
+        if ((await w.QueryAsync("select count(*) from securities where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxSecurities) return Error.Conflict("security.too_many", "There are too many securities.");
+        var id = Ids.New();
+        await w.ExecAsync("insert into securities (id, user_id, isin, wkn, name, created_at) values ($1, $2, $3, $4, $5, $6)", ct, id, userId, isin, wkn, name, time.GetUtcNow());
+        return new Security(id, isin, wkn, name, null, null, null);
+    }
+
+    /// <summary>Renames a security and sets its price symbol (a corrected symbol is asked again: the old error no longer says anything), in the caller's transaction; "not found" when it is not the person's.</summary>
+    public async Task<Result> UpdateAsync(IWriteDb w, Guid userId, Guid id, string name, string? symbol, CancellationToken ct) =>
+        await w.ExecAsync("update securities set name = $3, price_symbol = $4, price_error = case when price_symbol is distinct from $4 then null else price_error end where user_id = $1 and id = $2", ct, userId, id, name, symbol) == 0 ? Error.NotFound() : Result.Success;
+
+    /// <summary>Deletes a security nothing names: a conflict when a trade or a snapshot still does, "not found" when it is not the person's.</summary>
+    public async Task<Result> DeleteAsync(IWriteDb w, Guid userId, Guid id, CancellationToken ct)
+    {
+        if ((await w.QueryAsync("select 1 from securities where user_id = $1 and id = $2", r => r.GetInt32(0), ct, userId, id)).Count == 0) return Error.NotFound();
+        if ((await w.QueryAsync("select 1 from depot_trades where user_id = $1 and security_id = $2 union all select 1 from depot_snapshot_positions where user_id = $1 and security_id = $2", r => r.GetInt32(0), ct, userId, id)).Count > 0)
+            return Error.Conflict("security.in_use", "A trade or a report still names this security.");
+        await w.ExecAsync("delete from securities where user_id = $1 and id = $2", ct, userId, id);
+        return Result.Success;
+    }
+
+    /// <summary>A price the person typed, in the caller's transaction (see <see cref="AddManualPriceAsync(Guid, Guid, DateOnly, decimal, string, CancellationToken)"/>).</summary>
+    public async Task<Result> AddManualPriceAsync(IWriteDb w, Guid userId, Guid securityId, DateOnly day, decimal price, string currency, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        if ((await w.QueryAsync("select 1 from securities where user_id = $1 and id = $2", r => r.GetInt32(0), ct, userId, securityId)).Count == 0) return Error.NotFound();
+        var replaces = (await w.QueryAsync("select 1 from security_prices where user_id = $1 and security_id = $2 and day = $3 and source = 'manual'", r => r.GetInt32(0), ct, userId, securityId, day)).Count > 0;
+        if (!replaces && (await w.QueryAsync("select count(*) from security_prices where user_id = $1 and source = 'manual'", r => r.GetInt64(0), ct, userId))[0] >= MaxManualPrices)
+            return Error.Conflict("security.too_many_prices", "There are too many prices.");
+        await w.ExecAsync(
+            """
+            insert into security_prices (user_id, security_id, day, source, price, currency) values ($1, $2, $3, 'manual', $4, $5)
+            on conflict (security_id, day, source) do update set price = excluded.price, currency = excluded.currency
+            """, ct, userId, securityId, day, price, currency);
+        return Result.Success;
+    }
 
     /// <summary>The security with this ISIN (else WKN) or a new one, inside a transaction that holds the person's lock. A holding with neither identifier is not a security.</summary>
     public async Task<Result<Security>> FindOrCreateAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, string? isin, string? wkn, string name, CancellationToken ct)
