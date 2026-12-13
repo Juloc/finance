@@ -1,0 +1,209 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Finance.Depot;
+using Finance.Jobs;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>The form of a trade and its translation to the request of the service. The security is chosen from the person's own or named by an ISIN (a new one is made); a type without a security leaves both out.</summary>
+internal static class TradeForm
+{
+    public static IComponent[] Fields(FormState state, IReadOnlyList<SecurityDto> securities, string currency, TradeDto? t)
+    {
+        string Amount(string? x) => x is null ? "" : FormAmount.Show(PlanText.Num(x), currency);
+        var choices = new List<Choice> { new("", "trade.new_security") };
+        choices.AddRange(securities.Select(s => new Choice(s.Id.ToString("D"), "trade.security", null, s.Name)));
+        return
+        [
+            new FormSelect("type", "trade.type", state, [.. TradeTypes.All.Select(x => new Choice(x, "trade.type." + x))], t?.Type ?? "buy"),
+            new FormSelect("securityId", "trade.security", state, [.. choices], t?.SecurityId?.ToString("D") ?? ""),
+            new FormControl("isin", "trade.isin", state, ControlKind.Text, 12, "").Raw("characters").Hint("trade.isin_hint"),
+            new FormControl("name", "trade.name", state, ControlKind.Text, 200, ""),
+            new FormControl("day", "trade.day", state, ControlKind.Date, start: t?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Required(),
+            new FormControl("quantity", "trade.quantity", state, ControlKind.Text, 30, t?.Quantity is { } q ? PlanText.Num(q).ToString("0.########", CultureInfo.GetCultureInfo("de-DE")) : "").Hints("off", "decimal").Hint("trade.split_hint"),
+            new FormControl("price", "trade.price", state, ControlKind.Text, 30, t?.Price is { } p ? PlanText.Num(p).ToString("0.######", CultureInfo.GetCultureInfo("de-DE")) : "").Hints("off", "decimal"),
+            new FormControl("amount", "trade.amount", state, ControlKind.Text, 30, Amount(t?.Amount)).Hints("off", "decimal").Hint("trade.amount_hint"),
+            new FormControl("fees", "trade.fees", state, ControlKind.Text, 30, t is null ? "" : Amount(t.Fees)).Hints("off", "decimal"),
+            new FormControl("taxes", "trade.taxes", state, ControlKind.Text, 30, t is null ? "" : Amount(t.Taxes)).Hints("off", "decimal"),
+            new FormControl("currency", "trade.currency", state, ControlKind.Text, 3, t?.Currency ?? currency).Required().Raw("characters"),
+            new FormControl("note", "trade.note", state, ControlKind.Text, 500, t?.Note ?? ""),
+        ];
+    }
+
+    public static TradeRequest Read(FormData f, out string? wrongField)
+    {
+        var currency = f.Get("currency").Trim().ToUpperInvariant();
+        string? bad = null;
+        decimal? Number(string name, string unit)
+        {
+            if (f.Get(name).Trim().Length == 0) return null;
+            var read = FormAmount.Read(f.Get(name), unit, out var wrong);
+            if (wrong) bad ??= name;
+            return read;
+        }
+        var id = Guid.TryParse(f.Get("securityId"), out var s) ? s : (Guid?)null;
+        var request = new TradeRequest(id, f.Get("isin"), null, f.Get("name"), f.Get("type"), PlanText.ReadDay(f.Get("day")), Number("quantity", "XXX"), Number("price", "XXX"),
+            Number("amount", currency), Number("fees", currency), Number("taxes", currency), currency, null, f.Get("note"));
+        wrongField = bad;
+        return request;
+    }
+}
+
+/// <summary>A trade the person says happened (a dialog page, no money moves).</summary>
+[Page("/wealth/depots/{id:guid}/trades/new", FinanzenHost.Perm.Write)]
+[Budget(Trips = 12)]    // the depot's reads are stopgap wrappers over stores with their own connections (M7)
+public sealed class TradeNewPage(ReadDepot depot, ReadSecurities securities, AddTrade add) : Page
+{
+    private DepotView _depot = null!;
+    private IReadOnlyList<SecurityDto> _securities = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var d = await c.Run(depot, new DepotQuery(c.RouteGuid("id") ?? Guid.Empty));
+        var s = await c.Run(securities, new None());
+        if (!d.Ok || !s.Ok) { c.Fail((d.Error ?? s.Error)!); return; }
+        (_depot, _securities) = (d.Value, s.Value);
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var request = TradeForm.Read(form, out var wrongField);
+        var made = await c.Run(add, new TradeAdd(c.RouteGuid("id") ?? Guid.Empty, request));
+        if (made.Ok) return PageResult.Redirect("/wealth", "trade.added");
+        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        page.Title("trade.new").AddDialog(new DialogCard("trade.new", "/wealth", [new Form($"/wealth/depots/{_depot.AccountId:D}/trades/new", TradeForm.Fields(Form, _securities, _depot.Currency, null)) { Id = id }], [],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+    }
+}
+
+/// <summary>Change a trade. A trade made from a booking stays a buy (the service says so).</summary>
+[Page("/wealth/depots/{id:guid}/trades/{tid:guid}", FinanzenHost.Perm.Write)]
+[Budget(Trips = 12)]
+public sealed class TradeEditPage(ReadTrade read, ReadSecurities securities, UpdateTrade update) : Page
+{
+    private TradeDto _trade = null!;
+    private IReadOnlyList<SecurityDto> _securities = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var t = await c.Run(read, new TradeRef(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty));
+        var s = await c.Run(securities, new None());
+        if (!t.Ok || !s.Ok) { c.Fail((t.Error ?? s.Error)!); return; }
+        (_trade, _securities) = (t.Value, s.Value);
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var request = TradeForm.Read(form, out var wrongField);
+        var done = await c.Run(update, new TradeUpdate(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty, request));
+        if (done.Ok) return PageResult.Redirect("/wealth", "trade.saved");
+        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var address = $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}";
+        page.Title("trade.edit").AddDialog(new DialogCard("trade.edit", "/wealth", [new Form(address, TradeForm.Fields(Form, _securities, _trade.Currency, _trade)) { Id = id }],
+            [new LinkButton(address + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+    }
+}
+
+/// <summary>Delete a trade (asks first). Taking out a buy that a later sale needs is refused with its reason.</summary>
+[Page("/wealth/depots/{id:guid}/trades/{tid:guid}/delete", FinanzenHost.Perm.Write)]
+[Budget(Trips = 12)]
+public sealed class TradeDeletePage(ReadTrade read, DeleteTrade delete) : Page
+{
+    private TradeDto _trade = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var t = await c.Run(read, new TradeRef(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty));
+        if (!t.Ok) { c.Fail(t.Error!); return; }
+        _trade = t.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var done = await c.Run(delete, new TradeRef(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty));
+        return done.Ok ? PageResult.Redirect("/wealth", "trade.deleted") : PageResult.Fail(done.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("trade.delete_title").AddDialog(new Confirm("trade.delete_title", "trade.delete_text", "day", PlanText.Day(_trade.Day), "common.delete",
+            $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}/delete", $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}"));
+}
+
+/// <summary>The pieces of a purchase the booking suggests when the booking does not say them: the person enters them and the trade is made.</summary>
+[Page("/wealth/depots/{id:guid}/proposals/{booking:guid}", FinanzenHost.Perm.Write)]
+[Budget(Trips = 12)]
+public sealed class ProposalQuantityPage(ReadProposals read, AcceptProposals accept) : Page
+{
+    private ProposalView _proposal = null!;
+    private Guid _account;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _account = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new ById(_account));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        if (r.Value.Items.FirstOrDefault(p => p.BookingId == c.RouteGuid("booking")) is not { } found) { c.Fail(Error.NotFound()); return; }
+        _proposal = found;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var quantity = FormAmount.Read(form.Get("quantity"), "XXX", out var wrong);
+        var done = await c.Run(accept, new ProposalsAccept(c.RouteGuid("id") ?? Guid.Empty, [new AcceptItem(c.RouteGuid("booking"), quantity)]));
+        if (done.Ok) return PageResult.Redirect("/wealth", "depot.accepted");
+        return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "quantity") : done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        page.Title("depot.accept").AddDialog(new DialogCard("depot.accept", "/wealth", [
+                new Notice("", new Text(_proposal.SecurityName + " · " + PlanText.Day(_proposal.Day) + " · " + _proposal.Text)),
+                new Form($"/wealth/depots/{_account:D}/proposals/{_proposal.BookingId:D}", [new FormControl("quantity", "trade.quantity", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal")]) { Id = id }], [],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("depot.accept", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+    }
+
+}
+
+/// <summary>"Kurse aktualisieren": starts the job of the registry that asks the price source and shows its live panel (every wait shows its progress, every end is visible). Without a job in the address it asks first.</summary>
+[Page("/wealth/prices", FinanzenHost.Perm.Write)]
+public sealed class PricesPage(ReadJob readJob, StartPriceRefresh start) : Page
+{
+    private Guid? _job;
+    private JobView? _view;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _job = c.QueryGuid("job");
+        if (_job is { } id && await c.Run(readJob, new ById(id)) is { Ok: true } r) _view = r.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var started = await c.Run(start, new None());
+        return started.Ok ? PageResult.Redirect("/wealth/prices?job=" + started.Value.ToString("D")) : PageResult.Fail(started.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("depot.refresh");
+        if (_job is { } id) { page.Add(JobAddress.Region(id, _view, "/wealth", "/wealth/prices")); return; }
+        const string form = "dialog-form";
+        page.AddDialog(new DialogCard("depot.refresh", "/wealth", [new Notice("", new T("depot.refresh_text")), new Form("/wealth/prices", []) { Id = form }], [],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("depot.refresh", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = form }], 'm'));
+    }
+}
