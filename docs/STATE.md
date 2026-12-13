@@ -2,26 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Hand-over 2026-12-13, 18:30 (work moves to the dev VM)
+## Where it stands (2026-12-13, 23:10, the 1.0 round)
 
-Everything is on GitHub; nothing of this state lives only on the old PC.
-
-| Branch | Holds | Checked |
-|---|---|---|
-| `int-1` | `dev` + Start B, Buchungen (today, future fold, dense PC), small faults, savings goals, AI switch, base v2.0.0 | not yet (full check never ran) |
-| `m6b-depot-2` | M6b Depot (services, cards on /wealth, trade pages, prices job), FinTS test fix | WIP: build fixed, tests red at the last run |
-| `m7a-2` | M7a Teilen (share services, pages, SharedWrites as Logic) | WIP: build red, then fixed, not re-run |
-| `m6c-2` | M6c Analyse and Steuern | WIP: not compiled |
-| `m7b-2` | M7b Start editor and hints | WIP: not compiled |
-| `fix-banks`, `fix-import`, `fix-plan` | confirmed review findings (BANKS-1 high: FinTS TAN page posts to an empty id) | WIP: not compiled |
-| `reviews-2026-12-13` | six area reviews with verification, `docs/reviews/2026-12-13-FIXES.md`, `docs/BASE-SWITCH.md` | docs only |
-| `m6b-depot` | old half attempt, superseded by `m6b-depot-2` | delete later |
-
-All work branches start from `int-1`. Next: one quick check per branch (`base/tools/check.sh --quick`), fix to green, read each diff, merge into `int-1` (overlaps expected in Pages/Plan, Forecast, RulePages, CollectionPages between `fix-import` and `fix-plan`), then the accounts and Ordnen fixes of FIXES.md (after `m7a-2`), "today in the person's zone" across the app, the end of the move (MOVE-1.0), the switch to base parts as they are tagged (BASE-SWITCH.md), one full check with walkthrough, pictures to the owner, then `int-1` into `dev`. No release while any stopgap is in the app (owner, 2026-12-13).
-
-Owner questions (with the coordinator): Depot — one period row for all depots or one per depot; "Kurse aktualisieren" own page or bar menu; a page to type a price; own page for the pieces of a purchase. Teilen — "Teilen …" in the account page's menu or on every Konten row; rights by menu or chips; a card "Einladungen" on Konten; guest avatar initials or icon. AI — does a shared account reach the guest's AI while the owner's switch is off (today yes)?
-
-Only on the old PC: nothing needed (worktrees under `.claude/worktrees/` and logs under the session's temp folder are copies of what is pushed). No deploys running.
+- `int-1` (PR #4 into `dev`) = `dev` + every branch of the round: Start B, Buchungen, small faults, savings goals, Depot, Teilen, Analyse and Steuern, Start editor and hints, the bank, import and planning fixes, the reviews. On base 2.0.1-dev.4; the AI tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`). Builds with 0 errors; on GitHub 1494 of 1498 tests green.
+- **Next step (blocks the release):** `ShareIsolationTests` "Every_own_route_refuses..." and "The_owners_ids_in_every_id_field..." cover 0 routes: their `Routes()` helper reads minimal-API endpoints and the app has none left (everything moved to services). Rebuild the probe on the service routes (`tests/Finance.Tests/ServiceRoutes.cs`, all `*Addresses` incl. Share, Depot, Analysis, Tax, Start) so every route is probed again; keep the thresholds. Then check PR #4 on GitHub; `PageBudgetTests` may name more pages over budget after `/tax/2026/print` (now `[Budget(Trips = 10)]`).
+- The owner said yes in this chat (2026-12-13) to release v1.0.0 once build, tests and security tests are green; then the store installs it with one click and Caddy gets the route. He also decided: an editor of a shared account sees the owner's not archived category tree (ARCHITECTURE 17), the test says so.
+- Side branches of the evening (pushed, not in `int-1` yet; merge each after the next step and let PR #4 run): `fix-ordnen` 6ddf38f (ORDNEN-1, 2, 3, 7, 9, 11, 12, 14, POST-2, dead code of 18; 9 tests; open: ORDNEN-6 needs a migration and the owner's word, 10 and 15 need a search in the dialog), `switch-a` 81877ed (export download as a page with `PageContext.File`, DayList `Selectable`, toolbar chips; #3 pictures and #9 GroupCard skipped because the base lacks cache headers/ETag in `FileAnswer` and a continued head plus hooks in `FoldCard`: build those in base next, C-14), `fix-ai` f7d0f5e (AI-2 `StoreRead` is `Op.Read`, AI-5, 6, 8, 9, 11; **review first**: `/tax` answered 500 with a read timeout on the loaded VM after AI-2, check that a `StoreRead` that opens its own connection is right under `Op.Read`). Base 2.0.1-dev.9 has JobPanel, MarkChoice and CategoryPicker for `docs/BASE-SWITCH.md` #10, #11; chart extras and jobs are in base branches `c2-fin-chart`, `c2-jobs`.
+- Open look questions for the owner (with the coordinator): the depot and Teilen questions; AI-3 (does a shared account reach the guest's AI while the owner's switch is off).
 
 ## Where it stands
 
@@ -33,9 +20,9 @@ Only on the old PC: nothing needed (worktrees under `.claude/worktrees/` and log
 ## Next step, in order
 
 1. Run the walkthrough of M6a once (the pages of M6a were never looked at in a browser; on Debian the script should run as is).
-2. **M6b depot** (15 endpoints). In the same slice give `FinTsFlowTests.One_FinTS_bank_to_a_person` its own PIN and login like the PIN tests, so it counts only its own requests (leftover reads of other tests on the shared `FakeFinTsBank` make it flaky); no retry.
+2. **M6b depot** is built on branch `m6b-depot-2` (not merged): services, the depot cards on `/wealth`, trade and price pages, the FinTS test counts its own PIN. Not looked at in a browser.
 3. M6c Analyse and Steuern (14 endpoints), then M7 Teilen (10) with the Start editor and the hints, from `docs/drafts/finanzen-m6-m7.html` with the first option of each open choice. The PC view must feel like a desktop program (dense tables, list and detail side by side), the phone stays compact; look at both at the end of a phase.
-4. M8 full check (suite, walkthrough, `dev/measure.sh`), then phase I (capabilities, AI suggestions and coach under the owner's AI rule, inbox and hub push, hub card), the test copy with the owner's export; 1.0 only with the owner's yes.
+4. M8 full check (suite, walkthrough, `dev/measure.sh`), then phase I (capabilities, AI suggestions and the tools the AI app asks for: bookings, summary, budgets, savings goals, off until the person turns them on and then answering "turned off" rather than empty rows, answers not kept, the base's tool names; no coach of its own, DECISIONS 2026-12-12, inbox and hub push, hub card), the test copy with the owner's export; 1.0 only with the owner's yes.
 - `/wealth` declares 30 trips as a stopgap until M6b/M7 move the reads of accounts, bookings and the depot onto the request's connection (the net worth reads are `Op.Execute` wrappers until then).
 
 ## How to start, test, publish
@@ -50,6 +37,7 @@ Only on the old PC: nothing needed (worktrees under `.claude/worktrees/` and log
 - **Open lows:** `500 /api/live/jobs` on the export-job page (walkthrough); the import's peak memory 263 to 275 MB against the target of 256 (cause not found, not the upload buffer); `SharedPlanning` reads shared budgets and contracts one by one; the booking link page has a fixed error text; the future of Buchungen shows the nearest 40 rows (no year-by-year loading); base's wide desktop layout is not on the base copy yet; the base copy should be synced to base dev (fixed walkthrough disk check).
 - **Idle targets:** idle CPU and idle memory failed the fixed targets in the first measurement because of the base's health check (reported to the base); the later run gave 0.087 % CPU and 21 MB.
 - **Stopgaps:** `wealth-chart.js` (a line chart with gaps; the base chief chat was asked); the small line on Start leaves a gap week out because `spark()` cannot show one; Belege's receipts are `IReceiptLookup`/`NoReceipts` until phase I; the provisional bank callback page `wwwroot/bank/callback.html`.
+- **AI tools (2026-12-12):** the savings-goal and summary tools are not marked "not kept" (the base copy has no `Transient` mark yet); the per-app tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`, base 2.0.1-dev.4); the own gate is removed (ARCHITECTURE 21).
 - **Seen, not ours (base parts):** the flow steps of Import run past the right edge at 387 px; the range tabs of Vermögen are cut in the narrow card at 1280 px.
 
 ## Not verified
