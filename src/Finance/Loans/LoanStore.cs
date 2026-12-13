@@ -102,7 +102,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
     public async Task<Raw?> RawAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
         (await db.QueryAsync($"select {Columns} from loans where user_id = $1 and id = $2", ReadRaw, ct, userId, id)).FirstOrDefault();
 
-    private static async Task<LoanFigure?> NewestFigureAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
+    internal static async Task<LoanFigure?> NewestFigureAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
         (await db.QueryAsync("select as_of, amount from loan_balances where user_id = $1 and loan_id = $2 order by as_of desc limit 1", r => new LoanFigure(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), ct, userId, id)).FirstOrDefault();
 
     /// <summary>The account of a loan must be the person's own loan account: another person's account and one that is no loan account are both refused (the first as "not found", before anything is written).</summary>
@@ -132,6 +132,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
 
     private static LoanPlan? PlanOf(LoanFields f) => f.Rate is { } r && f.Payment is { } p && f.Cycle is { } c && f.FirstPaymentOn is { } d ? new(r, p, c, f.Interval, d) : null;
 
+    /// <summary>Saves the loan's form. A form that names no contract keeps the link the loan has ("make contract" set it; the form has no field for it): saving must never unlink it (review 2026-12-13, PW-1).</summary>
     public async Task<Result> UpdateAsync(IWriteDb db, Guid userId, Guid id, LoanFields f, CancellationToken ct = default)
     {
         if (await RawAsync(db, userId, id, ct) is not { } existing) return Error.NotFound();
@@ -142,7 +143,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         if (f.ContractId is { } contract && (await db.QueryAsync("select count(*) from contracts where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, contract))[0] == 0) return Error.NotFound();
         await db.ExecAsync(
             """
-            update loans set name = $3, kind = $4, account_id = $5, contract_id = $6, in_net_worth = $7, interest_rate = $8, payment = $9, cycle = $10, interval = $11, first_payment_on = $12, ends_on = $13,
+            update loans set name = $3, kind = $4, account_id = $5, contract_id = coalesce($6, contract_id), in_net_worth = $7, interest_rate = $8, payment = $9, cycle = $10, interval = $11, first_payment_on = $12, ends_on = $13,
               fees = $14, is_active = $15, note = $16, updated_at = $17 where user_id = $1 and id = $2
             """, ct, userId, id, f.Name, f.Kind, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
         return Result.Success;
