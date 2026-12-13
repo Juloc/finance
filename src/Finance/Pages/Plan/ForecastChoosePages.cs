@@ -109,13 +109,14 @@ public sealed class ForecastOncePage(TimeProvider time, ForecastService forecast
 
     public override ValueTask Load(PageContext c)
     {
-        _address = ForecastAddress.Read(c.Query("q"));
+        // after a wrong field the base runs Load on the page that Post filled, and the address of that POST has no query: what Post read from the form stays (PW-4)
+        if (c.Query("q") is { Length: > 0 } q) _address = ForecastAddress.Read(q);
         return ValueTask.CompletedTask;
     }
 
     public override ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var state = ForecastAddress.Read(form.Get("q"));
+        var state = _address = ForecastAddress.Read(form.Get("q"));
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var day = PlanText.ReadDay(form.Get("day"));
         var amount = FormAmount.Read(form.Get("amount"), "EUR", out var wrong);
