@@ -97,7 +97,7 @@ public sealed class TaxPage(ReadTaxView read) : Page
         page.Add(new Figures(overview));
         if (overview.Checklist.Count > 0) page.Add(new Checklist(year, overview));
         if (_view.Other is { } one) page.Add(new Columns(new CaseList(year, _code, _view.Status!, one, _write, true), new Tree(year, overview, _code)));
-        else page.Add(new Columns(new Stack(new CaseList(year, _code, "suggested", _view.Open!, _write, false) { Total = _code is null ? overview.Suggested.Count : null }, new CaseList(year, _code, "confirmed", _view.Confirmed!, _write, false) { Total = _code is null ? overview.Confirmed.Count : null }), new Tree(year, overview, _code)));
+        else page.Add(new Columns(new Stack(new CaseList(year, _code, "suggested", _view.Open!, _write, false) { Total = _code is null ? (int)overview.Suggested.Count : null }, new CaseList(year, _code, "confirmed", _view.Confirmed!, _write, false) { Total = _code is null ? (int)overview.Confirmed.Count : null }), new Tree(year, overview, _code)));
         page.Add(new Actions(year, _write));
     }
 

@@ -5,7 +5,9 @@ using Base.Ui;
 using Finance.Analysis;
 using Finance.Bookings;
 using Finance.Categories;
+using Finance.Rates;
 using Finance.Services;
+using BaseChartPoint = Base.Ui.ChartPoint;
 
 namespace Finance.Pages;
 
@@ -75,7 +77,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
 
 /// <summary>The list of accounts the figures are narrowed to: ticked ones count; none ticked is all accounts again. A page of its own (DIALOG-01), the choice goes into the address of Auswertung.</summary>
 [Page("/analysis/choose/accounts", FinanzenHost.Perm.Read)]
-public sealed class AnalysisAccountsPage(ReadAnalysisView read, TimeProvider time) : Page
+public sealed class AnalysisAccountsPage(ReadAnalysisView read) : Page
 {
     private AnalysisAddress _address = new();
     private IReadOnlyList<AnalysisName> _accounts = [];
@@ -104,7 +106,7 @@ public sealed class AnalysisAccountsPage(ReadAnalysisView read, TimeProvider tim
         var back = _address.Href();
         page.Title("analysis.accounts_filter").AddDialog(new DialogCard("analysis.accounts_filter", back,
             [new Notice("", new T("analysis.accounts_hint")), new Form("/analysis/choose/accounts", new HiddenField("q", _address.Segment()), new CheckList("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))])) { Id = id, Layout = "" }],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+            [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]));
     }
 }
 
@@ -185,13 +187,15 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer) : IComponent
     {
         var f = answer.Figures;
         var c = answer.Change;
-        string Money(TotalDto t) => PlanText.Whole(h, PlanText.Num(t.Amount), t.Currency);
-        var info = h.Texts.Language == "de" ? new NumberFormatInfo { NumberDecimalSeparator = "," } : CultureInfo.InvariantCulture;
+        var language = h.Texts.Language;
+        var points = h.Plain("analysis.points");
+        string Money(TotalDto t) => PlanText.Whole(language, PlanText.Num(t.Amount), t.Currency);
+        IFormatProvider info = language == "de" ? new NumberFormatInfo { NumberDecimalSeparator = "," } : CultureInfo.InvariantCulture;
         NumberChange? Diff(string? diff, bool upIsGood, bool points = false)
         {
             if (diff is null) return null;
             var n = PlanText.Num(diff);
-            var text = points ? (n * 100m).ToString("+0.0;-0.0;0", info) + " " + h.Plain("analysis.points") : (n > 0 ? "+" : "") + PlanText.Whole(h, n, answer.Currency);
+            var text = points ? (n * 100m).ToString("+0.0;-0.0;0", info) + " " + points : (n > 0 ? "+" : "") + PlanText.Whole(language, n, answer.Currency);
             return new NumberChange(text, n > 0 ? ChangeDirection.Up : n < 0 ? ChangeDirection.Down : ChangeDirection.Flat, n == 0 ? "" : (n > 0) == upIsGood ? "ok" : "warn");
         }
         var rate = f.SavingsRate is { } r ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";
@@ -222,18 +226,21 @@ internal sealed class AnalysisMonths(AnalysisAnswer answer, AnalysisAddress addr
     public void Write(ref Html h)
     {
         var daily = answer.BucketUnit == "day";
+        var monthNames = new string[MonthKeys.Length];
+        for (var i = 0; i < monthNames.Length; i++) monthNames[i] = h.Plain(MonthKeys[i]);
         string Label(string bucket)
         {
             if (daily && DateOnly.TryParseExact(bucket, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return day.Day.ToString(CultureInfo.InvariantCulture) + ".";
-            if (bucket.Length >= 7 && int.TryParse(bucket.AsSpan(5, 2), out var month) && month is >= 1 and <= 12) { var name = h.Plain(MonthKeys[month - 1]); return name.Length > 3 ? name[..3] : name; }
+            if (bucket.Length >= 7 && int.TryParse(bucket.AsSpan(5, 2), out var month) && month is >= 1 and <= 12) { var name = monthNames[month - 1]; return name.Length > 3 ? name[..3] : name; }
             return bucket;
         }
-        var points = answer.ByMonth.Select(b => new ChartPoint(Label(b.Bucket), [(double)PlanText.Num(b.Income.Amount), (double)PlanText.Num(b.Spending.Amount)], b.Bucket)).ToArray();
+        var points = answer.ByMonth.Select(b => new BaseChartPoint(Label(b.Bucket), [(double)PlanText.Num(b.Income.Amount), (double)PlanText.Num(b.Spending.Amount)], b.Bucket)).ToArray();
         var currency = answer.Currency;
+        var language = h.Texts.Language;
         h.Open(Tag.Div); h.Class("stack"u8);
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
         h.Open(Tag.H2); h.Class("card-title"u8); h.T("analysis.by_month"); h.Close(Tag.H2);
-        new Chart("analysis-months", [ChartSeries.Keyed("analysis.income", -1, "ok"), ChartSeries.Keyed("analysis.spending", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(h, (decimal)v, currency) }.Write(ref h);
+        new Chart("analysis-months", [ChartSeries.Keyed("analysis.income", -1, "ok"), ChartSeries.Keyed("analysis.spending", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
         h.Open(Tag.Div); h.Class("an-links"u8);
         new LinkButton(AnalysisLinks.Bookings(answer, address, "in"), "analysis.income_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
         new LinkButton(AnalysisLinks.Bookings(answer, address, "out"), "analysis.spending_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);

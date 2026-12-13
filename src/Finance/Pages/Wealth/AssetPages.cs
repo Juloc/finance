@@ -60,7 +60,8 @@ internal static class AssetForm
             else facts[key] = text;
         }
         var share = f.Get("sharePercent").Trim();
-        decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out var badShare);
+        bool badShare = false;
+        decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out badShare);
         if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
         var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
             JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("method") : null);

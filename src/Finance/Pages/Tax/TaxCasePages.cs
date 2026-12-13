@@ -140,7 +140,6 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
 public sealed class TaxCheckPage(StartTaxCheck start) : Page
 {
     private int _year;
-    private string? _problem;
 
     public override ValueTask Load(PageContext c) { _year = c.RouteInt("year"); return ValueTask.CompletedTask; }
 
@@ -148,7 +147,6 @@ public sealed class TaxCheckPage(StartTaxCheck start) : Page
     {
         var back = TaxText.Year(_year);
         page.Title("tax.run").AddDialog(new DialogCard("tax.run", back, [new Form(back + "/check", new El(Tag.P, new T("tax.run_text")), new El(Tag.Div, new Button("tax.run") { IconName = Ic.Refresh }).Class("form-actions"))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
-        _ = _problem;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)

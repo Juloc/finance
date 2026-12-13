@@ -55,8 +55,8 @@ public static class CsvReader
         var separator = new[] { ';', ',', '\t' }.OrderByDescending(s => records[0].Count(c => c == s)).First();
         // the limits are checked before the cells are built: a header of millions of separators must not become a list of millions of strings
         if (Cells(records[0], separator, MaxColumns, MaxCellChars) is not { } headers) return TooWide();
-        foreach (var (_, text) in data.Take(PreviewRows))
-            if (Cells(text, separator, MaxColumns, MaxCellChars) is null) return TooWide();
+        foreach (var (_, rowText) in data.Take(PreviewRows))
+            if (Cells(rowText, separator, MaxColumns, MaxCellChars) is null) return TooWide();
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', headers))))[..32];
         return new CsvTable(encoding, separator, headers, data, fingerprint);
     }

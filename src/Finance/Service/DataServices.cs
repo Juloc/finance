@@ -92,7 +92,9 @@ public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, Expo
                 {
                     ExportResult done;
                     job.Step("exporting");
-                    await using (var file = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 64 * 1024, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+                    var fileOptions = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 64 * 1024 };
+                    if (!OperatingSystem.IsWindows()) fileOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                    await using (var file = new FileStream(path, fileOptions))
                     {
                         var written = await writer.WriteAsync(userId, file, ct, job);
                         if (!written.Ok) { await Failed(userId, written.Error!.Code); File.Delete(path); return JobEnd.Failed(written.Error!); }
