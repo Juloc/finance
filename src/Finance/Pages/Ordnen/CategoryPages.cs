@@ -106,7 +106,7 @@ internal static class CategoryForm
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
                 new Notice("", new T("category.color_hint"))) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
@@ -164,9 +164,9 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
     {
         IComponent[] more = _write ? [new Card(null,
                 new LinkRow("category.add_child", null, "/categories/new?parent=" + _category.Id), new LinkRow("category.merge", null, $"/categories/{_category.Id}/merge"),
-                new PostButton("/categories", "category.up") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/categories", "category.down") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
-                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
+                new PostButton("/categories", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/categories", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
+                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { IconName = Ic.Inbox, Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
         page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write ? $"/categories/{_category.Id}/delete" : null, more));
     }
 }
@@ -238,6 +238,6 @@ public sealed class CategoryDeletePage(ReadCategories read, DeleteCategory delet
         }
         page.Title("category.delete_title").AddDialog(new DialogCard("category.delete_title", back,
             [new Notice("", new Say("category.in_use", ("bookings", _inUse.GetValueOrDefault("bookings", "0")), ("rules", _inUse.GetValueOrDefault("rules", "0")), ("children", _inUse.GetValueOrDefault("children", "0"))))], [],
-            [new LinkButton(back, "common.close", ButtonKind.Quiet), new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Primary)]));
+            [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Primary) { IconName = Ic.List }]));
     }
 }

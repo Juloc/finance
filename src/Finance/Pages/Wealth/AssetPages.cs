@@ -94,12 +94,12 @@ public sealed class AssetNewPage(CreateAsset create) : Page
         if (_kind is null)
         {
             page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Card("asset.kind", new Chips("asset.kind", [.. AssetFacts.Kinds.Select(k => new Chip("/wealth/assets/new?kind=" + k, "asset.kind." + k))]))], [],
-                [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet)], 'm'));
+                [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
             return;
         }
         const string id = "dialog-form";
         page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Form("/wealth/assets/new?kind=" + _kind, AssetForm.Fields(Form, _kind, null)) { Id = id }], [],
-            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -145,7 +145,7 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
         }
         page.Title("nav.wealth").AddDialog(new DialogCard("nav.wealth", "/wealth", [.. body],
             _write ? [new LinkButton(back + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>The value that counts, its day, and the equity when there are loans on it.</summary>
@@ -197,7 +197,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
                 new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"),
                 new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""),
             ]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("asset.add_value", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -251,7 +251,7 @@ public sealed class AssetDebtsPage(ReadAsset read, ReadLoans loans, SetAssetDebt
         }
         page.Title("asset.loans").AddDialog(new DialogCard("asset.loans", back, [new Notice("", new T("asset.loans_hint")),
                 .. _loans.Count == 0 ? [new EmptyState(Sym.Debt, "asset.loans_none")] : (IComponent[])[new Form(back + "/debts", [.. fields]) { Id = id }]], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _loans.Count == 0 ? Array.Empty<IComponent>() : [new Button("common.save", ButtonKind.Primary) { FormId = id }]], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _loans.Count == 0 ? Array.Empty<IComponent>() : [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]], 'm'));
     }
 }
 

@@ -28,7 +28,7 @@ internal static class AccountForm
         if (existing?.IbanLast4 is { } last) fields.Add(new Notice("", new Say("account.iban_kept", ("last4", last))));
         return new DialogCard(titleKey, "/accounts", [new Form(action, [.. fields]) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
@@ -141,7 +141,7 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
             new FormControl("currency", "balance.currency", Form, maxLength: 3, start: _account.Currency).Required().Raw("characters"),
             new FormControl("asOf", "balance.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
             new FormControl("note", "balance.note", Form, ControlKind.Multiline, 2000)) { Id = id }], [],
-            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]));
+            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]));
     }
 }
 
@@ -212,6 +212,6 @@ internal static class GroupForm
         const string id = "dialog-form";
         return new DialogCard(titleKey, "/accounts", [new Form(action, new FormControl("name", "group.name", state, maxLength: GroupRequest.MaxName, start: name).Required().Autofocus()) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 }

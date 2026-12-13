@@ -149,7 +149,7 @@ internal static class CollectionForm
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
                 new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static CollectionInput Read(FormData f) => new(f.Get("name"), f.Get("note"), int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"),
@@ -259,6 +259,6 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
         IComponent list = rows.Length == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new CheckList("ids", "collection.add_bookings", Form, rows)) { Id = id };
         page.Title("collection.add_bookings").AddDialog(new DialogCard("collection.add_bookings", back,
             [new Toolbar("collection.add_bookings", $"/collections/{_row.Id}/add") { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 }
