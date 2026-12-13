@@ -149,6 +149,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         {
             menu.Add(MenuItem.Separator());
             menu.Add(MenuItem.Link("account.edit", "/accounts/" + id + "/edit", Ic.Edit));
+            menu.Add(MenuItem.Link("menu.share", "/accounts/" + id + "/share", Ic.User));
             menu.Add(MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus));
             if (_view.Account?.Bank == true) menu.Add(MenuItem.Post("accounts.refresh", "/accounts/" + id + "/refresh", Ic.Refresh));
             menu.Add(MenuItem.Link("menu.booking", "/bookings/new?account=" + id, Ic.Plus));

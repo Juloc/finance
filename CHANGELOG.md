@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 0.1.0-dev.3 (coming)
 
+- Teilen: Einstellungen › Teilen (invitations with Annehmen and Ablehnen, what you gave away, what was given to you) and "Teilen …" in the menu of an account (who has it, Lesen or Schreiben, invite by sign-in name). Inviting and giving the right to write ask for confirmation first; taking back, declining and leaving never do.
 - Planung: savings goals (Sparziele) with a meter, the percent saved and what to put aside each month until the due day; nothing here moves money.
 - For the AI app: the tools `read_savings_goals`, `add_savings_goal`, `update_savings_goal` and `read_spending_summary`.
 - Einstellungen › KI: a switch "KI darf meine Finanzen lesen", off until the person turns it on. While it is off every tool answers `ai_off`; the person's own pages never depend on it.

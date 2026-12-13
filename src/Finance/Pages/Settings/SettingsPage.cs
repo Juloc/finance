@@ -24,6 +24,7 @@ public sealed class SettingsPage : Page
         page.Title("settings.title").Layout("narrow stack");
         page.Add(new Card("settings.finance",
             new LinkRow("settings.import", null, "/settings/import", "settings.import_sub"),
+            new LinkRow("settings.sharing", null, "/settings/sharing", "settings.sharing_sub"),
             new LinkRow("settings.data", null, "/settings/data", "settings.data_sub"),
             new LinkRow("settings.ai_access", null, "/settings/ai-access", "settings.ai_access_sub")));
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
