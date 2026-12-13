@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Logic;
 using Finance.Services;
 using Finance.Shares;
 
