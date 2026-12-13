@@ -2070,6 +2070,7 @@ aiaccess.intro = The AI app reads bookings, budgets, savings goals and totals. I
 aiaccess.enable = The AI may read my finances
 aiaccess.enable_hint = While this is off, Finanzen answers the AI app with "off". Your own pages are not affected.
 aiaccess.saved = Saved.
+#! override (the AI switch of Finanzen names where to turn it on; same code as the base, decision of 2026-12-12)
 err.ai_off = AI access is off in Finanzen. Turn it on under Settings › AI.
 aitool.add_savings_goal.title = Add a savings goal
 aitool.add_savings_goal.text = Adds a savings goal with a name, a target amount and optionally a due day. No money is moved.
