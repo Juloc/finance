@@ -10,8 +10,9 @@ namespace Finance.Pages;
 /// (MOVE-1.0 decision 7), because the net worth is the one number that reads every kind of source.
 /// </summary>
 [Page("/wealth", FinanzenHost.Perm.Read)]
-// the 30 trips are the stopgap: accounts, balances, bookings and the depot are read on their own connections (every one counts); the move of M6b and M7 brings it to a handful
-[Budget(Calls = 2, Trips = 30, Kb = 120, Ms = 150)]
+// the 80 trips are the stopgap: accounts, balances, bookings and the depot are read on their own connections (every one counts), and each depot card reads its positions, proposals, trades and
+// performance with its own (measured: 75 with one depot); the move of M7 brings it to a handful
+[Budget(Calls = 2, Trips = 80, Kb = 120, Ms = 150)]
 public sealed class WealthPage(ReadWealth read, ReadDepotCards depots, ReadProposals proposals, AcceptProposals accept, DismissProposals dismiss) : Page
 {
     private WealthView? _view;
