@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Bookings;
 using Finance.Jobs;
 using Finance.Services;
 using Finance.Tax;
