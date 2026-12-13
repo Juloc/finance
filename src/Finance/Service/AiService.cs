@@ -34,8 +34,8 @@ public interface IAiGated
 }
 
 /// <summary>
-/// The base class of every service that is a <c>[Tool]</c> (and of the stores' stopgap bases). It seals <see cref="Service{TIn, TOut}.Run"/>: a call that came through the tool door (<see cref="Via.Token"/> or <see cref="Via.Hub"/>) runs only while the
-/// person's switch is on, else it answers <c>ai_off</c>, for reads and writes alike. A call of the person's own page (<see cref="Via.Browser"/>) or of a rule is never touched. A service that is not attached (no switch known) is refused for the door: closed, never open.
+/// The base class of every service that is a <c>[Tool]</c> (and of the stores' stopgap bases). It seals <see cref="Service{TIn, TOut}.Run"/>: every call that did not come from the person's own page (<see cref="Via.Token"/>, <see cref="Via.Hub"/> and a hub's <see cref="Via.Rule"/>: closed by default) runs only while the
+/// person's switch is on, else it answers <c>ai_off</c>, for reads and writes alike. A call of the person's own page (<see cref="Via.Browser"/>) is never touched. A service that is not attached (no switch known) is refused for the door: closed, never open.
 /// </summary>
 public abstract class AiService<TIn, TOut> : Service<TIn, TOut>, IAiGated
 {
@@ -47,7 +47,7 @@ public abstract class AiService<TIn, TOut> : Service<TIn, TOut>, IAiGated
 
     protected sealed override async ValueTask<Result<TOut>> Run(Call<TIn> c)
     {
-        if (Info.Area is Area.User or Area.Admin && c.Caller.Via is Via.Token or Via.Hub && !await OnAsync(c)) return AiSwitch.Off;
+        if (Info.Area is Area.User or Area.Admin && c.Caller.Via is not Via.Browser && !await OnAsync(c)) return AiSwitch.Off;
         return await RunTool(c);
     }
 
