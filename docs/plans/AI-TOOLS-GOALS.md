@@ -18,6 +18,8 @@ The owner's choices of 2026-12-12: the coach lives in the AI app; savings goals 
 - `ReadSpendingSummary` `[Tool(Main = true)]`, `Op.Read`, ONE statement: input `from`, `to` (at most 3 years apart; default the last 90 days), `group` = `category` | `weekday` | `month`, `direction` = `out` | `in` | `both` (default `out`). Counts only the person's counted bookings (the same rule as the `counted` filter of `ReadBookings`: no transfers, no ignored rows, no pending), of the person's own accounts only (no shared account of another person). Answer: groups `{key, label, sum, currency, count}` ordered by sum, at most 60 groups; sums per currency (never added across currencies).
 - Weekday labels in the person's language; category label the category's name (an uncategorised group "Ohne Kategorie").
 
+> **Moved to the base (2026-12-13):** the switch is the base's part since base 2.0.1-dev.4 (`AiToolsOffByDefault`, `/settings/ai-tools`, refusal `tools_off`). Finanzen's own gate (`AiService`, `ai_access`, `/settings/ai-access`) was removed; section 3 below is history.
+
 ## 3. The AI switch (off until the person turns it on)
 
 - A per-person setting "KI darf meine Finanzen lesen" (default off), on a page under Einstellungen (`/settings/ai` or the settings group the app uses), one switch, a sentence what it means ("Die KI-App liest Buchungen, Budgets, Sparziele und Summen. Sie ändert nur nach deiner Bestätigung.").

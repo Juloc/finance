@@ -60,7 +60,6 @@
 /goals/new
 /goals/00000000-0000-7000-8000-000000000b01
 /goals/00000000-0000-7000-8000-000000000b01/delete
-/settings/ai-access
 # the base's own pages
 /account
 /settings/appearance

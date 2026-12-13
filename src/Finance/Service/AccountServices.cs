@@ -20,11 +20,11 @@ public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 /// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what each group holds, the accounts shared with the person, and the groups the person folded. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadAccounts(SettingRules rules) : AiService<AccountsQuery, AccountsView>
+public sealed class ReadAccounts(SettingRules rules) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountsView>> RunTool(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, rules, c.UserId, c.In, c.Ct);
+    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, rules, c.UserId, c.In, c.Ct);
 }
 
 /// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>

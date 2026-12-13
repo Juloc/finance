@@ -13,7 +13,7 @@ Pick up here. Nothing half-done is left in a working tree.
 
 ## Where it stands (2026-12-13, 17:15, stop until midnight)
 
-- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, the AI switch, on base v2.0.0. Its full check has not run.
+- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, the AI switch, on base 2.0.1-dev.4. Its full check has not run.
 - Local branches from `int-1`, each in `.claude/worktrees/<name>`, none compiled green yet, none pushed: `m6b-depot-2` (Depot, build fixed to tests red), `m7a-2` (Teilen, build red then fixed), `m6c-2` (Analyse and Steuern, not compiled), `m7b-2` (Start editor and hints, not compiled), `fix-banks`, `fix-import`, `fix-plan` (confirmed review findings, not compiled).
 - Branch `reviews-2026-12-13` (pushed): six area reviews, their verification and `docs/reviews/2026-12-13-FIXES.md`; `docs/BASE-SWITCH.md` plans the switch of every stopgap to its base part.
 - Next: one quick check per branch through devq, fix to green, read each diff, merge into `int-1` (expect overlaps in Pages/Plan, Forecast, RulePages, CollectionPages between fix-import and fix-plan), then the accounts and Ordnen fixes (they wait for M7a), the "today in the person's zone" slice, the end of the move, one full check, pictures to the owner, then `dev`.
@@ -46,7 +46,7 @@ Pick up here. Nothing half-done is left in a working tree.
 - **Open lows:** `500 /api/live/jobs` on the export-job page (walkthrough); the import's peak memory 263 to 275 MB against the target of 256 (cause not found, not the upload buffer); `SharedPlanning` reads shared budgets and contracts one by one; the booking link page has a fixed error text; the future of Buchungen shows the nearest 40 rows (no year-by-year loading); base's wide desktop layout is not on the base copy yet; the base copy should be synced to base dev (fixed walkthrough disk check).
 - **Idle targets:** idle CPU and idle memory failed the fixed targets in the first measurement because of the base's health check (reported to the base); the later run gave 0.087 % CPU and 21 MB.
 - **Stopgaps:** `wealth-chart.js` (a line chart with gaps; the base chief chat was asked); the small line on Start leaves a gap week out because `spark()` cannot show one; Belege's receipts are `IReceiptLookup`/`NoReceipts` until phase I; the provisional bank callback page `wwwroot/bank/callback.html`.
-- **AI tools (2026-12-12):** the savings-goal and summary tools are not marked "not kept" (the base copy has no `Transient` mark yet); `AiService` is the stopgap for the per-app tool switch and goes when the base has its own (ARCHITECTURE 21).
+- **AI tools (2026-12-12):** the savings-goal and summary tools are not marked "not kept" (the base copy has no `Transient` mark yet); the per-app tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`, base 2.0.1-dev.4); the own gate is removed (ARCHITECTURE 21).
 - **Seen, not ours (base parts):** the flow steps of Import run past the right edge at 387 px; the range tabs of Vermögen are cut in the narrow card at 1280 px.
 
 ## Not verified

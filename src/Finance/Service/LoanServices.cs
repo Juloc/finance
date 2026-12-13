@@ -16,7 +16,7 @@ public sealed record FigureChange(Guid Id, LoanFigureRequest Fields);
 [Tool]
 public sealed class ReadLoans(LoanStore loans) : StoreRead<None, List<LoanRow>>
 {
-    protected override async ValueTask<Result<List<LoanRow>>> RunTool(Call<None> c) => await loans.ListAsync(c.UserId, c.Ct);
+    protected override async ValueTask<Result<List<LoanRow>>> Run(Call<None> c) => await loans.ListAsync(c.UserId, c.Ct);
 }
 
 /// <summary>One loan with its figures of the remaining debt (the newest 50). Another person's loan is "not found".</summary>
@@ -24,7 +24,7 @@ public sealed class ReadLoans(LoanStore loans) : StoreRead<None, List<LoanRow>>
 [Tool]
 public sealed class ReadLoan(LoanStore loans) : StoreRead<ById, LoanRow>
 {
-    protected override async ValueTask<Result<LoanRow>> RunTool(Call<ById> c) => await loans.GetAsync(c.UserId, c.In.Id, c.Ct) is { } row ? row : Error.NotFound();
+    protected override async ValueTask<Result<LoanRow>> Run(Call<ById> c) => await loans.GetAsync(c.UserId, c.In.Id, c.Ct) is { } row ? row : Error.NotFound();
 }
 
 /// <summary>The repayment plan of a loan from its newest figure: every payment with interest and principal, the payoff day, the interest in all and the sums per year. A loan without a plan or without a figure says so.</summary>
@@ -32,7 +32,7 @@ public sealed class ReadLoan(LoanStore loans) : StoreRead<ById, LoanRow>
 [Tool]
 public sealed class ReadLoanSchedule(LoanStore loans) : StoreRead<ById, ScheduleAnswer>
 {
-    protected override async ValueTask<Result<ScheduleAnswer>> RunTool(Call<ById> c)
+    protected override async ValueTask<Result<ScheduleAnswer>> Run(Call<ById> c)
     {
         if (await loans.ScheduleAsync(c.UserId, c.In.Id, c.Ct) is not { } schedule) return Error.NotFound();
         return schedule.Ok ? ScheduleAnswer.Of(schedule.Value) : schedule.Error!;

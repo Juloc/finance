@@ -24,7 +24,7 @@ public sealed class ReadNetWorth(WealthService wealth) : StoreRead<CurrencyQuery
 {
     protected override Error? Validate(CurrencyQuery input) => WealthInput.Currency(input.Currency);
 
-    protected override async ValueTask<Result<WealthToday>> RunTool(Call<CurrencyQuery> c) => await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct);
+    protected override async ValueTask<Result<WealthToday>> Run(Call<CurrencyQuery> c) => await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct);
 }
 
 /// <summary>The net worth day by day: the last day of each step inside the window (thinned for years), each point measured or back-cast, and a day with a missing rate or an unvalued part is a gap, never a smaller total.</summary>
@@ -34,7 +34,7 @@ public sealed class ReadNetWorthHistory(WealthService wealth, TimeProvider time)
 {
     protected override Error? Validate(HistoryQuery input) => WealthInput.History(input.From, input.To, input.Step, input.Currency, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<HistoryAnswer>> RunTool(Call<HistoryQuery> c) =>
+    protected override async ValueTask<Result<HistoryAnswer>> Run(Call<HistoryQuery> c) =>
         await wealth.HistoryAsync(c.UserId, c.In.From, c.In.To, c.In.Step, c.In.Currency, c.In.Parts, c.Ct);
 }
 
@@ -59,7 +59,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Asse
 
     protected override Error? Validate(WealthQuery input) => WealthInput.Currency(input.Currency);
 
-    protected override async ValueTask<Result<WealthView>> RunTool(Call<WealthQuery> c)
+    protected override async ValueTask<Result<WealthView>> Run(Call<WealthQuery> c)
     {
         var range = c.In.Range is { } r && Ranges.Contains(r) ? r : "1y";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
@@ -73,7 +73,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Asse
 
 /// <summary>The fixings the app has: for a day (today when it is left out) and some currencies, the rate of each (units per euro), the day of the fixing and whether it is old. A currency with no rate is "not found", never 1:1.</summary>
 [Tool]
-public sealed class ReadRates(RateStore rates, TimeProvider time) : AiService<RatesQuery, RatesAnswer>
+public sealed class ReadRates(RateStore rates, TimeProvider time) : Service<RatesQuery, RatesAnswer>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -87,7 +87,7 @@ public sealed class ReadRates(RateStore rates, TimeProvider time) : AiService<Ra
         return v.Error;
     }
 
-    protected override async ValueTask<Result<RatesAnswer>> RunTool(Call<RatesQuery> c)
+    protected override async ValueTask<Result<RatesAnswer>> Run(Call<RatesQuery> c)
     {
         var list = List(c.In.Currencies);
         var day = c.In.On ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime);
@@ -101,7 +101,7 @@ public sealed class ReadRates(RateStore rates, TimeProvider time) : AiService<Ra
 [Tool]
 public sealed class ReadRateStatus(RateStore rates, RatesConfig config, JobStateStore jobs, TimeProvider time) : StoreRead<None, RateStatus>
 {
-    protected override async ValueTask<Result<RateStatus>> RunTool(Call<None> c)
+    protected override async ValueTask<Result<RateStatus>> Run(Call<None> c)
     {
         var (oldest, newest, fetched) = await rates.BoundsAsync(c.Ct);
         var covered = (await rates.CoveredAsync(DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct)).ToHashSet();

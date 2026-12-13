@@ -305,7 +305,7 @@ All in the decided look; nothing is moved.
 
 - **No title** (Planung's capsule is the head). A row per goal, newest first: the round mark, the name, "bis <Tag>" when it has a day, the meter of saved against target and the words "1.240,00 € von 3.000,00 €" with "· 147,00 € im Monat" while a day in the future is set and the goal is not reached ("erreicht" when it is). An empty state with "+ Sparziel". A floating bar "+ Sparziel" (write permission).
 - `/goals/new` and `/goals/{id}` are dialog pages with the plain form: name, target, currency (only when new), saved so far (typed by the person; no link to an account), due day. `/goals/{id}/delete` is a confirmation page. Another person's goal is "not found".
-- **Einstellungen › KI** (`/settings/ai-access`): one switch "KI darf meine Finanzen lesen" (off until turned on) with a sentence about what it means. The person's own pages never depend on it.
+- **KI** (`/settings/ai-tools`) is the base's page ("The AI may use my tools", off until turned on); Finanzen has no page of its own for it. Browser pages never depend on it.
 
 ### Planung › Budgets (`#/budgets`)
 

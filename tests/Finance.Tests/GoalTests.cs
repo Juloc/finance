@@ -9,8 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>
-/// Savings goals, the spending summary and the switch of the AI (docs/plans/AI-TOOLS-GOALS.md): a person sees only their own rows, a summary never adds currencies, a call through the tool door
-/// (a caller that came with a token or the hub) answers <c>ai_off</c> while the person's switch is off and answers once it is on, and the person's own pages work either way.
+/// Savings goals and the spending summary (docs/plans/AI-TOOLS-GOALS.md): a person sees only their own rows and a summary never adds currencies.
 /// </summary>
 public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
@@ -31,9 +30,6 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         scope.UseCaller(read.Caller! with { Via = via });
         return await scope.Run(app.Services.GetRequiredService<TService>(), input, None);
     }
-
-    private async Task SwitchAsync(Person p, bool on) =>
-        Assert.True((await RunAsync<SaveAiAccess, AiAccess, Base.Service.None>(p, new AiAccess(on))).Ok);
 
     private static async Task<(HttpStatusCode Status, string Html, string? Location)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
@@ -176,66 +172,5 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
             var r = await RunAsync<ReadSpendingSummary, SpendingQuery, SpendingSummary>(p, bad);
             Assert.Equal("invalid", r.Error?.Code);
         }
-    }
-
-    [Fact]
-    public async Task A_tool_call_answers_ai_off_until_the_person_turns_the_switch_on_and_the_pages_work_either_way()
-    {
-        FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
-        var other = await PersonAsync();
-        await AddGoalAsync(p, "Schalter Seite", 100m);
-        foreach (var via in new[] { Via.Token, Via.Hub })
-        {
-            var read = await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new(), via);                                    // a read on the request's connection
-            Assert.Equal(AiSwitch.Code, read.Error?.Code);
-            Assert.Equal(AiSwitch.Off.Message, read.Error!.Message);
-            Assert.Equal(AiSwitch.Code, (await RunAsync<AddSavingsGoal, GoalAdd, Guid>(p, new("Nein", 5m, null, null, null), via)).Error?.Code);       // a write in its transaction
-            Assert.Equal(AiSwitch.Code, (await RunAsync<ReadNetWorth, CurrencyQuery, WealthToday>(p, new(null), via)).Error?.Code);               // a service on a connection of its own
-        }
-        Assert.Single((await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals);                              // the person's own call is never touched
-        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/goals")).Status);
-        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/settings/ai-access")).Status);
-
-        await SwitchAsync(other, true);                                                                                                       // another person's switch does not count
-        Assert.Equal(AiSwitch.Code, (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new(), Via.Token)).Error?.Code);
-
-        var saved = await PostAsync(p, "/settings/ai-access", ("enabled", "1"));
-        Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
-        foreach (var via in new[] { Via.Token, Via.Hub })
-        {
-            Assert.Single((await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new(), via)).Value.Goals);
-            Assert.True((await RunAsync<AddSavingsGoal, GoalAdd, Guid>(p, new("Ja " + via, 5m, null, null, null), via)).Ok);
-            Assert.True((await RunAsync<ReadNetWorth, CurrencyQuery, WealthToday>(p, new(null), via)).Ok);
-        }
-        Assert.Contains("checked", (await GetAsync(p, "/settings/ai-access")).Html);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/settings/ai-access")).Status);                                           // no field: off again
-        Assert.Equal(AiSwitch.Code, (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new(), Via.Token)).Error?.Code);
-        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/goals")).Status);
-    }
-
-    [Fact]
-    public void Every_tool_service_of_the_app_derives_from_the_gate()
-    {
-        var tools = typeof(FinanzenHost).Assembly.GetTypes().Where(t => !t.IsAbstract && IsService(t) && t.GetCustomAttributes(typeof(ToolAttribute), false).Length > 0).ToList();
-        Assert.True(tools.Count > 30, "found only " + tools.Count);
-        var open = tools.Where(t => !Gated(t)).Select(t => t.Name).ToList();
-        Assert.True(open.Count == 0, "These [Tool] services do not derive from AiService and would answer through the tool door while the switch is off: " + string.Join(", ", open));
-        Assert.Contains(typeof(AddSavingsGoal), tools);
-        Assert.Contains(typeof(ReadSpendingSummary), tools);
-    }
-
-    private static bool IsService(Type t)
-    {
-        for (var b = t.BaseType; b is not null; b = b.BaseType)
-            if (b.IsGenericType && b.GetGenericTypeDefinition() == typeof(Service<,>)) return true;
-        return false;
-    }
-
-    private static bool Gated(Type t)
-    {
-        for (var b = t.BaseType; b is not null; b = b.BaseType)
-            if (b.IsGenericType && b.GetGenericTypeDefinition() == typeof(AiService<,>)) return true;
-        return false;
     }
 }

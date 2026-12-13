@@ -6,18 +6,17 @@ using Finance.Logic;
 
 namespace Finance.Services;
 
-// Sparziele, the spending summary and the person's switch for the AI (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03).
+// Sparziele, and the spending summary (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03).
 
 public sealed record GoalsView(IReadOnlyList<GoalRow> Goals);
-public sealed record AiAccess(bool Enabled);
 
 /// <summary>The person's savings goals, newest first, with the percent saved and what to put aside each month until the day it is due.</summary>
 [Tool(Main = true)]
-public sealed class ReadSavingsGoals(TimeProvider time) : AiService<None, GoalsView>
+public sealed class ReadSavingsGoals(TimeProvider time) : Service<None, GoalsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<GoalsView>> RunTool(Call<None> c) =>
+    protected override async ValueTask<Result<GoalsView>> Run(Call<None> c) =>
         new GoalsView(await SavingsGoals.ListAsync(c.Sql, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct));
 }
 
@@ -33,7 +32,7 @@ public sealed class ReadSavingsGoal(TimeProvider time) : Service<ById, GoalRow>
 
 /// <summary>Makes a savings goal. It never moves money: "saved" is only what the person says.</summary>
 [Tool]
-public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : AiService<GoalAdd, Guid>
+public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : Service<GoalAdd, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
@@ -43,7 +42,7 @@ public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : AiS
         return error;
     }
 
-    protected override async ValueTask<Result<Guid>> RunTool(Call<GoalAdd> c)
+    protected override async ValueTask<Result<Guid>> Run(Call<GoalAdd> c)
     {
         var db = new TxDb(c.Tx);
         var made = await SavingsGoals.AddAsync(db, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), time.GetUtcNow(), c.Ct);
@@ -56,11 +55,11 @@ public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : AiS
 
 /// <summary>Changes the name, the target, the saved figure or the day of a goal; what is left out stays.</summary>
 [Tool]
-public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : AiService<GoalChange, None>
+public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : Service<GoalChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
-    protected override async ValueTask<Result<None>> RunTool(Call<GoalChange> c)
+    protected override async ValueTask<Result<None>> Run(Call<GoalChange> c)
     {
         var db = new TxDb(c.Tx);
         var done = await SavingsGoals.UpdateAsync(db, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), time.GetUtcNow(), c.Ct);
@@ -91,35 +90,12 @@ public sealed class DeleteSavingsGoal(AppAuditStore audit) : Service<ById, None>
 
 /// <summary>What was spent (or earned) in a period, grouped by category, weekday or month, per currency. One statement over the counted rows of the person's own accounts.</summary>
 [Tool(Main = true)]
-public sealed class ReadSpendingSummary(TimeProvider time) : AiService<SpendingQuery, SpendingSummary>
+public sealed class ReadSpendingSummary(TimeProvider time) : Service<SpendingQuery, SpendingSummary>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(SpendingQuery input) => SpendingSummaries.Check(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<SpendingSummary>> RunTool(Call<SpendingQuery> c) =>
+    protected override async ValueTask<Result<SpendingSummary>> Run(Call<SpendingQuery> c) =>
         await SpendingSummaries.ReadAsync(c.Sql, c.UserId, c.Caller.Language, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
-}
-
-/// <summary>The person's switch "KI darf meine Finanzen lesen" for their page.</summary>
-[NoTool("the person's own switch: the AI never reads or sets it")]
-public sealed class ReadAiAccess : Service<None, AiAccess>
-{
-    public override ServiceInfo Info => new(Op.Read, Permissions.Session);
-
-    protected override async ValueTask<Result<AiAccess>> Run(Call<None> c) =>
-        new AiAccess((await c.Sql.QueryAsync(AiSwitch.Sql, r => r.GetBoolean(0), c.Ct, c.UserId)).FirstOrDefault());
-}
-
-[NoTool("the person's own switch: the AI never reads or sets it")]
-public sealed class SaveAiAccess(AppAuditStore audit, TimeProvider time) : Service<AiAccess, None>
-{
-    public override ServiceInfo Info => new(Op.Write, Permissions.Session);
-
-    protected override async ValueTask<Result<None>> Run(Call<AiAccess> c)
-    {
-        await c.Tx.ExecAsync("insert into ai_access (user_id, enabled, changed_at) values ($1, $2, $3) on conflict (user_id) do update set enabled = $2, changed_at = $3", c.Ct, c.UserId, c.In.Enabled, time.GetUtcNow());
-        await audit.AddAsync(new TxDb(c.Tx), c.UserId, c.In.Enabled ? "ai_access.on" : "ai_access.off", null, null, c.Ct);
-        return new None();
-    }
 }

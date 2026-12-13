@@ -11,10 +11,3 @@ create table savings_goals (
   updated_at timestamptz not null
 );
 create index savings_goals_user_idx on savings_goals (user_id);
-
--- "KI darf meine Finanzen lesen": the person's switch for the tool door (a stopgap of the app until the base has its own per-app tool switch). No row means off.
-create table ai_access (
-  user_id uuid primary key references users (id) on delete cascade,
-  enabled boolean not null,
-  changed_at timestamptz not null
-);

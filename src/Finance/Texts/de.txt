@@ -2063,15 +2063,6 @@ goal.deleted = Sparziel gelöscht.
 goal.delete_title = Sparziel löschen?
 goal.delete_text = „{name}“ wird gelöscht. Es wird kein Geld bewegt.
 err.goal.too_many = Es gibt zu viele Sparziele.
-settings.ai_access = KI
-settings.ai_access_sub = Ob die KI-App deine Finanzen lesen darf
-aiaccess.title = KI und Finanzen
-aiaccess.intro = Die KI-App liest Buchungen, Budgets, Sparziele und Summen. Sie ändert nur nach deiner Bestätigung.
-aiaccess.enable = KI darf meine Finanzen lesen
-aiaccess.enable_hint = Ist das aus, antwortet Finanzen der KI-App mit „aus“. Deine eigenen Seiten sind davon nicht betroffen.
-aiaccess.saved = Gespeichert.
-#! override (the AI switch of Finanzen names where to turn it on; same code as the base, decision of 2026-12-12)
-err.ai_off = KI-Zugriff ist in Finanzen aus. Einschalten unter Einstellungen › KI.
 aitool.add_savings_goal.title = Sparziel anlegen
 aitool.add_savings_goal.text = Legt ein Sparziel mit Name, Zielbetrag und optional einem Tag an. Es wird kein Geld bewegt.
 aitool.update_savings_goal.title = Sparziel ändern

@@ -31,13 +31,13 @@ public sealed record ContractName(Guid Id, string Name);
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : AiService<BookingsQuery, BookingsView>
+public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
-    protected override async ValueTask<Result<BookingsView>> RunTool(Call<BookingsQuery> c) =>
+    protected override async ValueTask<Result<BookingsView>> Run(Call<BookingsQuery> c) =>
         await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
 }
 
@@ -94,7 +94,7 @@ public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Serv
 /// </summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBooking : AiService<ById, BookingView>
+public sealed class ReadBooking : Service<ById, BookingView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -102,7 +102,7 @@ public sealed class ReadBooking : AiService<ById, BookingView>
 
     private static LinkedBooking Link(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
 
-    protected override async ValueTask<Result<BookingView>> RunTool(Call<ById> c)
+    protected override async ValueTask<Result<BookingView>> Run(Call<ById> c)
     {
         var batch = c.Sql.Batch();
         var own = batch.Add($"select {BookingStore.Columns} from bookings where user_id = $1 and id = $2", BookingStore.Read, c.UserId, c.In.Id);
@@ -182,7 +182,7 @@ public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answer
 
 /// <summary>The collections of one booking become exactly the chosen ones (the person's own).</summary>
 [Tool]
-public sealed class SetBookingCollections(TimeProvider time) : AiService<CollectionsChange, None>
+public sealed class SetBookingCollections(TimeProvider time) : Service<CollectionsChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
@@ -193,7 +193,7 @@ public sealed class SetBookingCollections(TimeProvider time) : AiService<Collect
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> RunTool(Call<CollectionsChange> c)
+    protected override async ValueTask<Result<None>> Run(Call<CollectionsChange> c)
     {
         var done = await CollectionsLogic.SetForBookingAsync(c.Tx, time, c.UserId, c.In.Id, [.. c.In.Ids!.Distinct()], c.Ct);
         return done.Ok ? new None() : done.Error!;
@@ -214,7 +214,7 @@ internal static class BulkIds
 
 /// <summary>One note for the chosen rows, in ONE transaction (all or nothing).</summary>
 [Tool]
-public sealed class NoteBookings(TimeProvider time) : AiService<NoteBulk, BulkOutcome>
+public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutcome>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
@@ -226,7 +226,7 @@ public sealed class NoteBookings(TimeProvider time) : AiService<NoteBulk, BulkOu
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BulkOutcome>> RunTool(Call<NoteBulk> c) =>
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c) =>
         await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, c.In.Ids!.Distinct().ToArray(), c.In.Note?.Trim() ?? "", c.Ct);
 }
 
@@ -252,7 +252,7 @@ public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Ser
 /// <see cref="MaxBulk"/> rows. Rows that are not the person's are counted, never named (DATA-03).
 /// </summary>
 [Tool]
-public sealed class BulkOrder(TimeProvider time) : AiService<BulkChange, BulkOutcome>
+public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutcome>
 {
     public const int MaxBulk = BookingCategories.MaxBulk;
     public static readonly string[] Actions = ["category", "confirm_category", "ignore", "unignore", "collection_add", "collection_remove"];
@@ -268,7 +268,7 @@ public sealed class BulkOrder(TimeProvider time) : AiService<BulkChange, BulkOut
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BulkOutcome>> RunTool(Call<BulkChange> c)
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<BulkChange> c)
     {
         var ids = c.In.Ids!.Distinct().ToArray();
         if (c.In.Action is "collection_add" or "collection_remove") return await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
