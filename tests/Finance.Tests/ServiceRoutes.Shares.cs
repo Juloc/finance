@@ -5,6 +5,7 @@ using Base.Core;
 using Base.Service;
 using Finance.Services;
 using Finance.Shares;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
