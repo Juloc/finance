@@ -57,7 +57,7 @@ public sealed class ReadCollections : AiService<CollectionsQuery, CollectionsRea
 [NoTool("only feeds the form of a page")]
 public sealed class ConvertCollections(RateStore rates, ReportCurrency report) : StoreRead<CollectionsRead, IReadOnlyDictionary<Guid, CollectionConverted>>
 {
-    protected override async ValueTask<Result<IReadOnlyDictionary<Guid, CollectionConverted>>> Run(Call<CollectionsRead> c)
+    protected override async ValueTask<Result<IReadOnlyDictionary<Guid, CollectionConverted>>> RunTool(Call<CollectionsRead> c)
     {
         var rows = c.In.Booked;
         if (rows.Count == 0) return new Dictionary<Guid, CollectionConverted>();

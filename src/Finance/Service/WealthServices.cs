@@ -59,7 +59,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Asse
 
     protected override Error? Validate(WealthQuery input) => WealthInput.Currency(input.Currency);
 
-    protected override async ValueTask<Result<WealthView>> Run(Call<WealthQuery> c)
+    protected override async ValueTask<Result<WealthView>> RunTool(Call<WealthQuery> c)
     {
         var range = c.In.Range is { } r && Ranges.Contains(r) ? r : "1y";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);

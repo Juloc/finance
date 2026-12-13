@@ -13,7 +13,7 @@ namespace Finance.Services;
 [NoTool("feeds the start page; the figures are the owning services' own")]
 public sealed class ReadStart(StartService start, CategoryStore categories) : StoreRead<None, StartAnswer>
 {
-    protected override async ValueTask<Result<StartAnswer>> Run(Call<None> c)
+    protected override async ValueTask<Result<StartAnswer>> RunTool(Call<None> c)
     {
         var answer = await start.AnswerAsync(c.UserId, c.Ct);
         if (!answer.Hints.Items.Any(h => h.Args.ContainsKey("categoryId"))) return answer;

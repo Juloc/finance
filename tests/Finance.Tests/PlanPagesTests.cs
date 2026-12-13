@@ -286,7 +286,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         await ContractAsync(p, "Falte Zeitung", 25m, Ahead(2));
         await p.BookingAsync(account, Ahead(5), -7m, "Falte Spaeter");
         var (_, html) = await GetAsync(p, "/bookings");
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"bk-future\"").Count);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"bk-future\""));
         Assert.DoesNotMatch("<details class=\"bk-future\"[^>]* open", html);                 // closed when the page comes
         Assert.Contains("Kommt noch", html);
         var fold = html[html.IndexOf("<details class=\"bk-future\"", StringComparison.Ordinal)..];
