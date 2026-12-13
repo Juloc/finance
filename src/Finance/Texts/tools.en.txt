@@ -207,6 +207,6 @@ read_performance = Reads how a depot did over a span: the time-weighted and the 
 read_performance.id = The id of the depot.
 read_performance.from = The first day, written 2026-01-31. Leave it out for a year back.
 read_performance.to = The last day. Leave it out for today.
-read_performance.security_id = Only one security of the depot; leave it out for the whole depot.
+read_performance.securityId = Only one security of the depot; leave it out for the whole depot.
 
 read_securities = Reads the securities of the person: ISIN, WKN, name, the symbol of the price source and the last error of asking it.

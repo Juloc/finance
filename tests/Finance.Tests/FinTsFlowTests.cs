@@ -32,7 +32,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         return person;
     }
 
-    private static object Credentials(string pin = FakeFinTsBank.FirstPin) => new { login = FakeFinTsBank.Login, pin, current = FinanceApp.Password };
+    private static object Credentials(string pin = FakeFinTsBank.FirstPin, string login = FakeFinTsBank.Login) => new { login, pin, current = FinanceApp.Password };
 
     private static bool Has(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
 
@@ -54,7 +54,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Bank.Pages.Add((FakeFinTsBank.Mt940((Today.AddDays(-20), -30m, FakeFinTsBank.Field86("Beispiel-Werkstatt", "Rechnung"))), null));
     }
 
-    private async Task<JsonElement> ConnectAsync(Person person, string pin = FakeFinTsBank.FirstPin) => await person.OkAsync(person.Post("/api/bank/fints/connect", Credentials(pin)));
+    private async Task<JsonElement> ConnectAsync(Person person, string pin = FakeFinTsBank.FirstPin, string login = FakeFinTsBank.Login) => await person.OkAsync(person.Post("/api/bank/fints/connect", Credentials(pin, login)));
 
     /// <summary>Connects (no TAN) and chooses both accounts as new ones. The connection, its cash account and its depot account (the Finanzen accounts).</summary>
     private async Task<(Guid Connection, Guid Cash, Guid Depot)> LinkedAsync(Person person, string pin = FakeFinTsBank.FirstPin)
@@ -107,14 +107,14 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
-        Bank.Pin = Counted;                                            // a PIN no other test has: only this test's own requests are counted, however late another test's read ends
-        await ConnectAsync(person, Counted);
+        (Bank.Pin, Bank.LoginName) = (Counted, "counted-login");                                            // a PIN no other test has: only this test's own requests are counted, however late another test's read ends
+        await ConnectAsync(person, Counted, "counted-login");
         var asked = Bank.RequestsOf(Counted);
 
-        await ErrorIs(person.Post("/api/bank/fints/connect", Credentials(Counted)), HttpStatusCode.Conflict, "bank.fints_exists");
+        await ErrorIs(person.Post("/api/bank/fints/connect", Credentials(Counted, "counted-login")), HttpStatusCode.Conflict, "bank.fints_exists");
         // connecting needs the confirmation too, or removing the bank would be a way round the PIN's (review finding 11)
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = Counted }), HttpStatusCode.Forbidden, "stepup.needed");
+        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = "counted-login", pin = Counted }), HttpStatusCode.Forbidden, "stepup.needed");
 
         Assert.Equal(asked, Bank.RequestsOf(Counted));
     }

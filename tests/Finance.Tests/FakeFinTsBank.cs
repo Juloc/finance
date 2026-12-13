@@ -18,6 +18,8 @@ public sealed class FakeFinTsBank : IFinTsTransport
     private int _dialogs;
 
     public string Pin { get; set; } = FirstPin;
+    /// <summary>The login the bank accepts (a test that counts its own requests sets its own).</summary>
+    public string LoginName { get; set; } = Login;
     /// <summary>The bank has locked the access (9931): whatever the PIN.</summary>
     public bool Locked { get; set; }
     /// <summary>The first dialog of a login wants a TAN (an HKTAN for the identification), until one was given.</summary>
@@ -53,7 +55,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         lock (_gate)
         {
-            (Pin, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, false, false, false, false, false, false, false, 1234.56m);
+            (Pin, LoginName, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, Login, false, false, false, false, false, false, false, 1234.56m);
             Pages.Clear();
             Requests.Clear();
             Windows.Clear();
@@ -100,7 +102,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
             var login = request.Find("HKIDN")?.GetText(2, 0) ?? Login;
             _askedBy[pin] = _askedBy.GetValueOrDefault(pin) + 1;
             if (Locked) codes.Add(Code("9931", "Zugang gesperrt."));
-            else if (pin != Pin || login != Login) codes.Add(Code("9942", "PIN falsch."));
+            else if (pin != Pin || login != LoginName) codes.Add(Code("9942", "PIN falsch."));
             if (codes.Count > 0)
             {
                 if (!Locked) { WrongPins++; _wrongBy[pin] = _wrongBy.GetValueOrDefault(pin) + 1; }
