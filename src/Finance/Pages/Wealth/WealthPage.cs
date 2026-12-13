@@ -1,5 +1,6 @@
 using Base.Service;
 using Base.Ui;
+using Finance.Depot;
 using Finance.Services;
 
 namespace Finance.Pages;

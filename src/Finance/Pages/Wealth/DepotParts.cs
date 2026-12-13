@@ -30,7 +30,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
             new HiddenHeading("depot.performance"),
             Performance(range),
             new Piece((ref Html w) => { w.Open(Tag.H3); w.Class("grp"u8); w.T("depot.positions.title"); w.Close(Tag.H3); }),
-            new Positions(card.View?.Positions ?? [], s.Currency, write),
+            new Positions(card.View?.Positions ?? []),
         ];
         if (card.Proposals.Count > 0) body.Add(new ProposalsCard(s.AccountId, card.Proposals, write));
         body.Add(new Trades(s.AccountId, card.Trades, cards.Names, write));
@@ -57,21 +57,25 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         }.Write(ref h);
     }
 
-    private Piece Performance(string rangeKey) => new((ref Html w) =>
+    private Piece Performance(string rangeKey) => new((ref Html w) => Performance(ref w, rangeKey));
+
+    private void Performance(ref Html w, string rangeKey)
     {
         var path = rangeKey == "1y" ? "/wealth" : "/wealth?range=" + rangeKey;
         new Chips("depot.window", [.. ReadDepotCards.Windows.Select(k => new Chip(Chips.Pick(path, "pw", k == "ytd" ? null : k), "depot.window." + k, k == cards.Window))]).Write(ref w);
         var p = card.Performance;
-        string Fraction(string? x) => x is null ? "" : (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", w.Texts.Language == "de" ? new CultureInfo("de-DE") : CultureInfo.InvariantCulture) + " %";
+        var culture = w.Texts.Language == "de" ? new CultureInfo("de-DE") : CultureInfo.InvariantCulture;
+        string? Fraction(string? x) => x is null ? null : (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", culture) + " %";
+        var (twr, mwr) = (Fraction(p?.Twr), Fraction(p?.Mwr));
         new NumberTrio(
-            new(new Piece((ref Html x) => { if (p?.Twr is { } t) x.Text(Fraction(t)); else x.T("depot.unavailable"); }), new T("depot.twr")),
-            new(new Piece((ref Html x) => { if (p?.Mwr is { } m) x.Text(Fraction(m)); else x.T("depot.unavailable"); }), new T("depot.mwr"))).Write(ref w);
+            new(new Piece((ref Html x) => { if (twr is not null) x.Text(twr); else x.T("depot.unavailable"); }), new T("depot.twr")),
+            new(new Piece((ref Html x) => { if (mwr is not null) x.Text(mwr); else x.T("depot.unavailable"); }), new T("depot.mwr"))).Write(ref w);
         if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { w.Open(Tag.P); w.Class("rm"u8); if (!w.TryT("depot.reason." + reason)) w.T("depot.reason.other"); w.Close(Tag.P); }
-    });
+    }
 }
 
 /// <summary>The positions of a depot as a table: the security, pieces, price with its day (and "old price"), value, and wide the cost and the gain where a cost is known. A holding with no price says so and leads to the price; one the ledger does not explain says how many pieces.</summary>
-internal sealed class Positions(IReadOnlyList<PositionView> items, string currency, bool write) : IComponent
+internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
 {
     public void Write(ref Html h)
     {

@@ -206,7 +206,7 @@ public sealed class ReadSecurities : AiService<None, List<SecurityDto>>
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<List<SecurityDto>>> RunTool(Call<None> c) =>
-        [.. (await SecurityStore.ListAsync(c.Sql, c.UserId, c.Ct)).Select(s => new SecurityDto(s.Id, s.Isin, s.Wkn, s.Name, s.PriceSymbol, s.PriceError))];
+        (await SecurityStore.ListAsync(c.Sql, c.UserId, c.Ct)).Select(s => new SecurityDto(s.Id, s.Isin, s.Wkn, s.Name, s.PriceSymbol, s.PriceError)).ToList();
 }
 
 /// <summary>Renames a security and sets the symbol its prices are asked by (empty: found again by the ISIN).</summary>

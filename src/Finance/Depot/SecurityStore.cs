@@ -23,7 +23,8 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
     public Task<Security?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => db.FirstAsync($"select {Columns} from securities where user_id = $1 and id = $2", Read, ct, userId, id);
 
     /// <summary>The securities of the person on the request's own read connection (the page's read).</summary>
-    public static Task<List<Security>> ListAsync(SqlScope sql, Guid userId, CancellationToken ct) =>
+    public static async Task<List<Security>> ListAsync(SqlScope sql, Guid userId, CancellationToken ct) =>
+        await 
         sql.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
 
     /// <summary>The security with this ISIN (else WKN) or a new one, in the transaction of the caller, which holds the person's lock.</summary>
