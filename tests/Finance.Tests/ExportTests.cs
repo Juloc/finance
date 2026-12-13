@@ -290,11 +290,11 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.JobEndedAsync(anna, id);
         string Address() => $"/settings/data/export/{id}/file";
         Assert.Equal(HttpStatusCode.NotFound, (await ben.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, ben.Cookie))).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.SeeOther, (await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, null))).StatusCode); // a page sends a person without a session to the sign-in
         var file = await anna.SendRawAsync(Person.Request(HttpMethod.Get, Address(), null, anna.Cookie));
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
         Assert.Equal("application/zip", file.Content.Headers.ContentType!.MediaType);
-        Assert.Equal("no-store", file.Headers.CacheControl!.ToString());
+        Assert.True(file.Headers.CacheControl!.NoStore && file.Headers.CacheControl.Private);
         Assert.StartsWith("attachment", file.Content.Headers.ContentDisposition!.ToString());
         Assert.True((await file.Content.ReadAsByteArrayAsync()).Length > 1000);
         // once: the file is gone from the disk and from the memory of the registry
