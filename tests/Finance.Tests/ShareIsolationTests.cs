@@ -456,6 +456,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var w = await ShareWorld.MakeAsync(app);
         var (anna, shared, priv) = (w.Owner, w.Shared, w.Private);
         var herIds = await IdsOfAsync(anna.Id);
+        var herTree = (await app.Db.QueryAsync("select id from categories where user_id = $1 and archived_at is null", r => r.GetGuid(0), None, anna.Id)).ToHashSet();
         // what a refused call must show none of (all her ids and both canaries), and what a person who has the shared account may still never see (everything of the private one)
         var seen = new[] { w.CanaryAccount, w.CanaryPrivate };
         var privateOnly = new[] { "Privat " + w.CanaryAccount, w.CanaryPrivate, priv.ToString(), w.PrivateBooking.ToString() };
@@ -494,7 +495,9 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 var allowed = role is "editor" or "viewer" || !url.Contains(shared.ToString());
                 if (allowed && status != HttpStatusCode.OK) bad.Add($"{role} GET {url} answered {(int)status}");
                 if (!allowed && status != HttpStatusCode.NotFound) bad.Add($"{role} GET {url} answered {(int)status} for an account that is not shared with them");
-                foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared && i != w.Booking && i != w.Split && i != w.Contracted).Select(i => i.ToString())).Where(text.Contains)) bad.Add($"{role} GET {url} shows {secret}");
+                // ARCHITECTURE 17 ("The picker of a guest"): an editor gets the owner's whole category tree, archived ones left out, because he cannot choose a category he cannot see; on this one route, for this one role, only her not archived category ids may show, every other id of hers is still a leak (owner's decision 2026-12-13)
+                var tree = role == "editor" && url.StartsWith("/api/shares/categories", StringComparison.Ordinal);
+                foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared && i != w.Booking && i != w.Split && i != w.Contracted && !(tree && herTree.Contains(i))).Select(i => i.ToString())).Where(text.Contains)) bad.Add($"{role} GET {url} shows {secret}");
                 if (role == "stranger" && text.Contains(w.CanaryAccount)) bad.Add($"stranger GET {url} shows the shared account");
             }
             // the pages: the dialog and the confirm pages of the owner are hers alone; the page of the settings shows the person's own side
