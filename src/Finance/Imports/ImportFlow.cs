@@ -10,16 +10,14 @@ namespace Finance.Imports;
 /// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
-public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, TimeProvider time)
+public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending)
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     public const int MaxFile = 20 * 1024 * 1024;
-    private const int PreviewRows = 10, MaxFileName = 200;
+    private const int PreviewRows = CsvReader.PreviewRows, MaxFileName = 200;
 
     /// <summary>The plan changed since the person looked: nothing was written, the new dry run is shown and applied again with its digest (409).</summary>
     public static readonly Error Changed = Error.Conflict("import.changed", "The account changed since the dry run; look at the new plan.");
-
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <summary>One role per column, a known one, exactly one amount, at least one day, and every role but the purpose and "not used" once.</summary>
     public static void CheckRoles(Validator v, string[] roles, int columns)
@@ -46,7 +44,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// The upload job: reads the file (the format is told by its content), for a CSV without roles ends at the column step (the file waits in memory, <see cref="ImportPending"/>), else plans every account of the file, each as a run under
     /// the lock-free plan of its own, and keeps the lists of the dry run for the page that follows. The job's id is the upload's id.
     /// </summary>
-    public async Task<JobEnd> UploadAsync(Guid userId, Guid uploadId, byte[] bytes, string fileName, Guid? accountId, string? rolesText, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> UploadAsync(Guid userId, Guid uploadId, byte[] bytes, string fileName, Guid? accountId, string? rolesText, DateOnly today, JobProgress job, CancellationToken ct)
     {
         job.Step("reading");
         var sha = SHA256.HashData(bytes);
@@ -77,9 +75,9 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         }
         else read = format switch
         {
-            ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text, Today, tokens),
+            ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text, today, tokens),
             ImportFile.Camt => CamtReader.Read(bytes, tokens),
-            _ => FinanzguruReader.Read(bytes, Today, tokens),
+            _ => FinanzguruReader.Read(bytes, today, tokens),
         };
         if (!read.Ok) return JobEnd.Failed(read.Error!);
         var sources = read.Value;
@@ -100,7 +98,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         foreach (var source in sources)
         {
             job.Step("planning", runs.Count + 1, sources.Count);
-            var planned = await imports.PlanAsync(userId, upload, source, accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId, ct);
+            var planned = await imports.PlanAsync(userId, upload, source, accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId, ct, today);
             if (!planned.Ok) return JobEnd.Failed(planned.Error!);
             runs.Add(planned.Value);
         }
@@ -110,19 +108,19 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     }
 
     /// <summary>The column step answered: the waiting file is planned with the roles and the account the person chose, as a new upload (the job's id).</summary>
-    public async Task<JobEnd> UploadWaitingAsync(Guid userId, Guid uploadId, PendingCsv waiting, Guid waitingId, Guid? accountId, string? roles, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> UploadWaitingAsync(Guid userId, Guid uploadId, PendingCsv waiting, Guid waitingId, Guid? accountId, string? roles, DateOnly today, JobProgress job, CancellationToken ct)
     {
-        var end = await UploadAsync(userId, uploadId, waiting.Bytes, waiting.FileName, accountId, roles, job, ct);
+        var end = await UploadAsync(userId, uploadId, waiting.Bytes, waiting.FileName, accountId, roles, today, job, ct);
         if (end.Outcome == "dry") pending.Forget(userId, waitingId);
         return end;
     }
 
     /// <summary>A new mapping of the accounts of the upload: every open run is planned again (a plan of 100 000 rows takes a while), and the lists of the dry run are made again.</summary>
-    public async Task<JobEnd> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, DateOnly today, JobProgress job, CancellationToken ct)
     {
         job.Step("planning");
         lists.Forget(userId, uploadId);
-        var mapped = await imports.MapAsync(userId, uploadId, targets, ct);
+        var mapped = await imports.MapAsync(userId, uploadId, targets, ct, today);
         if (!mapped.Ok) return JobEnd.Failed(mapped.Error!);
         var view = lists.Keep(userId, uploadId, DryRunView.Of(mapped.Value));
         lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(mapped.Value[0].Plan.Format, [.. mapped.Value.Select(RunSummary.Of)], view)));
@@ -133,7 +131,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// Applies the runs of an upload one after the other (the rows of each report their own progress). A plan that changed since the person looked ends the job as "changed": the new dry run of the file is kept and shown, and the
     /// person applies again with its digest. Nothing is written for a run after the one that changed.
     /// </summary>
-    public async Task<JobEnd> ApplyAsync(Guid userId, Guid uploadId, IReadOnlyList<ApplyRun> runs, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> ApplyAsync(Guid userId, Guid uploadId, IReadOnlyList<ApplyRun> runs, DateOnly today, JobProgress job, CancellationToken ct)
     {
         // the kept view of the file is stale after an apply, and it holds every row of it while the apply needs the room: let go of it first
         lists.Forget(userId, uploadId);
@@ -143,7 +141,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             if (runs.Count > 1) job.Step("accounts", i + 1, runs.Count);
             var run = runs[i];
-            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job);
+            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today);
             // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
             if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));
             if (outcome.Value is Changed changed)

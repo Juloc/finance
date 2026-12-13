@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 0.1.0-dev.3 (coming)
 
+- Daten: the export (format version 2) and the restore now carry the savings goals and the AI switch; files of version 1 restore as before. A restore never leaves a transfer leg without its partner (the link is dropped and named), counts what it wrote more exactly, and refuses a damaged line instead of failing.
+- Import: a CSV with more than 200 columns or a huge cell is refused with a clear message; "0,125" is an eighth, not 125; "04/13/2026" is refused instead of read month-first; dates with a zone and number cells of a workbook in float form are read; an MT940 note after the closing balance no longer sticks to the last booking; a wrong number in a rule's amount bounds marks the field; "today" of an import is the person's day.
 - Planung: savings goals (Sparziele) with a meter, the percent saved and what to put aside each month until the due day; nothing here moves money.
 - For the AI app: the tools `read_savings_goals`, `add_savings_goal`, `update_savings_goal` and `read_spending_summary`.
 - The AI tools are off until the person turns them on (the base's switch on `/settings/ai-tools`; while it is off a call through the tool door answers `tools_off`; the person's own pages never depend on it).

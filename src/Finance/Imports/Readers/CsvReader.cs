@@ -32,6 +32,18 @@ public static class CsvReader
         (Currency, ["währung", "waehrung", "currency"]),
     ];
 
+    /// <summary>
+    /// A header (and a record the column step shows) has at most this many cells (IMP-2: the page writes a select per header, and a file of separators would be
+    /// millions of them). The same as a row of a workbook.
+    /// </summary>
+    public const int MaxColumns = 200;
+
+    /// <summary>A cell of the header or of a record the column step shows is at most this long (IMP-2); the same as a cell of a workbook.</summary>
+    public const int MaxCellChars = 32_768;
+
+    /// <summary>How many records the column step shows besides the header; each is checked against the two limits above.</summary>
+    public const int PreviewRows = 10;
+
     /// <summary>The records of a file. The first is the header; a file without a record after it, or with more than <see cref="ImportFile.MaxRows"/>, is refused.</summary>
     public static Result<CsvTable> Table(byte[] bytes)
     {
@@ -41,10 +53,16 @@ public static class CsvReader
         if (data.Length == 0) return Error.Invalid("import.empty", "The file holds no booking.");
         // the separator that the header uses most often, as FullWorth did: a header names its columns and rarely holds one of the others
         var separator = new[] { ';', ',', '\t' }.OrderByDescending(s => records[0].Count(c => c == s)).First();
-        var headers = Cells(records[0], separator);
+        // the limits are checked before the cells are built: a header of millions of separators must not become a list of millions of strings
+        if (Cells(records[0], separator, MaxColumns, MaxCellChars) is not { } headers) return TooWide();
+        foreach (var (_, text) in data.Take(PreviewRows))
+            if (Cells(text, separator, MaxColumns, MaxCellChars) is null) return TooWide();
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', headers))))[..32];
         return new CsvTable(encoding, separator, headers, data, fingerprint);
     }
+
+    private static Error TooWide() =>
+        Error.Invalid("import.too_wide", $"The file has more than {MaxColumns} columns or a cell longer than {MaxCellChars} characters.");
 
     /// <summary>The roles proposed for the headers: the first column whose name fits a role gets it, every other column is not used.</summary>
     public static string[] Propose(IReadOnlyList<string> headers)
@@ -133,7 +151,10 @@ public static class CsvReader
     }
 
     /// <summary>The cells of a record, unquoted and trimmed.</summary>
-    public static List<string> Cells(string record, char separator)
+    public static List<string> Cells(string record, char separator) => Cells(record, separator, int.MaxValue, int.MaxValue)!;
+
+    /// <summary>The cells of a record; null once it has more than <paramref name="maxCells"/> cells or one is longer than <paramref name="maxChars"/>, before they are all built.</summary>
+    private static List<string>? Cells(string record, char separator, int maxCells, int maxChars)
     {
         var cells = new List<string>();
         var builder = new StringBuilder();
@@ -146,8 +167,14 @@ public static class CsvReader
                 if (quoted && i + 1 < record.Length && record[i + 1] == '"') { builder.Append('"'); i++; }
                 else quoted = !quoted;
             }
-            else if (c == separator && !quoted) { cells.Add(builder.ToString().Trim()); builder.Clear(); }
+            else if (c == separator && !quoted)
+            {
+                if (cells.Count + 1 >= maxCells) return null;
+                cells.Add(builder.ToString().Trim());
+                builder.Clear();
+            }
             else builder.Append(c);
+            if (builder.Length > maxChars) return null;
         }
         cells.Add(builder.ToString().Trim());
         return cells;

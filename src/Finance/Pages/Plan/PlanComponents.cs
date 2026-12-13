@@ -38,10 +38,7 @@ public static class PlanText
     public static decimal Num(string text) => ImportNumber.Parse(text, ImportNumber.ThreeDigitTail.Decimal);
 
     public static bool TryNum(string? text, out decimal value)
-    {
-        try { var v = ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal); value = v ?? 0; return v is not null; }
-        catch (FormatException) { value = 0; return false; }
-    }
+        => ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal, out value);
 
     /// <summary>The amount of a payment with its sign: a payment that comes in with a plus.</summary>
     public static decimal Signed(string direction, string amount) => (direction == "income" ? 1m : -1m) * PlanText.Num(amount);

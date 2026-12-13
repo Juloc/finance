@@ -97,6 +97,18 @@ public static class ImportFile
         });
     }
 
+    /// <summary>
+    /// The text of a number cell of a workbook as an amount: OOXML stores a number as a double, in the shortest form that reads back, so 19.99 can stand as <c>19.989999999999998</c> and 0.001 as <c>1E-3</c> (IMP-10).
+    /// A double holds 15 digits exactly, so the cell is read to 15 significant digits and written out in plain digits; text that is no number is returned as it is, for the amount parser to refuse.
+    /// </summary>
+    public static string? NumberCell(string? text)
+    {
+        if (text is null || !double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) || !double.IsFinite(d)) return text;
+        // the conversion of a double to a decimal rounds to 15 significant digits, which is what a double holds exactly
+        try { return ((decimal)d).ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        catch (OverflowException) { return text; }
+    }
+
     /// <summary>A day from a cell; null for an empty one, a refusal for text that is not a date (O-1: never today instead).</summary>
     public static DateOnly? Day(string? text, bool allowExcelSerial = false)
     {

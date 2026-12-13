@@ -25,7 +25,7 @@ public sealed record ImportRowsQuery(Guid Upload, string? Show = null, string? C
 
 /// <summary>Starts the read of a file (an upload, or the column step answered): the job is the upload, its id is the upload's id. The page that follows shows its progress.</summary>
 [NoTool("import, export and restore are done on their own pages")]
-public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs) : Service<ImportUploadIn, Guid>
+public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportUploadIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
@@ -44,6 +44,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
     protected override ValueTask<Result<Guid>> Run(Call<ImportUploadIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
+        var today = PersonDay.Of(zones, time, c.Caller);
         var id = Ids.New();
         bool started;
         if (input.From is { } from)
@@ -53,7 +54,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
             ImportFlow.CheckRoles(v, [.. input.Roles!.Split(',').Select(r => r.Trim())], waiting.Columns.Headers.Count);
             if (input.AccountId is null) v.Fail("accountId", Validator.Required);
             if (v.Error is { } wrong) return ValueTask.FromResult<Result<Guid>>(wrong);
-            started = jobs.Start(userId, id, (job, ct) => flow.UploadWaitingAsync(userId, id, waiting, from, input.AccountId, input.Roles, job, ct));
+            started = jobs.Start(userId, id, (job, ct) => flow.UploadWaitingAsync(userId, id, waiting, from, input.AccountId, input.Roles, today, job, ct));
         }
         else
         {
@@ -63,7 +64,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
             {
                 var given = file!;
                 file = null;
-                return flow.UploadAsync(userId, id, given, name, account, roles, job, ct);
+                return flow.UploadAsync(userId, id, given, name, account, roles, today, job, ct);
             });
         }
         return ValueTask.FromResult<Result<Guid>>(started ? id : JobBusy);
@@ -74,7 +75,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
 
 /// <summary>Another account for some of the file's accounts: every open run of the upload is planned again, as a job. Its id is the job's (the upload keeps its own).</summary>
 [NoTool("import, export and restore are done on their own pages")]
-public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<ImportMapIn, Guid>
+public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportMapIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
@@ -89,15 +90,16 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs) : Service<
     protected override ValueTask<Result<Guid>> Run(Call<ImportMapIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
+        var today = PersonDay.Of(zones, time, c.Caller);
         var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.AccountId, StringComparer.Ordinal);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, today, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 
 /// <summary>Applies the runs of an upload, as a job: the digest of each is what the person saw, "keep" are the probably-same rows taken in anyway.</summary>
 [NoTool("import, export and restore are done on their own pages")]
-public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Service<ImportApplyIn, Guid>
+public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportApplyIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
@@ -105,15 +107,18 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs) : Servic
     {
         var v = new Validator();
         if (input.Runs is not { Length: > 0 } runs) v.Fail("runs", Validator.Required);
-        else if (runs.Any(r => r.Digest is not { Length: 64 } d || !d.All(char.IsAsciiHexDigit))) v.Fail("digest", Validator.NotValid);
+        else if (runs.Any(r => r is null || r.Digest is not { Length: 64 } d || !d.All(char.IsAsciiHexDigit))) v.Fail("digest", Validator.NotValid);
+        // IMP-3: a post without "keep" (the page always sends it) is a bad request, not a thrown exception in the job
+        else if (runs.Any(r => r.Keep is null)) v.Fail("keep", Validator.Required);
         return v.Error;
     }
 
     protected override ValueTask<Result<Guid>> Run(Call<ImportApplyIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
+        var today = PersonDay.Of(zones, time, c.Caller);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, today, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 
@@ -157,9 +162,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
             select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
             from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3
             """,
-            r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
-                System.Text.Json.JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), ImportStore.CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)),
-            c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
+            ImportStore.RunRow, c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
         return Page<ImportRun>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
     }
 }
@@ -209,8 +212,7 @@ public sealed class ReadImportRun : Service<ById, ImportRun>
     {
         var rows = await c.Sql.QueryAsync(
             "select id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at from import_runs where user_id = $1 and id = $2",
-            r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
-                System.Text.Json.JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), ImportStore.CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)), c.Ct, c.UserId, c.In.Id);
+            ImportStore.RunRow, c.Ct, c.UserId, c.In.Id);
         return rows.Count == 0 ? Error.NotFound() : rows[0];
     }
 }

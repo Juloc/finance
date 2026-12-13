@@ -13,6 +13,7 @@ using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
 using Finance.Depot;
+using Finance.Goals;
 using Finance.Jobs;
 using Finance.Loans;
 using Finance.Merchants;
@@ -73,6 +74,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("transfer_dismissals", TransferLimits.MaxDismissals, "select count(*) from transfer_dismissals where user_id = $1"),
         ("tax_candidates", TaxStore.MaxCandidates, "select count(*) from tax_candidates where user_id = $1"),
         ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
+        ("savings_goals", SavingsGoals.MaxPerPerson, "select count(*) from savings_goals where user_id = $1"),
     ];
 
     public async Task<Result<RestoreRun>> RunAsync(Guid userId, ExportFile file, string? digest, CancellationToken ct, JobProgress? progress = null)
@@ -126,6 +128,13 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         public readonly List<RestoreExample> Examples = [];
         private readonly Dictionary<string, int> _shown = [];
 
+        /// <summary>A row counted as new that turns out to need the person (a transfer leg whose partner is not there): one outcome per row, so it leaves "new".</summary>
+        public void NewNeeds(string code, string label)
+        {
+            New--;
+            Add("needs_action", code, label);
+        }
+
         public void Add(string outcome, string? code, string label)
         {
             switch (outcome)
@@ -148,9 +157,15 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
     {
         private readonly Dictionary<string, Counts> _counts = [];
         private readonly Dictionary<string, Dictionary<Guid, Guid>> _remap = [];
+        private readonly Dictionary<string, bool[]> _notNull = [];
+        private readonly Dictionary<Guid, string> _newCurrency = [];
         private readonly Dictionary<string, HashSet<Guid>> _known = [];
         private readonly Dictionary<Guid, decimal> _newBookings = [];
         private readonly Dictionary<Guid, decimal> _lineSums = [];
+        /// <summary>The bookings this restore wrote that name a transfer: their id, the transfer and a label (IMP-1: a leg whose partner is not there loses the link at the end of the kind).</summary>
+        private readonly Dictionary<Guid, (Guid Transfer, string Label)> _legs = [];
+        /// <summary>Rows that are written and need the person (a rule on an IBAN comes back switched off): counted as <c>needs_action</c> once they went in, not as new (IMP-12).</summary>
+        private readonly HashSet<string?[]> _needs = new(ReferenceEqualityComparer.Instance);
         private readonly List<ComingBooking> _coming = [];
         private long _rows;
         /// <summary>Where the page reads how far the restore is: rows read of the rows the manifest names.</summary>
@@ -168,6 +183,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             Current = kind.Name;
             if (!file.Has(kind.File)) return null;
             Progress?.Step("restoring", _rows, TotalRows);
+            await LoadNotNullAsync(kind, ct);
             if (kind.Natural is not null) await PrescanAsync(kind, ct);
             var deferred = new List<Pointer>();
             var size = kind == ExportKinds.Bookings ? BookingBatch : Batch;
@@ -181,8 +197,19 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             }
             if (batch.Count > 0) await BatchAsync(kind, batch, deferred, ct);
             await DeferredAsync(kind, deferred, ct);
+            if (kind == ExportKinds.Bookings) await UnlinkLoneLegsAsync(Of(kind), ct);
             if (kind.Name == "booking_lines" && SplitMismatch() is { } mismatch) return mismatch;
             return await CapAsync(kind, ct);
+        }
+
+        /// <summary>Which columns of the kind's table the schema takes no null in: a line with a null there is refused as <c>line_invalid</c> (IMP-3), never thrown at later.</summary>
+        private async Task LoadNotNullAsync(Kind kind, CancellationToken ct)
+        {
+            var required = new HashSet<string>(StringComparer.Ordinal);
+            await using (var cmd = conn.Cmd(tx, "select column_name from information_schema.columns where table_schema = current_schema() and table_name = $1 and is_nullable = 'NO'", kind.Table))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct)) required.Add(r.GetString(0));
+            _notNull[kind.Name] = [.. kind.Cols.Select(c => required.Contains(c.Name))];
         }
 
         /// <summary>The lines of a new booking add up to its amount (inv. data 2.4): a file that says otherwise is not a file of this app, and is refused whole.</summary>
@@ -211,7 +238,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             {
                 var wanted = new Dictionary<string, Guid>(StringComparer.Ordinal);
                 foreach (var line in chunk)
-                    if (ExportRows.Parse(kind, ExportMigrations.Line(line, kind.Name, file.Manifest.Version)) is { } row && row[0] is { } id && Guid.TryParse(id, out var g) && kind.Natural!.Of(ToObject(kind, row)) is { } nk) wanted[nk] = g;
+                    if (ExportRows.Parse(kind, ExportMigrations.Line(line, kind.Name, file.Manifest.Version), _notNull.GetValueOrDefault(kind.Name)) is { } row && row[0] is { } id && Guid.TryParse(id, out var g) && kind.Natural!.Of(ToObject(kind, row)) is { } nk) wanted[nk] = g;
                 if (wanted.Count == 0) continue;
                 await using var cmd = conn.Cmd(tx, $"select \"id\", {kind.Natural!.Sql} from {Quote(kind.Table)} where \"user_id\" = $1 and {kind.Natural.Sql} = any($2)", userId, wanted.Keys.ToArray());
                 await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -263,9 +290,9 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             var outcome = new List<(string Outcome, string? Code)>(lines.Count);
             foreach (var line in lines)
             {
-                if (ExportRows.Parse(kind, line) is not { } row) { counts.Add("refused", "line_invalid", ""); continue; }
+                if (ExportRows.Parse(kind, line, _notNull.GetValueOrDefault(kind.Name)) is not { } row) { counts.Add("refused", "line_invalid", ""); continue; }
                 if (Invalid(kind, row) is { } why) { counts.Add("refused", why, Label(kind, row)); continue; }
-                if (kind.Name == "settings" ? Setting(kind, row, counts) : Adjust(kind, row, counts)) { rows.Add(row); outcome.Add(default); }
+                if (kind.Name == "settings" ? Setting(kind, row, counts) : Adjust(kind, row)) { rows.Add(row); outcome.Add(default); }
             }
             if (rows.Count == 0) return;
             var idCol = kind.HasId ? 0 : -1;
@@ -313,6 +340,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             if (kind.Name == "tax_candidates") await TaxCasesAsync(kind, rows, outcome, ct);
 
             var inserting = new List<string?[]>();
+            var batchIds = new HashSet<Guid>();
             for (var i = 0; i < rows.Count; i++)
             {
                 var row = rows[i];
@@ -324,6 +352,11 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                 }
                 // the lines and memberships of a booking that is not new here are the person's own (18.4): they stay as they are
                 if (kind.RidesWith is { } ride && !_newBookings.ContainsKey(Guid.Parse(row[kind.Index(ride)]!))) { counts.Add("same", null, Label(kind, row)); continue; }
+                // the lines of a split are amounts of their booking's currency: no half cents that only cancel out (IMP-4)
+                if (kind.Name == "booking_lines" && !Money.Of(ExportRows.Number(row[kind.Index("amount")])!.Value, _newCurrency[Guid.Parse(row[kind.Index("booking_id")]!)]).Ok)
+                { counts.Add("refused", "money_invalid", Label(kind, row)); continue; }
+                // the same id twice in one batch: the first is the row, the second is another line for it (IMP-12: it was counted as new and never written)
+                if (idCol >= 0 && !batchIds.Add(Guid.Parse(row[0]!))) { counts.Add("differs", null, Label(kind, row)); continue; }
                 inserting.Add(row);
             }
             if (inserting.Count == 0) return;
@@ -337,16 +370,19 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             // a row the database already had under a unique rule of its own (a spelling, a learned rule) is the person's and stays; a key-only row that is there is the same.
             // Which rows went in is what the statement answers (returning), never a guess from their place in the batch.
             var wentIn = new List<string?[]>();
-            var stayed = 0;
             for (var i = 0; i < inserting.Count; i++)
             {
                 var went = insertedIds is null ? i < inserted : insertedIds.Contains(Guid.Parse(inserting[i][0]!));
-                if (went) { wentIn.Add(inserting[i]); counts.Add("new", null, Label(kind, inserting[i])); }
-                else { stayed++; counts.Add(kind.HasId ? "differs" : "same", null, Label(kind, inserting[i])); }
+                if (went) { wentIn.Add(inserting[i]); counts.Add(_needs.Contains(inserting[i]) ? "needs_action" : "new", _needs.Contains(inserting[i]) ? "iban_needed" : null, Label(kind, inserting[i])); }
+                else counts.Add(kind.HasId ? "differs" : "same", null, Label(kind, inserting[i]));
             }
-            _ = stayed;
             if (kind == ExportKinds.Bookings)
-                foreach (var row in wentIn) _newBookings[Guid.Parse(row[0]!)] = ExportRows.Number(row[kind.Index("amount")])!.Value;
+                foreach (var row in wentIn)
+                {
+                    _newBookings[Guid.Parse(row[0]!)] = ExportRows.Number(row[kind.Index("amount")])!.Value;
+                    _newCurrency[Guid.Parse(row[0]!)] = row[kind.Index("currency")]!;
+                    if (row[kind.Index("transfer_id")] is { } transfer) _legs[Guid.Parse(row[0]!)] = (Guid.Parse(transfer), Label(kind, row));
+                }
             if (kind.Name == "booking_lines")
                 foreach (var row in wentIn) _lineSums[Guid.Parse(row[kind.Index("booking_id")]!)] = _lineSums.GetValueOrDefault(Guid.Parse(row[kind.Index("booking_id")]!)) + ExportRows.Number(row[kind.Index("amount")])!.Value;
             foreach (var (c, at) in kind.Cols.Select((c, at) => (c, at)).Where(x => x.c.Deferred))
@@ -382,7 +418,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         /// Changes on the way in, which the comparison counts too: an account a bank filled comes back as a file's (no connection, 18.4), a rule on an IBAN comes back switched off with its last four characters
         /// as text, because its token was not exported. Returns false for a row that is dropped.
         /// </summary>
-        private static bool Adjust(Kind kind, string?[] row, Counts counts)
+        private bool Adjust(Kind kind, string?[] row)
         {
             if (kind.Name == "accounts" && row[kind.Index("source")] is "enable_banking" or "fints") row[kind.Index("source")] = "file";
             if (kind.Name == "category_rules" && row[kind.Index("match_field")] == "iban")
@@ -390,7 +426,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                 row[kind.Index("match_field")] = "any";
                 row[kind.Index("pattern")] = row[kind.Index("iban_last4")] ?? "";
                 row[kind.Index("is_enabled")] = "false";
-                counts.Add("needs_action", "iban_needed", row[kind.Index("pattern")]!);
+                _needs.Add(row);
             }
             return true;
         }
@@ -509,6 +545,35 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     ct, merchant, userId, facts!.ContentType, bytes, SHA256.HashData(bytes), facts.Width, facts.Height, row[k.Index("source")], row[k.Index("source_host")], DateTimeOffset.Parse(row[k.Index("created_at")]!, CultureInfo.InvariantCulture));
             }
             return inserted;
+        }
+
+        /// <summary>
+        /// IMP-1: a restore never leaves a lone transfer leg. A transfer is two bookings of two accounts, in one currency, whose amounts cancel (ARCHITECTURE 13: two legs share a <c>transfer_id</c>; a transfer to an account that
+        /// is not kept has none). When the end of the bookings is reached, every transfer a restored booking names is looked at as the database has it now: if it is not exactly that pair (the partner is not in the file, was
+        /// refused, is the same booking under another id, or a crafted file names a transfer of somebody's own pair), the restored legs lose the link, and keep the mark as a transfer only where the person or a rule
+        /// made it (the way an unlinked leg is, <c>ImportStore</c>). They are counted as <c>needs_action: transfer_unlinked</c>, not new. What the person already had is never touched.
+        /// </summary>
+        private async Task UnlinkLoneLegsAsync(Counts counts, CancellationToken ct)
+        {
+            if (_legs.Count == 0) return;
+            var ids = new List<Guid>();
+            foreach (var chunk in _legs.Keys.Chunk(2000))
+            {
+                var transfers = chunk.Select(id => _legs[id].Transfer).Distinct().ToArray();
+                await using var cmd = conn.Cmd(tx,
+                    """
+                    update bookings b set transfer_id = null, is_transfer = coalesce(b.transfer_source, 'auto') <> 'auto',
+                                          transfer_source = case when b.transfer_source = 'auto' then null else b.transfer_source end
+                    where b.user_id = $1 and b.id = any($2) and b.transfer_id in
+                      (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id = any($3) group by t.transfer_id
+                       having count(*) <> 2 or count(distinct t.account_id) <> 2 or count(distinct t.currency) <> 1 or sum(t.amount) <> 0)
+                    returning b.id
+                    """, userId, chunk, transfers);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct)) ids.Add(r.GetGuid(0));
+            }
+            foreach (var id in ids) counts.NewNeeds("transfer_unlinked", _legs[id].Label);
+            _legs.Clear();
         }
 
         /// <summary>The pointers that wait for the end of a kind (a refund's original, a category's parent): each is set where the row it names is there, and left empty where it is not.</summary>

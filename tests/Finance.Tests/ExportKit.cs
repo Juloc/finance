@@ -92,7 +92,7 @@ internal static class ExportKit
     public static async Task EraseAsync(this FinanceApp app, Guid id)
     {
         foreach (var table in new[] { "budgets", "accounts", "securities", "contracts", "loans", "assets", "category_rules", "categories", "merchants", "collections", "account_groups", "category_seeds", "transfer_rules",
-                                      "net_worth_parts", "import_runs", "contract_dismissals", "user_settings", "app_audit", "tax_mappings", "tax_settings" })
+                                      "net_worth_parts", "import_runs", "contract_dismissals", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "ai_access" })
             await app.Db.ExecAsync($"delete from {table} where user_id = $1", CancellationToken.None, id);
     }
 
@@ -147,6 +147,8 @@ internal static class ExportKit
         await db.ExecAsync("insert into securities (id, user_id, isin, name, created_at) values ($1, $2, 'DE0000000001', 'Wert Beispiel', now())", ct, security, p.Id);
         await db.ExecAsync("insert into security_prices (user_id, security_id, day, source, price, currency) values ($1, $2, '2026-11-01', 'manual', 12.5, 'EUR')", ct, p.Id, security);
         await db.ExecAsync("insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, currency, source, created_at) values (gen_random_uuid(), $1, $2, $3, 'buy', '2026-10-02', 4, 10, 40, 'EUR', 'manual', now())", ct, p.Id, depot, security);
+        await db.ExecAsync("insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) values (gen_random_uuid(), $1, 'Ziel Beispiel', 1500.00, 'EUR', 250.50, '2027-06-01', now(), now())", ct, p.Id);
+        await db.ExecAsync("insert into ai_access (user_id, enabled, changed_at) values ($1, true, now())", ct, p.Id);
         await db.ExecAsync("insert into net_worth_parts (user_id, day, kind, account_id, currency, amount, captured_at) values ($1, '2026-11-01', 'account', $2, 'EUR', 500.50, now())", ct, p.Id, a1);
         return a1;
     }

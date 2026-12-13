@@ -58,13 +58,13 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         var zip = ExportKit.Unzip(await app.ExportAsync(anna));
         var manifest = JsonDocument.Parse(zip["manifest.json"]).RootElement;
         Assert.Equal("finanzen-export", manifest.GetProperty("format").GetString());
-        Assert.Equal(1, manifest.GetProperty("version").GetInt32());
+        Assert.Equal(ExportWriter.Version, manifest.GetProperty("version").GetInt32());
         foreach (var f in manifest.GetProperty("files").EnumerateArray())
             Assert.Equal(f.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(zip[f.GetProperty("name").GetString()!])));
         Assert.Equal(8, zip.Lines("data/bookings.ndjson").Length);
         Assert.Equal(9, zip.Lines("csv/bookings.csv").Length);
         foreach (var kind in new[] { "accounts", "account_groups", "categories", "merchants", "category_rules", "collections", "contracts", "budgets", "budget_accounts", "budget_categories", "loans", "loan_balances", "assets", "asset_valuations",
-                     "asset_debts", "securities", "security_prices", "depot_trades", "net_worth_parts", "booking_lines", "booking_collections", "transfer_rules", "balances", "merchant_pictures", "merchant_spellings" })
+                     "asset_debts", "securities", "security_prices", "depot_trades", "net_worth_parts", "booking_lines", "booking_collections", "transfer_rules", "balances", "merchant_pictures", "merchant_spellings", "savings_goals", "ai_access" })
             Assert.NotEmpty(zip.Lines($"data/{kind}.ndjson"));
         Assert.Single(zip.Keys, k => k.StartsWith("pictures/"));
         Assert.Contains("README.txt", zip.Keys);
@@ -390,7 +390,10 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(ExportMigrations.Reads(0));
         Assert.False(ExportMigrations.Reads(ExportWriter.Version + 1));
         var line = new System.Text.Json.Nodes.JsonObject { ["id"] = "x" };
-        Assert.Same(line, ExportMigrations.ToCurrent(line, "accounts", 1));
+        Assert.Same(line, ExportMigrations.ToCurrent(line, "accounts", ExportWriter.Version));
+        // version 1 is read through its step, which changes no line (version 2 only added kinds)
+        Assert.True(ExportMigrations.Reads(1));
+        Assert.Equal("{\"id\":\"x\"}", ExportMigrations.ToCurrent(line, "accounts", 1).ToJsonString());
     }
 
     [Theory]

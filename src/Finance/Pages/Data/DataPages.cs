@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Finance.Export;
+using Finance.Imports;
 using Finance.Jobs;
 using Finance.Services;
 
@@ -116,7 +117,7 @@ public sealed class ExportJobPage(ReadJob read) : Page
 /// never changes what is there. The proof (the confirm page) is asked before the file is chosen: a file does not survive a trip to the confirm page.
 /// </summary>
 [Page("/settings/data/restore", FinanzenHost.Perm.Write, MaxBody = 256 * 1024 * 1024 + 64 * 1024)]
-public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRestoreCheck check, StartRestoreApply apply, TimeProvider time) : Page
+public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRestoreCheck check, StartRestoreApply apply, TimeProvider time, Zones zones) : Page
 {
     private enum State { File, Job, Plan, Done }
 
@@ -129,7 +130,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
 
     public override async ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = PersonDay.Of(zones, time, c.Caller);
         if (c.QueryGuid("job") is { } id)
         {
             _jobId = id;

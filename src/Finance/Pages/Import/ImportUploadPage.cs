@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices,
-    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time) : Page
+    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
     private enum State { Job, Gone, Columns, Accounts, Dry, Applied }
@@ -39,7 +39,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _show = c.Query("show") ?? "";
         // without a job in the address the upload's own id is asked: ReadJob answers the latest apply or map of that upload first, so no dry run is rebuilt while one writes and a finished one shows how it ended
         _jobId = c.QueryGuid("job") ?? _id;
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = PersonDay.Of(zones, time, c.Caller);
         if (await c.Run(readJob, new ById(_jobId)) is { Ok: true } found)
         {
             _job = found.Value;

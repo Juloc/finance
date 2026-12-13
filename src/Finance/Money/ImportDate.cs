@@ -8,11 +8,12 @@ namespace Finance;
 /// which uses the host's culture, and "03.04.2026" (3 April, as every German export writes it) became 4 March under en-US and the invariant culture.
 /// The same file imported on two hosts gave bookings a month apart.
 ///
-/// The slash form "04/03/2026" cannot be resolved by any parser. It is read day-first, and <see cref="IsAmbiguousSlashDate"/> lets a caller say so.
+/// The slash form "04/03/2026" cannot be resolved by any parser. It is read day-first, always: a file that writes month-first dates is refused where the day
+/// is above 12 ("04/13/2026"), never read as month-first for that row only (IMP-7: the two readings in one file gave bookings on wrong days with no hint).
 /// </summary>
 public static class ImportDate
 {
-    /// <summary>Day-first before month-first: a European product, and the order FullWorth's imports were read with.</summary>
+    /// <summary>Day-first, and no month-first form at all: a European product, and the order FullWorth's imports were read with.</summary>
     private static readonly string[] Formats =
     [
         "yyyy-MM-dd",
@@ -21,7 +22,6 @@ public static class ImportDate
         "d.M.yyyy",
         "dd/MM/yyyy",
         "d/M/yyyy",
-        "MM/dd/yyyy",
         "dd-MM-yyyy",
         "yyyyMMdd"
     ];
@@ -37,8 +37,8 @@ public static class ImportDate
         var text = value.Trim();
 
         // An ISO timestamp is an ISO date with a time attached; take the date rather than fail.
-        var separator = text.IndexOfAny(['T', ' ']);
-        if (separator == 10 && DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var isoPrefix))
+        // A date alone may carry a zone (xs:date: "2026-01-02Z", "2026-01-02+01:00", CAMT writes it); the zone does not move the day (IMP-9).
+        if (text.Length > 10 && DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var isoPrefix) && (text[10] is 'T' or ' ' || IsZone(text[10..])))
             return isoPrefix;
 
         foreach (var format in Formats)
@@ -60,16 +60,7 @@ public static class ImportDate
         return TryParse(value, allowExcelSerial) ?? throw new FormatException($"Invalid date '{value}'.");
     }
 
-    /// <summary>True for a slash date whose first two fields are both 1 to 12 and differ: day-first and month-first are both readings.</summary>
-    public static bool IsAmbiguousSlashDate(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return false;
-        var parts = value.Trim().Split('/');
-        return parts.Length == 3
-               && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var first)
-               && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var second)
-               && first is >= 1 and <= 12
-               && second is >= 1 and <= 12
-               && first != second;
-    }
+    /// <summary>A zone as <c>xs:date</c> writes it: <c>Z</c>, or a sign and <c>hh:mm</c>.</summary>
+    private static bool IsZone(string text) =>
+        text == "Z" || text.Length == 6 && text[0] is '+' or '-' && char.IsAsciiDigit(text[1]) && char.IsAsciiDigit(text[2]) && text[3] == ':' && char.IsAsciiDigit(text[4]) && char.IsAsciiDigit(text[5]);
 }

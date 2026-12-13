@@ -15,8 +15,8 @@ internal sealed class SumsText(IReadOnlyList<CollectionSum> sums) : IComponent
     {
         foreach (var s in sums)
         {
-            var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
-            var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
+            var outgoing = (ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m);
+            var incoming = (ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m);
             h.Open(Tag.Span); MoneyText.Write(ref h, outgoing, s.Currency); h.Close(Tag.Span);
             if (incoming != 0) { h.Open(Tag.Span); MoneyText.Write(ref h, incoming, s.Currency, plusSign: true); h.Close(Tag.Span); }
         }
@@ -121,8 +121,8 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
             List<ValueLine> lines = [];
             foreach (var s in sums)
             {
-                var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
-                var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
+                var outgoing = (ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m);
+                var incoming = (ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m);
                 lines.Add(Line("collection.out", outgoing, s.Currency));
                 lines.Add(Line("collection.in", incoming, s.Currency));
                 lines.Add(Line("collection.net", outgoing + incoming, s.Currency));

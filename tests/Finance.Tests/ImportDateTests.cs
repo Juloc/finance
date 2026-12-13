@@ -42,23 +42,28 @@ public class ImportDateTests
         Assert.Equal(new DateOnly(2026, 4, 3), ImportDate.Parse("03/04/2026"));
     }
 
-    // A second field above 12 can only be a day, so month-first still resolves rather than failing.
-    [Fact]
-    public void A_slash_date_that_can_only_be_month_first_still_resolves()
+    // IMP-7: month-first is never read for one row of a file and day-first for the next; a date that only month-first can read is refused.
+    [Theory]
+    [InlineData("04/13/2026")]
+    [InlineData("12/31/2026")]
+    public void A_slash_date_that_only_month_first_could_read_is_refused(string text)
     {
-        Assert.Equal(new DateOnly(2026, 4, 13), ImportDate.Parse("04/13/2026"));
+        Assert.Null(ImportDate.TryParse(text));
+        Assert.Throws<FormatException>(() => ImportDate.Parse(text));
     }
 
-    // No parser can resolve 04/03, so the ambiguity can be reported instead of hidden.
-    [Fact]
-    public void An_ambiguous_slash_date_is_recognised_as_ambiguous()
-    {
-        Assert.True(ImportDate.IsAmbiguousSlashDate("04/03/2026"));
-        Assert.False(ImportDate.IsAmbiguousSlashDate("04/13/2026"));
-        Assert.False(ImportDate.IsAmbiguousSlashDate("03.04.2026"));
-        // The same number twice is one date either way.
-        Assert.False(ImportDate.IsAmbiguousSlashDate("04/04/2026"));
-    }
+    // IMP-9: an xs:date may carry a zone, which does not move the day.
+    [Theory]
+    [InlineData("2026-01-02Z")]
+    [InlineData("2026-01-02+01:00")]
+    [InlineData("2026-01-02-05:00")]
+    public void A_date_with_a_zone_is_that_day(string text) => Assert.Equal(new DateOnly(2026, 1, 2), ImportDate.Parse(text));
+
+    [Theory]
+    [InlineData("2026-01-02X")]
+    [InlineData("2026-01-02+1:00")]
+    [InlineData("2026-01-02+0100")]
+    public void A_date_with_something_else_after_it_is_not_a_date(string text) => Assert.Null(ImportDate.TryParse(text));
 
     // FullWorth O-1: never today, never DateOnly.MinValue. An unreadable date stays missing, or a booking lands on a day nothing happened.
     [Theory]

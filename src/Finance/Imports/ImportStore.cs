@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Base.Accounts;
 using Base.Core;
+using Base.Service;
 using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
@@ -59,11 +60,12 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// The import runs of a person (ARCHITECTURE 3.1): a dry run is kept encrypted in its row, an apply writes it in one transaction under the lock of
 /// the account, a rollback takes it back. Every statement names the owner (DATA-03); an account of somebody else is refused by the composite keys.
 /// </summary>
-public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time)
+public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time, Zones zones)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    /// <summary>The day when the caller names none (a bank's sync, a test): the installation's zone, never the server's own. A person's import names their own day (IMP-11).</summary>
+    private DateOnly Today => PersonDay.Of(time, zones.Default);
     internal static readonly JsonSerializerOptions CountsJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <summary>
@@ -89,23 +91,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     public Task<List<Guid>> PeopleWithExpiredPlansAsync(CancellationToken ct = default) =>
         db.QueryAsync("select distinct user_id from import_runs where state = 'previewed' and created_at < $1", r => r.GetGuid(0), ct, time.GetUtcNow() - PlanLifetime);
 
-    /// <summary>
-    /// The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written
-    /// that down: a read does not write.
-    /// </summary>
-    public async Task<Page<ImportRun>> ListAsync(Guid userId, PageRequest page, CancellationToken ct = default)
-    {
-        Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
-        var rows = await db.QueryAsync(
-            """
-            select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
-            from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3
-            """,
-            r => new ImportRun(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
-                JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8)),
-            ct, userId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
-        return Page<ImportRun>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
-    }
+    /// <summary>A run as the services read it (<c>id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at</c>): the one mapping of the services that list and show runs.</summary>
+    internal static ImportRun RunRow(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
+            JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8));
 
     /// <summary>The accounts the person chose before for these sources of a format (<c>import_sources</c>).</summary>
     public async Task<Dictionary<string, RememberedSource>> RememberedAsync(Guid userId, string format, string[] keys, CancellationToken ct = default) =>
@@ -118,12 +107,12 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// nothing else. Without <paramref name="accountId"/> the account the file names is made when the run is applied: its id is chosen now, so the
     /// plan, its file keys and its digest are the ones the apply will compute.
     /// </summary>
-    public async Task<Result<PlannedRun>> PlanAsync(Guid userId, ImportUpload upload, SourceRows source, Guid? accountId, CancellationToken ct = default)
+    public async Task<Result<PlannedRun>> PlanAsync(Guid userId, ImportUpload upload, SourceRows source, Guid? accountId, CancellationToken ct = default, DateOnly? today = null)
     {
         await ExpireAsync(userId, ct);
         var target = accountId ?? Ids.New();
         await using var conn = await db.OpenConnectionAsync(ct);
-        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source.Candidates, ct), Today);
+        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source.Candidates, ct), today ?? Today);
         var run = new PlannedRun(Ids.New(), accountId, plan, source, Convert.ToHexStringLower(Ingest.Digest(plan)));
         try
         {
@@ -158,7 +147,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// Another account for some of the file's accounts (by their source key; null: make the one the file names), and every open run of the upload
     /// planned again, since the accounts may have changed too. An account of somebody else is not found, through the composite key.
     /// </summary>
-    public async Task<Result<IReadOnlyList<PlannedRun>>> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<PlannedRun>>> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, CancellationToken ct = default, DateOnly? today = null)
     {
         await ExpireAsync(userId, ct);
         try
@@ -180,7 +169,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     var target = targets.TryGetValue(stored.Source.Key, out var chosen) ? chosen : accountId;
                     // an account still to be made keeps the id its plan was made for; one chosen to be made just now gets its id here
                     var planAccount = target ?? (accountId is null && stored.NewAccount ? stored.Plan.AccountId : Ids.New());
-                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, stored.Source.Candidates, ct), Today);
+                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, stored.Source.Candidates, ct), today ?? Today);
                     var digest = Ingest.Digest(plan);
                     await conn.ExecAsync(tx, "update import_runs set account_id = $3, plan = $4, plan_digest = $5, counts = $6::jsonb where user_id = $1 and id = $2", ct,
                         userId, id, target, Seal(id, stored with { Plan = plan, NewAccount = target is null }), digest, JsonSerializer.Serialize(plan.Counts(), CountsJson));
@@ -192,6 +181,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
+    /// <summary>The upload a run belongs to (null: it belongs to none, or is not the person's).</summary>
+    public Task<Guid?> UploadOfAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
+        db.ScalarAsync<Guid?>("select upload_id from import_runs where user_id = $1 and id = $2", ct, userId, runId);
+
     /// <summary>
     /// Applies a dry run in one transaction under the lock of its account. Inside the lock the candidates are planned again: if that plan's digest
     /// is not <paramref name="digest"/>, the account changed since the person looked (or two applies raced), nothing is written, and the new plan is
@@ -199,11 +192,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// split lines, a recomputing balance becomes an anchor, and every effect is recorded for the rollback. An account the file named and nobody had
     /// is made first, unless nothing would be written on it; the account a source ended on is remembered for the next file of that source.
     /// </summary>
-    /// <summary>The upload a run belongs to (null: it belongs to none, or is not the person's).</summary>
-    public Task<Guid?> UploadOfAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
-        db.ScalarAsync<Guid?>("select upload_id from import_runs where user_id = $1 and id = $2", ct, userId, runId);
-
-    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null)
+    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null)
     {
         await ExpireAsync(userId, ct);
         Guid? written = null;
@@ -228,7 +217,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // the person's lock first (a file may add categories, which the cap counts), then the account's: the order every writer keeps
             await PersonLock.TakeAsync(conn, tx, userId, ct);
             await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-            var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct), Today);
+            var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct), today ?? Today);
             var current = Ingest.Digest(plan);
             if (!current.AsSpan().SequenceEqual(digest))
             {
