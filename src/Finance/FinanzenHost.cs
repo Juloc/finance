@@ -120,7 +120,6 @@ public static class FinanzenHost
         app.MapLegacy();      // the JSON of 0.x, still mapped for the tests and the stores (stopgap of the move)
         // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
         app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
-        app.MapExportDownload();
         // the streams the pages of the banks follow: a read a person started and the wait for an approval (the topic holds the person, so nobody can listen to another's)
         app.MapLiveStream("/api/live/bank/read/{job}", Perm.Read, call => BankReads.Topic(call.Caller.UserId, Guid.ParseExact(call["job"], "D")), [LiveValue.Id("job", optional: false)]);
         app.MapLiveStream("/api/live/bank/tan/{id}", Perm.Read, call => ApprovalWaits.Topic(call.Caller.UserId, Guid.ParseExact(call["id"], "D")), [LiveValue.Id("id", optional: false)]);

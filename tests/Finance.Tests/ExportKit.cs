@@ -12,7 +12,7 @@ internal static class ExportKit
 {
     public const string Canary = "CANARY-SECRET-4711";
 
-    /// <summary>An export as a person gets it: the service starts the job, the job ends, and the file is fetched from the one address that answers it (ExportDownloadEndpoint), once.</summary>
+    /// <summary>An export as a person gets it: the service starts the job, the job ends, and the file is fetched from the one address that answers it (ExportFilePage), once.</summary>
     public static async Task<byte[]> ExportAsync(this FinanceApp app, Person p, HttpStatusCode expect = HttpStatusCode.OK)
     {
         await app.ConfirmAsync(p);
