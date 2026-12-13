@@ -95,6 +95,8 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
     /// <summary>The TAN, one ask whether the approval was given, or giving the challenge up. A TAN that was refused stays on the page (the person may try again); anything that moved on leads to the next page.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        // Post runs on a fresh page object without Load (PageHost.FinishPostAsync): the id comes from the route, not from a field Load set (BANKS-1)
+        var _id = c.RouteGuid("id") ?? Guid.Empty;
         switch (form.Get("do"))
         {
             case "poll":

@@ -33,6 +33,8 @@ public sealed class FakeFinTsBank : IFinTsTransport
     /// <summary>A TAN has been given: no later dialog asks for one (the bank's exemption).</summary>
     public bool ScaValid { get; set; }
     public decimal Balance { get; set; } = 1234.56m;
+    /// <summary>The next messages fail on the way (a network hiccup) instead of being answered: how many are left to fail.</summary>
+    public int FailNext { get; set; }
     /// <summary>The pages of the cash account: booked MT940 and, perhaps, the unbooked one. The second page is asked for with the touchdown of the first.</summary>
     public List<(string Booked, string? Pending)> Pages { get; } = [];
     public string DepotReport { get; set; } = Mt535(new DateOnly(2026, 11, 20));
@@ -53,6 +55,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
         {
             (Pin, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, false, false, false, false, false, false, false, 1234.56m);
             Pages.Clear();
+            FailNext = 0;
             Requests.Clear();
             Windows.Clear();
             WrongPins = 0;
@@ -85,6 +88,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         lock (_gate)
         {
+            if (FailNext > 0) { FailNext--; throw new HttpRequestException("the network failed (test)"); }
             var request = FinTsResponseParser.Parse(message);
             Requests.Add([.. request.Segments.Select(s => s.Type).Where(t => t.StartsWith("HK", StringComparison.Ordinal))]);
             var incoming = request.Find("HNHBK")!.GetText(3, 0);
