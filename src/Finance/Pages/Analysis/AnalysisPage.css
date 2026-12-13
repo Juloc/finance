@@ -1,0 +1,8 @@
+.an-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-items: start; }
+@media (min-width: 900px) { .an-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.an-cols > * { min-width: 0; }
+.an-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.an-child { padding-inline-start: var(--s4); }
+.an-share { font-variant-numeric: tabular-nums; color: var(--text-2); margin-inline-start: var(--s1); }
+.an-dates { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); max-width: 28rem; }
+.an-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }

@@ -56,6 +56,7 @@ public sealed class CollectionsPage(ReadCollections read) : Page
     public override void Define(PageBody page)
     {
         page.Title("collections.title").Layout("stack");
+        page.Add(new AnalysisCapsule("collections"));
         page.Add(new Chips("collections.filter", [new Chip("/collections", "collections.all", _status.Length == 0), .. CollectionLimits.States.Select(s => new Chip("/collections?status=" + s, "collection.state." + s, _status == s))]));
         if (_rows.Count == 0)
         {
