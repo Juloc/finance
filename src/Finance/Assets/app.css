@@ -104,8 +104,7 @@ form.asking .bank-asking { visibility: visible; }
 .swatch-dot.swatch-symbol .icon { width: 18px; height: 18px; }
 .offer-foot { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); flex-wrap: wrap; }
 .offer-foot .muted { flex: 1 1 auto; }
-/* Stopgap, base 1.x: a DayList row that cannot be selected (what contracts and budgets expect is no booking; CODE-07, told to the base chief). The balance expected at the end of a day is a sentence, in the quiet text. */
-.day-item:has(.day-plan) .day-check { display: none; }
+/* The balance expected at the end of a day is a sentence, in the quiet text. */
 .bk-expected { color: var(--text-2); font-weight: 400; }
 /* the figures of a budget in its page */
 .budget-total { margin: 0; padding: var(--s2) var(--s4); color: var(--text-2); font-size: var(--text-s); }
