@@ -118,7 +118,8 @@ public static class FinanzguruReader
             {
                 if (key is null) throw new ImportFile.Refusal(ImportFile.NoAccount);
                 // the export writes amounts as text in German (money: grouping) or as number cells, which OOXML stores invariant (a decimal mark only)
-                var money = ImportFile.Money(Get("Betrag"), IsNumber("Betrag") ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping, currency);
+                var money = IsNumber("Betrag") ? ImportFile.Money(ImportFile.NumberCell(Get("Betrag")), ImportNumber.ThreeDigitTail.Decimal, currency)
+                    : ImportFile.Money(Get("Betrag"), ImportNumber.ThreeDigitTail.Grouping, currency);
                 var day = ImportFile.Day(Get("Buchungstag"), allowExcelSerial: true) ?? throw new ImportFile.Refusal(ImportFile.DateMissing);
                 var split = Get("Split-Typ");
                 if (split is not null && split != Original && !IsPart(split)) throw new ImportFile.Refusal(ImportFile.SplitTypeUnknown);
@@ -170,6 +171,8 @@ public static class FinanzguruReader
             else refused.Add(new(part.Key, part.OriginalId, new(part.Line, reason, part.Text!)));
         }
 
+        // the ids of the refused parts, once, after the loop above has filled the list: asking the whole list for every original was quadratic (IMP-14); an original refused below is not a lost one
+        var refusedOriginals = refused.Where(r => r.OriginalId is not null).Select(r => r.OriginalId!).ToHashSet(StringComparer.Ordinal);
         var candidates = new List<(Booking, Candidate)>();
         foreach (var b in bookings.Where(b => !IsPart(b.SplitType)))
         {
@@ -178,7 +181,7 @@ public static class FinanzguruReader
             if (b.SplitType == Original)
             {
                 var own = b.Id is null ? [] : parts.GetValueOrDefault(b.Id) ?? [];
-                var lost = b.Id is not null && refused.Any(r => r.OriginalId == b.Id);
+                var lost = b.Id is not null && refusedOriginals.Contains(b.Id);
                 if (own.Count == 0 || lost)
                 {
                     refused.Add(new(b.Key, null, new(b.Line, lost ? Ingest.SplitMismatch : ImportFile.SplitNoParts, b.Text!)));
@@ -204,12 +207,8 @@ public static class FinanzguruReader
     /// <summary>The <c>Kontostand</c> after a booking; an unreadable one is no figure, which the balance check then has to do without.</summary>
     private static ReportedBalance? Balance(string? text, bool number, string currency, DateOnly day)
     {
-        try
-        {
-            return ImportNumber.TryParse(text, number ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping) is { } amount
-                && Money.Of(amount, currency) is { Ok: true } money ? new ReportedBalance(money.Value, day) : null;
-        }
-        catch (FormatException) { return null; }
+        var read = number ? ImportNumber.TryParse(ImportFile.NumberCell(text), ImportNumber.ThreeDigitTail.Decimal, out var exact) : ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Grouping, out exact);
+        return read && Money.Of(exact, currency) is { Ok: true } money ? new ReportedBalance(money.Value, day) : null;
     }
 
     /// <summary>A refusal found while the sheet is read row by row, where a <see cref="Result{T}"/> cannot be returned.</summary>

@@ -139,7 +139,17 @@ internal static class RuleForm
     public static RuleInput Read(FormData f) => new(f.Get("isEnabled") == "on", f.Get("matchField"), f.Get("matchMode"), f.Get("pattern"), Guid.TryParse(f.Get("merchantId"), out var m) ? m : null, f.Get("iban") is { Length: > 0 } iban ? iban : null,
         f.Get("direction"), Decimal(f.Get("minAmount")), Decimal(f.Get("maxAmount")), f.Get("mcc"), Guid.TryParse(f.Get("categoryId"), out var c) ? c : null, f.Get("markTransfer") == "on", f.Get("more") != "on");
 
-    private static decimal? Decimal(string text) => ImportNumber.TryParse(text.Trim(), ImportNumber.ThreeDigitTail.Decimal);
+    /// <summary>The bounds of a rule are amounts of money: "1.000" is a thousand (ORDNEN-5), "0,125" an eighth (AI-7).</summary>
+    private static decimal? Decimal(string? text) => ImportNumber.TryParse(text?.Trim(), ImportNumber.ThreeDigitTail.Grouping, out var amount) ? amount : null;
+
+    /// <summary>The bounds that were typed and are no number: the form comes back with those fields marked, and nothing is saved, counted or previewed with a bound left out (an empty field is no bound, a wrong one is an error).</summary>
+    public static Error? Bad(FormData f)
+    {
+        var v = new Validator();
+        foreach (var name in new[] { "minAmount", "maxAmount" })
+            if (!string.IsNullOrWhiteSpace(f.Get(name)) && Decimal(f.Get(name)) is null) v.Fail(name, Validator.NotValid);
+        return v.Error;
+    }
 }
 
 [Page("/rules/new", FinanzenHost.Perm.Write)]
@@ -158,6 +168,7 @@ public sealed class RuleNewPage(ReadBookingChoices choices, ReadRules read, Crea
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
         var made = await c.Run(create, RuleForm.Read(form));
         return made.Ok ? PageResult.Redirect("/rules", "rule.saved") : PageResult.From(made.Error!);
     }
@@ -185,6 +196,7 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
         var done = await c.Run(update, new RuleUpdate(c.RouteGuid("id") ?? Guid.Empty, RuleForm.Read(form)));
         return done.Ok ? PageResult.Redirect("/rules", "rule.saved") : PageResult.From(done.Error!);
     }
@@ -207,6 +219,7 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
         var input = RuleForm.Read(form);
         // a rule on an IBAN that is already kept cannot be counted before it is saved: only the typed one can
         var done = await c.Run(preview, input);
@@ -228,7 +241,7 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
 /// <summary>An amount as the services give it (text), drawn as money.</summary>
 internal sealed class MoneyAmount(string amount, string currency) : IComponent
 {
-    public void Write(ref Html h) => MoneyText.Write(ref h, ImportNumber.TryParse(amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, currency);
+    public void Write(ref Html h) => MoneyText.Write(ref h, ImportNumber.TryParse(amount, ImportNumber.ThreeDigitTail.Decimal, out var number) ? number : 0m, currency);
 }
 
 [Page("/rules/{id:guid}/delete", FinanzenHost.Perm.Write, MaxBody = 4096)]

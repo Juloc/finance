@@ -13,8 +13,10 @@ internal static class FormAmount
     public static decimal? Read(string? text, string currency, out bool wrong)
     {
         wrong = false;
-        try { return ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping); }
-        catch (FormatException) { wrong = true; return null; }
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping, out var amount)) return amount;
+        wrong = true;
+        return null;
     }
 
     /// <summary>The amount for a field: the digits of the currency, a comma, no grouping.</summary>

@@ -14,6 +14,7 @@ namespace Finance;
 ///   <item>One separator, repeated: grouping ("1.234.567").</item>
 ///   <item>One separator once with 1 or 2 digits after it: decimal, because a group always has three ("1234.5", "0,99").</item>
 ///   <item>One separator once with more than 3 digits after it: decimal ("12.3456789").</item>
+///   <item>One separator once after a leading zero ("0,500"): decimal, whatever follows, because a group never follows a zero.</item>
 ///   <item>One separator once with exactly 3 digits after it: ambiguous ("1.234" is 1234 in a German export and 1.234 in an English one). The caller
 ///         decides with <see cref="ThreeDigitTail"/>, because the answer depends on the field: money has two decimals, a price or a quantity may have more.</item>
 /// </list>
@@ -37,11 +38,27 @@ public static class ImportNumber
     public static decimal Parse(string? value, ThreeDigitTail tail)
     {
         if (string.IsNullOrWhiteSpace(value)) throw new FormatException("Amount is missing.");
-        return TryParse(value, tail) ?? throw new FormatException($"Invalid amount '{value}'.");
+        return Read(value, tail) ?? throw new FormatException($"Invalid amount '{value}'.");
     }
 
-    /// <summary>Null for blank text (an empty cell is absent, never 0); a <see cref="FormatException"/> for text that is not a number.</summary>
-    public static decimal? TryParse(string? value, ThreeDigitTail tail)
+    /// <summary>
+    /// The number when the text is one, else false: blank text (an empty cell is absent, never 0) and text that is not a number alike. A Try method never throws; a caller that must tell an empty field from a wrong
+    /// one looks at the text first.
+    /// </summary>
+    public static bool TryParse(string? value, ThreeDigitTail tail, out decimal amount)
+    {
+        amount = 0;
+        try
+        {
+            if (Read(value, tail) is not { } read) return false;
+            amount = read;
+            return true;
+        }
+        catch (FormatException) { return false; }
+    }
+
+    /// <summary>Null for blank text; a <see cref="FormatException"/> for text that is not a number (the two public readers above make of it what they promise).</summary>
+    private static decimal? Read(string? value, ThreeDigitTail tail)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
 
@@ -89,7 +106,8 @@ public static class ImportNumber
             if (parts.Any(part => part.Length == 0 || !part.All(char.IsAsciiDigit)))
                 throw new FormatException($"Invalid amount '{value}'.");
 
-            var leadingLooksGrouped = parts[0].Length is >= 1 and <= 3;
+            // a group of thousands never follows a leading zero: "0,500" is a half and "0.125" an eighth, never 500 or 125 (IMP-8, AI-7)
+            var leadingLooksGrouped = parts[0].Length is >= 1 and <= 3 && parts[0][0] != '0';
             var middleAreGroups = parts[1..^1].All(part => part.Length == 3);
             var tailIsGroup = parts[^1].Length == 3;
 
