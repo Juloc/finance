@@ -2,6 +2,27 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Hand-over 2026-12-13, 18:30 (work moves to the dev VM)
+
+Everything is on GitHub; nothing of this state lives only on the old PC.
+
+| Branch | Holds | Checked |
+|---|---|---|
+| `int-1` | `dev` + Start B, Buchungen (today, future fold, dense PC), small faults, savings goals, AI switch, base v2.0.0 | not yet (full check never ran) |
+| `m6b-depot-2` | M6b Depot (services, cards on /wealth, trade pages, prices job), FinTS test fix | WIP: build fixed, tests red at the last run |
+| `m7a-2` | M7a Teilen (share services, pages, SharedWrites as Logic) | WIP: build red, then fixed, not re-run |
+| `m6c-2` | M6c Analyse and Steuern | WIP: not compiled |
+| `m7b-2` | M7b Start editor and hints | WIP: not compiled |
+| `fix-banks`, `fix-import`, `fix-plan` | confirmed review findings (BANKS-1 high: FinTS TAN page posts to an empty id) | WIP: not compiled |
+| `reviews-2026-12-13` | six area reviews with verification, `docs/reviews/2026-12-13-FIXES.md`, `docs/BASE-SWITCH.md` | docs only |
+| `m6b-depot` | old half attempt, superseded by `m6b-depot-2` | delete later |
+
+All work branches start from `int-1`. Next: one quick check per branch (`base/tools/check.sh --quick`), fix to green, read each diff, merge into `int-1` (overlaps expected in Pages/Plan, Forecast, RulePages, CollectionPages between `fix-import` and `fix-plan`), then the accounts and Ordnen fixes of FIXES.md (after `m7a-2`), "today in the person's zone" across the app, the end of the move (MOVE-1.0), the switch to base parts as they are tagged (BASE-SWITCH.md), one full check with walkthrough, pictures to the owner, then `int-1` into `dev`. No release while any stopgap is in the app (owner, 2026-12-13).
+
+Owner questions (with the coordinator): Depot — one period row for all depots or one per depot; "Kurse aktualisieren" own page or bar menu; a page to type a price; own page for the pieces of a purchase. Teilen — "Teilen …" in the account page's menu or on every Konten row; rights by menu or chips; a card "Einladungen" on Konten; guest avatar initials or icon. AI — does a shared account reach the guest's AI while the owner's switch is off (today yes)?
+
+Only on the old PC: nothing needed (worktrees under `.claude/worktrees/` and logs under the session's temp folder are copies of what is pushed). No deploys running.
+
 ## Where it stands
 
 - **In `dev` (31b06f9 at the hand-over of 2026-12-05, pushed; base sync to 2.0.0-dev.3 since):** the move to base 1.0 has M0 to M5 and **M6a Vermögen** (net worth and history, assets, loans, rates as server pages; 20 endpoints are services) done, plus the 22 fixes of the light reviews of M2 to M5, the sync to base dev (black accent, base kit parts, `PageResult.RedirectOut` for the bank's authorization address with `BankUrls.AuthHosts`, `BounceCrossSite = true` on the bank callback, `[Tool]`/`[NoTool]` on all 125 services with `Texts/tools.en.txt`). Full suite on M6a: 1 346 of 1 347; the one failure is the flaky FinTS test below. State per step: [MOVE-1.0.md](MOVE-1.0.md).
