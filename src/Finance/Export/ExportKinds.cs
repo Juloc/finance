@@ -115,9 +115,8 @@ public static class ExportKinds
             T("created_at"), T("updated_at"), T("reviewed_at")], Id),
         new("tax_mappings", "tax_mappings", [U("id"), S("match_kind"), U("merchant_id", "merchants"), S("counterparty_norm"), U("category_id", "categories"), S("action"), S("tax_code"), N("eligible_percent"), T("created_at")], Id),
         new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
-        // version 2 (AI-4): what a person saves for, and their switch for the AI's tool door; no row of the switch means off, so a file without one leaves it off
+        // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
         new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), T("created_at"), T("updated_at")], Id),
-        new("ai_access", "ai_access", [B("enabled"), T("changed_at")], ["changed_at"]),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],
             ["day", "kind", "account_id", "asset_id", "loan_id", "currency"], Order: "\"day\", \"kind\", coalesce(\"account_id\", \"asset_id\", \"loan_id\"), \"currency\""),
     ];

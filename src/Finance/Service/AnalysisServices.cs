@@ -93,3 +93,14 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
         return new AnalysisView(answer, answer is null ? AnalysisInput.NoPayDay : null, await categories.ListAsync(c.UserId, c.Ct), merchants, mine, collection);
     }
 }
+
+/// <summary>The person's active accounts, for the list the figures are narrowed to: one read, not the whole analysis.</summary>
+[NoTool("feeds the page; the tool for the accounts lists them")]
+public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None, AnalysisName[]>
+{
+    protected override async ValueTask<Result<AnalysisName[]>> Run(Call<None> c)
+    {
+        AnalysisName[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name))];
+        return mine;
+    }
+}

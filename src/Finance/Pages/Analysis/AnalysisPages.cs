@@ -77,7 +77,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
 
 /// <summary>The list of accounts the figures are narrowed to: ticked ones count; none ticked is all accounts again. A page of its own (DIALOG-01), the choice goes into the address of Auswertung.</summary>
 [Page("/analysis/choose/accounts", FinanzenHost.Perm.Read)]
-public sealed class AnalysisAccountsPage(ReadAnalysisView read) : Page
+public sealed class AnalysisAccountsPage(ReadAnalysisAccounts read) : Page
 {
     private AnalysisAddress _address = new();
     private IReadOnlyList<AnalysisName> _accounts = [];
@@ -85,17 +85,17 @@ public sealed class AnalysisAccountsPage(ReadAnalysisView read) : Page
     public override async ValueTask Load(PageContext c)
     {
         _address = AnalysisAddress.Read(c.Query("q"));
-        var r = await c.Run(read, new AnalysisAsk("month"));
+        var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _accounts = r.Value.Accounts;
+        _accounts = r.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var all = await c.Run(read, new AnalysisAsk("month"));
+        var all = await c.Run(read, new None());
         if (!all.Ok) return PageResult.Fail(all.Error!);
         var state = AnalysisAddress.Read(form.Get("q"));
-        var ticked = CheckList.Read(form, "accounts", [.. all.Value.Accounts.Select(a => new CheckRow(a.Id.ToString(), null, false, a.Name))]).Select(Guid.Parse).ToArray();
+        var ticked = CheckList.Read(form, "accounts", [.. all.Value.Select(a => new CheckRow(a.Id.ToString(), null, false, a.Name))]).Select(Guid.Parse).ToArray();
         return PageResult.Redirect((state with { Accounts = ticked.Length == 0 ? null : ticked }).Href());
     }
 

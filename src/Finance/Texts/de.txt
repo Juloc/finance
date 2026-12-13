@@ -1619,7 +1619,6 @@ data.kind.depot_snapshot_positions = Positionen
 data.kind.depot_booking_dismissals = Depot-Hinweise
 data.kind.net_worth_parts = Vermögensverlauf
 data.kind.savings_goals = Sparziele
-data.kind.ai_access = Schalter für den KI-Zugriff
 data.count.accounts = {n} Konten
 data.count.bookings = {n} Buchungen
 data.count.categories = {n} Kategorien

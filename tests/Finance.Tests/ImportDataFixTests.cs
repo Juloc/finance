@@ -135,7 +135,7 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         var goals = ExportKinds.All.Single(k => k.Name == "savings_goals");
         Assert.True(goals.Cols.Single(c => c.Name == "target").Money);
         Assert.True(goals.Cols.Single(c => c.Name == "saved").Money);
-        Assert.Contains(ExportKinds.All, k => k.Name == "ai_access");
+        Assert.DoesNotContain(ExportKinds.All, k => k.Name == "ai_access");
     }
 
     // ---- IMP-6: an :86: after the closing balance is not the last booking's ------------------------------------------------
@@ -274,7 +274,7 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Savings_goals_and_the_ai_switch_travel_and_a_file_of_version_one_restores_without_them()
+    public async Task Savings_goals_travel_and_a_file_of_version_one_restores_without_them()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
@@ -283,28 +283,22 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.WorldAsync(anna);
         var parts = ExportKit.Unzip(await app.ExportAsync(anna));
         Assert.Single(Lines(parts, "data/savings_goals.ndjson"));
-        Assert.Single(Lines(parts, "data/ai_access.ndjson"));
+        Assert.False(parts.ContainsKey("data/ai_access.ndjson"));
 
         var done = await app.ApplyAsync(ben, ExportKit.With(parts, "README.txt", "x"));
         Assert.Equal(1, done.Kind("savings_goals").GetProperty("new").GetInt32());
-        Assert.Equal(1, done.Kind("ai_access").GetProperty("new").GetInt32());
         Assert.Equal((1500.00m, 250.50m), (await app.Db.QueryAsync("select target, saved from savings_goals where user_id = $1", r => (r.GetDecimal(0), r.GetDecimal(1)), Ct, ben.Id)).Single());
-        Assert.True(await app.Db.ScalarAsync<bool>("select enabled from ai_access where user_id = $1", Ct, ben.Id));
 
-        // a second run changes nothing, and a switch the person has already is never changed by a file
+        // a second run changes nothing
         var second = await app.PlanAsync(ben, ExportKit.With(parts, "README.txt", "x"));
         Assert.Equal(0, second.Kind("savings_goals").GetProperty("new").GetInt32());
-        await app.Db.ExecAsync("update ai_access set enabled = false where user_id = $1", Ct, ben.Id);
-        await app.ApplyAsync(ben, ExportKit.With(parts, "README.txt", "x"));
-        Assert.False(await app.Db.ScalarAsync<bool>("select enabled from ai_access where user_id = $1", Ct, ben.Id));
 
-        // a file as version 1 wrote it (none of the two kinds): everything else comes, the switch stays off
-        var old = parts.Where(p => p.Key is not ("manifest.json" or "data/savings_goals.ndjson" or "data/ai_access.ndjson")).ToDictionary(p => p.Key, p => p.Value);
+        // a file as version 1 wrote it (no savings goals): everything else comes
+        var old = parts.Where(p => p.Key is not ("manifest.json" or "data/savings_goals.ndjson")).ToDictionary(p => p.Key, p => p.Value);
         var v1 = ExportKit.Zip(old, version: 1);
         var restored = await app.ApplyAsync(cleo, v1);
         Assert.Equal(8, restored.Kind("bookings").GetProperty("new").GetInt32());
-        Assert.DoesNotContain(restored.GetProperty("kinds").EnumerateArray(), k => k.GetProperty("kind").GetString() is "savings_goals" or "ai_access");
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from ai_access where user_id = $1", Ct, cleo.Id));
+        Assert.DoesNotContain(restored.GetProperty("kinds").EnumerateArray(), k => k.GetProperty("kind").GetString() is "savings_goals");
     }
 
     [Fact]

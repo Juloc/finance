@@ -117,7 +117,7 @@ public class ImportNumberTests
 
     /// <summary>
     /// The rule holds only while nobody writes a second parser: in FullWorth three importers had built their own again after P0-1 was fixed. No
-    /// number in the app may skip ImportNumber.
+    /// number in the app may skip ImportNumber, except PlainNumber: the reader of a rate, a percent, a count or a fact that is no amount (PW-3), where ImportNumber would guess.
     /// </summary>
     [Fact]
     public void Only_ImportNumber_parses_a_decimal_in_the_app()
@@ -125,7 +125,7 @@ public class ImportNumberTests
         var app = Path.Combine(Repository.Root, "src", "Finance");
 
         var offenders = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && Path.GetFileName(file) != "ImportNumber.cs")
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && Path.GetFileName(file) is not ("ImportNumber.cs" or "PlainNumber.cs"))
             .Where(file => Regex.IsMatch(WithoutComments(File.ReadAllText(file)), @"\bdecimal\.(Try)?Parse\s*\("))
             .Select(file => Path.GetRelativePath(app, file))
             .ToArray();

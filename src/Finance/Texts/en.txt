@@ -1619,7 +1619,6 @@ data.kind.depot_snapshot_positions = Positions
 data.kind.depot_booking_dismissals = Depot hints
 data.kind.net_worth_parts = Net worth history
 data.kind.savings_goals = Savings goals
-data.kind.ai_access = AI access switch
 data.count.accounts = {n} accounts
 data.count.bookings = {n} bookings
 data.count.categories = {n} categories
