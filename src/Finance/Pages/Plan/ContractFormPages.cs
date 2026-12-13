@@ -49,19 +49,27 @@ internal static class ContractForm
         return [.. fields];
     }
 
-    /// <summary>What the form posted, as the request of the service. Text that is no number is a wrong field, never a missing one.</summary>
-    public static ContractRequest Read(FormData f, bool isActive, out bool wrongAmount)
+    /// <summary>What the form posted, as the request of the service. Text that is no number is a wrong field, never a missing one: <paramref name="wrongField"/> names the first one (a notice period or an interval that is no whole number, PW-11), and the page refuses before the service sees a default.</summary>
+    public static ContractRequest Read(FormData f, bool isActive, out string? wrongField)
     {
         var currency = f.Get("currency").Trim().ToUpperInvariant();
-        var amount = FormAmount.Read(f.Get("amount"), currency, out wrongAmount);
+        var amount = FormAmount.Read(f.Get("amount"), currency, out var wrongAmount);
+        wrongField = wrongAmount ? "amount" : null;
         var noticeText = f.Get("noticeValue").Trim();
-        int? notice = int.TryParse(noticeText, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+        int? notice = null;
+        if (noticeText.Length > 0) { if (int.TryParse(noticeText, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) notice = n; else wrongField ??= "noticeValue"; }
+        var intervalText = f.Get("interval").Trim();
+        var interval = 1;
+        if (intervalText.Length > 0) { if (int.TryParse(intervalText, NumberStyles.None, CultureInfo.InvariantCulture, out var i)) interval = i; else wrongField ??= "interval"; }
         bool On(string name) => f.Get(name) is "on" or "true" or "1";
         Guid? Id(string name) => Guid.TryParse(f.Get(name), out var g) ? g : null;
-        return new ContractRequest(f.Get("direction"), f.Get("name"), amount, currency, f.Get("cycle"), int.TryParse(f.Get("interval"), NumberStyles.None, CultureInfo.InvariantCulture, out var i) ? i : 1, PlanText.ReadDay(f.Get("anchorOn")),
+        return new ContractRequest(f.Get("direction"), f.Get("name"), amount, currency, f.Get("cycle"), interval, PlanText.ReadDay(f.Get("anchorOn")),
             PlanText.ReadDay(f.Get("endsOn")), Id("accountId"), Id("categoryId"), isActive, On("countsAsFixedCost"), PlanText.ReadDay(f.Get("minTermEndsOn")), notice, notice is null ? null : f.Get("noticeUnit"), On("autoRenews"),
             f.Get("cancelState"), PlanText.ReadDay(f.Get("cancelSentOn")), PlanText.ReadDay(f.Get("cancelConfirmedOn")), f.Get("customerNumber"), f.Get("contact"), f.Get("note"), f.Get("matchText"));
     }
+
+    /// <summary>The answer for a field whose text is no number: that field is marked, nothing is saved.</summary>
+    public static Error NotValid(string field) => FormAmount.Wrong(Error.Invalid("invalid", "Some fields are not valid."), field);
 
     /// <summary>The request that says what a contract is now, to change one thing of it (end it, take it up again) without the person's form.</summary>
     public static ContractRequest Of(ContractRow c, bool isActive) => new(c.Direction, c.Name, PlanText.Num(c.Amount), c.Currency, c.Cycle, c.Interval, c.AnchorOn, c.EndsOn, c.AccountId, c.CategoryId, isActive,
@@ -83,9 +91,11 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var made = await c.Run(create, ContractForm.Read(form, true, out var wrong));
+        var request = ContractForm.Read(form, true, out var wrong);
+        if (wrong is not (null or "amount")) return PageResult.From(ContractForm.NotValid(wrong));
+        var made = await c.Run(create, request);
         if (made.Ok) return PageResult.Redirect("/contracts/" + made.Value, "contract.added");
-        return PageResult.From(wrong ? FormAmount.Wrong(made.Error!, "amount") : made.Error!);
+        return PageResult.From(wrong is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -138,9 +148,11 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             }
             default:
             {
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Read(form, row.IsActive, out var wrong)));
+                var request = ContractForm.Read(form, row.IsActive, out var wrong);
+                if (wrong is not (null or "amount")) return PageResult.From(ContractForm.NotValid(wrong));
+                var done = await c.Run(update, new ContractChange(id, request));
                 if (done.Ok) return PageResult.Redirect(here, "contract.saved");
-                return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
+                return PageResult.From(wrong is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
             }
         }
     }
@@ -155,7 +167,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         if (row.MissingSince is not null) body.Add(new Notice("warn", new T("contract.missing")));
         if (_detail.PriceChange is { } change)
         {
-            body.Add(new Notice("", new Say("contract.price_change", ("from", change.OldAmount + " " + MoneyText.Sign(change.Currency)), ("to", change.NewAmount + " " + MoneyText.Sign(change.Currency)), ("percent", (change.Percent > 0 ? "+" : "") + change.Percent.ToString("0.#", CultureInfo.InvariantCulture)))));
+            body.Add(new Notice("", new Piece((ref Html w) => new Say("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(change.OldAmount), change.Currency)), ("to", PlanText.Money(w, PlanText.Num(change.NewAmount), change.Currency)), ("percent", (change.Percent > 0 ? "+" : "") + change.Percent.ToString("0.#", CultureInfo.InvariantCulture))).Write(ref w))));
             if (_write)
                 body.Add(new Row(new PostButton("/contracts/" + row.Id, "contract.price_yes") { Kind = ButtonKind.Tonal, Fields = [("do", "price_confirm"), ("change", change.Id.ToString())] },
                     new PostButton("/contracts/" + row.Id, "contract.price_no") { Fields = [("do", "price_ignore"), ("change", change.Id.ToString())] }));
