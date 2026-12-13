@@ -12,6 +12,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
 - Small faults: every button in an action row has an icon (Konten, Verträge, Budgets, Prognose, Vermögen, Ordnen, Banks, Import, Data); Prognose figures wrap instead of overlapping; Vermögen fits a phone; the head of a group on Konten wraps cleanly.
 
+- Planung and Vermögen, faults of the review of 13 December: saving a loan no longer removes its contract; the carry "ab diesem Zeitraum" now carries; an interest rate or a share with three decimals ("3,125") and a number fact ("31,103") are read as typed; the one-off payment form keeps the scenario after a wrong field; a contract made from a loan ends with the plan; fixed costs and price changes show "1.234,56 €" in German; a notice period or an interval that is no number is a wrong field; a bulk "to collection" question that comes back with a wrong field still lists the collections.
+
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
 
 - On base 2.0.0-dev.68: a confirmation is one button (no password), the patched cryptography package is pinned, the build is green again.
