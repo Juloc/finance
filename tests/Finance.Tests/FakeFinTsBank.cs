@@ -43,7 +43,9 @@ public sealed class FakeFinTsBank : IFinTsTransport
     public List<(DateOnly From, DateOnly To, string Touchdown)> Windows { get; } = [];
     /// <summary>The number of messages that carried a PIN the bank did not accept.</summary>
     public int WrongPins { get; private set; }
-    private readonly Dictionary<string, int> _wrongBy = [];
+    private readonly Dictionary<string, int> _wrongBy = [], _askedBy = [];
+    /// <summary>The messages that carried one of these PINs, right or wrong: a test that counts its own requests uses a PIN nobody else has, so a read of another test that outlives it does not count.</summary>
+    public int RequestsOf(params string[] pins) { lock (_gate) return pins.Sum(p => _askedBy.GetValueOrDefault(p)); }
     /// <summary>The wrong-PIN messages that carried one of these PINs. A read that outlives its test (the wait for an approval polls minutes later) still sends its own old PIN, so a test that counts uses PINs nobody else has.</summary>
     public int WrongPinsOf(params string[] pins) { lock (_gate) return pins.Sum(p => _wrongBy.GetValueOrDefault(p)); }
 
@@ -57,6 +59,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
             Windows.Clear();
             WrongPins = 0;
             _wrongBy.Clear();
+            _askedBy.Clear();
             DepotReport = Mt535(new DateOnly(2026, 11, 20));
         }
     }
@@ -95,6 +98,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
             var sign = request.Find("HNSHA");
             var (pin, tan) = (sign?.GetText(3, 0) ?? "", sign?.GetText(3, 1) ?? "");
             var login = request.Find("HKIDN")?.GetText(2, 0) ?? Login;
+            _askedBy[pin] = _askedBy.GetValueOrDefault(pin) + 1;
             if (Locked) codes.Add(Code("9931", "Zugang gesperrt."));
             else if (pin != Pin || login != Login) codes.Add(Code("9942", "PIN falsch."));
             if (codes.Count > 0)

@@ -69,7 +69,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         return (id, made["Girokonto Beispiel"], made["Depot Beispiel"]);
     }
 
-    private const string Own = "24680";
+    private const string Own = "24680", Counted = "13579";
 
     private static async Task<JsonElement> SyncAsync(Person person, Guid connection) => await person.OkAsync(person.Post($"/api/bank/connections/{connection}/sync"));
 
@@ -107,15 +107,16 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
-        await ConnectAsync(person);
-        var asked = Bank.Requests.Count;
+        Bank.Pin = Counted;                                            // a PIN no other test has: only this test's own requests are counted, however late another test's read ends
+        await ConnectAsync(person, Counted);
+        var asked = Bank.RequestsOf(Counted);
 
-        await ErrorIs(person.Post("/api/bank/fints/connect", Credentials()), HttpStatusCode.Conflict, "bank.fints_exists");
+        await ErrorIs(person.Post("/api/bank/fints/connect", Credentials(Counted)), HttpStatusCode.Conflict, "bank.fints_exists");
         // connecting needs the confirmation too, or removing the bank would be a way round the PIN's (review finding 11)
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }), HttpStatusCode.Forbidden, "stepup.needed");
+        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = Counted }), HttpStatusCode.Forbidden, "stepup.needed");
 
-        Assert.Equal(asked, Bank.Requests.Count);
+        Assert.Equal(asked, Bank.RequestsOf(Counted));
     }
 
     [Fact]
