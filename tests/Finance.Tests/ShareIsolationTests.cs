@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using Base.Data;
+using Finance.Logic;
 using Finance.Shares;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -12,7 +13,7 @@ namespace Finance.Tests;
 /// <summary>
 /// DATA-03 in both directions for sharing (ARCHITECTURE 17.8), on every route of the app, for four people: the owner, a person who may change a shared account, one who may only read it, a stranger (and a
 /// fifth who is only invited). A route is one of three kinds and the kind is data: <b>shared</b> (marked <c>.SharedAction()</c>, the only ones that work for a guest, held to an exact list below and to
-/// a handler that goes through the shared stores), <b>sharing itself</b> (marked <c>SharingRoute</c>, each with its own test) or <b>own</b> (all the others: the person's own rows only). A new route is own
+/// a handler that goes through the shared stores), <b>sharing itself</b> (services and pages since M7, held in five roles by the last test of this class) or <b>own</b> (all the others: the person's own rows only). A new route is own
 /// until it is marked; an own route is probed here with the ids of the owner and has to refuse every one of them, so a new route without the four cases cannot be added unnoticed.
 /// </summary>
 public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
@@ -30,6 +31,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         ["ReadAccounts"] = SharedAction.Read, ["ReadBookings"] = SharedAction.Read, ["ReadBooking"] = SharedAction.Read,
         ["ReadBudgets"] = SharedAction.Read, ["ReadContracts"] = SharedAction.Read,
+        ["ReadSharedCategories"] = SharedAction.Read, ["ReadSharedMerchants"] = SharedAction.Read,
         ["CreateBooking"] = SharedAction.Book, ["SetBookingLines"] = SharedAction.Split, ["SetBookingNote"] = SharedAction.Note, ["SetBookingCategory"] = SharedAction.Categorise,
     };
 
@@ -59,7 +61,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var parameters = type.GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToArray();
             if (Narrowing.Writes.Contains(declared[type.Name])) Assert.Contains(typeof(SharedWrites), parameters);
-            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || parameters.Contains(typeof(SharedPlanning)) || type.Name is "ReadAccounts" or "ReadBookings" or "ReadBooking", type.Name + " reads a shared account without the shared views");
+            else Assert.True(parameters.Contains(typeof(SharedReadStore)) || parameters.Contains(typeof(SharedPlanning)) || type.Name is "ReadAccounts" or "ReadBookings" or "ReadBooking" or "ReadSharedCategories" or "ReadSharedMerchants", type.Name + " reads a shared account without the shared views");
         }
         Assert.Contains("shared_accounts", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Shares", "SharedReadStore.cs")));
         Assert.Contains("SharedReadStore.AccountsSql", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Logic", "AccountsRead.cs")));
@@ -68,10 +70,11 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("from shared_bookings", File.ReadAllText(Path.Combine(Repository.Root, "src", "Finance", "Service", "BookingServices.cs")));
         // no write is marked that the narrowing does not know, and nothing marked is one of the owner's acts
         Assert.All(marked.Values, a => Assert.True(a == SharedAction.Read || Narrowing.Writes.Contains(a)));
-        // the sharing routes are the ones of ShareEndpoints, and they are all in the list of IsolationTests, too
-        var sharing = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharingRoute>() is not null).Select(r => r.Key).Order().ToArray();
-        Assert.Equal(11 - 1, sharing.Length);
-        Assert.All(sharing, k => Assert.Matches(@"/api/(shares|accounts/\{id:guid\}/shares)", k));
+        // sharing itself is services and pages since M7: no route of the app is left that manages it (the five-role probe of the services and pages is below)
+        Assert.DoesNotContain(Routes(), r => r.Key.Contains("/shares", StringComparison.Ordinal));
+        string[] sharingServices = ["InviteToShare", "RaiseShare", "LowerShare", "RevokeShare", "AcceptShare", "LeaveShare", "ReadAccountShares", "ReadShares", "ReadInvitations"];
+        foreach (var type in typeof(Program).Assembly.GetTypes().Where(t => sharingServices.Contains(t.Name)))
+            Assert.Null(type.GetCustomAttribute<GuestMayAttribute>());
     }
 
     [Fact]
@@ -97,7 +100,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var herIds = await IdsOfAsync(anna.Id);
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
         // the owner's side first: a GET route with a real id of the right kind answers (so the probe is not a probe of an id that exists nowhere), and then her rows are measured
-        var own = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
+        var own = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null).ToArray();
         var missing = new List<string>();
         foreach (var r in own.Where(r => r.Method == "GET" && HasId(r.Endpoint) && r.Key != "GET /api/bank/connections/{id:guid}/challenge"))
         {
@@ -240,7 +243,7 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var ids = await ProbeIdsAsync(w);
         var herIds = await IdsOfAsync(anna.Id);
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
-        var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null && r.Endpoint.Metadata.GetMetadata<SharingRoute>() is null).ToArray();
+        var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null).ToArray();
         var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
         // M2 moved the five routes of the import with a body to services (docs/MOVE-1.0.md, decision 9: the probe is rebuilt around services in M7); Ben and Anna hold them in IsolationTests; M6a took the loan and asset bodies the same way
         Assert.True(withBody.Length >= 5, "the second pass found a body with ids in only " + withBody.Length + " routes");
@@ -432,6 +435,107 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private static Task<(HttpStatusCode Status, JsonElement Body)> Send(Person p, string method, string url) =>
         method == "GET" ? p.Get(url) : p.SendAsync(new HttpMethod(method), url, method == "DELETE" ? null : new { });
+
+    private static async Task<(HttpStatusCode Status, string Html, string? Location)> PageAsync(Person p, HttpMethod method, string url, params (string, string)[] fields)
+    {
+        var request = Person.Request(method, url, null, p.Cookie);
+        if (method == HttpMethod.Post) request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None), r.Headers.Location?.OriginalString);
+    }
+
+    /// <summary>
+    /// Teilen as services and pages (M7, decision 9), called by the five people of the cast (the owner, an editor, a viewer, an invited person who never said yes, a stranger) with the owner's real ids in the address and in every field of the body.
+    /// The owner's side (who has an account, invite, raise, lower, take back, the dialog and its confirm pages) answers "not found" to everybody else and shows nothing of hers; the guest's own side (accept, leave) never reaches an account that
+    /// gave the person no share; the lists show a person only what was given to them. Her rows, her shares and the audit of her account stay as they were.
+    /// </summary>
+    [Fact]
+    public async Task Every_sharing_service_and_page_refuses_the_owners_ids_to_an_editor_a_reader_an_invited_person_and_a_stranger_and_changes_nothing_of_hers()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var (anna, shared, priv) = (w.Owner, w.Shared, w.Private);
+        var herIds = await IdsOfAsync(anna.Id);
+        // what a refused call must show none of (all her ids and both canaries), and what a person who has the shared account may still never see (everything of the private one)
+        var seen = new[] { w.CanaryAccount, w.CanaryPrivate };
+        var privateOnly = new[] { "Privat " + w.CanaryAccount, w.CanaryPrivate, priv.ToString(), w.PrivateBooking.ToString() };
+        var shares = async () => string.Join("\n", await app.Db.QueryAsync("select account_id::text || person_id::text || mode || state from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 order by 1", r => r.GetString(0), None, anna.Id));
+        var before = (await SnapshotAsync(anna.Id), await shares(), await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1", None, anna.Id));
+        var annaName = await app.NameOfAsync(anna);
+        // the owner's side: her real ids in the address and in every field of the body
+        (string Method, string Url, object? Body)[] ownerOnly =
+        [
+            ("GET", $"/api/accounts/{shared}/shares", null), ("GET", $"/api/accounts/{priv}/shares", null),
+            ("POST", $"/api/accounts/{shared}/shares", new { person = annaName, mode = "editor" }), ("POST", $"/api/accounts/{priv}/shares", new { person = await app.NameOfAsync(w.Stranger), mode = "viewer" }),
+            ("PUT", $"/api/accounts/{shared}/shares/{w.Editor.Id}", new { mode = "editor" }), ("PUT", $"/api/accounts/{shared}/shares/{w.Viewer.Id}", new { mode = "editor" }), ("PUT", $"/api/accounts/{shared}/shares/{w.Editor.Id}", new { mode = "viewer" }),
+            ("PUT", $"/api/accounts/{priv}/shares/{anna.Id}", new { mode = "viewer" }),
+            ("DELETE", $"/api/accounts/{shared}/shares/{w.Editor.Id}", null), ("DELETE", $"/api/accounts/{shared}/shares/{w.Viewer.Id}", null), ("DELETE", $"/api/accounts/{shared}/shares/{w.Invited.Id}", null), ("DELETE", $"/api/accounts/{priv}/shares/{anna.Id}", null),
+            // the picker of a shared account: the owner's categories and merchants of an account that is not shared with the person
+            ("GET", $"/api/shares/categories?accountId={priv}", null), ("GET", $"/api/shares/merchants?accountId={priv}", null),
+            // the guest's own side on an account of hers that gave nobody a share (the owner has no share on her own account either)
+            ("POST", $"/api/shares/{priv}/accept", new { mode = "viewer" }), ("POST", $"/api/shares/{priv}/accept", new { mode = "editor" }), ("DELETE", $"/api/shares/{priv}/mine", null),
+        ];
+        var bad = new List<string>();
+        foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+        {
+            await app.ConfirmAsync(person);                               // so that "stepup.needed" is never the reason for a refusal
+            foreach (var (method, url, body) in ownerOnly)
+            {
+                var (status, answer) = await person.SendAsync(new HttpMethod(method), url, body);
+                var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
+                if (status != HttpStatusCode.NotFound) bad.Add($"{role} {method} {url} answered {(int)status}, not 404");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(seen).Where(text.Contains)) bad.Add($"{role} {method} {url} shows {secret}");
+            }
+            // the lists of the person: only what was given to them (the editor and the viewer have the shared account, the invited one an invitation, the stranger nothing)
+            foreach (var url in new[] { "/api/shares", "/api/shares/incoming", $"/api/shares/categories?accountId={shared}", $"/api/shares/merchants?accountId={shared}", "/api/shares/categories" })
+            {
+                var (status, answer) = await person.Get(url);
+                var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
+                var allowed = role is "editor" or "viewer" || !url.Contains(shared.ToString());
+                if (allowed && status != HttpStatusCode.OK) bad.Add($"{role} GET {url} answered {(int)status}");
+                if (!allowed && status != HttpStatusCode.NotFound) bad.Add($"{role} GET {url} answered {(int)status} for an account that is not shared with them");
+                foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared && i != w.Booking && i != w.Split && i != w.Contracted).Select(i => i.ToString())).Where(text.Contains)) bad.Add($"{role} GET {url} shows {secret}");
+                if (role == "stranger" && text.Contains(w.CanaryAccount)) bad.Add($"stranger GET {url} shows the shared account");
+            }
+            // the pages: the dialog and the confirm pages of the owner are hers alone; the page of the settings shows the person's own side
+            foreach (var url in new[] { $"/accounts/{shared}/share", $"/accounts/{priv}/share", $"/settings/sharing/{shared}/{w.Editor.Id}/remove", $"/settings/sharing/{shared}/{w.Viewer.Id}/remove", $"/settings/sharing/{priv}/leave" })
+            {
+                var (status, html, _) = await PageAsync(person, HttpMethod.Get, url);
+                if (status != HttpStatusCode.NotFound) bad.Add($"{role} GET {url} answered {(int)status}, not 404");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(seen).Where(html.Contains)) bad.Add($"{role} GET {url} shows {secret}");
+            }
+            foreach (var (url, fields) in new (string, (string, string)[])[]
+            {
+                ($"/accounts/{shared}/share", [("do", "invite"), ("person", annaName), ("mode", "editor")]), ($"/accounts/{shared}/share", [("do", "raise"), ("person", w.Viewer.Id.ToString())]),
+                ($"/accounts/{shared}/share", [("do", "lower"), ("person", w.Editor.Id.ToString())]),
+                ($"/settings/sharing/{shared}/{w.Editor.Id}/remove", []), ($"/settings/sharing/{shared}/{w.Viewer.Id}/remove", []),
+                ("/settings/sharing", [("do", "raise"), ("account", shared.ToString()), ("person", w.Viewer.Id.ToString())]), ("/settings/sharing", [("do", "lower"), ("account", shared.ToString()), ("person", w.Editor.Id.ToString())]),
+                ("/settings/sharing", [("do", "accept"), ("account", priv.ToString()), ("mode", "viewer")]), ("/settings/sharing", [("do", "decline"), ("account", priv.ToString())]),
+                ($"/settings/sharing/{priv}/leave", []),
+            })
+            {
+                var (status, html, location) = await PageAsync(person, HttpMethod.Post, url, fields);
+                if (status is >= HttpStatusCode.OK and < HttpStatusCode.BadRequest && !(status == HttpStatusCode.SeeOther && location?.Contains("err.") == true)) bad.Add($"{role} POST {url} {string.Join(",", fields.Select(f => f.Item1 + "=" + f.Item2))} answered {(int)status} {location}");
+                if ((int)status >= 500) bad.Add($"{role} POST {url} answered {(int)status}");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(seen).Where(html.Contains)) bad.Add($"{role} POST {url} shows {secret}");
+            }
+            // the settings page: the person's own side, never hers
+            var (settings, page, _) = await PageAsync(person, HttpMethod.Get, "/settings/sharing");
+            if (settings != HttpStatusCode.OK) bad.Add($"{role} GET /settings/sharing answered {(int)settings}");
+            foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared).Select(i => i.ToString())).Where(page.Contains)) bad.Add($"{role} GET /settings/sharing shows {secret}");
+            if (role == "stranger" && page.Contains(w.CanaryAccount)) bad.Add("stranger sees the shared account on /settings/sharing");
+            if (role == "invited" && !page.Contains("Gemeinsam " + w.CanaryAccount)) bad.Add("the invited person does not see the invitation");
+        }
+        // the owner's own side answers (so the probe above is no probe of ids that exist nowhere)
+        Assert.Equal(HttpStatusCode.OK, (await anna.Get($"/api/accounts/{shared}/shares")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await PageAsync(anna, HttpMethod.Get, $"/accounts/{shared}/share")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await PageAsync(anna, HttpMethod.Get, $"/settings/sharing/{shared}/{w.Editor.Id}/remove")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await PageAsync(anna, HttpMethod.Get, "/settings/sharing")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await PageAsync(anna, HttpMethod.Get, $"/settings/sharing/{shared}/leave")).Status);      // she gave it, she did not receive it
+        Assert.Equal(HttpStatusCode.OK, (await PageAsync(w.Editor, HttpMethod.Get, $"/settings/sharing/{shared}/leave")).Status);
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
+        Assert.Equal(before, (await SnapshotAsync(anna.Id), await shares(), await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1", None, anna.Id)));
+    }
 
     /// <summary>Every id of every row the person owns, in every table that has an owner.</summary>
     private async Task<List<Guid>> IdsOfAsync(Guid owner)

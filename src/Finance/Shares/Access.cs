@@ -1,6 +1,5 @@
 using Base.Core;
-using Base.Data;
-using Npgsql;
+using Finance.Logic;
 
 namespace Finance.Shares;
 
@@ -20,37 +19,31 @@ public static class Access
     public static readonly Error ReadOnly = Error.Forbidden("share.read_only", "This account is shared with you to read only.");
     public static readonly Error NotAllowed = Error.Forbidden("share.not_allowed", "A shared account allows only booking, splitting, categorising and noting.");
 
-    public static async Task<Result<Resolved>> ForAccountAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid me, Guid accountId, SharedAction action, CancellationToken ct)
+    public static async ValueTask<Result<Resolved>> ForAccountAsync(IWriteDb db, Guid me, Guid accountId, SharedAction action, CancellationToken ct)
     {
-        await using (var own = conn.Cmd(tx, "select 1 from accounts where user_id = $1 and id = $2", me, accountId))
-            if (await own.ExecuteScalarAsync(ct) is not null) return new Resolved(me, accountId, Narrowing.Owner);
-        await using var shared = conn.Cmd(tx,
-            "select a.user_id, s.mode from account_shares s join accounts a on a.id = s.account_id where s.account_id = $2 and s.person_id = $1 and s.state = 'active' for share of s", me, accountId);
-        return await DecideAsync(shared, accountId, action, ct);
+        if ((await db.QueryAsync("select 1 from accounts where user_id = $1 and id = $2", r => r.GetInt32(0), ct, me, accountId)).Count > 0) return new Resolved(me, accountId, Narrowing.Owner);
+        var shared = await db.QueryAsync(
+            "select a.user_id, s.mode from account_shares s join accounts a on a.id = s.account_id where s.account_id = $2 and s.person_id = $1 and s.state = 'active' for share of s",
+            r => (Owner: r.GetGuid(0), Mode: r.GetString(1)), ct, me, accountId);
+        return Decide(shared.Count == 0 ? null : (shared[0].Owner, shared[0].Mode, accountId), action);
     }
 
-    public static async Task<Result<Resolved>> ForBookingAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid me, Guid bookingId, SharedAction action, CancellationToken ct)
+    public static async ValueTask<Result<Resolved>> ForBookingAsync(IWriteDb db, Guid me, Guid bookingId, SharedAction action, CancellationToken ct)
     {
-        await using (var own = conn.Cmd(tx, "select account_id from bookings where user_id = $1 and id = $2", me, bookingId))
-            if (await own.ExecuteScalarAsync(ct) is Guid account) return new Resolved(me, account, Narrowing.Owner);
-        await using var shared = conn.Cmd(tx,
+        var own = await db.QueryAsync("select account_id from bookings where user_id = $1 and id = $2", r => r.GetGuid(0), ct, me, bookingId);
+        if (own.Count > 0) return new Resolved(me, own[0], Narrowing.Owner);
+        var shared = await db.QueryAsync(
             """
             select b.user_id, s.mode, b.account_id from bookings b join account_shares s on s.account_id = b.account_id
             where b.id = $2 and s.person_id = $1 and s.state = 'active' for share of s
-            """, me, bookingId);
-        return await DecideAsync(shared, null, action, ct);
+            """, r => (Owner: r.GetGuid(0), Mode: r.GetString(1), Account: r.GetGuid(2)), ct, me, bookingId);
+        return Decide(shared.Count == 0 ? null : shared[0], action);
     }
 
-    private static async Task<Result<Resolved>> DecideAsync(NpgsqlCommand find, Guid? account, SharedAction action, CancellationToken ct)
+    private static Result<Resolved> Decide((Guid Owner, string Mode, Guid Account)? found, SharedAction action)
     {
-        Guid owner, accountId;
-        string mode;
-        await using (var r = await find.ExecuteReaderAsync(ct))
-        {
-            if (!await r.ReadAsync(ct)) return Error.NotFound();
-            (owner, mode, accountId) = (r.GetGuid(0), r.GetString(1), account ?? r.GetGuid(2));
-        }
-        if (Narrowing.Allows(mode, action)) return new Resolved(owner, accountId, mode);
-        return mode == Narrowing.Viewer ? ReadOnly : NotAllowed;
+        if (found is not { } f) return Error.NotFound();
+        if (Narrowing.Allows(f.Mode, action)) return new Resolved(f.Owner, f.Account, f.Mode);
+        return f.Mode == Narrowing.Viewer ? ReadOnly : NotAllowed;
     }
 }

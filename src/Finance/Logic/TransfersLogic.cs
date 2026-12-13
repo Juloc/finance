@@ -3,6 +3,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Transfers;
@@ -84,6 +85,19 @@ public static class TransfersLogic
             await AuditLog.AddAsync(tx, time, userId, "transfer.linked", transfer, null, ct);
         }
         return Result.Success;
+    }
+
+    /// <summary>
+    /// After a booking by hand (M7): links what links by itself among the bookings of those accounts and the unpaired ones of the others, in the call's transaction (what <c>TransferService.DetectAfterAsync</c> does after a commit for the
+    /// import and the sync). The caller holds the locks of all the person's accounts, taken in the order of their ids, so no lock is taken here that could wait for another writer. A pair that cannot be linked is left for the review.
+    /// </summary>
+    public static async ValueTask LinkAutoAsync(SqlTx tx, TimeProvider time, Guid userId, Guid[] accounts, CancellationToken ct)
+    {
+        var rules = await TransferRuleStore.LoadMemoryAsync(new TxDb(tx), userId, ct);
+        // a booking whose rule says "to an account that is not kept here" has no partner to find
+        var candidates = (await tx.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, accounts, null)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null)).ToList();
+        foreach (var pair in TransferDetection.Find(candidates, rules).Where(p => p.Confidence == TransferPair.Auto))
+            await LinkAsync(tx, time, userId, pair.First, pair.Second, "auto", ct);
     }
 
     /// <summary>Takes a pair apart: the transfer id and the transfer mark of both legs go. The rules stay until the person deletes them.</summary>
