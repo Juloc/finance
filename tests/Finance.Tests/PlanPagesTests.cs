@@ -284,7 +284,8 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         // no future yet: no fold
         Assert.DoesNotContain("bk-future", (await GetAsync(p, "/bookings?noFuture=1")).Html);
         await ContractAsync(p, "Falte Zeitung", 25m, Ahead(2));
-        await p.BookingAsync(account, Ahead(5), -7m, "Falte Spaeter");
+        // a booking by hand may not lie ahead (booking.future): one that is already known to lie ahead comes from a bank, so it is written as one
+        await app.Db.ExecAsync("insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, first_seen_at, updated_at) values (gen_random_uuid(), $1, $2, 'ahead-1', 'booked', $3, -7, 'EUR', 'Falte Spaeter', 'FALTE SPAETER', now(), now())", None, p.Id, account, Today.AddDays(5));
         var (_, html) = await GetAsync(p, "/bookings");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"bk-future\""));
         Assert.DoesNotMatch("<details class=\"bk-future\"[^>]* open", html);                 // closed when the page comes

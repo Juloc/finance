@@ -85,9 +85,10 @@ public sealed class AssetNewPage(CreateAsset create) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var request = AssetForm.Read(form, true, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
         var made = await c.Run(create, request);
         if (made.Ok) return PageResult.Redirect("/wealth/assets/" + made.Value, "asset.added");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
+        return PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -123,9 +124,11 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var done = await c.Run(update, new AssetChange(id, AssetForm.Read(form, false, out var wrongField)));
+        var change = AssetForm.Read(form, false, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var done = await c.Run(update, new AssetChange(id, change));
         if (done.Ok) return PageResult.Redirect("/wealth/assets/" + id, "asset.saved");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
+        return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)

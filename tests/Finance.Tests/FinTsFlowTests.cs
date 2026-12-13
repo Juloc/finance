@@ -537,7 +537,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await person.OkAsync(person.Post($"/api/accounts/{cash}/refresh"));
         Assert.Equal(5, (await BankKit.BookingsAsync(app, cash)).Count);
         Assert.DoesNotContain(Bank.Requests, r => r.Contains("HKWPD"));          // only the one account: not the depot
-        Assert.DoesNotContain(await store.DueAsync(DateTimeOffset.UtcNow.AddMinutes(1), 20, None), d => d.Id == id);           // read: the next one is six hours away
+        Assert.Contains(await store.DueAsync(DateTimeOffset.UtcNow.AddMinutes(1), 20, None), d => d.Id == id);           // a read of one account leaves the schedule of the connection alone (BANKS-5)
     }
 
     // --- no secret anywhere

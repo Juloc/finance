@@ -74,9 +74,11 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create) : 
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var made = await c.Run(create, LoanForm.Read(form, true, out var wrongField));
+        var request = LoanForm.Read(form, true, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var made = await c.Run(create, request);
         if (made.Ok) return PageResult.Redirect("/wealth", "loan.added");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
+        return PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -108,9 +110,11 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var done = await c.Run(update, new LoanChange(id, LoanForm.Read(form, false, out var wrongField)));
+        var change = LoanForm.Read(form, false, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var done = await c.Run(update, new LoanChange(id, change));
         if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.saved");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
+        return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)

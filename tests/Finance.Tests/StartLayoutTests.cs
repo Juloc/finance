@@ -156,6 +156,8 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
+        // the month widget has nothing to show before the month has a booking
+        await p.BookingAsync(await p.AccountAsync("Giro Monat"), DateTime.Now.ToString("yyyy-MM-dd"), -12m);
         await p.DoneAsync(p.Post("/api/start/layout", new { @do = "remove", id = "w5" }));
         await p.DoneAsync(p.Post("/api/start/layout", new { @do = "set", id = "w3", title = "Mein Monat" }));
         var html = await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None);

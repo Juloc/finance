@@ -17,6 +17,3 @@ public abstract class MovingPage(string titleKey) : Page
     }
 }
 
-[Page("/settings/sharing", FinanzenHost.Perm.Read)]
-public sealed class SettingsSharingMovingPage() : MovingPage("settings.sharing");
-

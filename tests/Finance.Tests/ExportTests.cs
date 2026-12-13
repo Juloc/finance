@@ -317,7 +317,7 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("export.zip_invalid", await Code(bytes("not a zip at all, but long enough to have a size of its own")));
         Assert.Equal("export.manifest_missing", await Code(ExportKit.Zip(new() { ["README.txt"] = bytes("x") }, noManifest: true)));
         Assert.Equal("export.not_an_export", await Code(ExportKit.Zip(new() { ["README.txt"] = bytes("x") }, format: "something-else")));
-        Assert.Equal("export.too_new", await Code(ExportKit.Zip(new() { ["README.txt"] = bytes("x") }, version: 2)));
+        Assert.Equal("export.too_new", await Code(ExportKit.Zip(new() { ["README.txt"] = bytes("x") }, version: ExportWriter.Version + 1)));
         // a part that was changed after the manifest was made
         var changed = parts.Where(p => p.Key != "manifest.json").ToDictionary(p => p.Key, p => p.Value);
         var manifest = Encoding.UTF8.GetString(parts["manifest.json"]);

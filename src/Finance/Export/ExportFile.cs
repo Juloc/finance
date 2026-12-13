@@ -239,7 +239,12 @@ public static class ExportMigrations
     public static byte[] Line(byte[] line, string kind, int version)
     {
         if (version >= ExportWriter.Version) return line;
-        var node = System.Text.Json.Nodes.JsonNode.Parse(line) as System.Text.Json.Nodes.JsonObject;
-        return node is null ? line : System.Text.Encoding.UTF8.GetBytes(ToCurrent(node, kind, version).ToJsonString());
+        // a line that is no JSON (or whose text cannot be written again) is handed on as it is: the restore counts it as line_invalid
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(line) as System.Text.Json.Nodes.JsonObject;
+            return node is null ? line : System.Text.Encoding.UTF8.GetBytes(ToCurrent(node, kind, version).ToJsonString());
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { return line; }
     }
 }
