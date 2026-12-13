@@ -85,7 +85,7 @@ public static class FinanzenHost
             new("/", "nav.start", "home", Perm.Read),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/categories", "/rules", "/merchants"]),
-            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast"]),
+            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
             new("/settings", "settings.title", "sliders", Permissions.Session, Also: ["/settings/sharing", "/settings/banks", "/settings/data", "/settings/tax", "/settings/import"], Foot: true),
@@ -138,6 +138,9 @@ public static class FinanzenHost
         // the JSON of the 0.x endpoints (still mapped, Legacy.cs): nothing is written for a null, as the 0.x base set it for every app (the services of 1.0 have their own options)
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull);
         services.AddSingleton<StepUp>();
+        // stopgap (base: per-app tool switch, ai_off): the person's switch for the AI and the start that hands it to every [Tool] service (Service/AiService.cs)
+        services.AddSingleton<Finance.Services.AiSwitch>();
+        services.AddHostedService<Finance.Services.AiGateStart>();
         services.AddSingleton<JobRegistry>();
         // a file of an upload page (an import of up to 20 MB, a restore of up to 256 MB): a bank file stays in memory up to the largest one (ARCHITECTURE 5) and a larger one waits on the disk, the form only counts what it reads
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>

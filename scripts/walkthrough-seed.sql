@@ -65,3 +65,10 @@ from generate_series(1, 7) n, (select id from users order by created_at limit 1)
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
 select '00000000-0000-7000-8000-000000000603', u.id, '00000000-0000-7000-8000-000000000201', 'walkp3', 'pending', current_date + 2, -34.90, 'EUR', 'Vorgemerkt Beispiel 3', 'VORGEMERKT BEISPIEL 3', 'Vorgemerkt', now(), now()
 from (select id from users order by created_at limit 1) u;
+
+insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub Beispiel', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen Beispiel', 5000.00, 'EUR', 5000.00, now() - interval '1 day', now()
+from (select id from users order by created_at limit 1) u;

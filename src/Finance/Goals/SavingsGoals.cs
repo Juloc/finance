@@ -1,0 +1,93 @@
+using Base.Core;
+using Base.Data;
+using Finance.Logic;
+using Npgsql;
+
+namespace Finance.Goals;
+
+/// <summary>What a person types for a savings goal (a page's form or a tool call). Nothing here moves money: "saved" is the figure the person says.</summary>
+public sealed record GoalAdd(string? Name, decimal? Target, string? Currency, decimal? Saved, DateOnly? Due);
+
+/// <summary>A change of a goal: a field left out stays as it is; <see cref="ClearDue"/> takes the day away.</summary>
+public sealed record GoalChange(Guid Id, string? Name, decimal? Target, decimal? Saved, DateOnly? Due, bool? ClearDue);
+
+/// <summary>A goal as the person sees it. <see cref="Percent"/> is saved / target in percent, exact to one digit and not capped (a bar caps it itself); <see cref="PerMonth"/> is what has to be put aside each month until <see cref="Due"/> (null without a day in the future or when the goal is reached).</summary>
+public sealed record GoalRow(Guid Id, string Name, string Target, string Saved, string Currency, DateOnly? Due, decimal Percent, string? PerMonth, DateTimeOffset UpdatedAt);
+
+/// <summary>The savings goals of a person (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03): another person's goal is "not found".</summary>
+public static class SavingsGoals
+{
+    public const int MaxPerPerson = 200, MaxName = 80;
+
+    private const string Columns = "id, name, target, saved, currency, due, updated_at";
+
+    public sealed record Raw(Guid Id, string Name, decimal Target, decimal Saved, string Currency, DateOnly? Due, DateTimeOffset UpdatedAt);
+
+    private static Raw Map(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetDecimal(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.GetFieldValue<DateTimeOffset>(6));
+
+    /// <summary>The whole months from today to the day, never fewer than one: the month a goal falls due in counts as the last one to put money aside.</summary>
+    public static int MonthsLeft(DateOnly today, DateOnly due)
+    {
+        var months = (due.Year - today.Year) * 12 + due.Month - today.Month;
+        if (due.Day < today.Day) months--;
+        return Math.Max(1, months);
+    }
+
+    public static GoalRow Row(Raw raw, DateOnly today)
+    {
+        var left = raw.Target - raw.Saved;
+        string? perMonth = null;
+        if (raw.Due is { } due && due > today && left > 0)
+        {
+            var scale = (decimal)Math.Pow(10, Money.Digits(raw.Currency));
+            perMonth = MoneyJson.Text(Math.Ceiling(left / MonthsLeft(today, due) * scale) / scale);
+        }
+        return new(raw.Id, raw.Name, MoneyJson.Text(raw.Target), MoneyJson.Text(raw.Saved), raw.Currency, raw.Due, decimal.Round(raw.Saved / raw.Target * 100, 1, MidpointRounding.AwayFromZero), perMonth, raw.UpdatedAt);
+    }
+
+    public static async ValueTask<List<GoalRow>> ListAsync(SqlScope sql, Guid userId, DateOnly today, CancellationToken ct) =>
+        [.. (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map, ct, userId)).Select(r => Row(r, today))];
+
+    public static async ValueTask<GoalRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly today, CancellationToken ct) =>
+        (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2", Map, ct, userId, id)).FirstOrDefault() is { } raw ? Row(raw, today) : null;
+
+    /// <summary>The checked fields of a goal, or the error that names every wrong field (FORM-02).</summary>
+    public static (string Name, decimal Target, string Currency, decimal Saved, DateOnly? Due)? Check(string? name, decimal? target, string? currency, decimal? saved, DateOnly? due, DateOnly today, out Error? error)
+    {
+        var v = new Validator();
+        var text = v.Text("name", name, MaxName);
+        var money = MoneyJson.Read(v, target, currency);
+        if (target is <= 0) v.Fail("target", Validator.OutOfRange);
+        var kept = saved ?? 0m;
+        if (kept < 0) v.Fail("saved", Validator.OutOfRange);
+        else if (money is not null && !Money.Of(kept, money.Currency).Ok) v.Fail("saved", "money.too_many_digits");
+        PlanDates.Check(v, "due", due, today);
+        error = v.Error;
+        return v.Ok ? (text, money!.Amount, money.Currency, kept, due) : null;
+    }
+
+    public static async ValueTask<Result<Guid>> AddAsync(IWriteDb db, Guid userId, GoalAdd a, DateOnly today, DateTimeOffset now, CancellationToken ct)
+    {
+        if (Check(a.Name, a.Target, a.Currency ?? "EUR", a.Saved, a.Due, today, out var error) is not { } f) return error!;
+        var id = Ids.New();
+        // the cap is part of the statement: a person has at most MaxPerPerson goals
+        var made = await db.ExecAsync(
+            "insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) select $1, $2, $3, $4, $5, $6, $7, $8, $8 where (select count(*) from savings_goals where user_id = $2) < $9",
+            ct, id, userId, f.Name, f.Target, f.Currency, f.Saved, f.Due, now, MaxPerPerson);
+        return made == 0 ? new Error(ErrorKind.Conflict, "goal.too_many", "There are too many savings goals.") : id;
+    }
+
+    public static async ValueTask<Result<(GoalRow Before, GoalRow After)>> UpdateAsync(IWriteDb db, Guid userId, GoalChange c, DateOnly today, DateTimeOffset now, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2 for update", Map, ct, userId, c.Id);
+        if (rows.FirstOrDefault() is not { } old) return Error.NotFound();
+        var due = c.ClearDue == true ? null : c.Due ?? old.Due;
+        // the currency stays: a goal changes what it wants, never what it is counted in
+        if (Check(c.Name ?? old.Name, c.Target ?? old.Target, old.Currency, c.Saved ?? old.Saved, due, today, out var error) is not { } f) return error!;
+        await db.ExecAsync("update savings_goals set name = $3, target = $4, saved = $5, due = $6, updated_at = $7 where user_id = $1 and id = $2", ct, userId, c.Id, f.Name, f.Target, f.Saved, f.Due, now);
+        return (Row(old, today), Row(new Raw(old.Id, f.Name, f.Target, f.Saved, old.Currency, f.Due, now), today));
+    }
+
+    public static async ValueTask<Result> DeleteAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
+        await db.ExecAsync("delete from savings_goals where user_id = $1 and id = $2", ct, userId, id) == 0 ? Error.NotFound() : Result.Success;
+}

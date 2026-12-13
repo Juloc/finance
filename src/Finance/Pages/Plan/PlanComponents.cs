@@ -5,11 +5,11 @@ using Finance.Contracts;
 
 namespace Finance.Pages;
 
-/// <summary>Planung is one place with three pages: the capsule on top of each says which one this is (PAGES.md).</summary>
+/// <summary>Planung is one place with four pages: the capsule on top of each says which one this is (PAGES.md).</summary>
 public sealed class PlanCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>
-        new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
+        new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/goals", "plan.goals", current == "goals"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
 }
 
 /// <summary>The words and figures the pages of Planung share: a day as the lists write it, a rhythm in words, a mark that sits in the second line of a row.</summary>

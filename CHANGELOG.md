@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 0.1.0-dev.3 (coming)
 
+- Planung: savings goals (Sparziele) with a meter, the percent saved and what to put aside each month until the due day; nothing here moves money.
+- For the AI app: the tools `read_savings_goals`, `add_savings_goal`, `update_savings_goal` and `read_spending_summary`.
+- Einstellungen › KI: a switch "KI darf meine Finanzen lesen", off until the person turns it on. While it is off every tool answers `ai_off`; the person's own pages never depend on it.
 - On base 2.0.0-dev.72 (a form in a dialog posts to its own action): the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
 - Buchungen (0.1.0-dev.3): the page opens at today and the future is one closed fold above it ("Kommt noch"); on a PC from 1100 px the days are one dense card with one line per booking.
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
