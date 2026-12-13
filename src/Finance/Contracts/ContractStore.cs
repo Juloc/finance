@@ -191,9 +191,6 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         return raw.Items.Count == 0 ? null : new(Derive(raw.Items[0], today, ByContract(payments.Items).GetValueOrDefault(id) ?? []), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items);
     }
 
-    public async Task<long> CountOwnedAsync(SqlScope sql, Guid userId, Guid[] ids, CancellationToken ct = default) =>
-        (await sql.QueryAsync("select count(*) from contracts where user_id = $1 and id = any($2)", r => r.GetInt64(0), ct, userId, ids))[0];
-
     // ---- one contract
 
     /// <summary>
@@ -490,14 +487,6 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     }
 
     // ---- sums
-
-    /// <summary>The one number a capability will hand to Gehalt (ARCHITECTURE 14.2, milestone 8): the monthly fixed costs of the person in one currency.</summary>
-    public async Task<decimal> MonthlyFixedCostsAsync(Guid userId, string currency, CancellationToken ct = default)
-    {
-        await using var sql = new SqlScope(sources.Read);
-        var raws = await sql.QueryAsync($"select {Columns} from contracts c where c.user_id = $1 and c.currency = $2", ReadRaw, ct, userId, currency);
-        return FixedCosts(raws.Select(r => r.Fields), Today).Where(s => s.Currency == currency).Select(s => s.PerMonth).FirstOrDefault();
-    }
 
     /// <summary>Per currency, the cost per month and per year of the active expense contracts that count as fixed costs: derived, shown rounded to the currency's minor unit.</summary>
     private List<(string Currency, decimal PerMonth, decimal PerYear, long Contracts)> FixedCosts(IEnumerable<ContractFields> contracts, DateOnly today) =>

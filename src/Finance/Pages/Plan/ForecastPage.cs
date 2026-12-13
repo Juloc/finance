@@ -58,17 +58,19 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
         page.Add(new PlanChart(answer.Points, ForecastSeries.SolidDays, answer.From, _view.Day, answer.Currency, "forecast.title"));
         page.Add(new Notes(answer, _view, _address));
         var last = answer.Points.Count > 0 ? PlanText.Num(answer.Points[^1].Plan) : PlanText.Num(answer.StartTotal);
-        var numbers = new NumberStrip("forecast.numbers",
-            new NumberBox("down", Fmt(PlanText.Num(answer.Lowest.Plan), answer.Currency) + " · " + PlanText.Day(answer.Lowest.Day), "forecast.lowest"),
-            new NumberBox("clock", Fmt(last, answer.Currency), "forecast.end"));
-        page.Add(new Piece((ref Html w) => { w.Open(Tag.Div); w.Class("plan-numbers"u8); numbers.Write(ref w); w.Close(Tag.Div); }));
+        // the figures are written in the language of the request, like every other figure of the page (PW-6)
+        page.Add(new Piece((ref Html w) =>
+        {
+            var numbers = new NumberStrip("forecast.numbers",
+                new NumberBox("down", PlanText.Money(w, PlanText.Num(answer.Lowest.Plan), answer.Currency) + " · " + PlanText.Day(answer.Lowest.Day), "forecast.lowest"),
+                new NumberBox("clock", PlanText.Money(w, last, answer.Currency), "forecast.end"));
+            w.Open(Tag.Div); w.Class("plan-numbers"u8); numbers.Write(ref w); w.Close(Tag.Div);
+        }));
         if (answer.FirstNegative is { } negative)
             page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -PlanText.Num(negative.Plan), answer.Currency), new Gap(), new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Quiet) { IconName = Ic.Search }));
         page.Add(new Moves(_view, _address));
         page.Add(new ActionBar(null, null, new LinkButton("/forecast/choose/whatif?q=" + Uri.EscapeDataString(_address.Segment()), "forecast.what_if", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
-
-    private static string Fmt(decimal v, string currency) => v.ToString("#,##0.00", CultureInfo.InvariantCulture) + " " + MoneyText.Sign(currency);
 
     /// <summary>A space between a sentence and its link inside a notice.</summary>
     private sealed class Gap : IComponent

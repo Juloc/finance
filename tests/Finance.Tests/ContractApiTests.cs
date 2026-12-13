@@ -329,8 +329,6 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         // 800 + 120 / 12 + 10 × 52 / 12 = 853.33 a month; 9 600 + 120 + 520 = 10 240 a year, the figure of the whole before it is rounded
         Assert.Equal(("853.33", "10240", 3L), sums["EUR"]);
         Assert.Equal(("12", "144", 1L), sums["USD"]);
-        Assert.Equal(853.33m, await app.Services.GetRequiredService<ContractStore>().MonthlyFixedCostsAsync(p.Id, "EUR"));
-        Assert.Equal(0m, await app.Services.GetRequiredService<ContractStore>().MonthlyFixedCostsAsync(p.Id, "CHF"));
     }
 
     // ---- a payment that is missing

@@ -15,6 +15,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Banks (review fixes): the TAN page posts to its own connection (a typed TAN reaches the bank), a network hiccup while waiting for an approval no longer drops the attempt, a new FinTS PIN has a limit of tries, a chosen existing account must have the bank account's currency, a refresh of one account no longer counts as a success of the whole connection, a connection whose application key does not open shows a failed run, an odd answer of the provider is a refused row, starting reads is limited, and removing the Enable Banking application is no longer refused because of a FinTS bank.
 - Small faults: every button in an action row has an icon (Konten, Verträge, Budgets, Prognose, Vermögen, Ordnen, Banks, Import, Data); Prognose figures wrap instead of overlapping; Vermögen fits a phone; the head of a group on Konten wraps cleanly.
 
+- Planung and Vermögen, faults of the review of 13 December: saving a loan no longer removes its contract; the carry "ab diesem Zeitraum" now carries; an interest rate or a share with three decimals ("3,125") and a number fact ("31,103") are read as typed; the one-off payment form keeps the scenario after a wrong field; a contract made from a loan ends with the plan; fixed costs and price changes show "1.234,56 €" in German; a notice period or an interval that is no number is a wrong field; a bulk "to collection" question that comes back with a wrong field still lists the collections.
+
 ## 0.1.0-dev.2 (dev release, 2026-12-11)
 
 - On base 2.0.0-dev.68: a confirmation is one button (no password), the patched cryptography package is pinned, the build is green again.

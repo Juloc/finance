@@ -47,9 +47,11 @@ internal static class LoanForm
             if (wrong) bad ??= name;
             return read;
         }
+        var rate = PlainNumber.Rate(f.Get("interestRate"), out var wrongRate);
+        if (wrongRate) bad ??= "interestRate";
         var cycle = f.Get("cycle");
         var request = new LoanRequest(f.Get("name"), f.Get("kind"), currency, Guid.TryParse(f.Get("accountId"), out var account) ? account : null, null, f.Get("inNetWorth") is "on" or "true" or "1",
-            Money("interestRate", "XXX"), Money("payment", currency), cycle.Length == 0 ? null : cycle, 1, PlanText.ReadDay(f.Get("firstPaymentOn")), PlanText.ReadDay(f.Get("endsOn")), null, true, f.Get("note"),
+            rate, Money("payment", currency), cycle.Length == 0 ? null : cycle, 1, PlanText.ReadDay(f.Get("firstPaymentOn")), PlanText.ReadDay(f.Get("endsOn")), null, true, f.Get("note"),
             first ? Money("amount", currency) : null, first ? PlanText.ReadDay(f.Get("asOf")) : null);
         wrongField = bad;
         return request;
