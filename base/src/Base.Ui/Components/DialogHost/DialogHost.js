@@ -55,19 +55,6 @@ const uniqueForms = (card) => {
   }
 };
 
-// the card is put into the page it opens over, and form="x" finds the FIRST #x of the document: a form id of the card that the page under it has too gets a unique one, and the card's form attributes follow
-let unique = 0;
-const uniqueForms = (card) => {
-  for (const f of card.querySelectorAll('form[id]')) {
-    const other = document.getElementById(f.id);
-    if (!other || (host && host.contains(other))) continue;
-    const was = f.id;
-    const now = was + '-dlg' + (++unique);
-    f.id = now;
-    for (const c of card.querySelectorAll('[form]')) if (c.getAttribute('form') === was) c.setAttribute('form', now);
-  }
-};
-
 const fill = (el, card) => {
   uniqueForms(card);
   el.className = card.className.replace('as-page', '').trim() + (el === host ? ' blocking' : ' as-page');
