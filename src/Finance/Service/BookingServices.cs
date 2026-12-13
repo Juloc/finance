@@ -156,13 +156,13 @@ public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, 
 /// <summary>The note alone: the one thing of <see cref="UpdateBooking"/> that a person who may change a shared account may set.</summary>
 [GuestMay(SharedAction.Note)]
 [Tool]
-public sealed class SetBookingNote(SharedWrites writes) : AiService<NoteChange, BookingDto>
+public sealed class SetBookingNote(SharedWrites writes) : Service<NoteChange, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
 
-    protected override async ValueTask<Result<BookingDto>> RunTool(Call<NoteChange> c)
+    protected override async ValueTask<Result<BookingDto>> Run(Call<NoteChange> c)
     {
         var done = await writes.NoteAsync(c.Tx, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
         if (!done.Ok) return done.Error!;
@@ -173,11 +173,11 @@ public sealed class SetBookingNote(SharedWrites writes) : AiService<NoteChange, 
 /// <summary>The person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule).</summary>
 [GuestMay(SharedAction.Categorise)]
 [Tool(Main = true)]
-public sealed class SetBookingCategory(SharedWrites writes) : AiService<CategoryChange, CategorySet>
+public sealed class SetBookingCategory(SharedWrites writes) : Service<CategoryChange, CategorySet>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
-    protected override async ValueTask<Result<CategorySet>> RunTool(Call<CategoryChange> c)
+    protected override async ValueTask<Result<CategorySet>> Run(Call<CategoryChange> c)
     {
         var set = await writes.CategoriseAsync(c.Tx, c.UserId, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
         if (!set.Ok) return set.Error!;

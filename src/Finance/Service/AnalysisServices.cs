@@ -58,7 +58,7 @@ public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts
 {
     protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
 
-    protected override async ValueTask<Result<AnalysisAnswer>> RunTool(Call<AnalysisAsk> c)
+    protected override async ValueTask<Result<AnalysisAnswer>> Run(Call<AnalysisAsk> c)
     {
         if (await AnalysisInput.OwnedAsync(c.In, c.UserId, accounts, collections, c.Ct) is { } stranger) return stranger;
         if (await analysis.AnalyzeAsync(c.UserId, AnalysisInput.Query(c.In), c.Ct) is { } answer) return answer;
@@ -81,7 +81,7 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
 {
     protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
 
-    protected override async ValueTask<Result<AnalysisView>> RunTool(Call<AnalysisAsk> c)
+    protected override async ValueTask<Result<AnalysisView>> Run(Call<AnalysisAsk> c)
     {
         if (await AnalysisInput.OwnedAsync(c.In, c.UserId, accounts, collections, c.Ct) is { } stranger) return stranger;
         var answer = await analysis.AnalyzeAsync(c.UserId, AnalysisInput.Query(c.In), c.Ct);

@@ -213,3 +213,7 @@ read_tax_candidates.cursor = The cursor of the next page, as the last answer gav
 read_tax_candidates.limit = How many cases to a page, 1 to 200.
 
 read_tax_mappings = Reads what the tax sorter learned from the person's decisions: always assign a name to a code, or never suggest it again.
+
+read_hints = Lists what needs the person's attention, the most important first, one page at a time: each hint has a key, a rank (lower is more important), a code that names the kind (a bank that wants the person, a budget near or over its limit, a contract to cancel in time, the forecast falling below zero, spending that rose, data to check, the tax year to review), the figures it is about as args, and the page where it is handled as link. "incomplete" is true when one kind of hint could not be worked out, so the list is not a whole one. Hints the person hid are left out. Use it to answer "what should I look at?".
+read_hints.limit = How many hints at most. Leave it out for the usual page size.
+read_hints.cursor = The "next" value of the previous page, to get the page after it. Leave it out for the first page.

@@ -77,14 +77,14 @@ internal sealed class StartHero(StartAnswer a) : IComponent
 }
 
 /// <summary>The hints as a row of chips under the hero: the sentence of the hint with its words filled in, a mark by its rank, and the link to where it is handled. A chip wraps to a second line and is never cut.</summary>
-internal sealed class StartHints(Finance.Start.StartHints hints) : IComponent
+internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) : IComponent
 {
     public void Write(ref Html h)
     {
         if (hints.Items.Count > 0)
         {
             h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8); h.Class("start-chips"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");
-            foreach (var hint in hints.Items)
+            foreach (var hint in hints.Items.Take(rows))
             {
                 var args = Args(h, hint);
                 h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link); h.AttrT(Attr.Title, hint.Code, args);
@@ -114,21 +114,15 @@ internal sealed class StartHints(Finance.Start.StartHints hints) : IComponent
     }
 }
 
-/// <summary>Two parts side by side on a wide screen, one under the other on a phone (StartPage.css).</summary>
-internal sealed class StartColumns(params IComponent[] parts) : IComponent
-{
-    public void Write(ref Html h) { h.Open(Tag.Div); h.Class("start-cols"u8); foreach (var p in parts) p.Write(ref h); h.Close(Tag.Div); }
-}
-
 /// <summary>"{Monat} bis heute": a bar for the share of the spending in the income (only to look at), the three figures, the change of the spending against the same days of the month before, and the budgets that are near or over.</summary>
-internal sealed class StartMonth(StartAnswer a, DateOnly today) : IComponent
+internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = null) : IComponent
 {
     public void Write(ref Html h)
     {
         if (a.ThisMonth is not { } month) return;
         var f = month.Figures;
         StartText.Open(ref h, "start-month");
-        h.Open(Tag.H2); h.Class("ct"u8); h.T("start.month_to_date", "month", h.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.H2);
+        h.Open(Tag.H2); h.Class("ct"u8); if (title is not null) h.Text(title); else h.T("start.month_to_date", "month", h.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.H2);
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         if (income > 0)
         {
@@ -170,16 +164,16 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today) : IComponent
 }
 
 /// <summary>"Als Nächstes · 7 Tage": what comes in the next seven days from the rows StartService gives (contracts, pending bookings, budgets), each with its day, its mark, its words and its amount.</summary>
-internal sealed class StartNext(StartAnswer a, DateOnly today) : IComponent
+internal sealed class StartNext(StartAnswer a, DateOnly today, int count = 5, int days = 7, string? title = null) : IComponent
 {
-    private const int Days = 7;
-
     public void Write(ref Html h)
     {
-        var rows = a.Next.Where(n => n.Day <= today.AddDays(Days)).Take(StartService.ShownNext).ToList();
+        var rows = a.Next.Where(n => n.Day <= today.AddDays(days)).Take(count).ToList();
         StartText.Open(ref h, "start-next");
-        h.Open(Tag.H2); h.Class("ct"u8); h.T("start.next_week"); h.Close(Tag.H2);
-        if (rows.Count == 0) { h.Open(Tag.P); h.Class("rm"u8); h.T("start.next_none"); h.Close(Tag.P); }
+        h.Open(Tag.H2); h.Class("ct"u8);
+        if (title is not null) h.Text(title); else if (days == 7) h.T("start.next_week"); else h.T("start.next_days", "n", days.ToString(CultureInfo.InvariantCulture));
+        h.Close(Tag.H2);
+        if (rows.Count == 0) { h.Open(Tag.P); h.Class("rm"u8); if (days == 7) h.T("start.next_none"); else h.T("start.next_none_days", "n", days.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P); }
         else new RowList(rows.Select(Row)).Write(ref h);
         StartText.Link(ref h, "/bookings", "start.next_all");
         h.Close(Tag.Section);
@@ -205,12 +199,12 @@ internal sealed class StartNext(StartAnswer a, DateOnly today) : IComponent
 }
 
 /// <summary>"Letzte Buchungen": the five newest booked rows, with the mark and the title of the list of Buchungen, the category and the day under them.</summary>
-internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today) : IComponent
+internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, string? title = null) : IComponent
 {
     public void Write(ref Html h)
     {
         StartText.Open(ref h);
-        h.Open(Tag.H2); h.Class("ct"u8); h.T("start.last"); h.Close(Tag.H2);
+        h.Open(Tag.H2); h.Class("ct"u8); if (title is not null) h.Text(title); else h.T("start.last"); h.Close(Tag.H2);
         if (rows.Count > 0) new RowList(rows.Select(Row)).Write(ref h);
         StartText.Link(ref h, "/bookings", "start.last_all");
         h.Close(Tag.Section);

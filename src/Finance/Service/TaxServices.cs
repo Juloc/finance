@@ -70,7 +70,7 @@ internal static class TaxInput
 [Tool]
 public sealed class ReadTaxSettings(TaxStore store, TimeProvider time) : StoreRead<None, TaxSettingsView>
 {
-    protected override async ValueTask<Result<TaxSettingsView>> RunTool(Call<None> c) => TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override async ValueTask<Result<TaxSettingsView>> Run(Call<None> c) => TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 }
 
 /// <summary>Sets the assistant on or off and its daily suggestions on or off. One of the two at least has to be named.</summary>
@@ -85,13 +85,13 @@ public sealed class SetTaxSettings(TaxStore store, TimeProvider time) : StoreWri
 
 /// <summary>The catalogue of tax codes of a year (code, group, whether it usually needs a share) and the version of its rules.</summary>
 [Tool]
-public sealed class ReadTaxCatalog : AiService<TaxYearQuery, TaxCatalog>
+public sealed class ReadTaxCatalog : Service<TaxYearQuery, TaxCatalog>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(TaxYearQuery input) => TaxInput.Year(input.Year);
 
-    protected override ValueTask<Result<TaxCatalog>> RunTool(Call<TaxYearQuery> c) =>
+    protected override ValueTask<Result<TaxCatalog>> Run(Call<TaxYearQuery> c) =>
         ValueTask.FromResult<Result<TaxCatalog>>(new TaxCatalog(c.In.Year!.Value, GermanyTax.RuleVersion(c.In.Year.Value), [.. GermanyTax.Catalogue.Select(e => new TaxCatalogItem(e.Code, e.Parent, e.NeedsShare))]));
 }
 
@@ -99,7 +99,7 @@ public sealed class ReadTaxCatalog : AiService<TaxYearQuery, TaxCatalog>
 [Tool(Main = true)]
 public sealed class ReadTaxYear(TaxStore store, TaxService service) : StoreRead<TaxYearQuery, TaxOverview>
 {
-    protected override async ValueTask<Result<TaxOverview>> RunTool(Call<TaxYearQuery> c)
+    protected override async ValueTask<Result<TaxOverview>> Run(Call<TaxYearQuery> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         return await service.OverviewAsync(c.UserId, c.In.Year ?? 0, c.Ct);
@@ -118,7 +118,7 @@ public sealed class ReadTaxCandidates(TaxStore store, TaxService service) : Stor
         return null;
     }
 
-    protected override async ValueTask<Result<Page<TaxCandidateDto>>> RunTool(Call<TaxCandidatesQuery> c)
+    protected override async ValueTask<Result<Page<TaxCandidateDto>>> Run(Call<TaxCandidatesQuery> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         var page = PageRequest.From(c.In.Limit, c.In.Cursor);
@@ -130,7 +130,7 @@ public sealed class ReadTaxCandidates(TaxStore store, TaxService service) : Stor
 [NoTool("feeds the page of one case; the tool lists the cases")]
 public sealed class ReadTaxCandidate(TaxStore store, TaxService service) : StoreRead<ById, TaxCandidateDto>
 {
-    protected override async ValueTask<Result<TaxCandidateDto>> RunTool(Call<ById> c)
+    protected override async ValueTask<Result<TaxCandidateDto>> Run(Call<ById> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         return await store.GetAsync(c.UserId, c.In.Id, c.Ct) is { } found ? await service.DtoAsync(c.UserId, found, c.Ct) : Error.NotFound();
@@ -155,7 +155,7 @@ public sealed class ReadTaxView(TaxStore store, TaxService service, TimeProvider
         return null;
     }
 
-    protected override async ValueTask<Result<TaxView>> RunTool(Call<TaxViewQuery> c)
+    protected override async ValueTask<Result<TaxView>> Run(Call<TaxViewQuery> c)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var settings = TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), today);
@@ -254,7 +254,7 @@ public sealed class BulkTaxCandidates(TaxStore store) : StoreWrite<TaxBulk, TaxB
 [Tool]
 public sealed class ReadTaxMappings(TaxStore store) : StoreRead<None, TaxMappings>
 {
-    protected override async ValueTask<Result<TaxMappings>> RunTool(Call<None> c)
+    protected override async ValueTask<Result<TaxMappings>> Run(Call<None> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         return new TaxMappings(await store.MappingRowsAsync(c.UserId, c.Ct));
