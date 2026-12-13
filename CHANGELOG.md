@@ -9,6 +9,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Einstellungen › KI: a switch "KI darf meine Finanzen lesen", off until the person turns it on. While it is off every tool answers `ai_off`; the person's own pages never depend on it.
 - On base 2.0.0 (released 2026-12-13; a form in a dialog posts to its own action): the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
 - Buchungen (0.1.0-dev.3): the page opens at today and the future is one closed fold above it ("Kommt noch"); on a PC from 1100 px the days are one dense card with one line per booking.
+- Start: "Anpassen" turns the page into an editor: hide a widget, move it up or down, add one from the catalogue (a kind may appear more than once), set its rows, days, title and width, or reset the page; the layout is saved per person and works without script.
+- For the AI app: the tool `read_hints` (what needs attention).
 - Start: the start page shows the available money, hints, the month so far, the next seven days and the latest bookings (draft B); hints link to the right pages.
 - Small faults: every button in an action row has an icon (Konten, Verträge, Budgets, Prognose, Vermögen, Ordnen, Banks, Import, Data); Prognose figures wrap instead of overlapping; Vermögen fits a phone; the head of a group on Konten wraps cleanly.
 
