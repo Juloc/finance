@@ -24,7 +24,7 @@ internal static class AssetForm
         ];
         foreach (var (key, type) in AssetFacts.Of(kind))
         {
-            var start = a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture) : f.GetString() ?? "") : "";
+            var start = a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture).Replace('.', ',') : f.GetString() ?? "") : "";
             fields.Add(new FormControl("fact_" + key, WealthText.FactKey(key), state, type switch { FactType.Number => ControlKind.Text, FactType.Day => ControlKind.Date, _ => ControlKind.Text }, 100, start));
         }
         fields.Add(new FormControl("acquiredOn", "asset.acquired_on", state, ControlKind.Date, start: Day(a?.AcquiredOn)));
@@ -56,12 +56,12 @@ internal static class AssetForm
         {
             var text = f.Get("fact_" + key).Trim();
             if (text.Length == 0) continue;
-            if (type == FactType.Number) { if (FormAmount.Read(text, "XXX", out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
+            if (type == FactType.Number) { if (PlainNumber.Quantity(text, out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
             else facts[key] = text;
         }
         var share = f.Get("sharePercent").Trim();
-        decimal? sharePercent = share.Length == 0 ? 100m : FormAmount.Read(share, "XXX", out var badShare);
-        if (share.Length > 0 && sharePercent is null) bad ??= "sharePercent";
+        decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out var badShare);
+        if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
         var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
             JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("method") : null);
         wrongField = bad;
@@ -228,7 +228,7 @@ public sealed class AssetDebtsPage(ReadAsset read, ReadLoans loans, SetAssetDebt
         {
             var text = form.Get("loan_" + loan.Id.ToString("N")).Trim();
             if (text.Length == 0) continue;
-            var percent = FormAmount.Read(text, "XXX", out var wrong);
+            var percent = PlainNumber.Rate(text, out var wrong);
             if (wrong || percent is null) return PageResult.From(FormAmount.Wrong(Base.Core.Error.Invalid("asset.debt_percent", "The share is not valid."), "loan_" + loan.Id.ToString("N")));
             var relation = current.Value.Debts.FirstOrDefault(d => d.LoanId == loan.Id)?.Relation ?? (loan.Kind == "mortgage" ? "mortgage" : "secured");
             debts.Add(new(loan.Id, percent, relation));
