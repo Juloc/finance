@@ -57,7 +57,6 @@ public static class BookingRows
             return;
         }
         if (b.Counterparty.Length > 0 && b.Purpose.Length > 0) { Dot(ref h, ref first); h.Text(b.Purpose); }
-        if (r.ShowAccount && b.Names?.Account is { } account) { Dot(ref h, ref first); h.Text(account); }
         if (b.Status == "pending") { Dot(ref h, ref first); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
@@ -65,6 +64,8 @@ public static class BookingRows
         if (b.RefundOfId is not null) { Dot(ref h, ref first); h.T("booking.refund"); }
         if (b.IsManual) { Dot(ref h, ref first); h.T("booking.by_hand"); }
         if (b.CollectionIds.Count > 0) { Dot(ref h, ref first); h.Plural("booking.in_collections", b.CollectionIds.Count); }
+        // the account has its own column on a wide screen (the stylesheet hides this copy there), so (last in the line, so hiding it leaves no stray dot) the dot and the name are one element
+        if (r.ShowAccount && b.Names?.Account is { } account) { h.Open(Tag.Span); h.Class("bk-sub-account"u8); Dot(ref h, ref first); h.Text(account); h.Close(Tag.Span); }
     }
 
     private static void Dot(ref Html h, ref bool first)

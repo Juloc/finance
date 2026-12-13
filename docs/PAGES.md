@@ -60,8 +60,9 @@ The first redraw had a separate sticky bar, coloured day bands and columns on a 
 - **Menu:** Konten, Buchungen; Einstellungen at the foot (Import lives there, see Import). An account on Konten opens Buchungen with that account as a chip (✕ removes it). Its ⋯ next to the chip holds the account's actions.
 - **Filters:** a search field, the account chip and one "Filter" chip that opens a dialog (account, direction, pending only, transfers, from–to, amount).
 - **One timeline:**
-  - The future is on top, today has a green dot, the past is below. The page opens at today.
-  - **The future is part of the list, not something to fold away:** pending debits, then what contracts, budgets, the usual income and later the AI expect, sorted by day. It goes a year ahead, endless if it can be done.
+  - The page opens at today, without script: the first day card under the fold is today's (it holds the anchor `#today`).
+  - **The future is folded above today (the owner's order of 2026-12-11, replacing "not something to fold away"):** on the first page one closed card (`<details>`, dashed, no fill) says "Kommt noch · n Buchungen", the next two rows in one line, "bis {Monat Jahr}" and the balance expected at its end. Opened it holds the future days as day cards, the nearest day first: pending debits, then what contracts, budgets, the usual income and later the AI expect. No fold when there is no future and on pages behind a cursor.
+  - **Dense on a PC (from 1100 px, CSS only):** all days are ONE white card, a day is a thin band, a booking is one line in fixed columns (mark, Empfänger, Zweck, category, contract, account, amount). Below that the day cards with two lines stay.
 - **Every day has a head** with its date at the left and the balance at the end of that day at the right ("Stand", or "Alle Konten" without an account filter; "voraussichtlich" in the future).
   - **The head of the day you are reading stays at the top:** it is sticky, as glass on the page's background, with no coloured band and no separate bar.
 - **The bookings of a day are one white card** with two lines per booking: who, and below it what, from where ("Vertrag", "Budget", "Einkommen") and its marks; the amount at the right. Expected rows are quieter, in italics. The same on a phone and a PC.
