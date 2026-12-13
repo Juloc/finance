@@ -2,13 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-13, 21:30, the 1.0 round)
+## Where it stands (2026-12-13, 23:10, the 1.0 round)
 
-- `int-1` = `dev` + every branch of the round, merged: Start B, Buchungen (today, future fold, dense PC), small faults, savings goals, `fix-banks`, `fix-import`, `fix-plan`, `m7a-2` Teilen, `m6b-depot-2` Depot, `m6c-2` Analyse and Steuern, `m7b-2` Start editor and hints, `reviews-2026-12-13` (`docs/reviews/2026-12-13-FIXES.md`, `docs/BASE-SWITCH.md`). On base 2.0.1-dev.4; the AI tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`), Finance's own gate is gone.
-- Builds with 0 errors. The full test runs as PR #4 (`int-1` into `dev`) on GitHub and through devq.
-- The owner said yes in this chat (2026-12-13) to release v1.0.0 once build, tests and security tests are green; then the store installs it with one click and Caddy gets the route.
-- The old branches (`finance-chief`, `start-b`, `bookings-b`, `faults`, `ai-goals`, `base-71`, the merged work branches, `m6b-depot`) can be deleted after the release.
-- Open look questions for the owner (with the coordinator): the depot and Teilen questions, and whether a shared account reaches the guest's AI while the owner's switch is off.
+- `int-1` (PR #4 into `dev`) = `dev` + every branch of the round: Start B, Buchungen, small faults, savings goals, Depot, Teilen, Analyse and Steuern, Start editor and hints, the bank, import and planning fixes, the reviews. On base 2.0.1-dev.4; the AI tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`). Builds with 0 errors; on GitHub 1494 of 1498 tests green.
+- **Next step (blocks the release):** `ShareIsolationTests` "Every_own_route_refuses..." and "The_owners_ids_in_every_id_field..." cover 0 routes: their `Routes()` helper reads minimal-API endpoints and the app has none left (everything moved to services). Rebuild the probe on the service routes (`tests/Finance.Tests/ServiceRoutes.cs`, all `*Addresses` incl. Share, Depot, Analysis, Tax, Start) so every route is probed again; keep the thresholds. Then check PR #4 on GitHub; `PageBudgetTests` may name more pages over budget after `/tax/2026/print` (now `[Budget(Trips = 10)]`).
+- The owner said yes in this chat (2026-12-13) to release v1.0.0 once build, tests and security tests are green; then the store installs it with one click and Caddy gets the route. He also decided: an editor of a shared account sees the owner's not archived category tree (ARCHITECTURE 17), the test says so.
+- Side branches of the evening (not in `int-1` yet, each to check and merge after the next step): `switch-a` (stopgaps to base parts: export download, merchant pictures, DayList rows, filter chips, group card), `fix-ordnen` (Ordnen review findings), `fix-ai` (AI-1, AI-2 and the AI review lows). Base 2.0.1-dev.9 has JobPanel, MarkChoice and CategoryPicker for the next switches (`docs/BASE-SWITCH.md` #10, #11); chart extras and jobs are in base branches `c2-fin-chart`, `c2-jobs`.
+- Open look questions for the owner (with the coordinator): the depot and Teilen questions; AI-3 (does a shared account reach the guest's AI while the owner's switch is off).
 
 ## Where it stands
 
