@@ -46,7 +46,7 @@ public sealed partial class ServiceRoutes
             "PUT candidates/{id}" => Call<ChangeTaxCandidate, TaxChange, TaxChanged>(cookie, In<TaxChange>() with { Id = candidateId }, v => v),
             "POST candidates" => Call<AddTaxCandidate, TaxAdd, TaxCandidateDto>(cookie, In<TaxAdd>(), v => v),
             "POST candidates/bulk" => Call<BulkTaxCandidates, TaxBulk, TaxBulkDone>(cookie, In<TaxBulk>(), v => v),
-            "GET mappings" => Call<ReadTaxMappings, None, TaxMappings>(cookie, new None(), v => v),
+            "GET mappings" => Call<ReadTaxMappings, None, Finance.Services.TaxMappings>(cookie, new None(), v => v),
             "DELETE mappings/{id}" => Call<DeleteTaxMapping, ById, None>(cookie, new(mappingId), null),
             "POST years/export" => Call<ExportTaxYear, TaxExportAsk, TaxExported>(cookie, In<TaxExportAsk>() with { Year = year }, v => v),
             "DELETE data" => Call<DeleteTaxData, None, TaxDeleted>(cookie, new None(), v => v),
