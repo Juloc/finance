@@ -22,6 +22,9 @@ public sealed record RestoreApplyIn(Stream? File, string? Digest);
 public sealed class ExportDownload(string path, string name, long bytes) : IDisposable
 {
     public string Path { get; } = path;
+
+    /// <summary>What the file is: a personal export is a ZIP, a tax export a CSV or a JSON.</summary>
+    public string ContentType { get; init; } = "application/zip";
     public string Name { get; } = name;
     public long Bytes { get; } = bytes;
 
@@ -33,7 +36,7 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
     /// <summary>The temporary files an export leaves when the server stops in the middle of one: any older than an hour is gone at the next start.</summary>
     public static void SweepOld(TimeProvider time)
     {
-        foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), "finanzen-export-*.zip"))
+        foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), "finanzen-export-*"))
             try { if (File.GetLastWriteTimeUtc(file) < time.GetUtcNow().UtcDateTime.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
     }
 }

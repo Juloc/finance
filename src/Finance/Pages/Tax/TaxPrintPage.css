@@ -1,0 +1,4 @@
+.tax-print table { width: 100%; border-collapse: collapse; }
+.tax-print th, .tax-print td { text-align: start; padding: 6px 8px; border-top: 1px solid CanvasText; }
+.tax-print td.num, .tax-print th.num { text-align: end; font-variant-numeric: tabular-nums; }
+@media print { .capsule, .action-bar, .float-bar, nav, .tax-noprint { display: none !important; } .tax-print { color: #000; background: #fff; } }
