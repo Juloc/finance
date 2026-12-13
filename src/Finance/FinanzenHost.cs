@@ -24,6 +24,7 @@ using Finance.Forecast;
 using Finance.Hints;
 using Finance.Imports;
 using Finance.Jobs;
+using Finance.Logic;
 using Finance.Loans;
 using Finance.Pages;
 using Finance.Services;

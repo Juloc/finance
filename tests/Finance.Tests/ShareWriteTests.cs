@@ -195,7 +195,7 @@ public class ShareWriteTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the write is in its transaction, has read the share (for share), and has not committed
         await using var conn = await app.Db.OpenConnectionAsync(None);
         await using var tx = await conn.BeginTransactionAsync(None);
-        var who = await Access.ForBookingAsync(conn, tx, ben.Id, w.Booking, SharedAction.Note, None);
+        var who = await Access.ForBookingAsync(new Finance.Logic.ConnDb(conn, tx), ben.Id, w.Booking, SharedAction.Note, None);
         Assert.True(who.Ok);
         var revoke = w.Owner.Delete($"/api/accounts/{w.Shared}/shares/{ben.Id}");
         await Task.Delay(700);

@@ -6,6 +6,7 @@ using Finance.Budgets;
 using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
+using Finance.Logic;
 using Finance.Shares;
 using Finance.Transfers;
 using Finance.Bookings;
@@ -43,16 +44,17 @@ public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimePr
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [NoTool("an amount or the split of a booking is entered by the person on the page")]
-public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : StoreWrite<BookingRequest, BookingDto>
+public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Service<BookingRequest, BookingDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
 
-    protected override async ValueTask<Result<BookingDto>> Write(Call<BookingRequest> c)
+    protected override async ValueTask<Result<BookingDto>> Run(Call<BookingRequest> c)
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
-        var made = await writes.BookAsync(c.UserId, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
+        var made = await writes.BookAsync(c.Tx, c.UserId, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
         return made.Ok ? made.Value.Value : made.Error!;
     }
 }
@@ -124,10 +126,11 @@ public sealed class ReadBooking : Service<ById, BookingView>
 }
 
 [GuestMay(SharedAction.Split)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [NoTool("an amount or the split of a booking is entered by the person on the page")]
-public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChange, None>
+public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, None>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(LinesChange input) => Lines(input, out _);
 
     private static Error? Lines(LinesChange input, out SplitLine[] lines)
@@ -142,41 +145,43 @@ public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChang
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Write(Call<LinesChange> c)
+    protected override async ValueTask<Result<None>> Run(Call<LinesChange> c)
     {
         Lines(c.In, out var lines);
-        var done = await writes.SplitAsync(c.UserId, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
+        var done = await writes.SplitAsync(c.Tx, c.UserId, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
 /// <summary>The note alone: the one thing of <see cref="UpdateBooking"/> that a person who may change a shared account may set.</summary>
 [GuestMay(SharedAction.Note)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [Tool]
-public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) : StoreWrite<NoteChange, BookingDto>
+public sealed class SetBookingNote(SharedWrites writes) : AiService<NoteChange, BookingDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
 
-    protected override async ValueTask<Result<BookingDto>> Write(Call<NoteChange> c)
+    protected override async ValueTask<Result<BookingDto>> RunTool(Call<NoteChange> c)
     {
-        var done = await writes.NoteAsync(c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
+        var done = await writes.NoteAsync(c.Tx, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
         if (!done.Ok) return done.Error!;
-        return await answers.BookingAsync(c.UserId, c.In.Id, c.Ct) is { } booking ? booking : Error.NotFound();
+        return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? booking : Error.NotFound();
     }
 }
 
 /// <summary>The person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule).</summary>
 [GuestMay(SharedAction.Categorise)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic; the category rules are M4)
 [Tool(Main = true)]
-public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answers) : StoreWrite<CategoryChange, CategorySet>
+public sealed class SetBookingCategory(SharedWrites writes) : AiService<CategoryChange, CategorySet>
 {
-    protected override async ValueTask<Result<CategorySet>> Write(Call<CategoryChange> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<CategorySet>> RunTool(Call<CategoryChange> c)
     {
-        var set = await writes.CategoriseAsync(c.UserId, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
+        var set = await writes.CategoriseAsync(c.Tx, c.UserId, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
         if (!set.Ok) return set.Error!;
-        return await answers.BookingAsync(c.UserId, c.In.Id, c.Ct) is { } booking ? new CategorySet(booking, set.Value.Value.Learned, set.Value.Value.Changed) : Error.NotFound();
+        return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? new CategorySet(booking, set.Value.Value.Learned, set.Value.Value.Changed) : Error.NotFound();
     }
 }
 

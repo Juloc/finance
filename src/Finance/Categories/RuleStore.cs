@@ -81,7 +81,7 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
     /// Writes what a correction taught ("Immer so zuordnen"): a rule on the booking's merchant if it has one, else on its normalised counterparty, for its
     /// direction; the younger decision replaces the older. Null when the booking has neither a merchant nor a counterparty to learn from.
     /// </summary>
-    public async Task<Guid?> LearnAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid? merchantId, string counterpartyNorm, decimal amount, Guid categoryId, CancellationToken ct)
+    public async Task<Guid?> LearnAsync(Finance.Logic.IWriteDb db, Guid userId, Guid? merchantId, string counterpartyNorm, decimal amount, Guid categoryId, CancellationToken ct)
     {
         if (amount == 0 || merchantId is null && counterpartyNorm.Length == 0) return null;
         var (field, pattern) = merchantId is null ? ("counterparty_norm", counterpartyNorm) : ("merchant", "");
@@ -89,15 +89,18 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         var sql = merchantId is null
             ? "on conflict (user_id, pattern, direction) where origin = 'learned' and match_field = 'counterparty_norm'"
             : "on conflict (user_id, merchant_id, direction) where origin = 'learned' and match_field = 'merchant'";
-        await using var cmd = conn.Cmd(tx,
+        var learned = await db.QueryAsync(
             $"""
              insert into category_rules (id, user_id, origin, priority, match_field, match_mode, pattern, merchant_id, direction, category_id, stop, created_at, updated_at)
              values ($1, $2, 'learned', 100, $3, 'equals', $4, $5, $6, $7, true, $8, $8)
              {sql} do update set category_id = excluded.category_id, updated_at = excluded.updated_at
              returning id
-             """, Ids.New(), userId, field, pattern, merchantId, amount > 0 ? "in" : "out", categoryId, now);
-        return (Guid?)await cmd.ExecuteScalarAsync(ct);
+             """, r => r.GetGuid(0), ct, Ids.New(), userId, field, pattern, merchantId, amount > 0 ? "in" : "out", categoryId, now);
+        return learned.Count == 0 ? null : learned[0];
     }
+
+    public Task<Guid?> LearnAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid? merchantId, string counterpartyNorm, decimal amount, Guid categoryId, CancellationToken ct) =>
+        LearnAsync(new Finance.Logic.ConnDb(conn, tx), userId, merchantId, counterpartyNorm, amount, categoryId, ct);
 
     /// <summary>
     /// "Erneut anwenden" (ARCHITECTURE 13.3): every booking that is not protected is decided again by <see cref="Categorizer"/>. A dry run only counts; the
