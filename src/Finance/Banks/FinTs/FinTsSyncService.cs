@@ -34,19 +34,24 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
         if (lease is null) return Error.Conflict("bank.sync_running", "This bank is being read right now.");
         // looked at again inside the lock: another run may just have ended it
         if (await store.LoadTargetAsync(userId, connectionId, "fints", ct) is not { State: "active" or "failing" or "tan_needed" } target) return Error.NotFound();
-        if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
+        var started = time.GetUtcNow();
+        if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId)
+        {
+            // a failed run, not a silent refusal: the connection backs off and the page says why it is old (BANKS-6)
+            await store.RecordCrashAsync(userId, connectionId, trigger, started, await config.MinIntervalAsync(ct), ct, FinTsFailure.Off);
+            return Off;
+        }
         // three wrong PINs lock the access at the bank: not even a person's refresh asks again, only a new PIN does
         if (target.State == "failing" && target.ErrorCode is FinTsFailure.PinWrong or FinTsFailure.AccessLocked) return Error.Conflict(target.ErrorCode!, "The bank refused the login.");
         if (await fints.FindAsync(userId, connectionId, ct) is not { } stored) return Error.NotFound();
         if (stored.State == "tan_needed" && stored.Secret?.Parked is not null) return Error.Conflict(FinTsFailure.TanPending, "A TAN is waiting for an answer.");
 
-        var started = time.GetUtcNow();
         var counts = new SyncCounts();
         var outcome = stored.Secret is { } secret
             ? await ReadAsync(userId, target, secret, productId, onlyBankAccount, counts, ct)
             : new Outcome(false, null, new("secret_missing", FinTsFailure.SecretMissing, null), null, default!);
 
-        var (result, failure, update) = await ConcludeAsync(target, outcome, ct);
+        var (result, failure, update) = await ConcludeAsync(target, outcome, onlyBankAccount is not null, ct);
         // a refused PIN is written down first and by itself: a crash before the run is recorded must never leave the connection `active`, which would ask the bank again with the same PIN (three wrong ones lock the access)
         if (failure is { NeedsPerson: true }) await fints.SetFailingAsync(userId, connectionId, failure.Code, ct);
         // the bank's data cache and a parked TAN are kept before the run is written; a secret that did not open is not written back
@@ -185,12 +190,13 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
     /// due. A wrong PIN or a locked access: <c>failing</c>, nothing due, only a new PIN starts it again. Anything else, and a partial run, counts a
     /// failure and backs off with <see cref="BankRunner.Backoff"/>; from the third in a row the state is <c>failing</c>.
     /// </summary>
-    private async Task<(string Result, FinTsFailure? Error, ConnectionUpdate Update)> ConcludeAsync(SyncTarget target, Outcome outcome, CancellationToken ct)
+    private async Task<(string Result, FinTsFailure? Error, ConnectionUpdate Update)> ConcludeAsync(SyncTarget target, Outcome outcome, bool oneAccount, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var interval = await config.MinIntervalAsync(ct);
         if (outcome.Tan is not null) return ("failed", new("tan", FinTsFailure.TanNeeded, null), new("tan_needed", null, null, target.Failures, FinTsFailure.TanNeeded, false, null));
-        if (outcome.Failure is null && outcome.Complete) return ("success", null, new("active", now + interval, null, 0, null, true, null));
+        // a read of one account says nothing about the others: the connection keeps its schedule, its failures and its last success (BANKS-5)
+        if (outcome.Failure is null && outcome.Complete) return ("success", null, oneAccount ? new(target.State, null, null, target.Failures, target.ErrorCode, false, null, Keep: true) : new("active", now + interval, null, 0, null, true, null));
         var failures = target.Failures + 1;
         ConnectionUpdate backoff(string? code) => new(failures >= BankRunner.FailingFrom || target.State == "failing" ? "failing" : "active", now + BankRunner.Backoff(interval, failures), null, failures, code, false, null);
         if (outcome.Failure is not { } failure) return ("partial", null, backoff(outcome.AccountFailure?.Code));
