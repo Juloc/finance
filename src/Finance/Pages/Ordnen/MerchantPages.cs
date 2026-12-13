@@ -226,7 +226,7 @@ public sealed class MerchantProposalsPart(ReadMerchantProposals read) : Part
     }
 }
 
-/// <summary>The person's own picture (a png, jpeg, gif or webp up to 256 KB): the file field of the base, read from the form's files and checked by its bytes, never by its name or the type the browser says.</summary>
+/// <summary>The person's own picture (a png, jpeg or webp up to 256 KB): the file field of the base, read from the form's files and checked by its bytes, never by its name or the type the browser says.</summary>
 [Page("/merchants/{id:guid}/picture", FinanzenHost.Perm.Write, MaxBody = PictureCheck.MaxBytes + 8 * 1024)]
 public sealed class MerchantPicturePage(ReadMerchant read, SetMerchantPicture set) : Page
 {
@@ -253,7 +253,7 @@ public sealed class MerchantPicturePage(ReadMerchant read, SetMerchantPicture se
 
     public override void Define(PageBody page) =>
         page.Title("merchant.photo").AddDialog(new DialogCard("merchant.photo", "/merchants/" + _merchant.Id,
-            [new FileDrop($"/merchants/{_merchant.Id}/picture", "picture") { Accept = "image/png,image/jpeg,image/gif,image/webp", HintKey = "merchant.picture_hint" }], [],
+            [new FileDrop($"/merchants/{_merchant.Id}/picture", "picture") { Accept = "image/png,image/jpeg,image/webp", HintKey = "merchant.picture_hint" }], [],
             [new LinkButton("/merchants/" + _merchant.Id, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
 }
 

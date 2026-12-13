@@ -62,7 +62,8 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
             case "toggle":
             {
                 var done = await c.Run(enable, new RuleEnabled(id, form.Get("on") == "1"));
-                return done.Ok ? PageResult.Redirect(_showOff ? "/rules?off=1" : "/rules") : PageResult.Fail(done.Error!);
+                // Post runs without Load: the flag is read from the address here, not from a field Load set (POST-2)
+                return done.Ok ? PageResult.Redirect(c.QueryFlag("off") == true ? "/rules?off=1" : "/rules") : PageResult.Fail(done.Error!);
             }
             case "move":
             {
@@ -219,11 +220,14 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
+        // this page has no form of its own to show again (Post runs without Load, and a re-render has no result to draw): a wrong field sends the person to the rule form with the plain notice (ORDNEN-3)
+        if (RuleForm.Bad(form) is not null) return PageResult.Redirect("/rules/new", "err.invalid");
         var input = RuleForm.Read(form);
         // a rule on an IBAN that is already kept cannot be counted before it is saved: only the typed one can
         var done = await c.Run(preview, input);
-        if (!done.Ok) return done.Error!.Code is "rules.busy" or "rules.too_slow" ? PageResult.Redirect("/rules/new", "err." + done.Error.Code) : PageResult.From(done.Error);
+        if (!done.Ok)
+            return done.Error!.Code is "rules.busy" or "rules.too_slow" ? PageResult.Redirect("/rules/new", "err." + done.Error.Code)
+                : done.Error.Fields is { Count: > 0 } ? PageResult.Redirect("/rules/new", "err.invalid") : PageResult.Fail(done.Error);
         _result = done.Value;
         return PageResult.Render();
     }

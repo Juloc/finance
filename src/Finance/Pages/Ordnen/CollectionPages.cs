@@ -33,7 +33,6 @@ internal static class CollectionLook
         _ => "",
     };
 
-    public static int? Cat(CollectionRow c) => c.Color;
 }
 
 /// <summary>Sammlungen (PAGES.md): a trip, a project, a second way to gather bookings beside the category. A row is the collection with its dates, how many bookings and its sums per currency; the footer says why the sums never meet. One trip.</summary>

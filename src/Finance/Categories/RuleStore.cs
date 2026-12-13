@@ -35,10 +35,6 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetDecimal(9), r.IsDBNull(10) ? null : r.GetDecimal(10), r.TextOrNull(11),
         r.IsDBNull(12) ? null : r.GetGuid(12), r.GetBoolean(13), r.GetBoolean(14));
 
-    private static RuleRecord Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetBoolean(3), r.GetString(4), r.GetString(5), r.GetString(6),
-        r.IsDBNull(7) ? null : r.GetGuid(7), r.TextOrNull(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetDecimal(10), r.IsDBNull(11) ? null : r.GetDecimal(11), r.TextOrNull(12),
-        r.IsDBNull(13) ? null : r.GetGuid(13), r.GetBoolean(14), r.GetBoolean(15), r.Time(16));
-
     private CategoryRule Build(RuleFields f) => new(Guid.Empty, CategoryRule.Own, 0, f.MatchField, f.MatchMode, f.Pattern, f.MerchantId,
         f.MatchField == "iban" && f.Iban is { Length: > 0 } iban ? Convert.FromHexString(tokens.Of(iban)) : null, f.Direction, f.MinAmount, f.MaxAmount, f.Mcc, f.CategoryId, f.MarkTransfer, f.Stop);
 
