@@ -93,9 +93,11 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
     {
         var currency = form.Get("currency").Trim().ToUpperInvariant();
         var (name, target, _, saved, due) = GoalForm.Read(form, currency, out var wrong);
+        // a text that is no number is refused as it is: it is neither "no amount" (0) nor "not given" (the old figure stays), AI-5
+        if (wrong is not null) return PageResult.From(FormAmount.Refused(wrong));
         var made = await c.Run(add, new GoalAdd(name, target, currency, saved ?? 0m, due));
         if (made.Ok) return PageResult.Redirect("/goals", "goal.added");
-        return PageResult.From(wrong is not null ? FormAmount.Wrong(made.Error!, wrong) : made.Error!);
+        return PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -127,9 +129,10 @@ public sealed class GoalPage(ReadSavingsGoal read, UpdateSavingsGoal update) : P
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var (name, target, _, saved, due) = GoalForm.Read(form, current.Value.Currency, out var wrong);
+        if (wrong is not null) return PageResult.From(FormAmount.Refused(wrong));         // AI-5: nothing is saved from a form with a wrong number
         var done = await c.Run(update, new GoalChange(id, name, target, saved ?? 0m, due, due is null));
         if (done.Ok) return PageResult.Redirect("/goals/" + id, "goal.changed");
-        return PageResult.From(wrong is not null ? FormAmount.Wrong(done.Error!, wrong) : done.Error!);
+        return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)

@@ -56,7 +56,7 @@ public static class SavingsGoals
     {
         var v = new Validator();
         var text = v.Text("name", name, MaxName);
-        var money = MoneyJson.Read(v, target, currency);
+        var money = MoneyJson.Read(v, target, currency, "target");
         if (target is <= 0) v.Fail("target", Validator.OutOfRange);
         var kept = saved ?? 0m;
         if (kept < 0) v.Fail("saved", Validator.OutOfRange);
