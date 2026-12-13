@@ -313,7 +313,7 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
         _ => new DateOnly(today.Year, 1, 1),
     };
 
-    protected override async ValueTask<Result<DepotCards>> Run(Call<DepotCardsQuery> c)
+    protected override async ValueTask<Result<DepotCards>> RunTool(Call<DepotCardsQuery> c)
     {
         var window = c.In.Window is { } w && Windows.Contains(w) ? w : "ytd";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
