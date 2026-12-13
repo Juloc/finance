@@ -186,3 +186,30 @@ read_spending_summary.from = The first day, written 2026-01-31. Leave it out for
 read_spending_summary.to = The last day, written 2026-01-31. Leave it out for today. The period is at most 3 years.
 read_spending_summary.group = "category" (default), "weekday" or "month".
 read_spending_summary.direction = "out" for money that went out (default), "in" for money that came in, "both".
+
+read_analysis = Reads the analysis of one period: income, spending, what was set aside and the savings rate with their change against the period before, the months (or days) of the period, the spending by category as a tree and by merchant, and how many pending bookings were left out. Only the person's own accounts count. A total that leaves out an amount with no rate says so and has no change or rate. Use it to answer "how did last month go" and "where does the money go".
+read_analysis.period = The kind of period: month (default), quarter, year, last12, pay_cycle (needs an income contract), custom (needs from and to), week, day or all.
+read_analysis.at = A day inside the period to read, written 2026-01-31. Leave it out for the period that holds today.
+read_analysis.from = The first day of a custom period, written 2026-01-31.
+read_analysis.to = The last day of a custom period.
+read_analysis.accounts = Only these accounts, a list of account ids (from read_accounts). Leave it out for all accounts.
+read_analysis.collection = Only the bookings of this collection (an id from read_collections).
+read_analysis.compare = Whether the period before is read as well, for the change. True by default.
+read_analysis.currency = The currency code to show the figures in, such as EUR. Leave it out for the person's own.
+
+read_tax_settings = Reads the switches of the tax assistant (on or off, suggestions once a day) and the tax years that have rules.
+
+read_tax_catalog = Reads the catalogue of tax codes of a tax year: each code with its group and whether it usually needs a share, and the version of the rules. This is a sorting aid, not tax advice.
+read_tax_catalog.year = The tax year, such as 2026. It needs rules (see read_tax_settings).
+
+read_tax_year = Reads the overview of a tax year: what is confirmed and what is only suggested (never added together), how many cases wait, the figures per code and the checklist of the year. Answers "not found" while the person has the tax assistant off.
+read_tax_year.year = The tax year, such as 2026.
+
+read_tax_candidates = Reads the cases of a tax year (bookings that may matter for a tax return), newest first, one page at a time: the booking, the code, the share, the amount that would count, the reason and the status. This is a sorting aid, not tax advice.
+read_tax_candidates.year = The tax year, such as 2026.
+read_tax_candidates.code = Only this tax code (the cases of a group too), such as werbungskosten.
+read_tax_candidates.status = Only cases in this status: suggested, confirmed or rejected.
+read_tax_candidates.cursor = The cursor of the next page, as the last answer gave it.
+read_tax_candidates.limit = How many cases to a page, 1 to 200.
+
+read_tax_mappings = Reads what the tax sorter learned from the person's decisions: always assign a name to a code, or never suggest it again.

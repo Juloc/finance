@@ -49,12 +49,10 @@ internal static class LegacyApi
     {
         app.UseMiddleware<LegacyGuard>();
         var api = app.MapGroup("").WithMetadata(new LegacyEndpoint());
-        api.MapAnalysis();
         api.MapHints();
         api.MapStart();
         api.MapDepots();
         api.MapPictures();
-        api.MapTax();
     }
 
     /// <summary>The signed-in person of the guard (what <c>ctx.Person()</c> was in 0.x). Only behind the guard.</summary>

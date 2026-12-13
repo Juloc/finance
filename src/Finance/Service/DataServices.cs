@@ -22,6 +22,9 @@ public sealed record RestoreApplyIn(Stream? File, string? Digest);
 public sealed class ExportDownload(string path, string name, long bytes) : IDisposable
 {
     public string Path { get; } = path;
+
+    /// <summary>What the file is: a personal export is a ZIP, a tax export a CSV or a JSON.</summary>
+    public string ContentType { get; init; } = "application/zip";
     public string Name { get; } = name;
     public long Bytes { get; } = bytes;
 

@@ -26,7 +26,7 @@ internal static class ExportDownloadEndpoint
             ctx.Response.Headers.CacheControl = "no-store";
             ctx.Response.Headers.XContentTypeOptions = "nosniff";
             ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{file.Name}\"";
-            ctx.Response.ContentType = "application/zip";
+            ctx.Response.ContentType = file.ContentType;
             ctx.Response.ContentLength = file.Bytes;
             await using (var stream = new FileStream(file.Path, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read, Options = FileOptions.SequentialScan, BufferSize = 64 * 1024 }))
                 await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
