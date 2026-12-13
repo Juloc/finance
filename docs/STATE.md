@@ -2,22 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Paused (2026-12-12, the owner's decision: focus on JulOS and the main apps)
+## Where it stands (2026-12-13, 21:30, the 1.0 round)
 
-Pick up here. Nothing half-done is left in a working tree.
-- **Branch `finance-chief`** (pushed, not merged into `dev`): base 2.0.0-dev.68 is already on `dev` with 0.1.0-dev.2. On top: the store install block on the shared PostgreSQL (`"database": true`, `BASE_DB: ${DB_CONNECTION}`, networks default + proxy + db-apps; the owner's decision of 2026-12-11, confirmed by the docker app), ARCHITECTURE 19 on CONTRACT §4 (`person=` filter, `person` on every row, shared bookings only with `person=`, the owner's decision via Belege), the planned capability `utilities.payments` of home-utilities, the plan `docs/plans/START-B.md`.
-- **Branch `start-b`** (pushed): the start page B "Banking" (the owner chose it from two drafts on 2026-12-11). Built: `ReadStart`, `StartPage` and its parts, hint links on 1.0 paths, `StartPageTests`, seed rows relative to today, the docs. **Not yet run:** the `[Budget]` measurement (the values are a guess), the full test suite, the walkthrough, and the chief's own look at 375 and 1440 px, light and dark. Do these, then merge `start-b` into `finance-chief`, `finance-chief` into `dev`, and tag `v0.1.0-dev.3`.
-- **Then:** tell the docker-app chat to rebuild the live catalog. The owner installs with one click (Finanzen is not installed on the server yet). Check the server: health, sign-in through the hub, the window in the JulOS desk.
-- **The owner's order of work after that** (form of 2026-12-11): Buchungen (today at the top, the future folded; a dense table on the PC), the small faults (forecast figures overlap, Vermögen too wide on the phone, the account group head, an icon on every button: 600 walkthrough faults of KIT), then the missing parts (Depot, Analyse, Steuern, Teilen). The first real bank comes after Start and Buchungen; the owner types its access himself.
-- **Belege and Gehalt** have their own chief chats (started from this chat on 2026-12-11). **FullWorth** goes off once Finanzen, Belege and Gehalt run and Finanzen shows the bank's balance on every account; the switch-off itself needs the owner's yes that day.
-
-## Where it stands (2026-12-13, 17:15, stop until midnight)
-
-- `int-1` (pushed) = `dev` plus Start B, Buchungen, the small faults, savings goals, on base 2.0.1-dev.4 (19:30): the AI tool switch is the base's now (`AiToolsOffByDefault`, `/settings/ai-tools`), Finance's own gate is gone. Builds with 0 errors; its full check has not run.
-- Local branches from `int-1`, each in `.claude/worktrees/<name>`, none compiled green yet, none pushed: `m6b-depot-2` (Depot, build fixed to tests red), `m7a-2` (Teilen, build red then fixed), `m6c-2` (Analyse and Steuern, not compiled), `m7b-2` (Start editor and hints, not compiled), `fix-banks`, `fix-import`, `fix-plan` (confirmed review findings, not compiled).
-- Branch `reviews-2026-12-13` (pushed): six area reviews, their verification and `docs/reviews/2026-12-13-FIXES.md`; `docs/BASE-SWITCH.md` plans the switch of every stopgap to its base part.
-- Next: one quick check per branch through devq, fix to green, read each diff, merge into `int-1` (expect overlaps in Pages/Plan, Forecast, RulePages, CollectionPages between fix-import and fix-plan), then the accounts and Ordnen fixes (they wait for M7a), the "today in the person's zone" slice, the end of the move, one full check, pictures to the owner, then `dev`.
-- Owner questions (sent to the coordinator): the depot and Teilen look questions, and whether a shared account reaches the guest's AI while the owner's switch is off.
+- `int-1` = `dev` + every branch of the round, merged: Start B, Buchungen (today, future fold, dense PC), small faults, savings goals, `fix-banks`, `fix-import`, `fix-plan`, `m7a-2` Teilen, `m6b-depot-2` Depot, `m6c-2` Analyse and Steuern, `m7b-2` Start editor and hints, `reviews-2026-12-13` (`docs/reviews/2026-12-13-FIXES.md`, `docs/BASE-SWITCH.md`). On base 2.0.1-dev.4; the AI tool switch is the base's (`AiToolsOffByDefault`, `/settings/ai-tools`), Finance's own gate is gone.
+- Builds with 0 errors. The full test runs as PR #4 (`int-1` into `dev`) on GitHub and through devq.
+- The owner said yes in this chat (2026-12-13) to release v1.0.0 once build, tests and security tests are green; then the store installs it with one click and Caddy gets the route.
+- The old branches (`finance-chief`, `start-b`, `bookings-b`, `faults`, `ai-goals`, `base-71`, the merged work branches, `m6b-depot`) can be deleted after the release.
+- Open look questions for the owner (with the coordinator): the depot and Teilen questions, and whether a shared account reaches the guest's AI while the owner's switch is off.
 
 ## Where it stands
 
