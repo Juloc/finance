@@ -12,9 +12,6 @@ public sealed record ExportLimits
     /// <summary>How long the snapshot of an export may stay open: a longer one is cut (<c>export.too_slow</c>) and has no manifest, so no reader takes it for complete.</summary>
     public TimeSpan MaxExport { get; init; } = TimeSpan.FromMinutes(5);
 
-    /// <summary>How old the proof of "it is me" may be for an export: the base offers a five-minute window only, so this app asks for the younger one itself until the base can say "this once".</summary>
-    public TimeSpan FreshProof { get; init; } = TimeSpan.FromSeconds(60);
-
     public long MaxUpload { get; init; } = 256L * 1024 * 1024;
     public int MaxEntries { get; init; } = 5_000;
     public long MaxUnpacked { get; init; } = 1024L * 1024 * 1024;

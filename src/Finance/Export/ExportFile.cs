@@ -25,14 +25,13 @@ public sealed class ExportFile : IDisposable
     private static readonly HashSet<string> Fixed = ["manifest.json", "README.txt", "csv/bookings.csv", "csv/balances.csv"];
     private const int MaxDirectory = 2 * 1024 * 1024;
 
-    private readonly string _path;
     private readonly FileStream _stream;
     private readonly ZipArchive _zip;
     private readonly ExportLimits _limits;
 
-    private ExportFile(string path, FileStream stream, ZipArchive zip, Manifest manifest, string sha256, ExportLimits limits)
+    private ExportFile(FileStream stream, ZipArchive zip, Manifest manifest, string sha256, ExportLimits limits)
     {
-        (_path, _stream, _zip, Manifest, Sha256, _limits) = (path, stream, zip, manifest, sha256, limits);
+        (_stream, _zip, Manifest, Sha256, _limits) = (stream, zip, manifest, sha256, limits);
     }
 
     public Manifest Manifest { get; }
@@ -46,7 +45,7 @@ public sealed class ExportFile : IDisposable
         FileStream? stream = null;
         try
         {
-            stream = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None, Options = FileOptions.DeleteOnClose, BufferSize = 64 * 1024 });
+            stream = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None, Options = FileOptions.DeleteOnClose, BufferSize = 64 * 1024, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite });
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[64 * 1024];
             long total = 0;
@@ -58,7 +57,7 @@ public sealed class ExportFile : IDisposable
             }
             await stream.FlushAsync(ct);
             var sha = Convert.ToHexStringLower(hash.GetHashAndReset());
-            var opened = Check(path, stream, total, sha, limits);
+            var opened = Check(stream, total, sha, limits);
             if (!opened.Ok) stream.Dispose();
             return opened;
         }
@@ -76,7 +75,7 @@ public sealed class ExportFile : IDisposable
 
     private sealed class TooLarge : Exception;
 
-    private static Result<ExportFile> Check(string path, FileStream stream, long length, string sha, ExportLimits limits)
+    private static Result<ExportFile> Check(FileStream stream, long length, string sha, ExportLimits limits)
     {
         var invalid = Error.Invalid("export.zip_invalid", "The file is not a readable export.");
         try
@@ -116,7 +115,7 @@ public sealed class ExportFile : IDisposable
                     if (read != part.Length || Convert.ToHexStringLower(h.GetHashAndReset()) != f.Sha256)
                         return new Error(ErrorKind.Invalid, "export.file_changed", "A part of the file was changed after it was made.", new Dictionary<string, string> { ["file"] = f.Name });
                 }
-                return new ExportFile(path, stream, zip, manifest.Value, sha, limits);
+                return new ExportFile(stream, zip, manifest.Value, sha, limits);
             }
             catch
             {
@@ -212,16 +211,19 @@ public sealed class ExportFile : IDisposable
 }
 
 /// <summary>
-/// What an older file needs to be read by this build (ARCHITECTURE 18.4): one pure step per version, in order. Version 1 is the first, so there is no step yet; the shape is here so that the day the format
-/// changes, the old files still come in through a step with its own test, and a file of a newer version is refused, not guessed at.
+/// What an older file needs to be read by this build (ARCHITECTURE 18.4): one pure step per version, in order, so the old files still come in through a step with its own test, and a file of a newer version is
+/// refused, not guessed at. Version 2 only added two kinds (<c>savings_goals</c>, <c>ai_access</c>): a file of version 1 has no such file, so its step changes no line.
 /// </summary>
 public static class ExportMigrations
 {
     /// <summary>Whether this build reads a file of this version: the ones it knows how to bring to <see cref="ExportWriter.Version"/>.</summary>
     public static bool Reads(int version) => version >= 1 && version <= ExportWriter.Version;
 
-    /// <summary>The steps from a version to the next, the key being the version they start from. None yet.</summary>
-    public static readonly IReadOnlyDictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>> Steps = new Dictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>();
+    /// <summary>The steps from a version to the next, the key being the version they start from. 1 to 2 added kinds and changed no column of an old one.</summary>
+    public static readonly IReadOnlyDictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>> Steps = new Dictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>
+    {
+        [1] = (line, _) => line,
+    };
 
     /// <summary>A line of a kind as the current version has it, brought up through every step from <paramref name="version"/>.</summary>
     public static System.Text.Json.Nodes.JsonObject ToCurrent(System.Text.Json.Nodes.JsonObject line, string kind, int version,
