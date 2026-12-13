@@ -12,6 +12,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - For the AI app: the tools `read_savings_goals`, `add_savings_goal`, `update_savings_goal` and `read_spending_summary`.
 - The AI tools are off until the person turns them on (the base's switch on `/settings/ai-tools`; while it is off a call through the tool door answers `tools_off`; the person's own pages never depend on it).
 - On base 2.0.1-dev.4 (the per-app AI tool switch; before it 2.0.0, a form in a dialog posts to its own action): the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
+- Vermögen: the depots show on the page as cards (value, bank, performance over a window, positions, purchases suggested by the bookings, trades); trades can be entered, changed and deleted, and "Kurse aktualisieren" shows its progress.
+- Planung: savings goals (Sparziele) with a meter, the percent saved and what to put aside each month until the due day; nothing here moves money.
+- For the AI app: the tools `read_savings_goals`, `add_savings_goal`, `update_savings_goal` and `read_spending_summary`.
+- Einstellungen › KI: a switch "KI darf meine Finanzen lesen", off until the person turns it on. While it is off every tool answers `ai_off`; the person's own pages never depend on it.
+- On base 2.0.0 (released 2026-12-13; a form in a dialog posts to its own action): the actions "+ Buchung" on Start and Buchungen stand in the page head on a computer (`ActionBar.InHeadWide`).
+- Vermögen: the depots show on the page as cards (value, bank, performance over a window, positions, purchases suggested by the bookings, trades); trades can be entered, changed and deleted, and "Kurse aktualisieren" shows its progress.
 - Buchungen (0.1.0-dev.3): the page opens at today and the future is one closed fold above it ("Kommt noch"); on a PC from 1100 px the days are one dense card with one line per booking.
 - Start: "Anpassen" turns the page into an editor: hide a widget, move it up or down, add one from the catalogue (a kind may appear more than once), set its rows, days, title and width, or reset the page; the layout is saved per person and works without script.
 - For the AI app: the tool `read_hints` (what needs attention).

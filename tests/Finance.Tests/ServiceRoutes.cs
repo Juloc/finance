@@ -82,6 +82,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         if (TryWealth(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } wealth) return wealth;
         if (TryAnalysis(cookie, method, path, query) is { } analysis) return analysis;
         if (TryTax(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } tax) return tax;
+        if (TryDepot(cookie, method, path, query, body is null ? default : JsonSerializer.SerializeToElement(body, Json)) is { } depot) return depot;
         var m = Path().Match(path);
         if (!m.Success) return null;
         var id = m.Groups[2].Success ? Guid.Parse(m.Groups[2].Value) : (Guid?)null;

@@ -1,5 +1,6 @@
 using Base.Service;
 using Base.Ui;
+using Finance.Depot;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -10,11 +11,13 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/wealth", FinanzenHost.Perm.Read)]
 // the 30 trips are the stopgap: accounts, balances, bookings and the depot are read on their own connections (every one counts); the move of M6b and M7 brings it to a handful
-[Budget(Calls = 1, Trips = 30, Kb = 120, Ms = 150)]
-public sealed class WealthPage(ReadWealth read) : Page
+[Budget(Calls = 2, Trips = 30, Kb = 120, Ms = 150)]
+public sealed class WealthPage(ReadWealth read, ReadDepotCards depots, ReadProposals proposals, AcceptProposals accept, DismissProposals dismiss) : Page
 {
     private WealthView? _view;
+    private DepotCards? _depots;
     private bool _write;
+    private string _range = "1y";
 
     public override async ValueTask Load(PageContext c)
     {
@@ -22,6 +25,42 @@ public sealed class WealthPage(ReadWealth read) : Page
         var r = await c.Run(read, new WealthQuery(c.Query("range")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        _range = r.Value.Range;
+        if (r.Value.Today.Parts.Any(p => p.Group == "depots" && p.Count > 0))
+        {
+            var d = await c.Run(depots, new DepotCardsQuery(c.Query("pw")));
+            if (!d.Ok) { c.Fail(d.Error!); return; }
+            _depots = d.Value;
+        }
+    }
+
+    /// <summary>The buttons of the depot cards: take a proposed purchase, take all the sure ones, or set one aside.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (!Guid.TryParse(form.Get("depot"), out var depot)) return PageResult.Redirect("/wealth");
+        switch (form.Get("do"))
+        {
+            case "accept" when Guid.TryParse(form.Get("booking"), out var booking):
+            {
+                var done = await c.Run(accept, new ProposalsAccept(depot, [new AcceptItem(booking, null)]));
+                return done.Ok ? PageResult.Redirect("/wealth", "depot.accepted") : PageResult.Fail(done.Error!);
+            }
+            case "accept_all":
+            {
+                var list = await c.Run(proposals, new ById(depot));
+                if (!list.Ok) return PageResult.Fail(list.Error!);
+                var sure = list.Value.Items.Where(p => p.Confident && p.Quantity is not null).Select(p => new AcceptItem(p.BookingId, null)).ToArray();
+                if (sure.Length == 0) return PageResult.Redirect("/wealth");
+                var done = await c.Run(accept, new ProposalsAccept(depot, sure));
+                return done.Ok ? PageResult.Redirect("/wealth", "depot.accepted") : PageResult.Fail(done.Error!);
+            }
+            case "dismiss" when Guid.TryParse(form.Get("booking"), out var booking):
+            {
+                var done = await c.Run(dismiss, new ProposalsDismiss(depot, [booking]));
+                return done.Ok ? PageResult.Redirect("/wealth", "depot.dismissed") : PageResult.Fail(done.Error!);
+            }
+            default: return PageResult.Redirect("/wealth");
+        }
     }
 
     public override void Define(PageBody page)
@@ -36,6 +75,7 @@ public sealed class WealthPage(ReadWealth read) : Page
         page.Add(new WealthHeadline(v));
         page.Add(new WealthHistory(v));
         page.Add(new Columns(new WealthComposition(v.Today), new WealthHoldings(v.Today)));
+        if (_depots is not null) page.Add(new DepotCardsView(_depots, _write, _range));
         if (v.Assets.Count > 0) page.Add(new Card("wealth.assets", new AssetsTable(v.Assets)) { Flush = true });
         if (v.Loans.Count > 0)
         {

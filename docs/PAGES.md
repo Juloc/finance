@@ -591,7 +591,7 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 - **Zusammensetzung** is a row per part with its share as a bar; Schulden is its own line with a minus. The amounts per original currency are folded under it. On a wide screen the two sit side by side (`.wealth-cols`).
 - **Sachwerte** is a table by kind (name, share, day of the value with "älter als 12 Monate", the value that counts); a loan is a card that folds open (rate, interest, remaining debt, end; the plan, a new remaining debt, the contract, edit).
 - **The kind of an asset is chosen first** (`/wealth/assets/new?kind=`, chips), because its facts differ; the kind of an existing asset is fixed. Facts are fields named `fact_<key>`.
-- **No depot card yet** (M6b): the depot is a sum in Zusammensetzung only.
+- **The depot card (M6b)** is built as the list above says, with these differences: the performance window is one chip row per card that sets `?pw=` for all depots (`1m`, `3m`, `ytd` first, `1y`, `all`); the trade form is a dialog page (the type first, a security of the person or an ISIN for a new one); a proposal whose booking names no pieces leads to a small page that asks for them; "Kurse aktualisieren" is `/wealth/prices`, an own page with the job's live panel, not an entry in the floating bar's menu; a price is entered by the service only (no page yet: open).
 - **Not built:** the schedule of a loan is a dialog page with the line of the remaining debt and one row per year, not the full table of payments (the service has them: `ReadLoanSchedule`).
 
 ## Ordnen on base 1.0 (M4, 2026-12-03): where the built pages differ from the decided look, and why
