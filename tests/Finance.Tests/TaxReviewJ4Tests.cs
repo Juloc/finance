@@ -186,6 +186,48 @@ public class TaxReviewJ4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_count_of_always_assign_pins_both_kinds_of_case_both_kinds_of_match_and_leaves_out_the_own_row()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Giro");
+        var shop = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into merchants (id, user_id, name, name_norm, created_at, updated_at) values ($1, $3, 'Laden Beispiel', 'laden beispiel', now(), now()), ($2, $3, 'Kiosk Kette', 'kiosk kette', now(), now())", None, shop, other, p.Id);
+        async Task<Guid> Row(string day, decimal amount, string who, bool merchant, string? status = null, bool reviewed = false, Guid? with = null)
+        {
+            var id = await p.BookingAsync(account, day, amount, who);
+            if (merchant) await app.Db.ExecAsync("update bookings set merchant_id = $2 where id = $1", None, id, with ?? shop);
+            if (status is not null)
+                await app.Db.ExecAsync("insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, reason, rule_version, created_at, updated_at, reviewed_at) values (gen_random_uuid(), $1, 2026, $2, 'spenden', $3, 100, 'manual', 'manual', $4, now(), now(), case when $5 then now() end)",
+                    None, p.Id, id, status, GermanyTax.RuleVersion(2026), reviewed);
+            return id;
+        }
+        // the merchant: a suggestion, one with no case, a reviewed suggestion, a confirmed and two rejected cases; an expense of 2025 and an income count in no case
+        var m1 = await Row("2026-02-01", -10m, "Laden 1", true, "suggested");
+        await Row("2026-02-02", -10m, "Laden 2", true);
+        await Row("2026-02-03", -10m, "Laden 3", true, "suggested", reviewed: true);
+        await Row("2026-02-04", -10m, "Laden 4", true, "confirmed");
+        var r1 = await Row("2026-02-05", -10m, "Laden 5", true, "rejected");
+        var r2 = await Row("2026-02-06", -10m, "Laden 6", true, "rejected");
+        await Row("2025-02-07", -10m, "Laden 7", true);
+        await Row("2026-02-08", 10m, "Laden 8", true);
+        // the counterparty without a merchant: a suggestion, one with no case, a rejected one; the same text with a merchant, and another text, are no match
+        var c1 = await Row("2026-03-01", -5m, "Kiosk Beispiel", false, "suggested");
+        await Row("2026-03-02", -5m, "Kiosk Beispiel", false);
+        var c3 = await Row("2026-03-03", -5m, "Kiosk Beispiel", false, "rejected");
+        await Row("2026-03-04", -5m, "Kiosk Beispiel", true, with: other);
+        await Row("2026-03-05", -5m, "Anderer Kiosk", false);
+
+        var similar = (await CasesAsync(p)).ToDictionary(c => c.GetProperty("bookingId").GetGuid(), c => c.GetProperty("similar").GetInt32());
+        Assert.Equal(1, similar[m1]);   // not rejected: the other merchant row with no case (the reviewed, decided and rejected ones are left alone)
+        Assert.Equal(2, similar[r1]);   // rejected: the other open suggestions, the unreviewed and the reviewed one
+        Assert.Equal(2, similar[r2]);
+        Assert.Equal(1, similar[c1]);   // not rejected, counterparty: the row with no case
+        Assert.Equal(1, similar[c3]);   // rejected, counterparty: the other open suggestion
+    }
+
+    [Fact]
     public async Task A_refund_of_a_split_booking_is_spread_over_its_lines_and_a_booking_refunded_in_full_has_no_case()
     {
         FinanceApp.SkipIfMissing();
