@@ -74,15 +74,22 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
         SendAsync(userId, app, HttpMethod.Get, $"/aspsps?country={Uri.EscapeDataString(country)}&service=AIS", null, null, ct);
 
     /// <summary>Starts the person's consent at the bank. <paramref name="state"/> comes back with the browser; the answer holds the address to send the browser to.</summary>
-    public Task<EbReply> StartAuthAsync(Guid userId, EbApp app, EbBank bank, string psuType, string state, string redirectUrl, DateTimeOffset validUntil, CancellationToken ct) =>
-        SendAsync(userId, app, HttpMethod.Post, "/auth", new
+    public Task<EbReply> StartAuthAsync(Guid userId, EbApp app, EbBank bank, string psuType, string state, string redirectUrl, DateTimeOffset validUntil, CancellationToken ct,
+        string? authMethod = null, IReadOnlyDictionary<string, string>? credentials = null)
+    {
+        // the sign-in fields are request data only: they go to the provider in this one body and are kept nowhere
+        var body = new Dictionary<string, object?>
         {
-            access = new { balances = true, transactions = true, valid_until = validUntil },
-            aspsp = new { name = bank.Name, country = bank.Country },
-            state,
-            redirect_url = redirectUrl,
-            psu_type = psuType,
-        }, null, ct);
+            ["access"] = new { balances = true, transactions = true, valid_until = validUntil },
+            ["aspsp"] = new { name = bank.Name, country = bank.Country },
+            ["state"] = state,
+            ["redirect_url"] = redirectUrl,
+            ["psu_type"] = psuType,
+        };
+        if (authMethod is not null) body["auth_method"] = authMethod;
+        if (credentials is { Count: > 0 }) body["credentials"] = credentials;
+        return SendAsync(userId, app, HttpMethod.Post, "/auth", body, null, ct);
+    }
 
     /// <summary>Exchanges the code the bank sent the browser back with for a session. The code works once.</summary>
     public Task<EbReply> CreateSessionAsync(Guid userId, EbApp app, string code, CancellationToken ct) =>

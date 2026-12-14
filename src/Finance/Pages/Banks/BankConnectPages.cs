@@ -62,8 +62,114 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
         public void Write(ref Html h)
         {
             new RowList(banks.Select(b => new ListRow(new Avatar(b.Name) { IconName = "bank", Cat = 4 }, new Text(b.Name), null,
-                new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))))).Write(ref h);
+                BankSignInPage.Needed(b, psu)
+                    ? new LinkButton(BankSignInPage.Address(b.Name, country, psu), "banks.pick.choose", ButtonKind.Tonal) { IconName = Ic.Right }
+                    : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))))).Write(ref h);
             if (more) { h.Open(Tag.P); h.Class("muted"u8); h.Class("bank-more"u8); h.T("banks.pick.more"); h.Close(Tag.P); }
+        }
+    }
+}
+
+/// <summary>
+/// The sign-in a bank wants typed into the app (ARCHITECTURE 6.1): the way to sign in the bank offers (hidden ones are not shown) and, for the chosen way, the fields
+/// the provider describes (title, description as the hint, <c>template</c> as the input pattern, a password-like name as a password input). They go to the provider
+/// in the one request that starts the connection and are kept nowhere, logged nowhere and never written back into the page. A bank that wants none is connected
+/// straight from the list.
+/// </summary>
+[Page("/settings/banks/connect/sign-in", FinanzenHost.Perm.Write, MaxBody = 8192)]
+public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBank connect) : Page
+{
+    private string _country = "DE", _psu = "personal", _name = "";
+    private InstitutionView? _bank;
+    private Error? _failed;
+
+    /// <summary>Whether a bank needs this page for this kind of person: it offers a choice of ways, or a way with fields.</summary>
+    public static bool Needed(InstitutionView bank, string psu)
+    {
+        var methods = Methods(bank, psu);
+        return methods.Count > 1 || methods.Any(m => m.Fields.Count > 0);
+    }
+
+    private static IReadOnlyList<EbAuthMethod> Methods(InstitutionView bank, string psu) =>
+        new EbBank(bank.Name, bank.Country, bank.PsuTypes, null, [], bank.AuthMethods).MethodsFor(psu);
+
+    public static string Address(string name, string country, string psu) =>
+        "/settings/banks/connect/sign-in?institution=" + Uri.EscapeDataString(name) + "&country=" + Uri.EscapeDataString(country) + "&psu=" + Uri.EscapeDataString(psu);
+
+    public override async ValueTask Load(PageContext c) => await ReadAsync(c);
+
+    /// <summary>The bank of the address, found in the provider's list (also for a post: a post does not run <see cref="Load"/>).</summary>
+    private async Task ReadAsync(PageContext c)
+    {
+        _country = c.Query("country") is { } country && BankConnectPage.Countries.Contains(country) ? country : "DE";
+        _psu = c.Query("psu") is "business" ? "business" : "personal";
+        _name = c.Query("institution") ?? "";
+        var result = await c.Run(institutions, new InstitutionsQuery(_country));
+        if (!result.Ok && result.Error!.Code == "bank.no_profile") { c.Redirect("/settings/banks/profile"); return; }
+        if (!result.Ok) { _failed = result.Error; return; }
+        _bank = result.Value.Items.FirstOrDefault(b => string.Equals(b.Name, _name, StringComparison.OrdinalIgnoreCase));
+        if (_bank is null) c.Redirect("/settings/banks/connect?country=" + _country);
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        await ReadAsync(c);
+        if (_bank is null) return PageResult.Redirect("/settings/banks/connect?country=" + _country);
+        var methods = Methods(_bank, _psu);
+        var method = methods.Count == 1 ? methods[0].Name : form.Get("auth_method");
+        Dictionary<string, string> typed = [];
+        var chosen = methods.ToList().FindIndex(m => m.Name == method);
+        if (chosen >= 0)
+            for (var f = 0; f < methods[chosen].Fields.Count; f++)
+                if (form.Get(FieldName(chosen, f)) is { Length: > 0 } value) typed[methods[chosen].Fields[f].Name] = value;
+        var made = await c.Run(connect, new ConnectRequest(_bank.Name, _country, _psu, null, string.IsNullOrEmpty(method) ? null : method, typed));
+        if (!made.Ok) return PageResult.Again(made.Error!);
+        return PageResult.RedirectOut(new Uri(made.Value), BankUrls.AuthHosts);
+    }
+
+    private static string FieldName(int method, int field) => "c." + method + "." + field;
+
+    public override void Define(PageBody page)
+    {
+        page.Title("banks.sign.title").Back("/settings/banks/connect?country=" + _country + "&psu=" + _psu).Layout("narrow stack");
+        if (_failed is not null) { page.Add(new Notice("danger", new ProblemText(_failed))); return; }
+        if (_bank is null) return;
+        var methods = Methods(_bank, _psu);
+        const string id = "dialog-form";
+        List<IComponent> fields = [new El(Tag.P, new Say("banks.sign.text", ("bank", _bank.Name))).Class("muted")];
+        if (BankPageParts.Problem(Form.Problem) is { } problem) fields.Add(problem);
+        if (methods.Count > 1)
+            fields.Add(new FormSelect("auth_method", "banks.sign.method", Form, [.. methods.Select(m => new Choice(m.Name, "", Text: m.Title))], methods[0].Name));
+        for (var m = 0; m < methods.Count; m++)
+        {
+            List<IComponent> group = [];
+            for (var f = 0; f < methods[m].Fields.Count; f++) group.Add(new CredentialField(FieldName(m, f), _bank.Name, methods[m].Fields[f]));
+            if (group.Count > 0) fields.Add(new El(Tag.Div, [.. group]).Class("sign-method").Set(Attr.Data("method"), methods[m].Name));
+        }
+        page.AddDialog(new DialogCard("banks.sign.title", "/settings/banks/connect?country=" + _country,
+            [new Form(Address(_bank.Name, _country, _psu), [.. fields]) { Id = id }], [],
+            [new LinkButton("/settings/banks/connect?country=" + _country + "&psu=" + _psu, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.sign.go", ButtonKind.Primary) { IconName = Ic.Right, FormId = id }], 's'));
+    }
+
+    /// <summary>One field the bank describes. Written by hand because its words are the provider's (or the table's), not keys of the catalogue; the value is never written back.</summary>
+    private sealed class CredentialField(string name, string bank, EbCredentialField field) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            var look = EbFieldTexts.Of(bank, field);
+            var fieldId = "f-" + name.Replace('.', '-');
+            h.Open(Tag.Div); h.Class("field"u8);
+            h.Open(Tag.Label); h.Set(Attr.For, fieldId); if (look.LabelKey is not null) h.T(look.LabelKey); else h.Text(field.Title); h.Close(Tag.Label);
+            h.Open(Tag.Input); h.Class("input"u8); h.Set(Attr.Id, fieldId); h.Set(Attr.NameOf, name); h.Set(Attr.Type, look.InputType); h.Set(Attr.Value, "");
+            h.Set(Attr.Maxlength, "200"); h.Set(Attr.Autocomplete, "off"); h.Set(Attr.Autocapitalize, "none"); h.Set(Attr.Spellcheck, "false");
+            if (field.Template is { Length: > 0 } template && !template.Any(char.IsControl)) h.Set(Attr.Pattern, template);
+            if (look.InputType == "tel") h.Set(Attr.Inputmode, "tel");
+            if (field.Required) h.Flag(Attr.Required);
+            if (look.HintKey is not null || field.Description is not null) h.Set(Attr.AriaDescribedBy, fieldId + "-hint");
+            h.Close(Tag.Input);
+            if (look.HintKey is not null) { h.Open(Tag.P); h.Class("field-hint"u8); h.Set(Attr.Id, fieldId + "-hint"); h.T(look.HintKey); h.Close(Tag.P); }
+            else if (field.Description is not null) { h.Open(Tag.P); h.Class("field-hint"u8); h.Set(Attr.Id, fieldId + "-hint"); h.Text(field.Description); h.Close(Tag.P); }
+            h.Close(Tag.Div);
         }
     }
 }

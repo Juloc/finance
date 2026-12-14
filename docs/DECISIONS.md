@@ -205,3 +205,7 @@ The action bar of Konten gets a tonal "Bank verbinden" (and "Per FinTS" when it 
 ## Bank connections ask for no confirmation (owner, 2026-12-14)
 
 Starting or renewing a bank connection (`bank.connect`) no longer asks the person for the password again, because the owner said "bitte Bestätigungen weg, die sind so unnötig" and the bank itself signs the person in before it shares anything; storing a key or a PIN (`bank.key`) still asks, until the owner has answered whether that goes too.
+
+## The bank's sign-in fields are typed in the app, as FullWorth did
+
+A bank whose provider entry lists `auth_methods` with credential fields gets its own sign-in page before the connection starts (the fields go to `POST /auth` once, validated against the provider's schema, never stored, logged or echoed), because DKB and C24 ended in an error at the provider without them and no callback came back; C24's fields have texts of their own in a small table, the provider's words stay for every other bank.

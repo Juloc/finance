@@ -64,7 +64,20 @@ app.MapGet("/fake/authorize", (string state) => bank.Authorize(state) is { } to 
 
 // ---- the provider's API, as far as the app uses it
 app.MapGet("/application", () => Results.Json(bank.Application()));
-app.MapGet("/aspsps", () => Results.Json(new { aspsps = new[] { new { name = "Beispielbank", country = "DE", psu_types = new[] { "personal", "business" }, maximum_consent_validity = 90 * 24 * 3600 } } }));
+app.MapGet("/aspsps", () => Results.Json(new { aspsps = new object[]
+{
+    new { name = "Beispielbank", country = "DE", psu_types = new[] { "personal", "business" }, maximum_consent_validity = 90 * 24 * 3600 },
+    // a bank that wants its sign-in typed into the app (ARCHITECTURE 6.1): one way with two fields (the PIN is a secret), one hidden way
+    new { name = "Anmeldebank", country = "DE", psu_types = new[] { "personal" }, maximum_consent_validity = 90 * 24 * 3600, auth_methods = new object[]
+    {
+        new { name = "APP", title = "Mit der App", psu_type = "personal", hidden_method = false, credentials = new object[]
+        {
+            new { name = "user_id", title = "Benutzerkennung", description = "Die Kennung aus dem Brief.", required = true, template = "[0-9]{4,8}" },
+            new { name = "app_pin", title = "PIN", required = true },
+        } },
+        new { name = "OLD", title = "Altes Verfahren", psu_type = "personal", hidden_method = true, credentials = new object[0] },
+    } },
+} }));
 app.MapPost("/auth", (JsonObject body) => Results.Json(bank.StartAuth(body)));
 app.MapPost("/sessions", (JsonObject body) => bank.CreateSession(body["code"]?.GetValue<string>() ?? "") is { } session ? Results.Json(session) : Results.Json(new { error_code = "INVALID_CODE" }, statusCode: 400));
 app.MapGet("/sessions/{id}", (string id) => bank.Session(id) is { } session ? Results.Json(session) : Results.Json(new { error_code = "SESSION_NOT_FOUND" }, statusCode: 404));
