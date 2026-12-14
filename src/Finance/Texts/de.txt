@@ -169,7 +169,6 @@ job.gone = Dieser Vorgang ist nicht mehr da. Er ist beendet oder abgelaufen.
 job.progress = Fortschritt
 job.meter = {value} von {max}
 job.leave = Du kannst die Seite offen lassen oder später wiederkommen: der Vorgang läuft weiter.
-job.step.starting = Wird gestartet
 job.step.reading = Die Datei wird gelesen
 job.step.planning = Die Datei wird geprüft
 job.step.planning.n = Konto {done} von {total} der Datei wird geprüft

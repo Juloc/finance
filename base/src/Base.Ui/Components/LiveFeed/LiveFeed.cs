@@ -80,7 +80,7 @@ public sealed class LiveFeed(string labelKey, IReadOnlyList<FeedItem> rows) : IC
         h.Open(Tag.Span); h.Class("sr-only"u8); h.T(item.Tone switch { FeedTone.Ok => "feed.tone.ok", FeedTone.Warn => "feed.tone.warn", FeedTone.Danger => "feed.tone.danger", FeedTone.Muted => "feed.tone.muted", _ => "feed.tone.info" }); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("feed-title-line"u8); if (item.Href is not null) { h.Open(Tag.A); h.Set(Attr.Href, item.Href); item.Title.Write(ref h); h.Close(Tag.A); } else item.Title.Write(ref h);
-        if (item.MarkKey is not null) { h.Open(Tag.Span); h.Class("badge"u8); h.Class("no"u8); h.T(item.MarkKey); h.Close(Tag.Span); }
+        if (item.MarkKey is not null) { h.Gap(); h.Open(Tag.Span); h.Class("badge"u8); h.Class("no"u8); h.T(item.MarkKey); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         if (item.At is { } at) { h.Open(Tag.Span); h.Class("feed-time"u8); h.ClockSeconds(at); h.Close(Tag.Span); }
         if (item.Sub is { } sub) { h.Open(Tag.Div); h.Class("feed-sub"u8); sub.Write(ref h); h.Close(Tag.Div); }

@@ -174,7 +174,7 @@ internal sealed class AiActivityPage(ReadToolActivity read, ReadToolUndo readUnd
     {
         if (r.Undone) { Badge.Write(ref h, "aiact.undone", "wait"); return; }
         if (r.NoUndo) { Badge.Write(ref h, "aiact.no_undo", "no"); return; }          // sent, not to be taken back: a note instead of the Undo button (decision 556)
-        h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(ResultKind(r.Result)));
+        h.Gap(); h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(ResultKind(r.Result)));
         if (!h.TryT("aiact.result." + r.Result)) h.T("aiact.result.other");
         h.Close(Tag.Span);
     }
@@ -400,7 +400,7 @@ internal sealed class ChipLink(string href, string labelKey) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, href); h.T(labelKey); h.Close(Tag.A);
+        h.Gap(); h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, href); h.T(labelKey); h.Close(Tag.A);
     }
 }
 

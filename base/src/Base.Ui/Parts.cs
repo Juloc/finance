@@ -52,11 +52,13 @@ public sealed class Badge(string textKey, string kind = "") : IComponent
     /// <summary>Straight into the writer, for a cell of a row.</summary>
     public static void Write(ref Html h, string textKey, string kind, string? icon = null, bool fixedWidth = false)
     {
+        h.Gap();
         h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(kind)); if (fixedWidth) h.Class("fixed"u8);
         var name = icon ?? IconOf(kind);
         if (!string.IsNullOrEmpty(name)) Icon.Write(ref h, name);
         h.T(textKey);
         h.Close(Tag.Span);
+        h.Gap();
     }
 }
 
@@ -116,10 +118,12 @@ public sealed class StateTag(string state) : IComponent
     public static void Write(ref Html h, string state, string? textKey = null, string? text = null, string? icon = null, bool even = true)
     {
         var (kind, defaultIcon) = Of(state);
+        h.Gap();
         h.Open(Tag.Span); h.Class("badge"u8); h.Class(kind); if (even) h.Class("fixed"u8);
         Base.Ui.Icon.Write(ref h, icon ?? defaultIcon);
         if (text is not null) h.Text(text); else h.T(textKey ?? "state." + state);
         h.Close(Tag.Span);
+        h.Gap();
     }
 }
 

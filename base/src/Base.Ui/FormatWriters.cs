@@ -37,6 +37,20 @@ public static class FormatWriters
         h.Text(b[..Format.Percent(b, fraction, decimals, h.Texts.Format)]);
     }
 
+    /// <summary>A rate of bytes per second: <c>12 MB/s</c>.</summary>
+    public static void Rate(this ref Html h, double bytesPerSecond)
+    {
+        Span<char> b = stackalloc char[Format.BufferSize];
+        h.Text(b[..Format.Rate(b, bytesPerSecond, h.Texts.Format)]);
+    }
+
+    /// <summary>A time span in its largest whole unit: <c>41 d</c> (German <c>41 Tg.</c>), <c>2 h</c>, <c>5 min</c>.</summary>
+    public static void Duration(this ref Html h, TimeSpan span)
+    {
+        Span<char> b = stackalloc char[Format.BufferSize];
+        h.Text(b[..Format.Duration(b, span, h.Texts.Format)]);
+    }
+
     private static void OpenTime(ref Html h, DateTimeOffset at, bool withTitle)
     {
         Span<char> iso = stackalloc char[24];

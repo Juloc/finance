@@ -169,7 +169,6 @@ job.gone = This job is gone. It has ended or run out.
 job.progress = Progress
 job.meter = {value} of {max}
 job.leave = You can leave this page open or come back later: the job keeps running.
-job.step.starting = Starting
 job.step.reading = Reading the file
 job.step.planning = Checking the file
 job.step.planning.n = Checking account {done} of {total} of the file

@@ -292,6 +292,12 @@ public ref struct Html
         EncodeText(value);
     }
 
+    /// <summary>
+    /// One collapsible space (KIT-06). A tag, badge, chip or pill writes it before itself (and after, when text may follow), so it never sits glued to the word next to it:
+    /// in running text it is the word space (and what a screen reader and a copy need: "Name New", not "NameNew"); at a line start it collapses and between flex or grid items it is dropped, so a row with a <c>gap</c> does not change.
+    /// </summary>
+    public void Gap() => Text(" ");
+
     /// <summary>A text of the page by key, in the language of the request; encoded once at start.</summary>
     public void T(string key)
     {

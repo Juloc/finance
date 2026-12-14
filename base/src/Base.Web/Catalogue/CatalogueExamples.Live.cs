@@ -96,6 +96,35 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Parts with script", "Job panel", "What a long job looks like on its page: the step in words, n of m with a bar, the way on when it is done, the reason and \"try again\" when it failed, and a way to start again when it is gone (JobPanel, decision 679). Inside JobPanel.Region it follows the app's stream and the page reloads itself when the job is done; without script a refresh every 3 seconds does the same. The registry of jobs and the step texts (StepPrefix + step) are the app's; these examples use made-up steps.", typeof(JobPanel), typeof(JobProgress), typeof(NoScriptRefresh))]
+    private static IComponent JobPanels()
+    {
+        // show
+        return new El(Tag.Div,
+            new JobPanel(new JobProgress("running", "copy", 3, 5, null), "/base/catalog", "/base/catalog") { StepPrefix = "catalog.job.step." },
+            new JobPanel(new JobProgress("running", "check", 0, 0, null), "/base/catalog", "/base/catalog") { StepPrefix = "catalog.job.step." },
+            new JobPanel(new JobProgress("done", null, 5, 5, null), "/base/catalog", "/base/catalog"),
+            new JobPanel(new JobProgress("failed", null, 2, 5, null), "/base/catalog", "/base/catalog"),
+            new JobPanel(null, "/base/catalog", "/base/catalog")).Class("stack");
+        // a page with a stream: JobPanel.Region("job", "/jobs/panel?job=" + id, "/api/live/jobs", progress, "/result", "/start"), and the app's registry publishes hub.PublishRegion(topic, "job") when a step moves
+        // end
+    }
+
+    [Example("Parts with script", "Wake a sleeping resource", "The question before a step that needs a machine that is asleep, and its progress (WakeAsk, decision 734): a blocking dialog with the sentence of what lies there, the facts, \"cancel\" (quiet), an optional \"wait\" choice and the main action, which is a normal form post with the form's token. After the post the app writes WakeAsk.Waking: the steps (done, now, open), the seconds against the estimate, and \"close\". With script the part asks the status address (GET, JSON {state, step, readyInSeconds, error?}) every 3 seconds while the dialog is open, goes on when it is ready and shows the error text of the code (err.<code> of the app's texts) when it failed; without script a refresh link does it. The words are the app's (texts or keys); these examples use made-up data.", typeof(WakeAsk), typeof(WakeStep), typeof(WakeWord))]
+    private static IComponent WakeAskExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new WakeAsk(WakeWord.Key("catalog.wake.title"), WakeWord.Key("catalog.wake.what"),
+                [(WakeWord.Key("catalog.wake.f_time"), WakeWord.Key("catalog.wake.v_time")), (WakeWord.Key("catalog.wake.f_awake"), WakeWord.Key("catalog.wake.v_awake")), (WakeWord.Key("catalog.wake.f_next"), WakeWord.Key("catalog.wake.v_next"))],
+                WakeWord.Key("catalog.wake.main"), "/base/catalog", "/base/catalog") { WaitText = WakeWord.Key("catalog.wake.wait"), WaitAction = "/base/catalog", Id = "wake-ask-form" },
+            WakeAsk.Waking(WakeWord.Key("catalog.wake.title"),
+                [new WakeStep("signal", WakeWord.Key("catalog.wake.s_signal"), ApplyState.Done), new WakeStep("answers", WakeWord.Key("catalog.wake.s_answers"), ApplyState.Running), new WakeStep("share", WakeWord.Key("catalog.wake.s_share"))],
+                42, 120, "/base/catalog/wake-status", "/base/catalog", "/base/catalog", "/base/catalog", ["wake_unreachable"])).Class("stack");
+        // the app's status address answers {"state":"waking","step":"answers","readyInSeconds":70}, then {"state":"ready"} or {"state":"error","error":"wake_unreachable"}
+        // end
+    }
+
     private sealed record Spend(Guid Id, DateOnly Day, string Name, string Place, decimal Amount);
 
     // the example's own "today" (made-up data; an app takes it from its TimeProvider in the person's zone)
