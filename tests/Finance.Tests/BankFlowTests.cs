@@ -361,6 +361,34 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     // --- the jobs
 
     [Fact]
+    public async Task A_connect_left_at_the_bank_goes_after_its_sign_in_ran_out_and_a_fresh_one_still_finishes()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync();
+        var store = app.Services.GetRequiredService<BankStore>();
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "beispielbank", country = "de" }));
+        var stale = await app.Db.ScalarAsync<Guid>("select id from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id);
+        await app.Db.ExecAsync("update bank_connections set created_at = now() - interval '20 minutes' where id = $1", None, stale);
+        await app.Db.ExecAsync("update bank_callbacks set expires_at = now() - interval '5 minutes' where connection_id = $1", None, stale);
+
+        // a second attempt, fresh: someone is at the bank right now
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "beispielbank", country = "de" }));
+        var freshState = Bank.LastState!;
+        Assert.Equal(1, await store.ExpireStaleConnectingAsync(None));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1", None, stale));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action = 'bank.connect_expired'", None, person.Id));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
+        Assert.Equal(0, await store.ExpireStaleConnectingAsync(None));
+
+        // the fresh one still finishes through its callback and is listed; an old one that has a bank account is never removed
+        var finished = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = freshState, code = FakeBank.Code }));
+        var id = finished.GetProperty("id").GetGuid();
+        await app.Db.ExecAsync("update bank_connections set state = 'connecting', created_at = now() - interval '20 minutes' where id = $1", None, id);
+        Assert.Equal(0, await store.ExpireStaleConnectingAsync(None));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1", None, id));
+    }
+
+    [Fact]
     public async Task The_housekeeping_job_deletes_old_states_and_unfinished_connections_and_the_health_job_follows_the_database()
     {
         FinanceApp.SkipIfMissing();

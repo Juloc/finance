@@ -29,8 +29,8 @@ public static class RunnerJobs
         foreach (var person in await imports.PeopleWithExpiredPlansAsync(ct)) await imports.ExpireAsync(person, ct);
     });
 
-    /// <summary>Daily: the states of connect attempts a day after they ended, and the connections that were only being made and were never finished.</summary>
-    public static RunnerJob BankCallbacks(BankStore banks) => new("bank_callbacks", TimeSpan.FromDays(1), banks.PurgeCallbacksAsync);
+    /// <summary>Hourly: a connect attempt left at the bank goes once its sign-in has run out, the states a day after they ended, and the connections that were only being made and were never finished.</summary>
+    public static RunnerJob BankCallbacks(BankStore banks) => new("bank_callbacks", TimeSpan.FromHours(1), banks.PurgeCallbacksAsync);
 
     /// <summary>At every tick: the sessions of removed connections are closed at the bank and the rows go.</summary>
     public static RunnerJob BankRemovals(BankService banks) => new("bank_removals", TimeSpan.Zero, banks.CloseRemovedAsync);

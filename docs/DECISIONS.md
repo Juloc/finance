@@ -225,3 +225,7 @@ Bank connections, import, sharing, taxes and data are places with a settings gro
 ## The sub line of an account has no "refreshed" time
 
 The row on Konten drops "aktualisiert vor ..." and shows the last digits only once, because the line wrapped on a phone; when a bank was read is on Einstellungen > Bankverbindungen.
+
+## A connect left at the bank is removed when its sign-in has run out
+
+An Enable Banking `connecting` row older than the state's life (15 minutes) with no bank account and no usable state is deleted by the hourly `bank_callbacks` job and audited as `bank.connect_expired`; the lists already hide `connecting` rows, a fresh one stays so the callback works.
