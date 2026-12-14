@@ -44,8 +44,23 @@ public sealed record FinTsAccount(
     /// erwartet der Server dort acht Ziffern, und "Beispiel-BIC" sind sie nicht. Die Bank weist die
     /// Nachricht ab oder liefert nichts.
     /// </summary>
-    string? BankCode = null)
+    string? BankCode = null,
+    /// <summary>Die Kontoart aus HIUPD (zweistellig, FinTS 3.0 Formals), null wenn die Bank sie nicht nennt.</summary>
+    int? KindCode = null)
 {
+    /// <summary>
+    /// Die Kontoart als <c>cash_account_type</c> des gespeicherten Kontos: Depot, 10-29 Sparkonto (<c>SVGS</c>), 40-49 Kredit, 50-59 Karte,
+    /// 70-99 sonstiges; 1-9 und ohne Angabe ein Girokonto (<c>CACC</c>).
+    /// </summary>
+    public string CashAccountType => IsDepot ? "DEPOT" : KindCode switch
+    {
+        >= 10 and <= 29 => "SVGS",
+        >= 40 and <= 49 => "LOAN",
+        >= 50 and <= 59 => "CARD",
+        >= 70 and <= 99 => "OTHR",
+        _ => "CACC",
+    };
+
     /// <summary>
     /// Die Bankleitzahl, die in eine Kontoverbindung gehoert: die genannte, sonst die aus der IBAN.
     ///

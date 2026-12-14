@@ -95,6 +95,24 @@ public sealed class AccountParsingTests
         Assert.Equal("1234567", account.AccountNumber);
     }
 
+    /// <summary>The Kontoart sets the kind of the stored account; a savings account is no longer a "Girokonto".</summary>
+    [Theory]
+    [InlineData("1", "CACC", "current")]
+    [InlineData("12", "SVGS", "savings")]
+    [InlineData("25", "SVGS", "savings")]
+    [InlineData("33", "DEPOT", "depot")]
+    [InlineData("41", "LOAN", "loan")]
+    [InlineData("52", "CARD", "credit_card")]
+    [InlineData("99", "OTHR", "other")]
+    [InlineData("", "CACC", "current")]
+    public void TheAccountKindSetsTheStoredKind(string kind, string cashType, string expected)
+    {
+        var account = Assert.Single(Parse(Hiupd(5, kind: kind, product: "Extra-Konto")).Accounts);
+
+        Assert.Equal(cashType, account.CashAccountType);
+        Assert.Equal(expected, Finance.Banks.EnableBanking.EbData.KindOf(account.CashAccountType));
+    }
+
     private static FinTsBankParameters Parse(FinTsSegment segment) => HitansFixture.Merge(segment);
 
     /// <summary>

@@ -381,7 +381,8 @@ internal static class FinTsResponseParser
         var bankCode = Text(accountGroup, 3);
         if (string.IsNullOrWhiteSpace(iban) && string.IsNullOrWhiteSpace(accountNumber)) return null;
         return new FinTsAccount(iban, bic, accountNumber, sub, owner, product, currency, IsDepot(kind, product),
-            string.IsNullOrWhiteSpace(bankCode) ? null : bankCode);
+            string.IsNullOrWhiteSpace(bankCode) ? null : bankCode,
+            int.TryParse(kind, NumberStyles.Integer, CultureInfo.InvariantCulture, out var kindCode) ? kindCode : null);
     }
 
     /// <summary>
