@@ -312,6 +312,7 @@ import.reason.duplicate_id = Diese Buchungs-ID steht zweimal in der Datei.
 import.reason.split_mismatch = Die Teilbuchungen ergeben nicht den Betrag.
 import.reason.ambiguous = Mehrere Buchungen passen. Welche gemeint ist, entscheidest du.
 import.reason.edge_day = Am ersten oder letzten Tag der Datei gibt es schon eine solche Buchung.
+import.reason.near_day = Es gibt eine Buchung mit gleichem Betrag in diesen Tagen, aber unter einem anderen Namen.
 import.reason.balance_mismatch = Der Kontostand der Datei geht mit den Buchungen nicht auf.
 import.reason.balance_single = Ein einzelner Kontostand lässt sich nicht nachrechnen.
 import.reason.balance_future = Der Kontostand in der Datei liegt in der Zukunft.
