@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.4 (not released)
+
+- Vermögen opened an error page in German (the server has no German number format to hand); the depot's returns now show the German comma without it.
+
 ## 1.0.3 (2026-12-14)
 
 - Settings › Bank connections: PayPal and other banks that Enable Banking signs in on its second page can be connected (1.0.2 refused the redirect).

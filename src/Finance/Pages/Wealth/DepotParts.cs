@@ -64,8 +64,14 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         var path = rangeKey == "1y" ? "/wealth" : "/wealth?range=" + rangeKey;
         new Chips("depot.window", [.. ReadDepotCards.Windows.Select(k => new Chip(Chips.Pick(path, "pw", k == "ytd" ? null : k), "depot.window." + k, k == cards.Window))]).Write(ref w);
         var p = card.Performance;
-        var culture = w.Texts.Language == "de" ? new CultureInfo("de-DE") : CultureInfo.InvariantCulture;
-        string? Fraction(string? x) => x is null ? null : (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", culture) + " %";
+        // the server runs without culture data (globalization-invariant), so "de-DE" cannot be made: the German comma is set by hand
+        var comma = w.Texts.Language == "de";
+        string? Fraction(string? x)
+        {
+            if (x is null) return null;
+            var t = (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
+            return (comma ? t.Replace('.', ',') : t) + " %";
+        }
         var (twr, mwr) = (Fraction(p?.Twr), Fraction(p?.Mwr));
         new NumberTrio(
             new(new Piece((ref Html x) => { if (twr is not null) x.Text(twr); else x.T("depot.unavailable"); }), new T("depot.twr")),
