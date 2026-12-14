@@ -185,6 +185,36 @@ public sealed class SetBookingCategory(SharedWrites writes) : Service<CategoryCh
     }
 }
 
+/// <summary>
+/// What a bulk write tells the base about what it changed (TOOL-06, AI-11): the bookings' note, category, ignore mark and collections before and after, one change per booking that differs, so "what my AI did" shows them and the person can see what happened.
+/// Read inside the call's own transaction; nothing is read when the call is not recorded (a page).
+/// </summary>
+internal static class BookingJournal
+{
+    public static async Task<Dictionary<Guid, System.Text.Json.Nodes.JsonObject>?> BeforeAsync<T>(Call<T> c, Guid[] ids)
+    {
+        if (!c.Recording) return null;
+        var rows = await c.Tx.QueryAsync(
+            "select b.id, b.note, b.category_id, b.is_ignored, array(select bc.collection_id from booking_collections bc where bc.user_id = b.user_id and bc.booking_id = b.id order by 1) from bookings b where b.user_id = $1 and b.id = any($2)",
+            r => (Id: r.GetGuid(0), Note: r.IsDBNull(1) ? null : r.GetString(1), Category: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Ignored: r.GetBoolean(3), Collections: r.GetFieldValue<Guid[]>(4)),
+            c.Ct, c.UserId, ids);
+        return rows.ToDictionary(r => r.Id, r => new System.Text.Json.Nodes.JsonObject
+        {
+            ["note"] = r.Note, ["categoryId"] = r.Category?.ToString("D"), ["ignored"] = r.Ignored,
+            ["collections"] = new System.Text.Json.Nodes.JsonArray([.. r.Collections.Select(x => (System.Text.Json.Nodes.JsonNode?)x.ToString("D"))]),
+        });
+    }
+
+    public static async Task RecordAsync<T>(Call<T> c, Guid[] ids, Dictionary<Guid, System.Text.Json.Nodes.JsonObject>? before)
+    {
+        if (before is null) return;
+        var after = await BeforeAsync(c, ids);
+        foreach (var (id, was) in before)
+            if (after!.TryGetValue(id, out var now) && was.ToJsonString() != now.ToJsonString())
+                c.Changed("update", "booking", id.ToString("D"), was, now);
+    }
+}
+
 /// <summary>The collections of one booking become exactly the chosen ones (the person's own).</summary>
 [Tool]
 public sealed class SetBookingCollections(TimeProvider time) : Service<CollectionsChange, None>
@@ -200,8 +230,11 @@ public sealed class SetBookingCollections(TimeProvider time) : Service<Collectio
 
     protected override async ValueTask<Result<None>> Run(Call<CollectionsChange> c)
     {
+        var before = await BookingJournal.BeforeAsync(c, [c.In.Id]);
         var done = await CollectionsLogic.SetForBookingAsync(c.Tx, time, c.UserId, c.In.Id, [.. c.In.Ids!.Distinct()], c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        if (!done.Ok) return done.Error!;
+        await BookingJournal.RecordAsync(c, [c.In.Id], before);
+        return new None();
     }
 }
 
@@ -231,8 +264,14 @@ public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutc
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c) =>
-        await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, c.In.Ids!.Distinct().ToArray(), c.In.Note?.Trim() ?? "", c.Ct);
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c)
+    {
+        var ids = c.In.Ids!.Distinct().ToArray();
+        var before = await BookingJournal.BeforeAsync(c, ids);
+        var done = await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, ids, c.In.Note?.Trim() ?? "", c.Ct);
+        await BookingJournal.RecordAsync(c, ids, before);
+        return done;
+    }
 }
 
 /// <summary>Deletes the chosen rows that may be deleted (made by hand, or a pending row the bank dropped), in ONE transaction; the others are counted as kept.</summary>
@@ -276,8 +315,15 @@ public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutco
     protected override async ValueTask<Result<BulkOutcome>> Run(Call<BulkChange> c)
     {
         var ids = c.In.Ids!.Distinct().ToArray();
-        if (c.In.Action is "collection_add" or "collection_remove") return await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
-        try { return await BookingOrder.BulkAsync(c.Tx, time, c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
-        catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        var before = await BookingJournal.BeforeAsync(c, ids);
+        Result<BulkOutcome> done;
+        if (c.In.Action is "collection_add" or "collection_remove") done = await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
+        else
+        {
+            try { done = await BookingOrder.BulkAsync(c.Tx, time, c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
+            catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        }
+        if (done.Ok) await BookingJournal.RecordAsync(c, ids, before);
+        return done;
     }
 }

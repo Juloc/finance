@@ -173,4 +173,76 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.Equal("invalid", r.Error?.Code);
         }
     }
+
+    /// <summary>AI-5: a text that is no number in the goal form saves nothing (it was saved as 0, or ignored, and the page said "added" / "changed").</summary>
+    [Fact]
+    public async Task A_wrong_number_in_the_goal_form_saves_nothing()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var added = await PostAsync(p, "/goals/new", ("name", "Urlaub Zahl"), ("target", "1000"), ("currency", "EUR"), ("saved", "abc"), ("due", ""));
+        Assert.DoesNotContain("goal.added", added.Location ?? "");
+        Assert.Empty((await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals);
+
+        var id = await AddGoalAsync(p, "Rad Zahl", 800m, saved: 500m);
+        foreach (var bad in new[] { ("saved", "1.2.3x"), ("target", "abc") })
+        {
+            var fields = new List<(string, string)> { ("name", "Rad Zahl"), ("target", "800"), ("saved", "500"), ("due", "") };
+            fields.RemoveAll(f => f.Item1 == bad.Item1);
+            fields.Add(bad);
+            var changed = await PostAsync(p, "/goals/" + id, [.. fields]);
+            Assert.DoesNotContain("goal.changed", changed.Location ?? "");
+            var goal = (await RunAsync<ReadSavingsGoal, ById, GoalRow>(p, new(id))).Value;
+            Assert.Equal("500", goal.Saved);
+            Assert.Equal("800", goal.Target);
+        }
+    }
+
+    /// <summary>AI-6: the error of a goal's target names the field "target" (the form and the tool argument), never "amount".</summary>
+    [Fact]
+    public void The_error_of_a_goal_target_names_the_field_target()
+    {
+        var today = new DateOnly(2026, 12, 12);
+        foreach (var target in new decimal?[] { null, 10.005m })
+        {
+            Assert.Null(SavingsGoals.Check("x", target, "EUR", null, null, today, out var error));
+            Assert.Contains("target", error!.Fields!.Keys);
+            Assert.DoesNotContain("amount", error.Fields.Keys);
+        }
+    }
+
+    /// <summary>AI-9: a date at the edge of the calendar is answered "invalid" or taken, never an exception.</summary>
+    [Fact]
+    public void A_date_at_the_edge_of_the_calendar_does_not_throw_in_the_summary_check()
+    {
+        var today = new DateOnly(2026, 12, 12);
+        Assert.Null(Record.Exception(() => SpendingSummaries.Check(new SpendingQuery(null, DateOnly.MinValue, null, null), today)));
+        Assert.Null(Record.Exception(() => SpendingSummaries.Check(new SpendingQuery(DateOnly.MaxValue, DateOnly.MaxValue, null, null), today)));
+        Assert.Null(SpendingSummaries.Check(new SpendingQuery(null, DateOnly.MaxValue, null, null), today));
+    }
+
+    /// <summary>AI-8: more than 60 groups of a currency are cut and the answer says so; a currency with small sums keeps its groups.</summary>
+    [Fact]
+    public async Task The_summary_says_when_groups_were_left_out_and_cuts_per_currency()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var eur = await p.AccountAsync("Euro Schnitt");
+        var jpy = await p.AccountAsync("Yen Schnitt", "JPY");
+        for (var m = 0; m < 3; m++)
+        {
+            await p.BookingAsync(eur, new DateOnly(Today.Year, Today.Month, 1).AddMonths(-m).ToString("yyyy-MM-dd"), -3m, "Klein Schnitt");
+            await p.OkAsync(p.Post("/api/bookings", new { accountId = jpy, day = new DateOnly(Today.Year, Today.Month, 1).AddMonths(-m).ToString("yyyy-MM-dd"), amount = -5000m, currency = "JPY", counterparty = "Gross Schnitt" }));
+        }
+        await using var scopeOfRequest = app.Services.CreateAsyncScope();
+        var scope = scopeOfRequest.ServiceProvider.GetRequiredService<RequestScope>();
+        var read = await scopeOfRequest.ServiceProvider.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], None);
+        var q = new SpendingQuery(Today.AddMonths(-4), Today, "month", null);
+        var all = await SpendingSummaries.ReadAsync(scope.Sql, read.Caller!.UserId, "en", q, Today, None);
+        Assert.False(all.Truncated);
+        var cut = await SpendingSummaries.ReadAsync(scope.Sql, read.Caller!.UserId, "en", q, Today, None, max: 1);
+        Assert.True(cut.Truncated);
+        Assert.Equal(1, cut.Groups.Count(g => g.Currency == "EUR"));        // the yen months, large as they are, do not take the place of the euro months
+        Assert.Equal(1, cut.Groups.Count(g => g.Currency == "JPY"));
+    }
 }

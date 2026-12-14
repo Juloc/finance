@@ -181,7 +181,7 @@ update_savings_goal.saved = The new saved amount, zero or more.
 update_savings_goal.due = The new due day, written 2027-03-31.
 update_savings_goal.clearDue = true takes the due day away.
 
-read_spending_summary = Sums what was spent or earned in a period, grouped by category, weekday or month. It counts only what the analysis counts: no transfers, no ignored bookings, no pending ones, and only the person's own accounts. Sums are signed (money out is negative; a refund counts against what was spent) and are kept per currency, never added across currencies; each group has key, label, sum, currency and count. The largest groups by absolute sum come first, at most 60. Use it to answer "where does my money go".
+read_spending_summary = Sums what was spent or earned in a period, grouped by category, weekday or month. It counts only what the analysis counts: no transfers, no ignored bookings, no pending ones, and only the person's own accounts. Sums are signed (money out is negative; a refund counts against what was spent) and are kept per currency, never added across currencies; each group has key, label, sum, currency and count. The largest groups by absolute sum come first, at most 60 of each currency; "truncated" is true when more groups were left out, so never add the list up as the whole. Use it to answer "where does my money go".
 read_spending_summary.from = The first day, written 2026-01-31. Leave it out for 90 days before "to".
 read_spending_summary.to = The last day, written 2026-01-31. Leave it out for today. The period is at most 3 years.
 read_spending_summary.group = "category" (default), "weekday" or "month".

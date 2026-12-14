@@ -12,12 +12,12 @@ namespace Finance;
 /// </summary>
 public static class MoneyJson
 {
-    /// <summary>The amount and its currency of a request. A refusal lands at its field (FORM-02): too many digits at <c>amount</c>, a bad code at <c>currency</c>.</summary>
-    public static Money? Read(Validator v, decimal? amount, string? currency)
+    /// <summary>The amount and its currency of a request. A refusal lands at its field (FORM-02): too many digits at <paramref name="field"/> (<c>amount</c>, or the name the form gives it, AI-6), a bad code at <c>currency</c>.</summary>
+    public static Money? Read(Validator v, decimal? amount, string? currency, string field = "amount")
     {
-        if (amount is null) v.Fail("amount", Validator.Required);
+        if (amount is null) v.Fail(field, Validator.Required);
         var money = Money.Of(amount ?? 0, currency);
-        if (!money.Ok) v.Fail(money.Error!.Code is "money.too_many_digits" or "money.too_large" ? "amount" : "currency", money.Error.Code);
+        if (!money.Ok) v.Fail(money.Error!.Code is "money.too_many_digits" or "money.too_large" ? field : "currency", money.Error.Code);
         return amount is not null && money.Ok ? money.Value : null;
     }
 
