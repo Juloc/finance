@@ -20,3 +20,5 @@
 .start-more a { display: inline-flex; align-items: center; gap: 4px; font: 600 var(--text-s) var(--font); color: var(--text-2); text-decoration: none; }
 .start-more a:hover { color: var(--text); }
 .start-more .icon { width: 14px; height: 14px; }
+.start-hero-link { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--accent-text, inherit); text-decoration: underline; text-underline-offset: 2px; }
+.start-hero-link svg { width: 1em; height: 1em; }

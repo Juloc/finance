@@ -55,6 +55,8 @@ internal sealed class StartHero(StartAnswer a) : IComponent
         {
             var first = true;
             if (available is { EndOfMonth: { } end }) { first = false; w.T("start.until_month_end", "amount", PlanText.Money(w, PlanText.Num(end), available.Currency)); }
+            // the whole card is the link; the word says where it leads (a link inside a link is not allowed, so it is a look, not a second anchor)
+            if (available is not null) { if (!first) w.Text(" · "); first = false; w.Open(Tag.Span); w.Class("start-hero-link"u8); w.T("start.outlook"); Icon.Write(ref w, Ic.Right); w.Close(Tag.Span); }
             if (available is not null && wealth is not null)
             {
                 if (!first) w.Text(" · ");

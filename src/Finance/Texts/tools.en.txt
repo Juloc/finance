@@ -69,7 +69,7 @@ read_contracts.state = Narrows the list: "active", "ended" or "income" (contract
 read_contract = Reads one contract with its payments and what its next dates are.
 read_contract.id = The id of the contract (from read_contracts).
 
-read_forecast = Calculates how the balance of the person's accounts will probably go day by day from the contracts, the budgets and the usual income, with the lowest point and the end. Use it to answer whether the money lasts. It changes nothing.
+read_forecast = Calculates how the balance of the person's accounts will probably go day by day from the contracts, the budgets, the usual income and the person's own behaviour of the last months (everyday spending and other income that no contract or budget explains: the answer's "behaviour" part), with the lowest point, the end and a band of typical months (low and high per day). Use it to answer how much money there will be in some months and whether it lasts. It changes nothing.
 read_forecast.to = The last day to look at, written 2026-06-30. Leave it out for the usual horizon.
 read_forecast.accounts = The ids of the accounts to include, separated by commas. Leave it out for all.
 read_forecast.skip = The ids of contracts or budgets to leave out, separated by commas, to ask what if they did not exist.
@@ -77,6 +77,7 @@ read_forecast.extra = One-off payments to add, written 2026-03-01:-250.00, separ
 read_forecast.step = The step of the series: "day", "week" or "month".
 read_forecast.currency = The currency code to show the result in.
 read_forecast.day = One day to list the moves of, written 2026-03-01.
+read_forecast.behaviour = Whether to add the behaviour of the last months (everyday spending and other income). Default true; false gives only contracts, budgets and announced rows.
 
 read_ahead = Lists what is expected to come in or go out in the future (pending bookings and what contracts and budgets expect), one page at a time.
 read_ahead.from = The first day, written 2026-01-31. Leave it out for today.
