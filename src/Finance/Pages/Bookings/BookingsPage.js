@@ -6,5 +6,12 @@ const params = new URLSearchParams(location.search);
 const arrived = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
 const mark = document.getElementById('today');
 if (mark && arrived && !location.hash && !params.has('after') && !params.has('before') && document.querySelector('.day.future')) {
-  (mark.closest('.day') ?? mark).scrollIntoView({ block: 'start', behavior: 'instant' });
+  const day = mark.closest('.day') ?? mark;
+  const bar = document.querySelector('.list-bar');
+  day.scrollIntoView({ block: 'start', behavior: 'instant' });
+  // the search bar is sticky too, under the top bar: the day must start under it, not behind it (two passes, the bar changes its look while the page moves)
+  for (let i = 0; bar && i < 2; i++) {
+    const gap = day.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    if (Math.abs(gap) > 1) scrollBy({ top: gap, behavior: 'instant' });
+  }
 }
