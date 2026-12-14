@@ -40,6 +40,7 @@ public class SyncGuardTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_redirect_out_goes_only_to_a_host_of_the_list_of_the_bank()
     {
         Assert.Null(OutRedirect.Refusal(new Uri("https://auth.enablebanking.com/auth?x=1"), BankUrls.AuthHosts, development: false));
+        Assert.Null(OutRedirect.Refusal(new Uri("https://tilisy.enablebanking.com/ais/start?x=1"), BankUrls.AuthHosts, development: false));   // Enable Banking's own page for some banks (PayPal)
         Assert.NotNull(OutRedirect.Refusal(new Uri("https://bank.example/authorize"), BankUrls.AuthHosts, development: false));
         Assert.NotNull(OutRedirect.Refusal(new Uri("https://auth.enablebanking.com.example/auth"), BankUrls.AuthHosts, development: false));
         Assert.NotNull(OutRedirect.Refusal(new Uri("http://127.0.0.1:9/authorize"), BankUrls.AuthHosts, development: false));    // loopback is for development only

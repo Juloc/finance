@@ -2,6 +2,12 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.3 (not released)
+
+- Settings › Bank connections: PayPal and other banks that Enable Banking signs in on its second page can be connected (1.0.2 refused the redirect).
+- Settings lists Bank connections and Taxes.
+- The account choice after connecting a bank names the bank in its title.
+
 ## 1.0.2 (2026-12-14)
 
 - Settings › Bank connections: the private key of your Enable Banking application can now be chosen as a .pem file as well as pasted.
