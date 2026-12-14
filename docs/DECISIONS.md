@@ -2,6 +2,10 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-15: a skipped bank account can be turned on again
+
+- The choice page opens while any bank account has no account of its own (skipped ones included, they default to "skip"). When the bank states no currency the person picks it (EUR, USD, GBP, CHF, the currencies already in use); `ChoiceItem.Currency` is stored with `bank_accounts.currency` and used for "new", a 3-letter upper-case code only; never a guess. The read needs no change: it uses the linked account's currency, and each transaction carries its own.
+
 ## 2026-12-14: a proposal can be "ended" or "the same as" a contract
 
 - A proposal is answered four ways: Add, No, "Gekündigt" (a contract with `ends_on` set, the last payment's day or the person's; it shows under Ended) and "Gehört zu …" (it is an existing contract that changed). The last two sit behind the row's "⋮" at every width, so four buttons never push a phone row out.

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Banks: an account you skipped when connecting a bank can be turned on again ("Einschalten" in Einstellungen › Bankverbindungen opens the account choice). When the bank states no currency (PayPal), the choice asks for it (EUR first), so the account can be made as new.
 - Import: a file whose name ends in .xls is taken (a phone sometimes saves the Finanzguru export as "….xlsx.xls"); the content decides the format, and a real old Excel file gets a plain message.
 - Contracts: "Add" on a proposal adds it and stays in the list (the next proposal is right there); an existing contract, budget or goal opens without the keyboard popping up.
 - Bookings: the coming days are ordinary day cards above today, like in Finanzguru: the page opens at "Heute" and scrolling up shows what is still to come (contracts, budgets, pending); the folded card "Kommt noch" is gone.
