@@ -24,8 +24,19 @@ public sealed record Behaviour(string Basis, decimal SpendPerDay, decimal Income
 /// </summary>
 public static class ForecastMath
 {
+    /// <summary>A pending row older than this many days is left out of the forecast: the bank has most likely dropped it.</summary>
+    public const int StalePendingDays = 14;
+    public static bool StalePending(DateOnly? day, DateOnly today) => day is { } d && d < today.AddDays(-StalePendingDays);
+
     public const int MinHistoryDays = 28, MinTrimRows = 20, MinBlockDays = 15, BlockDays = 30, BlockCount = 3, Months = 6;
     public const double TrimPercentile = 0.95;
+
+    /// <summary>
+    /// Whether a booked row is spending for the behaviour: an expense, a refund (linked to its original), or a positive row in a category outside the income tree (a reversal of an expense). A positive row that is uncategorised or sits in
+    /// "income" (salary, benefits, interest) is income; the refunds category of the income tree is a refund, not income.
+    /// </summary>
+    public static bool IsOut(decimal amount, bool linkedRefund, string? categoryKey) =>
+        amount < 0 || linkedRefund || categoryKey is not null && (categoryKey != "income" && !categoryKey.StartsWith("income.", StringComparison.Ordinal) || categoryKey == "income.refunds");
 
     /// <summary>The p-th percentile (0..1) by linear interpolation between the closest values; 0 for none.</summary>
     public static decimal Percentile(IReadOnlyList<decimal> values, double p)

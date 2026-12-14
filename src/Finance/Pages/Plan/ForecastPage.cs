@@ -95,7 +95,13 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
             var when = h.Texts.TryGet(key, out _) ? ForecastText.Text(h, key) : ForecastText.Text(h, "forecast.in.days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             var words = new List<(string, string)> { ("start", PlanText.Money(h, PlanText.Num(answer.StartTotal), answer.Currency)), ("when", when), ("end", PlanText.Money(h, PlanText.Num(end.Plan), answer.Currency)), ("lowest", PlanText.Money(h, PlanText.Num(answer.Lowest.Plan), answer.Currency)), ("day", PlanText.Day(answer.Lowest.Day)) };
             if (banded) { words.Add(("low", PlanText.Money(h, PlanText.Num(end.Low), answer.Currency))); words.Add(("high", PlanText.Money(h, PlanText.Num(end.High), answer.Currency))); }
-            h.Open(Tag.P); h.Class("plan-headline"u8); h.T(banded ? "forecast.headline" : "forecast.headline_plain", [.. words]); h.Close(Tag.P);
+            // one calm sentence; the end figure stands out. The lowest point is named only when it lies below both today and the end.
+            h.Open(Tag.P); h.Class("plan-headline"u8);
+            h.T("forecast.lead_before", ("start", words[0].Item2), ("when", when)); h.Text(" ");
+            h.Open(Tag.B); h.Text(words[2].Item2); h.Close(Tag.B);
+            if (banded) { h.Text(" "); h.T("forecast.lead_band", ("low", words[5].Item2), ("high", words[6].Item2)); } else h.Text(".");
+            if (PlanText.Num(answer.Lowest.Plan) < PlanText.Num(answer.StartTotal) && PlanText.Num(answer.Lowest.Plan) < PlanText.Num(end.Plan)) { h.Text(" "); h.T("forecast.lead_low", ("lowest", words[3].Item2), ("day", words[4].Item2)); }
+            h.Close(Tag.P);
         }
     }
 

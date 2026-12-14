@@ -92,6 +92,21 @@ public class ForecastApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_pending_row_older_than_14_days_is_left_out_and_counted_in_a_note()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var (account, _) = await BaseAsync(p);
+        const string sql = "insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at) values (gen_random_uuid(), $1, $2, $3, 'pending', $4, $5, 'EUR', 'Vorgemerkt Beispiel', 'VORGEMERKT BEISPIEL', '', now(), now())";
+        await app.Db.ExecAsync(sql, None, p.Id, account, "stale", Today.AddDays(-20), -30m);
+        await app.Db.ExecAsync(sql, None, p.Id, account, "fresh", Today.AddDays(1), -10m);
+        var f = await p.OkAsync(p.Get($"/api/forecast?to={Day(3)}"));
+        Assert.Equal(990m, Num(f.GetProperty("points").EnumerateArray().Last(), "plan"));      // only the fresh one counts
+        var note = f.GetProperty("assumptions").EnumerateArray().Single(a => a.GetProperty("code").GetString() == "pending_dropped");
+        Assert.Equal("1", note.GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task An_account_with_only_an_available_balance_starts_from_it_and_one_without_any_is_named()
     {
         FinanceApp.SkipIfMissing();

@@ -66,6 +66,7 @@ public static class ForecastSeries
             series.Add(new(today.AddDays(i), running, upper, running + low, running + high));
         }
         var lowest = series.MinBy(p => p.Plan)!;
+        if (start < lowest.Plan) lowest = new SeriesPoint(today, start, start, start, start);      // today's own figure counts: the lowest is never above it
         return new(start, [.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
     }
 

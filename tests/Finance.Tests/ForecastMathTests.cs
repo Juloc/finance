@@ -83,6 +83,39 @@ public class ForecastMathTests
     }
 
     [Fact]
+    public void A_reversal_of_an_expense_and_a_refund_are_no_income_but_a_salary_is()
+    {
+        Assert.False(ForecastMath.IsOut(2450m, false, "income.salary"));
+        Assert.False(ForecastMath.IsOut(100m, false, null));      // not categorised: income
+        Assert.True(ForecastMath.IsOut(25m, false, "food.groceries"));      // a reversal of an expense
+        Assert.True(ForecastMath.IsOut(25m, true, null));      // a refund linked to its original
+        Assert.True(ForecastMath.IsOut(25m, false, "income.refunds"));
+        Assert.True(ForecastMath.IsOut(-5m, false, "income.salary"));
+        // a reversal reduces the spending: a spend of 30 and a reversal of 30 leave no spending
+        var rows = new List<HistoryRow>();
+        for (var back = 1; back <= 60; back += 5) { rows.Add(Spend(Today.AddDays(-back), 30m)); rows.Add(new HistoryRow(Today.AddDays(-back), 30m, "EUR", null, Account, null, null, true)); }
+        var b = Estimate(rows, first: Today.AddDays(-60));
+        Assert.Equal((0m, 0m), (b.SpendPerDay, b.IncomePerDay));
+    }
+
+    [Fact]
+    public void A_pending_row_is_stale_after_14_days()
+    {
+        Assert.True(ForecastMath.StalePending(Today.AddDays(-15), Today));
+        Assert.False(ForecastMath.StalePending(Today.AddDays(-14), Today));
+        Assert.False(ForecastMath.StalePending(null, Today));
+        Assert.False(ForecastMath.StalePending(Today.AddDays(2), Today));
+    }
+
+    [Fact]
+    public void The_lowest_point_counts_todays_figure()
+    {
+        var move = new Move("contract", Guid.NewGuid(), Today.AddDays(2), "x", 500m, "EUR", false, true, true);
+        var r = ForecastSeries.Run(Today, Today.AddDays(5), [new(Guid.NewGuid(), 1000m, "EUR", false)], [move], Rates, "EUR", "day");
+        Assert.Equal((Today, 1000m), (r.Lowest.Day, r.Lowest.Plan));
+    }
+
+    [Fact]
     public void An_empty_or_short_history_gives_no_behaviour()
     {
         var none = ForecastMath.Estimate(Today, null, [], [], NoContracts, Rates, "EUR");

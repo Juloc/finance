@@ -9,4 +9,5 @@
 .plan-numbers .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plan-numbers .trio b { white-space: normal; overflow-wrap: anywhere; font-size: clamp(1.1rem, 5.2vw, 1.6rem); }
 /* the answer in one sentence above the chart: it may be long on a phone, so it wraps and is never cut */
-.plan-headline { margin: 0; font-size: clamp(1.05rem, 4.6vw, 1.35rem); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.plan-headline { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.plan-headline b { font-size: 1.2em; }

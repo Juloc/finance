@@ -68,8 +68,9 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     // the counted rows the behaviour reads: day, amount, currency, category, account, merchant, original account (a refund), the contract the booking is linked to; $1 person, $2 first day, $3 last day, $4 the accounts
     private const string HistorySql =
         """
-        select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id
+        select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id, k.key
         from counted_rows c join bookings b on b.id = c.booking_id and b.user_id = c.user_id
+        left join categories k on k.id = c.category_id and k.user_id = c.user_id
         where c.user_id = $1 and c.status = 'booked' and c.day between $2 and $3 and c.account_id = any($4)
         """;
 
@@ -120,7 +121,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         // the behaviour reads the counted rows of the last 6 full months (and the 90 days, which they may not cover) of the accounts looked at: in this trip, no extra one
         var from = new[] { today.AddDays(-ForecastMath.BlockDays * ForecastMath.BlockCount), new DateOnly(today.Year, today.Month, 1).AddMonths(-ForecastMath.Months) }.Min();
         var history = q.Behaviour && chosenIds.Length > 0 ? second.Add(HistorySql, r => new HistoryRow(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetGuid(4), r.IsDBNull(5) ? null : r.GetGuid(5),
-            r.IsDBNull(7) ? null : r.GetGuid(7), r.GetDecimal(1) < 0 || !r.IsDBNull(6)), userId, from, today, chosenIds) : null;
+            r.IsDBNull(7) ? null : r.GetGuid(7), ForecastMath.IsOut(r.GetDecimal(1), !r.IsDBNull(6), r.IsDBNull(8) ? null : r.GetString(8))), userId, from, today, chosenIds) : null;
         var firstDay = q.Behaviour && chosenIds.Length > 0 ? second.Add("select min(day) from bookings where user_id = $1 and status = 'booked' and day is not null and account_id = any($2)", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId, chosenIds) : null;
         await second.RunAsync(ct);
         var snapshot = shared?.Budgets ?? (asked is null ? null : await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct));
@@ -168,11 +169,14 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
                 assumptions.Add(new("budget_other_accounts", r.RefId.ToString(), r.Label));
             moves.Add(new(r.Source, r.RefId, r.Day, r.Label, r.Amount, r.Currency, false, true, false, r.PeriodStart, r.AccountId));
         }
+        var stale = 0;
         foreach (var c in shared?.Coming ?? comingRows!.Items.Where(c => chosenIds.Contains(c.AccountId)).ToList())
         {
             if (!chosenIds.Contains(c.AccountId) || c.Pending && availableOnly.Contains(c.AccountId)) continue;
+            if (c.Pending && ForecastMath.StalePending(c.Day, today)) { stale++; continue; }
             moves.Add(new(ExpectedGenerator.PendingSource, c.Id, c.Day is { } d && d > today ? d : today, c.Label, c.Amount, c.Currency, false, true, true, null, c.AccountId));
         }
+        if (stale > 0) assumptions.Add(new("pending_dropped", null, stale.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         foreach (var (day, amount) in q.Extra ?? [])
             moves.Add(new("extra", Guid.Empty, day, "", amount, currency, false, true, true));
 
