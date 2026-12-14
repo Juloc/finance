@@ -31,12 +31,12 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         if (!a.Ok) { c.Fail(a.Error!); return; }
         (_screen, _answer) = (a.Value, a.Value.Answer);
         if (!_answer.HasAccounts || _editing) return;
-        // the newest booked rows. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows and drops the pending ones; WholeDays false so that the cap holds
+        // the newest booked rows. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
         var most = _screen.Layout.Where(w => w.Kind == "recent").Select(w => int.Parse(StartLayout.Setting(w, "rows"), System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max();
         if (most == 0) return;
         var b = await c.Run(bookings, new BookingsQuery(To: _today, NoFuture: true, Limit: 25, WholeDays: false));
         if (!b.Ok) { c.Fail(b.Error!); return; }
-        _last = [.. b.Value.Rows.Where(r => r.Status != "pending" && r.Day is { } d && d <= _today).Take(most)];
+        _last = [.. b.Value.Rows.Where(r => r.Day is { } d && d <= _today).Take(most)];
     }
 
     /// <summary>One step of the edit mode: move a widget up or down, or take it away; every one is one call of <see cref="EditStartLayout"/> and the page shows itself again in edit mode.</summary>

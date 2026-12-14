@@ -5,6 +5,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## 1.0.5 (not released)
 
 - Base 2.0.1-dev.19: on a phone the page's actions sit in the top bar ("+" and "⋮"), nothing floats over the content any more.
+- Bookings read as people know them: the merchant's name when there is one, else the bank's text cleaned for reading (card prefix, city and reference, doubled words and ALL CAPS in order; the stored text is unchanged and the booking dialog shows it as "Text der Bank"). The bank's word "pending" no longer stands in a name; a pending row shows a quiet "vorgemerkt" mark.
+- Start: a pending card payment that already happened is under "Letzte Buchungen", not "Als Nächstes"; the bar of the month card says "n % der Einnahmen ausgegeben" instead of standing bare.
 - Start and Analysis: a savings rate below −100 % (early in a month, before the salary) is no longer shown as a number such as "-5860 %".
 - Start: "1 possible transfer is waiting" in the singular.
 - Base 2.0.1-dev.16: on a computer the side menu under Settings switches to the settings areas with a way back to the app; no "new version" note any more (a new version takes over on the next page load); pages load faster through navigation preload.

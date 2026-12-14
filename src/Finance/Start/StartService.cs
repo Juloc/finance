@@ -101,14 +101,14 @@ public sealed class StartService(AccountStore accounts, ReportCurrency report, W
         return new(now, now.Total.Complete ? thirty : null, [.. points.Where((p, i) => p.Total is not null && (i % 3 == 0 || i == points.Count - 1)).Select(p => p.Total!)]);
     }
 
-    /// <summary>The next five rows of what is coming (14.4), from the rows the forecast reads too: the pending and future-dated bookings, the contracts' payments (the late ones first) and the rest of each budget, a year ahead.</summary>
+    /// <summary>The next five rows of what is coming (14.4), from the rows the forecast reads too: the future-dated bookings (a pending payment already happened: it is a latest booking), the contracts' payments (the late ones first) and the rest of each budget, a year ahead.</summary>
     private async Task<List<NextTile>> NextAsync(Guid userId, DateOnly today, ExpectedRows rows, List<BookingStore.Coming> coming, CancellationToken ct)
     {
         var last = today.AddDays(NextDays);
         var cancelBy = (await contracts.ListAsync(userId, null, ct)).Where(c => c.CancelBy is { } d && HintRules.DeadlineSoon(d, today)).ToDictionary(c => c.Id, c => c.CancelBy);
         return [.. rows.Contracts.Concat(rows.Budgets).Where(r => r.Day <= last)
             .Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, Tile: new NextTile(r.Source, r.RefId, r.Day, MoneyJson.Text(r.Amount), r.Currency, r.Label, r.Late, r.Source == ExpectedGenerator.ContractSource ? cancelBy.GetValueOrDefault(r.RefId) : null)))
-            .Concat(coming.Where(c => c.Day is { } d && d >= today && d <= last).Select(c => (Day: c.Day!.Value, Rank: ExpectedGenerator.Rank(ExpectedGenerator.PendingSource), Id: c.Id,
+            .Concat(coming.Where(c => !c.Pending && c.Day is { } d && d >= today && d <= last).Select(c => (Day: c.Day!.Value, Rank: ExpectedGenerator.Rank(ExpectedGenerator.PendingSource), Id: c.Id,
                 Tile: new NextTile(ExpectedGenerator.PendingSource, c.Id, c.Day!.Value, MoneyJson.Text(c.Amount), c.Currency, c.Label, false, null))))
             .OrderBy(r => r.Day).ThenBy(r => r.Rank).ThenBy(r => r.Id).Take(ShownNext).Select(r => r.Tile)];
     }

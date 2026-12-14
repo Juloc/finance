@@ -18,6 +18,7 @@
 
 .bk-meta { display: none; align-items: center; gap: var(--s3); min-width: 0; color: var(--text-2); font-size: var(--text-s); }
 .bk-chip { padding: 2px var(--s2); border-radius: var(--r-full); background: var(--surface-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14em; }
+.bk-pending { font-size: .85em; padding: 0 var(--s2); border-radius: var(--r-full); background: var(--surface-2); white-space: nowrap; }
 .bk-chip.guess { font-style: italic; }
 .bk-contract, .bk-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
 .bk-balance { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 500; }
