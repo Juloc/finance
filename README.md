@@ -3,16 +3,21 @@
 **Finanzen shows all your money in one place: your accounts and every booking, straight from your banks, on your phone and on your desktop.**
 It runs on your own server, so your bank data stays with you.
 
-Finanzen is in development and not released yet.
+![Finanzen on a computer: the start page with the money available, the month so far and the next days](docs/screenshots/start-wide-light.png)
 
 ## What it does
 
-- **All accounts on one page.** Your accounts side by side, each with its balance.
-- **Every booking in one timeline.** One endless list, day by day, that you can filter by account and search.
-- **Bookings arrive by themselves.** Connect your bank once, and new bookings come in on their own, also from banks that only speak the older German online banking.
-- **Bring your history along.** Import the files your bank or your finance app gives you (CSV, CAMT and MT940, the Finanzguru export); a booking you already have is never added twice.
-- **Numbers you can trust.** Every amount is kept exactly as the bank sent it, never rounded or guessed, and every total can be traced back to its bookings.
-- **Only for you.** Signing in needs your password and a code from your phone, and connecting a bank asks you to confirm it is you.
+- **All your money on one page.** The start page shows what is available, how the month goes, what comes in the next days and the latest bookings.
+- **Bookings arrive by themselves.** Connect your bank once, also banks that only speak the older German online banking, or import the files of your bank or finance app (CSV, CAMT, MT940, the Finanzguru export). A booking you already have is never added twice.
+- **Order without work.** Categories, merchants and transfers are recognised by rules that learn from what you choose.
+- **Plan ahead.** Contracts with their price changes and notice dates, budgets, a forecast of your balance and savings goals that tell you what to put aside each month.
+- **See where it goes.** Spending per month, category and merchant, your net worth with assets, loans and depots, and a tax year that collects what could matter for your tax return.
+- **Share an account.** Give a person on your server the right to read or to write one account, and take it back at any time.
+- **Only for you.** Your data stays on your own server. Signing in needs your password and a code from your phone, and the tools for an AI assistant are off until you turn them on.
+
+| Bookings on a phone | Contracts on a phone | Net worth on a phone |
+|---|---|---|
+| ![The timeline of bookings on a phone](docs/screenshots/bookings-phone-light.png) | ![Contracts with a proposal on a phone](docs/screenshots/planning-phone-light.png) | ![Net worth over time on a phone](docs/screenshots/wealth-phone-light.png) |
 
 ## Install
 
