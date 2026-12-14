@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## 1.0.2 (not released)
+## 1.0.2 (2026-12-14)
 
 - Settings › Bank connections: the private key of your Enable Banking application can now be chosen as a .pem file as well as pasted.
 
