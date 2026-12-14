@@ -42,7 +42,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_hero_is_the_available_figure_the_next_card_keeps_seven_days_and_the_last_card_holds_the_five_newest_booked_rows()
+    public async Task The_hero_is_the_available_figure_the_next_card_keeps_seven_days_and_the_last_card_holds_the_five_newest_rows_a_pending_one_included()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
@@ -67,11 +67,13 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Vertrag Drei", before);
         Assert.DoesNotContain("Vertrag Zehn", html);
         Assert.Equal(5, BookingLink().Matches(after).Count);
+        // a pending payment of today has happened: it is the newest of the last bookings, not something coming (DECISIONS)
+        Assert.Contains("Vorgemerkt Beispiel", after);
+        Assert.DoesNotContain("Vorgemerkt Beispiel", before);
         var at = Enumerable.Range(0, 7).Select(i => after.IndexOf($"Laden{i} Beispiel", StringComparison.Ordinal)).ToArray();
-        Assert.All(at.Take(5), x => Assert.True(x > 0));
-        Assert.Equal(at.Take(5).Order(), at.Take(5));
-        Assert.All(at.Skip(5), x => Assert.Equal(-1, x));
-        Assert.DoesNotContain("Vorgemerkt Beispiel", after);
+        Assert.All(at.Take(4), x => Assert.True(x > 0));
+        Assert.Equal(at.Take(4).Order(), at.Take(4));
+        Assert.All(at.Skip(4), x => Assert.Equal(-1, x));
         Assert.DoesNotContain("Zukunft Beispiel", after);
     }
 

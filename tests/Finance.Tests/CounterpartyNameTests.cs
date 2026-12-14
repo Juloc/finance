@@ -15,6 +15,8 @@ public class CounterpartyNameTests
     [InlineData("Muster Markt (pending)", "Muster Markt")]
     [InlineData("  Erika   Beispiel ", "Erika Beispiel")]
     [InlineData("Max Muster", "Max Muster")]
+    [InlineData("BAECKEREI AM ECK", "Baeckerei am Eck")]
+    [InlineData("MUSTER AG", "Muster AG")]
     [InlineData("", "")]
     public void Display_reads_like_a_name(string raw, string expected) => Assert.Equal(expected, CounterpartyName.Display(raw));
 

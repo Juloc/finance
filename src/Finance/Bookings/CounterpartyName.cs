@@ -20,6 +20,8 @@ public static partial class CounterpartyName
 
     private static readonly HashSet<string> Countries = new(StringComparer.Ordinal) { "DE", "AT", "CH", "IE", "LU", "NL", "BE", "FR", "IT", "ES", "PL", "CZ", "DK", "SE", "GB", "UK", "US" };
 
+    // small words inside a name stay small ("Bäckerei am Eck"); a short word that is no such word stays upper case (AG, KG, DM)
+    private static readonly HashSet<string> Small = new(StringComparer.Ordinal) { "AM", "AN", "IM", "IN", "ZU", "ZUM", "ZUR", "UND", "DER", "DIE", "DAS", "DEN", "VON", "VOM", "BEI", "AUF", "OF", "THE", "AND" };
     private static readonly Dictionary<string, string> Legal = new(StringComparer.OrdinalIgnoreCase)
     { ["GMBH"] = "GmbH", ["MBH"] = "mbH", ["LTD"] = "Ltd", ["INC"] = "Inc", ["EV"] = "e.V." };
 
@@ -65,7 +67,7 @@ public static partial class CounterpartyName
     private static string Title(string upper)
     {
         var words = upper.Split(' ');
-        for (var i = 0; i < words.Length; i++) words[i] = TitleWord(words[i]);
+        for (var i = 0; i < words.Length; i++) words[i] = i > 0 && Small.Contains(words[i]) ? words[i].ToLowerInvariant() : TitleWord(words[i]);
         return string.Join(' ', words);
     }
 
