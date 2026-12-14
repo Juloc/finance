@@ -10,7 +10,7 @@ namespace Finance.Banks;
 public sealed record BanksView(ProfileView Profile, IReadOnlyList<BankConnection> Connections, IReadOnlyDictionary<Guid, IReadOnlyList<SyncRun>> Runs, bool AutoSync, bool FintsOn);
 
 /// <summary>A bank connection with the accounts of the person that a bank account could fill (those without bookings and without a bank), for the choice after connecting.</summary>
-public sealed record BankChoiceView(BankConnection Connection, IReadOnlyList<ChoosableAccount> Own, ProfileView Profile);
+public sealed record BankChoiceView(BankConnection Connection, IReadOnlyList<ChoosableAccount> Own, ProfileView Profile, IReadOnlyList<string>? Currencies = null);
 
 /// <summary>An account of the person's own that a bank account may be read into (<c>existing</c> in the choice).</summary>
 public sealed record ChoosableAccount(Guid Id, string Name, string Currency);
@@ -62,11 +62,12 @@ public static class BanksRead
             where a.user_id = $1 and a.is_active and not exists (select 1 from bookings b where b.user_id = $1 and b.account_id = a.id)
               and not exists (select 1 from bank_accounts x where x.user_id = $1 and x.account_id = a.id) order by a.name, a.id limit 200
             """, r => new ChoosableAccount(r.GetGuid(0), r.GetString(1), r.GetString(2)), userId);
-        var instance = batch.AddInstance();
+        var used = batch.Add("select distinct trim(currency) from accounts where user_id = $1 and is_active order by 1", r => r.GetString(0), userId);
+        var instance = batch.AddInstance(); = batch.AddInstance();
         await batch.RunAsync(ct);
         if (connection.Items.Count == 0) return Error.NotFound();
         var settings = SettingsRead.Declared(instance, rules, SettingScope.Instance);
-        return new BankChoiceView(connection.Items[0] with { Accounts = [.. accounts.Items.Select(x => x.Account)] }, own.Items, new ProfileView(Text(settings, BankSettings.RedirectUrl), null, null, null, null));
+        return new BankChoiceView(connection.Items[0] with { Accounts = [.. accounts.Items.Select(x => x.Account)] }, own.Items, new ProfileView(Text(settings, BankSettings.RedirectUrl), null, null, null, null), used.Items);
     }
 
     public static SyncRun ReadRun(Npgsql.NpgsqlDataReader r, int from) =>

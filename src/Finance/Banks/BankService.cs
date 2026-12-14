@@ -12,7 +12,7 @@ public sealed record ConnectRequest(string? Institution, string? Country, string
     public override string ToString() => nameof(ConnectRequest);
 }
 public sealed record FinishRequest(string? State, string? Code, string? Error);
-public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId);
+public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId, string? Currency = null);
 public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
 
 /// <summary>The profile as a page sees it: the address to register at the provider (always), and the application when there is one. Never the key.</summary>
@@ -296,7 +296,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
             var choice = v.OneOf(field + ".choice", items[i].Choice, ["new", "existing", "skip"]);
             if (items[i].BankAccountId is not { } bankAccount) { v.Fail(field + ".bankAccountId", Validator.Required); continue; }
             if (choice == "existing" && items[i].AccountId is null) v.Fail(field + ".accountId", Validator.Required);
-            choices.Add(new(bankAccount, choice, items[i].AccountId));
+            choices.Add(new(bankAccount, choice, items[i].AccountId, items[i].Currency));
         }
         if (choices.Select(c => c.BankAccountId).Distinct().Count() != choices.Count) v.Fail("accounts", Validator.NotValid);
         if (v.Error is { } invalid) return invalid;
