@@ -191,6 +191,36 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, person.Id));
     }
 
+    [Fact]
+    public async Task The_profile_dialog_offers_a_key_file_that_is_never_posted_under_a_name()
+    {
+        FinanceApp.SkipIfMissing();
+        Bank.Reset();
+        var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
+        var (status, form) = await GetAsync(person, "/settings/banks/profile");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("type=\"file\"", form);
+        Assert.Contains(".pem,.key,.txt,application/x-pem-file", form);
+        Assert.Contains("BankProfileKey.js", form);
+        Assert.Contains("name=\"privateKey\"", form);                                          // the text box stays
+        Assert.DoesNotContain("<input id=\"key-file-input\" name=", form);                       // the file control has no name: only the text field is posted
+    }
+
+    [Fact]
+    public async Task The_key_pasted_into_the_text_box_still_saves_the_profile()
+    {
+        FinanceApp.SkipIfMissing();
+        Bank.Reset();
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.redirect_url", new { value = Bank.Redirect })).Status);
+        var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
+        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
+        var saved = await PostAsync(person, "/settings/banks/profile", ("appId", app.Bank.AppId), ("privateKey", app.Bank.PrivateKeyPem), ("environment", "sandbox"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
+        Assert.StartsWith("/settings/banks", saved.Location);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, person.Id));
+    }
+
     private FakeBank Bank => app.Bank;
 
     [Fact]

@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.2 (not released)
+
+- Settings › Bank connections: the private key of your Enable Banking application can now be chosen as a .pem file as well as pasted.
+
 ## 1.0.1 (2026-12-14)
 
 - Settings › Bank connections: saving the installation's bank settings (the return address, FinTS product id, reading pace) works again; 1.0.0 refused it with "That did not work".

@@ -28,6 +28,25 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
         return done.Ok ? PageResult.Redirect("/settings/banks", "banks.app.saved") : PageResult.From(done.Error!);
     }
 
+    private static readonly Attr DataRefused = Attr.Data("refused"), DataMax = Attr.Data("max"), Accept = Attr.Of("accept");
+
+    /// <summary>The most a key file may be (a 4096-bit key as PEM is about 3.3 KiB); the script refuses a larger one, and the field's own limit still holds on the server.</summary>
+    private const int MaxKeyFile = 32 * 1024;
+
+    /// <summary>
+    /// The file choice beside the text box (BankProfileKey.js): the browser reads the chosen file into the text box, so the key travels in the one field, as pasted text does, and the file is never sent or stored. The base's <c>Form</c> cannot send
+    /// <c>multipart/form-data</c>, and a file would not survive the step-up resume. The control has no name (it is never posted) and stays hidden without script, where pasting remains.
+    /// </summary>
+    private static void KeyFilePicker(ref Html h)
+    {
+        h.Use("p/BankProfileKey.js");
+        h.Open(Tag.Div); h.Class("key-file"u8); h.Set(Attr.Id, "key-file"); h.Flag(Attr.Hidden); h.Set(DataMax, MaxKeyFile.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.AttrT(DataRefused, "banks.app.key_file_refused");
+        h.Open(Tag.Label); h.Set(Attr.For, "key-file-input"); h.T("banks.app.key_file"); h.Close(Tag.Label);
+        h.Open(Tag.Input); h.Set(Attr.Id, "key-file-input"); h.Set(Attr.Type, "file"); h.Set(Accept, ".pem,.key,.txt,application/x-pem-file");
+        h.Open(Tag.P); h.Class("field-error"u8); h.Set(Attr.Role, "alert"); h.Flag(Attr.Hidden); h.Close(Tag.P);
+        h.Close(Tag.Div);
+    }
+
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
@@ -38,6 +57,7 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
         body.Add(new Form("/settings/banks/profile",
             new FormControl("appId", "banks.app.id", Form, maxLength: 100, start: _profile.AppId ?? "").Required().Autofocus().Raw(),
             new FormControl("privateKey", "banks.app.key", Form, ControlKind.Multiline, 0).NoEcho().Hint("banks.app.key_hint").Raw(),
+            new Piece(KeyFilePicker),
             new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox")) { Id = id });
         page.Title("banks.app.title").AddDialog(new DialogCard("banks.app.title", "/settings/banks", [.. body], [],
             [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
