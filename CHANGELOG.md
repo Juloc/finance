@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5 (not released)
+
+- Finanzen opens as a window on the JulOS desktop (only the linked hub may show it in a frame; sharing an account never shows in a frame).
+
 ## 1.0.4 (2026-12-14)
 
 - Bank sign-in in the app: "Continue to the bank" did nothing for a bank with several ways to sign in (C24): the fields of the hidden ways were required and stopped the form without a word. C24's login field now asks for the mobile number.

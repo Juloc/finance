@@ -233,3 +233,4 @@ An Enable Banking `connecting` row older than the state's life (15 minutes) with
 ## FinTS: the bank's kind is taken over once, only for an account the bank link made
 
 On a read, an account of source `fints` that still has kind `current` gets the Kontoart the bank reports (audit `account.kind_from_bank`); the person cannot edit the kind of such an account (`AccountStore.UpdateAsync` writes it for manual accounts only), so no extra flag is needed. While a stored account has no Kontoart the dialog sends UPD version 0 so the bank sends the accounts again; unconfirmed against a real bank.
+- **Finanzen may be framed by the linked hub only** (`Embeddable = true`): JulOS shows it as a desktop window like Todo; the share page that hands access out stays `NeverFramed`. (2026-12-14)

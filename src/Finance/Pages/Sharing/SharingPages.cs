@@ -145,7 +145,7 @@ public sealed class ShareLeavePage(ReadShares read, LeaveShare leave) : Page
 /// "Teilen …" in the menu of an account the person owns (PAGES.md): who has it with their rights (the raise to "Schreiben" and the invitation ask the person again, AUTH-15), and at the foot "Person einladen" by the exact sign-in name.
 /// An unknown name is one sentence that does not say whether the name exists (17.3). What "Schreiben" allows is one quiet line under the list.
 /// </summary>
-[Page("/accounts/{id:guid}/share", FinanzenHost.Perm.Write, MaxBody = 4096)]
+[Page("/accounts/{id:guid}/share", FinanzenHost.Perm.Write, MaxBody = 4096, NeverFramed = true)]      // it hands access to another person: never in a frame, not even the hub's (SEC-01)
 public sealed class ShareDialogPage(ReadAccountShares read, InviteToShare invite, RaiseShare raise, LowerShare lower) : Page
 {
     private IReadOnlyList<ShareDto> _shares = [];
