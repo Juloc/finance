@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Accounts;
 using Finance.Imports;
 using Finance.Jobs;
 using Finance.Services;
@@ -14,7 +15,7 @@ namespace Finance.Pages;
 /// id) it shows its progress live and is read again when the job ends. Everything is in the address (<c>step</c>, <c>show</c>, <c>cursor</c>, <c>back</c>), so a reload or a lost connection comes back to the same place.
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices,
+public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts,
     StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
@@ -29,6 +30,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private Page<ImportRowDto>? _list;
     private ColumnsDto? _columns;
     private IReadOnlyList<ChoiceName> _accounts = [];
+    private IReadOnlyList<AccountDto> _accountList = [];
     private DateOnly _today;
 
     public override async ValueTask Load(PageContext c)
@@ -84,6 +86,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var all = await c.Run(choices, new ChoiceQuery());
         if (!all.Ok) { c.Fail(all.Error!); return; }
         _accounts = [.. all.Value.Accounts.Where(a => a.Extra?.EndsWith(":hidden", StringComparison.Ordinal) != true)];
+        // the accounts step names each account with its bank, its last four characters and its balance (the choices carry only the name)
+        if (_state == State.Accounts && await c.Run(readAccounts, new AccountsQuery(null, 200)) is { Ok: true } list) _accountList = [.. list.Value.Accounts.Where(a => a.IsActive)];
     }
 
     // ---- what the forms post ----
@@ -109,7 +113,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 {
                     var chosen = Guid.TryParse(form.Get("map." + i), out var g) ? g : (Guid?)null;
                     targets.Add(new SourceMapping(key, chosen));
-                    changedAny |= chosen != (Guid.TryParse(form.Get("was." + i), out var was) ? was : null);
+                    // a suggestion by name is only a suggestion: posting the step confirms it (the plan is made again without the mark)
+                    changedAny |= chosen != (Guid.TryParse(form.Get("was." + i), out var was) ? was : null) || form.Get("sug." + i) == "1";
                 }
                 if (!changedAny) return PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry")));
                 var started = await c.Run(map, new ImportMapIn(id, [.. targets]));
@@ -194,17 +199,43 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         List<IComponent> rows = [];
         for (var i = 0; i < d.Accounts.Count; i++)
         {
-            var a = d.Accounts[i];
-            var options = new List<Choice> { new("", "import.new_account") };
-            options.AddRange(_accounts.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)));
+            var (a, i0) = (d.Accounts[i], i);
             var sub = string.Join(" · ", new[] { a.IbanLast4 is { } last ? "…" + last : null, a.Currency }.Where(x => x is not null));
             rows.Add(new HiddenField("key." + i, a.SourceKey));
             rows.Add(new HiddenField("was." + i, a.AccountId?.ToString() ?? ""));
-            rows.Add(new NamedSelect("map." + i, a.Name.Length > 0 ? a.Name : a.SourceKey, [.. options], a.AccountId?.ToString() ?? "", sub.Length > 0 ? sub : null));
+            if (a.MatchedBy == AccountMatching.ByName) rows.Add(new HiddenField("sug." + i, "1"));
+            var why = a.AccountId is not null && a.MatchedBy is { } by ? "import.by." + by : null;
+            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), a.AccountId?.ToString() ?? "", sub.Length > 0 ? sub : null, why).Write(ref h)));
         }
         page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
             new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
         page.Add(new Card("import.balances", new BalanceList(d.Accounts)));
+    }
+
+    /// <summary>
+    /// What a file's account can go to: a new account (named as it would be made), or one of the person's, each as "Name · Bank · …1234 · balance", a part that is missing left out.
+    /// </summary>
+    private Choice[] Options(ref Html h, DryAccountDto file)
+    {
+        var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "");
+        var options = new List<Choice> { new("", "", Text: made) };
+        Span<char> buffer = stackalloc char[Format.BufferSize];
+        foreach (var x in _accounts)
+        {
+            var known = _accountList.FirstOrDefault(a => a.Id == x.Id);
+            List<string> parts = [x.Name];
+            if (known is not null)
+            {
+                if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);
+                if (known.IbanLast4 is { } last) parts.Add("…" + last);
+                if (known.Balance is { } b)
+                {
+                    parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
+                }
+            }
+            options.Add(new Choice(x.Id.ToString(), "", Text: string.Join(" · ", parts)));
+        }
+        return [.. options];
     }
 
     private void Dry(PageBody page, string here)
