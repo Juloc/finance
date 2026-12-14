@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.4 (not released)
 
+- Settings: on a computer the side menu switches to the settings areas (Bank connections, Import from a file, Sharing, Taxes, Data, then account, look, AI and administration); on a phone Settings is the list of those areas.
 - Vermögen opened an error page in German (the server has no German number format to hand); the depot's returns now show the German comma without it.
 
 ## 1.0.3 (2026-12-14)

@@ -213,3 +213,7 @@ A bank whose provider entry lists `auth_methods` with credential fields gets its
 ## The bank list filters as you type
 
 The connect page asks the server again while the person types (a small page script, no build) and swaps the box of results, because the list is long and shown in part, so only the server can search all of it; without script the "Anzeigen" button still does the same by a reload.
+
+## Settings pages are settings areas of the base
+
+Bank connections, import, sharing, taxes and data are places with a settings group "Finanzen" (decision 422), so the side menu under /settings lists them and /settings is `SettingsAreas`; categories, rules and merchants stay under Buchungen.

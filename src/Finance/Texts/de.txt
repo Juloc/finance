@@ -223,6 +223,7 @@ data.apply_send = Wiederherstellen
 # settings (M2)
 settings.account_sub = Passwort, Anmeldungen und Geräte
 settings.finance = Finanzen
+settings.group.finance = Finanzen
 settings.general = Allgemein
 settings.import = Import aus Datei
 settings.import_sub = CSV, MT940, CAMT und Finanzguru einlesen, frühere Importe zurücknehmen
