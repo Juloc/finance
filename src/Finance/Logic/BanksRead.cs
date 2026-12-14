@@ -63,7 +63,7 @@ public static class BanksRead
               and not exists (select 1 from bank_accounts x where x.user_id = $1 and x.account_id = a.id) order by a.name, a.id limit 200
             """, r => new ChoosableAccount(r.GetGuid(0), r.GetString(1), r.GetString(2)), userId);
         var used = batch.Add("select distinct trim(currency) from accounts where user_id = $1 and is_active order by 1", r => r.GetString(0), userId);
-        var instance = batch.AddInstance(); = batch.AddInstance();
+        var instance = batch.AddInstance();
         await batch.RunAsync(ct);
         if (connection.Items.Count == 0) return Error.NotFound();
         var settings = SettingsRead.Declared(instance, rules, SettingScope.Instance);
