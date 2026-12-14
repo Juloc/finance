@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## 1.0.4 (not released)
+## 1.0.4 (2026-12-14)
 
 - Bank sign-in in the app: "Continue to the bank" did nothing for a bank with several ways to sign in (C24): the fields of the hidden ways were required and stopped the form without a word. C24's login field now asks for the mobile number.
 - FinTS: an account that the bank link made before 1.0.3 and that still says "current account" takes the kind the bank reports (savings, loan, credit card, other) on the next read; a kind that is not "current", and an account you made yourself, is never changed.
