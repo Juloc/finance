@@ -197,3 +197,7 @@ For an `NpgsqlException` or `PostgresException` the log of a failed bank read al
 ## The kind of a FinTS account is the bank's Kontoart
 
 The kind comes from the *Kontoart* of HIUPD (10-29 savings, 40-49 loan, 50-59 credit card, 70-99 other, 1-9 or none current) because reading the product name for it was guessed and put every savings account under "Girokonto".
+
+## /accounts offers "Bank verbinden" next to "Konto"
+
+The action bar of Konten gets a tonal "Bank verbinden" (and "Per FinTS" when it is on) by the rule of Einstellungen > Bankverbindungen, because a person looking for a way to add accounts through the bank found only the manual form behind the round "+", and a bar button needs no extra page between.
