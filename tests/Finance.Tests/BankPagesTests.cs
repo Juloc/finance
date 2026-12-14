@@ -436,7 +436,8 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     [InlineData("C24 Bank", "phone_number", "Phone", "banks.cred.c24.mobile", "tel")]
     [InlineData("C24 Bank", "pin", "PIN", "banks.cred.c24.pin", "password")]
     [InlineData("Other Bank", "password", "Password", null, "password")]
-    [InlineData("C24 Bank", "user", "User", null, "text")]
+    [InlineData("C24 Bank", "login_name", "Login Name", "banks.cred.c24.mobile", "tel")]
+    [InlineData("Other Bank", "user", "User", null, "text")]
     public void Fields_of_particular_banks_get_their_own_words_and_the_rest_keep_the_providers(string bank, string name, string title, string? key, string type)
     {
         var look = EbFieldTexts.Of(bank, new(name, title, null, null, true));

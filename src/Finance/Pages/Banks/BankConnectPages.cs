@@ -149,7 +149,7 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
         for (var m = 0; m < methods.Count; m++)
         {
             List<IComponent> group = [];
-            for (var f = 0; f < methods[m].Fields.Count; f++) group.Add(new CredentialField(FieldName(m, f), _bank.Name, methods[m].Fields[f]));
+            for (var f = 0; f < methods[m].Fields.Count; f++) group.Add(new CredentialField(FieldName(m, f), _bank.Name, methods[m].Fields[f], methods.Count == 1));
             if (group.Count > 0) fields.Add(new El(Tag.Div, [.. group]).Class("sign-method").Set(Attr.Data("method"), methods[m].Name));
         }
         page.AddDialog(new DialogCard("banks.sign.title", "/settings/banks/connect?country=" + _country,
@@ -158,7 +158,10 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
     }
 
     /// <summary>One field the bank describes. Written by hand because its words are the provider's (or the table's), not keys of the catalogue; the value is never written back.</summary>
-    private sealed class CredentialField(string name, string bank, EbCredentialField field) : IComponent
+    /// <remarks>With several ways to sign in every way's fields are written, but only the chosen way's are asked for: a field the browser must have filled is marked
+    /// <c>required</c> only when the bank has one way; else it carries <c>data-required</c> and the page's script asks for the shown way's fields and switches the
+    /// others off (a hidden field that is required stops the form without a word). Without script the server checks the chosen way's fields.</remarks>
+    private sealed class CredentialField(string name, string bank, EbCredentialField field, bool only) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -170,7 +173,7 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
             h.Set(Attr.Maxlength, "200"); h.Set(Attr.Autocomplete, "off"); h.Set(Attr.Autocapitalize, "none"); h.Set(Attr.Spellcheck, "false");
             if (field.Template is { Length: > 0 } template && !template.Any(char.IsControl)) h.Set(Attr.Pattern, template);
             if (look.InputType == "tel") h.Set(Attr.Inputmode, "tel");
-            if (field.Required) h.Flag(Attr.Required);
+            if (field.Required) { if (only) h.Flag(Attr.Required); else h.Set(Attr.Data("required"), "1"); }
             if (look.HintKey is not null || field.Description is not null) h.Set(Attr.AriaDescribedBy, fieldId + "-hint");
             h.Close(Tag.Input);
             if (look.HintKey is not null) { h.Open(Tag.P); h.Class("field-hint"u8); h.Set(Attr.Id, fieldId + "-hint"); h.T(look.HintKey); h.Close(Tag.P); }

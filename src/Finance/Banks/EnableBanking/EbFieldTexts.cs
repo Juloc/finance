@@ -24,7 +24,8 @@ public static class EbFieldTexts
         if (bank.Contains("C24", StringComparison.OrdinalIgnoreCase))
         {
             if (secret) return new("banks.cred.c24.pin", "banks.cred.c24.pin_hint", "password");
-            if (phone) return new("banks.cred.c24.mobile", "banks.cred.c24.mobile_hint", "tel");
+            // C24 signs in with the mobile number and the PIN; its login field is named "Login Name" by the provider, so every field that is not the PIN is the number
+            return new("banks.cred.c24.mobile", "banks.cred.c24.mobile_hint", "tel");
         }
         return new(null, null, secret ? "password" : phone ? "tel" : "text");
     }

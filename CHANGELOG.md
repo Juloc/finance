@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.4 (not released)
 
+- Bank sign-in in the app: "Continue to the bank" did nothing for a bank with several ways to sign in (C24): the fields of the hidden ways were required and stopped the form without a word. C24's login field now asks for the mobile number.
 - Import: an account of the file goes to the connected account with the same IBAN on its own; before, every account of a Finanzguru export was offered as a new one. Accounts of the same name show their last digits in every account picker.
 - Accounts and Bookings: the import links led to a missing page.
 - Start, "Anpassen": Reset, Add a widget and Done stand in one row on a computer and on a phone (the bar had its own label that pushed "Fertig" onto a second line).
