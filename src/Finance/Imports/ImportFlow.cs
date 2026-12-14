@@ -91,14 +91,17 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         // (the heap ceiling, docs/DECISIONS.md): the garbage is let go first, while the heap is small and a collection costs a few milliseconds
         bytes = [];
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
-        // each account of the file goes where the person said, else where it went the last time, else to a new account made on apply
+        // each account of the file goes where the person said, else where it went the last time, else to the account with its IBAN, else to a new account made on apply
         var remembers = await imports.RememberedAsync(userId, format, [.. sources.Select(s => s.Key)], ct);
+        // else to the account that has the same IBAN (a connected bank account), each such account once
+        var sameIban = await imports.SameIbanAsync(userId, [.. sources.Select(s => s.Key)], ct);
         var upload = new ImportUpload(uploadId, format, FileName(fileName), sha, roles);
         var runs = new List<PlannedRun>();
         foreach (var source in sources)
         {
             job.Step("planning", runs.Count + 1, sources.Count);
-            var planned = await imports.PlanAsync(userId, upload, source, accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId, ct, today);
+            var target = accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId ?? (sameIban.TryGetValue(source.Key, out var same) ? same : null);
+            var planned = await imports.PlanAsync(userId, upload, source, target, ct, today);
             if (!planned.Ok) return JobEnd.Failed(planned.Error!);
             runs.Add(planned.Value);
         }

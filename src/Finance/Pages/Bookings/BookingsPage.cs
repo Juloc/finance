@@ -143,7 +143,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");
         var keep = BookingsAddress.Pairs(_query).Where(p => p.Name != "q" && !(_account && p.Name == "accountId")).ToList();
-        List<MenuItem> menu = [MenuItem.Link("menu.import", "/imports", Ic.Plus), MenuItem.Link("nav.accounts", "/accounts", Ic.List)];
+        List<MenuItem> menu = [MenuItem.Link("menu.import", "/settings/import", Ic.Plus), MenuItem.Link("nav.accounts", "/accounts", Ic.List)];
         if (_account && !_guest && _query.AccountId is { } id)
         {
             menu.Add(MenuItem.Separator());

@@ -103,6 +103,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             ct, userId, format, keys)).ToDictionary(x => x.Key, x => x.Source, StringComparer.Ordinal);
 
     /// <summary>
+    /// The person's active accounts that carry the same IBAN token as an account of the file (the file's key is that token in hex): a file account goes
+    /// to the connected bank account with its IBAN without being chosen by hand. A token that two accounts share is left out, since it would be a guess.
+    /// </summary>
+    public async Task<Dictionary<string, Guid>> SameIbanAsync(Guid userId, string[] keys, CancellationToken ct = default) =>
+        (await db.QueryAsync("select encode(iban_token, 'hex'), id from accounts where user_id = $1 and is_active and iban_token is not null and encode(iban_token, 'hex') = any($2)",
+            r => (Key: r.GetString(0), Id: r.GetGuid(1)), ct, userId, keys))
+        .GroupBy(x => x.Key, StringComparer.Ordinal).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Id, StringComparer.Ordinal);
+
+    /// <summary>
     /// The dry run of one account of a file: plans what the reader read against the account as it is now and keeps the plan for 24 hours. Writes
     /// nothing else. Without <paramref name="accountId"/> the account the file names is made when the run is applied: its id is chosen now, so the
     /// plan, its file keys and its digest are the ones the apply will compute.

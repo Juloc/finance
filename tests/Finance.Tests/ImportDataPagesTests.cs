@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Base.Data;
+using Finance.Tests.Fixtures;
 using Finance.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -108,6 +109,21 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         Assert.Contains("job=", back.Location);
         Assert.Contains("class=\"notice ok", await EndedAsync(p, back.Location!));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));
+    }
+
+    [Fact]
+    public async Task A_finanzguru_account_goes_to_the_account_with_its_iban_without_being_chosen()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("iban" + Guid.NewGuid().ToString("N")[..6]);
+        // two accounts of one name, as a bank names its savings accounts: the one with the file's IBAN is meant, and the pickers tell them apart by their last digits
+        var meant = (await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = FinanzguruWorkbook.SampleIban }))).GetProperty("id").GetGuid();
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000202051" }));
+        var posted = await PostFileAsync(p, "/settings/import", "export.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample));
+        var page = await EndedAsync(p, posted.Location!);
+        Assert.Matches($@"<option value=""{meant}""\s+selected", page);
+        Assert.Contains("Extra-Konto …3000", page);
+        Assert.Contains("Extra-Konto …2051", page);
     }
 
     [Fact]

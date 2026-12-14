@@ -59,7 +59,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         if (_view.Accounts.Count == 0 && _view.Shared.Count == 0 && !_later)
         {
             page.Add(new EmptyState(Ic.List, "accounts.empty.title", "accounts.empty.text", _write ? "/accounts/new" : null, "accounts.new"));
-            if (_write) page.Add(new ActionBar(null, null, new LinkButton("/imports", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }));
+            if (_write) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }));
             return;
         }
         if (_later) page.Add(new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left });
@@ -68,7 +68,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             page.Add(new ActionBar(null, null, [.. BankLinks(), 
                 new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus },
                 new LinkButton("/accounts/groups/new", "group.new", ButtonKind.Quiet) { IconName = Ic.Plus },
-                new LinkButton("/imports", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
+                new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }
 
     /// <summary>The ways to connect a bank, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application (else the page to enter it), FinTS when the installation has it on.</summary>

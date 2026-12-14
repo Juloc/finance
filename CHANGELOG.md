@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.4 (not released)
 
+- Import: an account of the file goes to the connected account with the same IBAN on its own; before, every account of a Finanzguru export was offered as a new one. Accounts of the same name show their last digits in every account picker.
+- Accounts and Bookings: the import links led to a missing page.
 - Vermögen opened an error page in German (the server has no German number format to hand); the depot's returns now show the German comma without it.
 
 ## 1.0.3 (2026-12-14)

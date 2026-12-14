@@ -35,7 +35,9 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
         var batch = c.Sql.Batch();
         var cats = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id limit $2",
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, Most);
-        var accounts = batch.Add("select id, name, source, is_active, currency from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)), c.UserId, Most);
+        // accounts that share a name (three "Extra-Konto" of one bank) carry their last digits, so a picker can tell them apart
+        var accounts = batch.Add(
+            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, source, is_active, currency from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)), c.UserId, Most);
         var collections = batch.Add(
             "select id, name from collections where user_id = $1 order by case status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(starts_on, created_at::date) desc, id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
