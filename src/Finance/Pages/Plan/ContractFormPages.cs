@@ -174,11 +174,13 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         }
         body.Add(new Form("/contracts/" + row.Id, ContractForm.Fields(Form, row, _choices, today)) { Id = id });
         body.Add(new Payments(_detail.Payments));
+        if (_detail.History.Count > 0) body.Add(new History(_detail.History));
         if (_write && _detail.MergeWith.Count > 0) body.Add(new LinkRow("contract.merge", null, "/contracts/merge?survivor=" + row.Id, "contract.merge_with_hint"));
         List<IComponent> start = [];
         if (_write)
         {
             start.Add(new LinkButton("/contracts/" + row.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
+            start.Add(new LinkButton("/contracts/" + row.Id + "/change", "contract.change_from", ButtonKind.Quiet) { IconName = Ic.Edit });
             start.Add(new PostButton("/contracts/" + row.Id, row.IsActive ? "contract.end" : "contract.reactivate") { IconName = Ic.Pause, Mini = false, Fields = [("do", row.IsActive ? "end" : "reactivate")] });
         }
         page.Title("plan.contracts").AddDialog(new DialogCard("plan.contracts", "/contracts", [.. body], [.. start],
@@ -193,6 +195,19 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             h.Open(Tag.Div); h.Class("row-actions"u8);
             foreach (var i in items) i.Write(ref h);
             h.Close(Tag.Div);
+        }
+    }
+
+    /// <summary>The changes of price kept for the contract ("Changed from"): the day, the old and the new amount.</summary>
+    private sealed class History(IReadOnlyList<PriceChangeRow> items) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
+            h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.history"); h.Close(Tag.H2);
+            new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
+                new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref h);
+            h.Close(Tag.Section);
         }
     }
 

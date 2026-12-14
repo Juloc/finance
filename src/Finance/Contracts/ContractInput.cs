@@ -7,6 +7,10 @@ public sealed record ContractRequest(string? Direction, string? Name, decimal? A
     string? CustomerNumber, string? Contact, string? Note, string? MatchText = null);
 public sealed record ProposalDto(string ProviderKey, string Name, string Direction, string Currency, string Cycle, int Interval, string Amount, decimal Confidence, bool Sure, int Payments, DateOnly FirstDay, DateOnly LastDay, DateOnly NextDay, Guid? CategoryId, Guid? AccountId);
 public sealed record ProposalRequest(string? ProviderKey, string? Currency, string? Direction, string? Cycle, int? Interval, decimal? Amount = null);
+/// <summary>A proposal answered as "ended" (on a day, or on the day of its last payment), as "the same as" an existing contract, and a change of a contract from a day.</summary>
+public sealed record ProposalEnded(ProposalRequest Proposal, DateOnly? EndsOn);
+public sealed record ProposalAttach(ProposalRequest Proposal, Guid? ContractId);
+public sealed record ContractChangeFrom(Guid Id, decimal? Amount, Guid? AccountId, DateOnly? From);
 public sealed record MergeRequest(Guid? SurvivorId, Guid[]? AbsorbedIds, bool? Preview);
 public sealed record BookingContractRequest(Guid? ContractId, bool? None);
 
