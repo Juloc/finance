@@ -6,9 +6,9 @@ public class CounterpartyNameTests
 {
     [Theory]
     [InlineData("ANTHROPIC..CLAUDE.SUB/DUBLIN.4", "Anthropic")]
-    [InlineData("VISA PENNY FREUDENTAL", "Penny Freudental")]
-    [InlineData("Penny Freudental Freudental", "Penny Freudental")]
-    [InlineData("Penny Freudental Freudental - pending", "Penny Freudental")]
+    [InlineData("VISA PENNY MUSTERSTADT", "Penny Musterstadt")]
+    [InlineData("Penny Musterstadt Musterstadt", "Penny Musterstadt")]
+    [InlineData("Penny Musterstadt Musterstadt - pending", "Penny Musterstadt")]
     [InlineData("VISA Debitkartenumsatz MUSTERLADEN BERLIN DE", "Musterladen Berlin")]
     [InlineData("PAYPAL *BEISPIELFILM", "Beispielfilm")]
     [InlineData("BEISPIEL GMBH 123456789", "Beispiel GmbH")]
@@ -23,8 +23,8 @@ public class CounterpartyNameTests
     [Fact]
     public void A_merchant_name_wins_and_a_lone_prefix_stays()
     {
-        Assert.Equal("Penny", CounterpartyName.Shown("Penny", "VISA PENNY FREUDENTAL"));
-        Assert.Equal("Penny Freudental", CounterpartyName.Shown(null, "VISA PENNY FREUDENTAL"));
+        Assert.Equal("Penny", CounterpartyName.Shown("Penny", "VISA PENNY MUSTERSTADT"));
+        Assert.Equal("Penny Musterstadt", CounterpartyName.Shown(null, "VISA PENNY MUSTERSTADT"));
         Assert.Equal("Visa", CounterpartyName.Display("VISA"));
     }
 
