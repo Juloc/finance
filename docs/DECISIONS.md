@@ -201,3 +201,7 @@ The kind comes from the *Kontoart* of HIUPD (10-29 savings, 40-49 loan, 50-59 cr
 ## /accounts offers "Bank verbinden" next to "Konto"
 
 The action bar of Konten gets a tonal "Bank verbinden" (and "Per FinTS" when it is on) by the rule of Einstellungen > Bankverbindungen, because a person looking for a way to add accounts through the bank found only the manual form behind the round "+", and a bar button needs no extra page between.
+
+## Bank connections ask for no confirmation (owner, 2026-12-14)
+
+Starting or renewing a bank connection (`bank.connect`) no longer asks the person for the password again, because the owner said "bitte Bestätigungen weg, die sind so unnötig" and the bank itself signs the person in before it shares anything; storing a key or a PIN (`bank.key`) still asks, until the owner has answered whether that goes too.

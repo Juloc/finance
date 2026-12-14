@@ -117,10 +117,10 @@ public sealed class DeleteBankProfile(BankService banks) : Service<None, None>
     }
 }
 
-/// <summary>What step-up asks for (AUTH-15): the key of the application, a bank's login and PIN, and connecting a bank at all.</summary>
+/// <summary>What step-up asks for (AUTH-15): the key of the application and a bank's login and PIN. Connecting a bank asks for nothing: the bank itself signs the person in (DECISIONS: bank connections ask for no confirmation).</summary>
 internal static class BankPurpose
 {
-    public const string Key = "bank.key", Connect = "bank.connect";
+    public const string Key = "bank.key";
 }
 
 // ---- connecting
@@ -138,7 +138,7 @@ public sealed class ReadBankInstitutions(BankService banks) : Service<Institutio
 [NoTool("bank connections and credentials")]
 public sealed class ConnectBank(BankService banks) : Service<ConnectRequest, string>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Connect };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) ;
 
     protected override async ValueTask<Result<string>> Run(Call<ConnectRequest> c)
     {

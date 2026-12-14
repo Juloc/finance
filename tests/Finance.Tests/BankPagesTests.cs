@@ -161,14 +161,11 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("href=\"http://127.0.0.1:9/authorize?ref=1\"", sent.Html);             // the answer is the way on, as a link the page also follows
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
 
-        // a session whose proof is old: the post leads to the confirm page and comes back to this one, and nothing was made (the page itself no longer announces it: the step asks when it is taken)
+        // DECISIONS "bank connections ask for no confirmation" (owner, 2026-12-14): a session whose proof is old starts the connection all the same, the bank signs the person in
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        var asked = app.Bank.Calls.Length;
-        var needs = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
-        Assert.Equal(HttpStatusCode.SeeOther, needs.Status);
-        Assert.StartsWith("/confirm?purpose=bank.connect&next=%2Fsettings%2Fbanks%2Fconnect", needs.Location);
-        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
-        Assert.Equal(asked, app.Bank.Calls.Length);
+        var again = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
+        Assert.Equal(HttpStatusCode.OK, again.Status);
+        Assert.DoesNotContain("/confirm?purpose=bank.connect", again.Html);
     }
 
     [Fact]
