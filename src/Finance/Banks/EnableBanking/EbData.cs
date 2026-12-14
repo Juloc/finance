@@ -7,7 +7,18 @@ namespace Finance.Banks.EnableBanking;
 public sealed record EbApplication(string Kid, string Environment, bool Active, bool OffersAis, IReadOnlyList<string> RedirectUrls);
 
 /// <summary>One bank of the provider's list: what the connect flow needs of it.</summary>
-public sealed record EbBank(string Name, string Country, IReadOnlyList<string> PsuTypes, long? MaxConsentSeconds, IReadOnlyList<string> RequiredPsuHeaders);
+public sealed record EbBank(string Name, string Country, IReadOnlyList<string> PsuTypes, long? MaxConsentSeconds, IReadOnlyList<string> RequiredPsuHeaders, IReadOnlyList<EbAuthMethod>? AuthMethods = null)
+{
+    /// <summary>The ways to sign in at this bank that a person of this kind may pick: not hidden, and for this kind of person (or for any).</summary>
+    public IReadOnlyList<EbAuthMethod> MethodsFor(string psuType) =>
+        [.. (AuthMethods ?? []).Where(m => !m.Hidden && (m.PsuType is null || string.Equals(m.PsuType, psuType, StringComparison.OrdinalIgnoreCase)))];
+}
+
+/// <summary>One way to sign in at a bank (<c>auth_methods</c> of the provider's list): its name (sent back as <c>auth_method</c>), its title and the fields the bank wants typed into the app.</summary>
+public sealed record EbAuthMethod(string Name, string Title, string? PsuType, bool Hidden, IReadOnlyList<EbCredentialField> Fields);
+
+/// <summary>A field of a sign-in method as the provider describes it: <paramref name="Template"/> is a regular expression the value must match.</summary>
+public sealed record EbCredentialField(string Name, string Title, string? Description, string? Template, bool Required);
 
 /// <summary>An account of a session. <see cref="Iban"/> only lives in memory: what is stored is its token and its last four characters.</summary>
 public sealed record EbAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, string? Iban);
@@ -48,10 +59,34 @@ public static class EbData
             if (Text(b, "name") is not { Length: > 0 } name) continue;
             long? max = b.TryGetProperty("maximum_consent_validity", out var m) && m.ValueKind == JsonValueKind.Number && m.TryGetInt64(out var s) && s > 0 ? s : null;
             var headers = Texts(b, "required_psu_headers").Where(PsuContext.Allowed.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            banks.Add(new(name, (Text(b, "country") ?? country).ToUpperInvariant(), Texts(b, "psu_types"), max, headers));
+            banks.Add(new(name, (Text(b, "country") ?? country).ToUpperInvariant(), Texts(b, "psu_types"), max, headers, ParseMethods(b)));
         }
         return banks;
     }
+
+    /// <summary>The sign-in methods of one bank. A method needs a name; a field needs a name, and without a title it is called by its name. What the provider says is cut to a sane length; nothing here is a secret.</summary>
+    private static List<EbAuthMethod> ParseMethods(JsonElement bank)
+    {
+        var methods = new List<EbAuthMethod>();
+        if (!bank.TryGetProperty("auth_methods", out var list) || list.ValueKind != JsonValueKind.Array) return methods;
+        foreach (var m in list.EnumerateArray())
+        {
+            if (Text(m, "name") is not { Length: > 0 } name || name.Length > 100) continue;
+            var fields = new List<EbCredentialField>();
+            if (m.TryGetProperty("credentials", out var creds) && creds.ValueKind == JsonValueKind.Array)
+                foreach (var f in creds.EnumerateArray())
+                {
+                    if (Text(f, "name") is not { Length: > 0 } fieldName || fieldName.Length > 100) continue;
+                    var required = !f.TryGetProperty("required", out var r) || r.ValueKind != JsonValueKind.False;
+                    fields.Add(new(fieldName, Cut(Text(f, "title")) ?? fieldName, Cut(Text(f, "description")), Cut(Text(f, "template")), required));
+                }
+            var hidden = m.TryGetProperty("hidden_method", out var hm) && hm.ValueKind == JsonValueKind.True;
+            methods.Add(new(name, Cut(Text(m, "title")) ?? name, Text(m, "psu_type")?.ToLowerInvariant(), hidden, fields));
+        }
+        return methods;
+    }
+
+    private static string? Cut(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim() is { Length: > 300 } wide ? wide[..300] : text.Trim();
 
     /// <summary>
     /// <c>POST /sessions</c>: the session and its accounts. Null when there is no <c>session_id</c> or no readable <c>access.valid_until</c>, which makes the

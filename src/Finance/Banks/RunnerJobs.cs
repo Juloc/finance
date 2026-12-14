@@ -50,8 +50,8 @@ public static class RunnerJobs
             try { await sync.SyncAsync(userId, id, trigger, null, null, ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                // only the type: the text of an exception can hold what the code was working on
-                log.LogWarning("A read of a bank connection threw {Type}; the connection backs off", e.GetType().Name);
+                // the type (and a database exception's message and SqlState), see FailureLog
+                log.LogWarning("A read of a bank connection threw {Failure}; the connection backs off", FailureLog.Describe(e));
                 await store.RecordCrashAsync(userId, id, trigger, started, await config.MinIntervalAsync(ct), ct);
             }
         }

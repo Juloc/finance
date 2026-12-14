@@ -91,7 +91,7 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         var shown = reference ?? IbanToken.Normalise(a.AccountNumber ?? "");
         var name = a.ProductName?.Trim() is { Length: > 0 } product ? product : a.IsDepot ? "Depot" : "Konto";
         var currency = a.Currency?.ToUpperInvariant() is { Length: 3 } c && c.All(char.IsAsciiLetterUpper) ? c : null;
-        return new("", FinTsRows.Identity(tokens, a), name.Length <= 100 ? name : name[..100], currency, a.IsDepot ? "DEPOT" : "CACC",
+        return new("", FinTsRows.Identity(tokens, a), name.Length <= 100 ? name : name[..100], currency, a.CashAccountType,
             reference is null ? null : Convert.FromHexString(tokens.Of(reference)), shown.Length >= 4 ? shown[^4..] : null);
     }
 

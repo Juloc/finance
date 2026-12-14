@@ -3,6 +3,7 @@ using Base.Service;
 using Base.Ui;
 using Base.Web.Settings;
 using Finance.Accounts;
+using Finance.Banks;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -14,10 +15,11 @@ namespace Finance.Pages;
 /// Which groups are folded is a setting of the person, so it is the same on every device; with script a fold is remembered at once, without it the page shows the groups as they were last saved.
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save, ReadBanks banks) : Page
 {
     private AccountsView _view = new([], [], [], []);
     private bool _write, _later;
+    private BanksView? _banks;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -26,6 +28,8 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        // where a bank is connected: the same rule as Einstellungen › Bankverbindungen (its application, FinTS), read only for the bar of the first page
+        if (_write && !_later && await c.Run(banks, new None()) is { Ok: true } b) _banks = b.Value;
     }
 
     /// <summary>Hide or show an account (a row's menu), or remember that a group is folded (the script of the page).</summary>
@@ -61,10 +65,18 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         if (_later) page.Add(new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left });
         page.Add(new AccountList(_view, _write));
         if (_write)
-            page.Add(new ActionBar(null, null,
+            page.Add(new ActionBar(null, null, [.. BankLinks(), 
                 new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus },
                 new LinkButton("/accounts/groups/new", "group.new", ButtonKind.Quiet) { IconName = Ic.Plus },
-                new LinkButton("/imports", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }));
+                new LinkButton("/imports", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
+    }
+
+    /// <summary>The ways to connect a bank, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application (else the page to enter it), FinTS when the installation has it on.</summary>
+    private IEnumerable<IComponent> BankLinks()
+    {
+        if (_banks is null) yield break;
+        yield return new LinkButton(_banks.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect", "banks.connect", ButtonKind.Tonal) { IconName = Ic.Globe };
+        if (_banks.FintsOn) yield return new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock };
     }
 }
 

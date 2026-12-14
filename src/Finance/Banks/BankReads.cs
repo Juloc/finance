@@ -56,8 +56,8 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncSt
             try { outcome = await sync.SyncAsync(userId, connection, "manual", psu, bankAccount, CancellationToken.None, progress); }
             catch (Exception e)
             {
-                // only the type: the text of an exception can hold what the code was working on
-                log.LogWarning("A read of a bank connection threw {Type}", e.GetType().Name);
+                // the type (and a database exception's message and SqlState), see FailureLog
+                log.LogWarning("A read of a bank connection threw {Failure}", FailureLog.Describe(e));
                 outcome = Error.Conflict("bank.sync_failed", "The read failed.");
             }
             finally { progress.Dispose(); }

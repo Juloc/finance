@@ -71,10 +71,12 @@
 .group-head::-webkit-details-marker { display: none; }
 .group-head > .icon { transition: rotate 0.15s; rotate: -90deg; flex: none; }
 .group-card[open] > .group-head > .icon { rotate: 0deg; }
-.group-name { font-weight: 600; flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
-.group-count { color: var(--text-2); font-size: var(--text-s); white-space: nowrap; }
+.group-name { font-weight: 600; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.group-count { color: var(--text-2); font-size: var(--text-xs); white-space: nowrap; }
+.fold-post { display: none; }
+.row-twin { color: var(--text-2); font-weight: 400; font-size: var(--text-s); }
 .group-sum { font-weight: 600; text-align: end; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: 0 var(--s3) var(--s2); }
+.group-tools { display: flex; align-items: center; gap: var(--s1); }
 .group-tools > form { display: contents; }
 .group-head.quiet { cursor: default; padding-block: var(--s2); color: var(--text-2); font-size: var(--text-s); }
 .acc-more { display: flex; justify-content: center; padding: var(--s2) 0; }
@@ -91,6 +93,10 @@
 .bank-more { margin: var(--s2) 0 0; }
 .bank-app-id { font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .bank-account-name { font-size: var(--text-m); margin: var(--s3) 0 0; overflow-wrap: anywhere; }
+.bank-account-row { display: flex; flex-direction: column; gap: var(--s1); }
+.bank-account-row > .bank-account-name { margin: 0; }
+.bank-account-meta { margin: 0; }
+.bank-account-row label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bank-reading { display: flex; flex-direction: column; gap: var(--s3); min-height: 4.5rem; }
 .bank-step { margin: 0; font-weight: 500; }
 .tan-text { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }

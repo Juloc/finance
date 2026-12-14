@@ -6,7 +6,11 @@ using Finance.Banks.EnableBanking;
 namespace Finance.Banks;
 
 public sealed record ProfileRequest(string? AppId, string? PrivateKey, string? Environment);
-public sealed record ConnectRequest(string? Institution, string? Country, string? PsuType, Guid? Renews = null);
+public sealed record ConnectRequest(string? Institution, string? Country, string? PsuType, Guid? Renews = null, string? AuthMethod = null, IReadOnlyDictionary<string, string>? Credentials = null)
+{
+    /// <summary>Never prints what was typed into the sign-in fields.</summary>
+    public override string ToString() => nameof(ConnectRequest);
+}
 public sealed record FinishRequest(string? State, string? Code, string? Error);
 public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId);
 public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
@@ -14,7 +18,7 @@ public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
 /// <summary>The profile as a page sees it: the address to register at the provider (always), and the application when there is one. Never the key.</summary>
 public sealed record ProfileView(string RedirectUrl, string? AppId, string? Environment, bool? Active, DateTimeOffset? VerifiedAt);
 
-public sealed record InstitutionView(string Name, string Country, IReadOnlyList<string> PsuTypes);
+public sealed record InstitutionView(string Name, string Country, IReadOnlyList<string> PsuTypes, IReadOnlyList<EbAuthMethod>? AuthMethods = null);
 
 /// <summary>The banks the provider lists, or why the list is empty.</summary>
 public sealed record InstitutionList(IReadOnlyList<InstitutionView> Items, string? EmptyReason);
@@ -112,7 +116,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         if (await store.LoadAppAsync(userId, ct) is not { } loaded) return NoProfile;
         var banks = await BanksAsync(userId, loaded.App, code, ct);
         if (!banks.Ok) return banks.Error!;
-        var items = banks.Value.Select(b => new InstitutionView(b.Name, b.Country, b.PsuTypes)).OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var items = banks.Value.Select(b => new InstitutionView(b.Name, b.Country, b.PsuTypes, b.AuthMethods)).OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         // an empty list is explained: a production application the person has not yet linked their own accounts to lists nothing (O-8)
         return new InstitutionList(items, items.Length > 0 ? null : loaded.Profile is { Environment: "production", Active: false } ? "bank.profile_inactive" : "bank.empty_list");
     }
@@ -157,17 +161,51 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         if (!banks.Ok) return banks.Error!;
         if (banks.Value.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } bank) return Error.Invalid("bank.institution_unknown", "The provider does not list this bank for this country.");
         if (bank.PsuTypes.Count > 0 && !bank.PsuTypes.Contains(psuType, StringComparer.OrdinalIgnoreCase)) return Error.Invalid("bank.psu_unsupported", "This bank does not take this kind of customer.");
+        var signIn = CheckSignIn(bank, psuType, r.AuthMethod, r.Credentials);
+        if (signIn.Error is { } refused) return refused;
         var consent = bank.MaxConsentSeconds is { } seconds ? TimeSpan.FromSeconds(Math.Min(seconds, LongestConsent.TotalSeconds)) : UnstatedConsent;
 
         var state = Ids.Token();
         var id = await store.AddConnectingAsync(userId, bank, country, psuType, BankStore.HashState(state), r.Renews, ct);
-        var started = await client.StartAuthAsync(userId, loaded.App, bank, psuType, state, redirect, time.GetUtcNow() + consent, ct);
+        var started = await client.StartAuthAsync(userId, loaded.App, bank, psuType, state, redirect, time.GetUtcNow() + consent, ct, signIn.Method, signIn.Credentials);
         if (!started.Ok || EbData.ParseAuthUrl(started.Body) is not { } url)
         {
             await store.DeleteConnectingAsync(userId, id, ct);
             return started.Ok ? Unreadable : started.Failure!.ToError(time.GetUtcNow());
         }
         return url;
+    }
+
+    /// <summary>
+    /// The sign-in the person typed in, checked against what the provider says of the bank (as FullWorth did): the method must be one the bank offers this kind of
+    /// person and is not hidden; the credentials must be fields of that method, each wanted one given, none empty, each matching its <c>template</c>; credentials
+    /// without a method are refused. The answers name no value (a value is a secret): only that something was wrong.
+    /// </summary>
+    public static (string? Method, IReadOnlyDictionary<string, string>? Credentials, Error? Error) CheckSignIn(EbBank bank, string psuType, string? authMethod, IReadOnlyDictionary<string, string>? credentials)
+    {
+        var given = credentials is { Count: > 0 };
+        if (string.IsNullOrWhiteSpace(authMethod))
+            return given ? (null, null, Error.Invalid("bank.credentials_invalid", "Sign-in fields need a sign-in method.")) : (null, null, null);
+        if (bank.MethodsFor(psuType).FirstOrDefault(m => m.Name == authMethod) is not { } method) return (null, null, Error.Invalid("bank.auth_method_unknown", "The bank does not offer this way to sign in."));
+        var clean = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var field in method.Fields)
+        {
+            var value = credentials is not null && credentials.TryGetValue(field.Name, out var typed) ? typed.Trim() : "";
+            if (value.Length == 0) { if (field.Required) return (null, null, Error.Invalid("bank.credentials_invalid", "A field the bank asks for is missing.")); continue; }
+            if (value.Length > 200 || !MatchesTemplate(field.Template, value)) return (null, null, Error.Invalid("bank.credentials_invalid", "A field does not look the way the bank asks for."));
+            clean[field.Name] = value;
+        }
+        if (credentials is not null && credentials.Keys.Any(k => method.Fields.All(f => f.Name != k))) return (null, null, Error.Invalid("bank.credentials_invalid", "The bank does not ask for this field."));
+        return (method.Name, clean.Count > 0 ? clean : null, null);
+    }
+
+    /// <summary>The whole value must match the provider's template; a template that is no regular expression, or that takes too long, is not held against the person.</summary>
+    private static bool MatchesTemplate(string? template, string value)
+    {
+        if (string.IsNullOrEmpty(template)) return true;
+        try { return System.Text.RegularExpressions.Regex.IsMatch(value, "^(?:" + template + ")$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)); }
+        catch (ArgumentException) { return true; }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return true; }
     }
 
     /// <summary>

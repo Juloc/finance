@@ -57,9 +57,9 @@ public static class AccountsRead
         var sharedBalances = batch.Add(SharedReadStore.LatestBalancesSql, SharedReadStore.ReadBalance, userId);
         var banks = batch.Add(
             """
-            select b.account_id, c.provider, c.state, c.last_ok_at, c.valid_until, c.error_code from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            select b.account_id, c.provider, c.state, c.last_ok_at, c.valid_until, c.error_code, c.id from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
             where b.user_id = $1 and b.account_id is not null and c.state not in ('connecting', 'removed')
-            """, r => (Account: r.GetGuid(0), Note: new BankNote(r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.Time(3), r.IsDBNull(4) ? null : r.Time(4), r.TextOrNull(5))), userId);
+            """, r => (Account: r.GetGuid(0), Note: new BankNote(r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.Time(3), r.IsDBNull(4) ? null : r.Time(4), r.TextOrNull(5), r.GetGuid(6))), userId);
         var settings = batch.AddPerson(userId);
         await batch.RunAsync(ct);
         var bankOf = banks.Items.ToDictionary(x => x.Account, x => x.Note);

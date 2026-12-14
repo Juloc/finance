@@ -1,3 +1,4 @@
+using Finance.Banks.EnableBanking;
 using System.Net;
 using System.Text.RegularExpressions;
 using Base.Data;
@@ -161,14 +162,11 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("href=\"http://127.0.0.1:9/authorize?ref=1\"", sent.Html);             // the answer is the way on, as a link the page also follows
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
 
-        // a session whose proof is old: the post leads to the confirm page and comes back to this one, and nothing was made (the page itself no longer announces it: the step asks when it is taken)
+        // DECISIONS "bank connections ask for no confirmation" (owner, 2026-12-14): a session whose proof is old starts the connection all the same, the bank signs the person in
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        var asked = app.Bank.Calls.Length;
-        var needs = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
-        Assert.Equal(HttpStatusCode.SeeOther, needs.Status);
-        Assert.StartsWith("/confirm?purpose=bank.connect&next=%2Fsettings%2Fbanks%2Fconnect", needs.Location);
-        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
-        Assert.Equal(asked, app.Bank.Calls.Length);
+        var again = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
+        Assert.Equal(HttpStatusCode.OK, again.Status);
+        Assert.DoesNotContain("/confirm?purpose=bank.connect", again.Html);
     }
 
     [Fact]
@@ -268,7 +266,9 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Bank.Balances[Uid] = BalanceList("500.00");
 
         var (_, konten) = await GetAsync(link.Person, "/accounts");
-        Assert.Contains($"/accounts/{link.AccountId}/refresh", konten);                          // the row of an account a bank fills has the button
+        Assert.Contains($"/settings/banks/{link.ConnectionId}/refresh", konten);                 // the group of the accounts a bank fills has the button, once for the connection
+        Assert.Equal(1, konten.Split($"/settings/banks/{link.ConnectionId}/refresh").Length - 1);
+        Assert.DoesNotContain($"/accounts/{link.AccountId}/refresh", konten);                    // and the rows have none
         var manual = await link.Person.AccountAsync("Von Hand Bank Seite", "EUR");
         Assert.DoesNotContain($"/accounts/{manual}/refresh", (await GetAsync(link.Person, "/accounts")).Html);
 
@@ -336,5 +336,75 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("\"https://finance.example.com/bank/callback\"", await app.Db.ScalarAsync<string>("select value::text from instance_settings where key = 'bank.redirect_url'", None));
         await app.Db.ExecAsync("delete from instance_settings where key in ('bank.min_interval_minutes', 'bank.redirect_url', 'bank.rate_limit_rest_minutes', 'bank.overlap_days', 'bank.fints_history_days', 'bank.base_url', 'bank.fints_product_id')", None);
         if (before is not null) await app.Db.ExecAsync("insert into instance_settings (key, value) values ('bank.redirect_url', $1::jsonb)", None, before);   // other tests of the class read it
+    }
+
+    [Fact]
+    public async Task A_bank_that_wants_its_sign_in_typed_in_asks_for_it_once_validates_it_and_never_writes_it_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+
+        // the list leads to the sign-in page for this bank, and straight to the bank for the other
+        var (_, list) = await GetAsync(person, "/settings/banks/connect?country=DE&q=bank");
+        Assert.Contains("/settings/banks/connect/sign-in?institution=Anmeldebank", list);
+        Assert.Contains("name=\"institution\" value=\"Beispielbank\"", list);
+
+        // the page: the visible way only, the provider's title and description, the template as the pattern, a PIN as a password
+        var (status, page) = await GetAsync(person, "/settings/banks/connect/sign-in?institution=Anmeldebank&country=DE&psu=personal");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Benutzerkennung", page);
+        Assert.Contains("Die Kennung aus dem Brief.", page);
+        Assert.Contains("pattern=\"[0-9]{4,8}\"", page);
+        Assert.Matches("type=\"password\"[^>]*name=\"c.0.1\"|name=\"c.0.1\"[^>]*type=\"password\"", page);
+        Assert.DoesNotContain("Altes Verfahren", page);
+
+        // wrong: nothing is made, nothing is sent to the provider, and what was typed is not in the answer
+        var asked = app.Bank.Calls.Length;
+        var wrong = await PostAsync(person, "/settings/banks/connect/sign-in?institution=Anmeldebank&country=DE&psu=personal", ("c.0.0", "abc"), ("c.0.1", "secret-pin-8431"));
+        Assert.NotEqual(HttpStatusCode.OK, wrong.Status);
+        Assert.DoesNotContain("secret-pin-8431", wrong.Html);
+        Assert.DoesNotContain("abc\"", wrong.Html);
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
+        Assert.DoesNotContain(app.Bank.Calls.Skip(asked), call => call.Path == "/auth");
+
+        // right: the provider gets the method and the fields in the one request that starts the connection
+        var sent = await PostAsync(person, "/settings/banks/connect/sign-in?institution=Anmeldebank&country=DE&psu=personal", ("c.0.0", "123456"), ("c.0.1", "secret-pin-8431"));
+        Assert.True(sent.Status == HttpStatusCode.OK, sent.Status + " " + sent.Location);
+        Assert.DoesNotContain("secret-pin-8431", sent.Html);
+        Assert.Equal("APP", Bank.LastAuth.GetProperty("auth_method").GetString());
+        Assert.Equal("123456", Bank.LastAuth.GetProperty("credentials").GetProperty("user_id").GetString());
+        Assert.Equal("secret-pin-8431", Bank.LastAuth.GetProperty("credentials").GetProperty("app_pin").GetString());
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from app_audit where detail::text like '%secret-pin-8431%'", None));
+    }
+
+    [Fact]
+    public void The_sign_in_is_checked_against_what_the_bank_says_and_a_bank_without_fields_needs_none()
+    {
+        var method = new EbAuthMethod("APP", "App", "personal", false, [new("user_id", "Kennung", null, "[0-9]{4,8}", true), new("note", "Notiz", null, null, false)]);
+        var bank = new EbBank("Anmeldebank", "DE", ["personal"], null, [], [method, new("OLD", "Alt", "personal", true, [])]);
+
+        Assert.Null(BankService.CheckSignIn(bank, "personal", null, null).Error);                               // no method, no fields: connect as before
+        Assert.Equal("bank.credentials_invalid", BankService.CheckSignIn(bank, "personal", null, new Dictionary<string, string> { ["user_id"] = "1234" }).Error!.Code);   // fields without a method
+        Assert.Equal("bank.auth_method_unknown", BankService.CheckSignIn(bank, "personal", "OLD", null).Error!.Code);           // hidden
+        Assert.Equal("bank.auth_method_unknown", BankService.CheckSignIn(bank, "business", "APP", null).Error!.Code);          // not for this kind of person
+        Assert.Equal("bank.credentials_invalid", BankService.CheckSignIn(bank, "personal", "APP", null).Error!.Code);           // a wanted field is missing
+        Assert.Equal("bank.credentials_invalid", BankService.CheckSignIn(bank, "personal", "APP", new Dictionary<string, string> { ["user_id"] = "12" }).Error!.Code);   // the template
+        Assert.Equal("bank.credentials_invalid", BankService.CheckSignIn(bank, "personal", "APP", new Dictionary<string, string> { ["user_id"] = "1234", ["other"] = "x" }).Error!.Code);   // an unknown field
+        var ok = BankService.CheckSignIn(bank, "personal", "APP", new Dictionary<string, string> { ["user_id"] = " 1234 " });
+        Assert.Null(ok.Error);
+        Assert.Equal("APP", ok.Method);
+        Assert.Equal("1234", ok.Credentials!["user_id"]);
+    }
+
+    [Theory]
+    [InlineData("C24 Bank", "phone_number", "Phone", "banks.cred.c24.mobile", "tel")]
+    [InlineData("C24 Bank", "pin", "PIN", "banks.cred.c24.pin", "password")]
+    [InlineData("Other Bank", "password", "Password", null, "password")]
+    [InlineData("C24 Bank", "user", "User", null, "text")]
+    public void Fields_of_particular_banks_get_their_own_words_and_the_rest_keep_the_providers(string bank, string name, string title, string? key, string type)
+    {
+        var look = EbFieldTexts.Of(bank, new(name, title, null, null, true));
+        Assert.Equal(key, look.LabelKey);
+        Assert.Equal(type, look.InputType);
     }
 }

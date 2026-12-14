@@ -93,6 +93,16 @@ public sealed class FakeBank : HttpMessageHandler
             {
                 new { name = "Beispielbank", country = "DE", psu_types = new[] { "personal", "business" }, maximum_consent_validity = MaxConsentSeconds, required_psu_headers = RequiredHeaders },
                 new { name = "Nur Firmen Bank", country = "DE", psu_types = new[] { "business" } },
+                // a bank that wants its sign-in typed into the app: one way with fields (one a secret), one hidden way
+                new { name = "Anmeldebank", country = "DE", psu_types = new[] { "personal" }, auth_methods = new object[]
+                {
+                    new { name = "APP", title = "Mit der App", psu_type = "personal", hidden_method = false, credentials = new object[]
+                    {
+                        new { name = "user_id", title = "Benutzerkennung", description = "Die Kennung aus dem Brief.", required = true, template = "[0-9]{4,8}" },
+                        new { name = "app_pin", title = "PIN", required = true },
+                    } },
+                    new { name = "OLD", title = "Altes Verfahren", psu_type = "personal", hidden_method = true, credentials = new object[0] },
+                } },
             } });
         if (request.Method == HttpMethod.Post && path == "/auth")
         {

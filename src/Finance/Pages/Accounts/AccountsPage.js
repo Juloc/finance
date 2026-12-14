@@ -1,9 +1,9 @@
-// Konten with script. 1. Remembers which groups are folded: the browser folds a group by itself (a details element), this only tells the server, so every device shows the same (without script the button of each group does it).
+// Konten with script. 1. Remembers which groups are folded: the browser folds a group by itself (a details element), this only tells the server, so every device shows the same (without script a fold lasts until the page is left).
 // 2. Adds the next page of accounts in place when the end of the list comes near: the "Mehr" link carries the address of the part that answers it (data-part); a group that goes on joins the card that stands. A failure leaves
 // the real link, which still works.
 import { fragment } from '../c/dom.js';
 
-const template = document.querySelector('.group-tools form');
+const template = document.querySelector('.fold-post form');
 
 function bind(group) {
   if (!template) return;
