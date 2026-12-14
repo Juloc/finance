@@ -48,6 +48,37 @@ public class OrdnenFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from category_rules where merchant_id = $1 and mark_transfer", None, merchant));
     }
 
+    // ---- ORDNEN-6: a transfer mark taken away by hand holds -------------------------------------------------------------
+
+    [Fact]
+    public async Task A_transfer_mark_removed_by_hand_is_not_set_again_by_rules_detection_or_a_merchant_change()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var other = await p.AccountAsync();
+        await p.OkAsync(p.Post("/api/rules", new { matchField = "counterparty", pattern = "umbuchung sechs", markTransfer = true }));
+        var booking = await p.BookingAsync(account, "2026-11-01", -5m, "UMBUCHUNG SECHS");
+        var partner = await p.BookingAsync(other, "2026-11-01", 5m, "GEGENKONTO SECHS");
+        Assert.True(await app.Db.ScalarAsync<bool>("select is_transfer from bookings where id = $1", None, booking));
+
+        await p.DoneAsync(p.Put($"/api/bookings/{booking}/transfer", new { mark = false }));
+        async Task<(bool Is, string? Source)> StateAsync() =>
+            (await app.Db.ScalarAsync<bool>("select is_transfer from bookings where id = $1", None, booking), await app.Db.ScalarAsync<string?>("select transfer_source from bookings where id = $1", None, booking));
+        Assert.Equal((false, "none"), await StateAsync());
+
+        await p.OkAsync(p.Post("/api/rules/reapply", new { dryRun = false }));
+        Assert.Equal((false, "none"), await StateAsync());
+        await p.OkAsync(p.Post("/api/transfers/detect", new { apply = true }));
+        Assert.Equal((false, "none"), await StateAsync());
+        await p.OkAsync(p.Post("/api/merchants", new { name = "Umbuchung Sechs", spellings = new[] { "UMBUCHUNG SECHS" } }));
+        Assert.Equal((false, "none"), await StateAsync());
+
+        // by hand it can be marked again
+        await p.DoneAsync(p.Put($"/api/bookings/{booking}/transfer", new { mark = true }));
+        Assert.Equal((true, "manual"), await StateAsync());
+    }
+
     // ---- ORDNEN-2: every level of the tree is on Kategorien -----------------------------------------------------------------
 
     [Fact]
