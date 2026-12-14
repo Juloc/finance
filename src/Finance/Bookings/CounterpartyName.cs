@@ -93,10 +93,15 @@ public static partial class CounterpartyName
         return string.Join(' ', words);
     }
 
+    [GeneratedRegex(@"^([A-Z0-9-]{2,})((?:\.[A-Z]{2,6})+)$", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex Domain();
+
     private static string TitleWord(string word)
     {
         if (Legal.TryGetValue(word.Trim('.'), out var legal)) return legal;
         if (word.Length <= 2) return word;
+        // a web address keeps its ending small: "Netflix.com"
+        if (Domain().Match(word) is { Success: true } domain) return TitleWord(domain.Groups[1].Value) + domain.Groups[2].Value.ToLowerInvariant();
         var sb = new StringBuilder(word.Length);
         var start = true;
         foreach (var c in word)

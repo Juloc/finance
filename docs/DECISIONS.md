@@ -2,6 +2,13 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-14: a proposal can be "ended" or "the same as" a contract
+
+- A proposal is answered four ways: Add, No, "Gekündigt" (a contract with `ends_on` set, the last payment's day or the person's; it shows under Ended) and "Gehört zu …" (it is an existing contract that changed). The last two sit behind the row's "⋮" at every width, so four buttons never push a phone row out.
+- "Gehört zu" and "Geändert ab" write the new amount and account to the contract and keep the old and new amount as a confirmed row of `contract_price_changes` (the day is the proposal's first payment, or the day the person gave). A change of the account only writes no price row. The proposal's payments get the link `manual`, so judging links again keeps them; an end day before them is cleared. A contract of another currency or direction is refused (`contract.attach_mismatch`).
+- A changed day lies in the past or today: a price that starts later is not applied before it starts.
+- Proposal names and the names of contracts made from them use `CounterpartyName.Display`; the bank's text stays the match text and the provider key. A web address keeps its ending small ("Netflix.com"); a two-letter word stays upper case as before.
+
 ## 2026-12-14: names as people know them, pending, next up, the month bar
 
 A page shows the merchant's name, else `CounterpartyName.Display` of the bank's text (pure, display only; stored text and `counterparty_norm` unchanged, the dialog keeps the bank's text). A trailing "pending" of the bank is cut from the name and shown as the app's own "vorgemerkt" mark. "Als Nächstes" holds only what is still to come (contracts, budgets, booked rows dated ahead); a pending payment that already happened is a latest booking. The month bar was bare and full whenever spending reached income, so it got a visible text ("n % der Einnahmen ausgegeben") instead of being removed.

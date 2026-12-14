@@ -128,6 +128,11 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
             w.Open(Tag.Span); w.Class("row-end"u8);
             PostButton.Write(ref w, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
             PostButton.Write(ref w, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
+            // the less common answers sit behind the row's "⋮" at every width: four buttons would not fit a phone
+            var query = string.Join('&', fields.Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
+            new Menu("contract.proposal_more",
+                MenuItem.Link("contract.proposal_ended", "/contracts/proposal?do=ended&" + query, Ic.Pause, dialog: true),
+                MenuItem.Link("contract.proposal_same", "/contracts/proposal?do=same&" + query, Ic.List, dialog: true)).Write(ref w);
             w.Close(Tag.Span);
         })))).Write(ref h);
 }

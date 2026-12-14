@@ -273,6 +273,64 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
     }
 }
 
+/// <summary>"Gekündigt": the proposal is added as a contract that has already ended, on the given day or the day of its last payment.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
+public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider time) : Service<ProposalEnded, Guid>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ProposalEnded input)
+    {
+        if (ContractInput.Proposal(input.Proposal, true, out var error) is null) return error;
+        var v = new Validator();
+        PlanDates.CheckPast(v, "endsOn", input.EndsOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<Guid>> Run(Call<ProposalEnded> c) =>
+        await contracts.AcceptEndedAsync(new TxDb(c.Tx), c.UserId, c.In.Proposal.ProviderKey!, c.In.Proposal.Currency!, c.In.Proposal.Direction!, c.In.Proposal.Cycle!, c.In.Proposal.Interval!.Value, c.In.Proposal.Amount!.Value, c.In.EndsOn, c.Ct);
+}
+
+/// <summary>"Gehört zu": the proposal is the same contract as an existing one with a new amount and/or account. The id of that contract.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
+public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAttach, Guid>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ProposalAttach input)
+    {
+        if (ContractInput.Proposal(input.Proposal, true, out var error) is null) return error;
+        var v = new Validator();
+        if (input.ContractId is null) v.Fail("contractId", Validator.Required);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<Guid>> Run(Call<ProposalAttach> c) =>
+        await contracts.AttachProposalAsync(new TxDb(c.Tx), c.UserId, c.In.Proposal.ProviderKey!, c.In.Proposal.Currency!, c.In.Proposal.Direction!, c.In.Proposal.Cycle!, c.In.Proposal.Interval!.Value, c.In.Proposal.Amount!.Value, c.In.ContractId!.Value, c.Ct);
+}
+
+/// <summary>"Geändert ab": a contract takes a new amount and/or another account from a day (default today); a new amount is kept as a price change in its history.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
+public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider time) : Service<ContractChangeFrom, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ContractChangeFrom input)
+    {
+        var v = new Validator();
+        if (input.Amount is null && input.AccountId is null) v.Fail("amount", Validator.Required);
+        if (input.Amount is <= 0) v.Fail("amount", "contract.amount");
+        PlanDates.CheckPast(v, "from", input.From, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<ContractChangeFrom> c)
+    {
+        var done = await contracts.ChangeAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.Amount, c.In.AccountId, c.In.From ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
 /// <summary>Two rows for one provider become one: the survivor stays, the others' payments move to it. With <c>Preview</c> nothing is written.</summary>
 [NoTool("deletes data")]
 public sealed class MergeContracts(ContractStore contracts) : Service<MergeRequest, MergePreview>
