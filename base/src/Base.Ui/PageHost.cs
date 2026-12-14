@@ -572,18 +572,21 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             // the frame of every page of a signed-in person (SHELL-01): it reads nothing, everything it shows came with the caller
             var path = ctx.Request.Path.ToString();
             var inDesk = InDeskWindow(ctx);
-            ShellFrame.Begin(ref b, shell, scope, caller, path, body.BackHref, body.TitleKey, body.TitleText, body.Badges, body.TopSlot, body.HeadMenuItems, inDesk: inDesk, place: body.NamedPlace);
+            // the action bars of the page do not stay in the page: the frame writes them in its top bar (a phone) and in the page's head (a computer), see PageActions
+            List<ActionBar>? bars = null;
+            foreach (var c in body.Children) if (c is ActionBar bar) (bars ??= []).Add(bar);
+            ShellFrame.Begin(ref b, shell, scope, caller, path, body.BackHref, body.TitleKey, body.TitleText, body.Badges, body.TopSlot, body.HeadMenuItems, inDesk: inDesk, place: body.NamedPlace, bars: bars);
             if (ctx.Request.Query.ContainsKey(DeskPlaces.NoDesk)) b.Use("kit.js");     // kit.js takes ?nodesk=1 out of the address (decision 509); a plain page loads it only then (JulOS)
             Hint.Of(hint).Write(ref b);
+            var acts = inDesk ? null : PageActions.Of(bars);
             // the way back is ONE, top left (UI-13): the page's own, or under the settings the settings (decision 488)
-            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? ShellFrame.SettingsBack(shell, path), body.ActionList, HeadWide(body), body.KeepsTitle).Write(ref b);
+            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? ShellFrame.SettingsBack(shell, path), body.ActionList, null, body.KeepsTitle) { Acts = acts }.Write(ref b);
+            else if (acts is not null) { b.Open(Tag.Div); b.Class("page-head"u8); b.Class("acts-only"u8); acts.WriteButtons(ref b, ShellFrame.PageMorePage, "page-acts"); b.Close(Tag.Div); }
             b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses);
-            // the action bars of the page do not stay in the page: the pill of the frame carries them (a phone: "+" and "⋯"; wide: the floating bar)
-            List<ActionBar>? bars = null;
             foreach (var c in body.Children)
             {
-                if (c is ActionBar bar) (bars ??= []).Add(bar);
-                else if (c is SettingsAreas areas) ShellFrame.AreaList(ref b, shell, scope, areas.Parent);
+                if (c is ActionBar) continue;
+                if (c is SettingsAreas areas) ShellFrame.AreaList(ref b, shell, scope, areas.Parent);
                 else c.Write(ref b);
             }
             b.Close(Tag.Div);
@@ -745,14 +748,6 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
 
     /// <summary>The request header of a fetch made by the dialog script; <c>X-Base-Probe</c> asks for a page without reading the hint.</summary>
     internal const string DialogHeader = "X-Base-Dialog", ProbeHeader = "X-Base-Probe";
-
-    /// <summary>The own actions of the bars that opted in to stand in the page head on a computer (<see cref="ActionBar.InHeadWide"/>).</summary>
-    private static List<IComponent>? HeadWide(PageBody body)
-    {
-        List<IComponent>? list = null;
-        foreach (var c in body.Children) if (c is ActionBar { InHeadWide: true } bar) (list ??= []).AddRange(bar.Actions);
-        return list;
-    }
 
     private static void SeeOther(HttpContext ctx, RequestScope scope, string to, long t0, long t1)
     {

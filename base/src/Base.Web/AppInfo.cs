@@ -47,6 +47,14 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public string MigrationTable { get; init; } = Migrator.DefaultTable;
 
     /// <summary>
+    /// An own schema for everything the base and the app's migrations create: the history table, the accounts, the settings and the app's own scripts. Null (the default) leaves things as they were: the schema of the connection (<c>public</c>).
+    /// Only an app whose database already holds tables of its own sets this, so the base's tables stay out of their way. A plain lower-case identifier (not <c>public</c>, not <c>pg_*</c>), checked at the start.
+    /// It becomes the Search Path of every connection the base opens, and the base creates it before the migrations when it is missing; a connection string that names another Search Path stops the start.
+    /// The app's own SQL then sees only that schema: a table of the app in <c>public</c> must be named <c>public.name</c> there.
+    /// </summary>
+    public string? Schema { get; init; }
+
+    /// <summary>
     /// Own doors: path prefixes under /api that the app protects itself, for a device or another app with a key instead of a person with a session (SEC-07).
     /// Empty for most apps.
     /// </summary>

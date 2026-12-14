@@ -299,6 +299,34 @@ scripts/migrate-1.0.sh ../old-app
 
 moves an app of 0.x to 1.0 on a branch `migrate-1.0` of its repository (a clean tree is required; it never commits). It renews `base/`, rewrites the project references and the solution, makes the folders, turns `i18n/de.js` and `en.js` into `Texts/de.txt` and `en.txt`, and writes `docs/migration-1.0.md`: a service stub for every mapped endpoint, a page stub for every page of the router, every own colour, inline size and script trick, and what `check-app.sh` finds. The rest is hand work, in the order the report gives. The database does not change, so the old version can start again from the old branch.
 
+**The build settings and the package versions are the base's, in two files (2.0.1, decision 747).** `base/build/App.props` holds the settings of the family (`net10.0`, nullable, warnings as errors, analyzers, invariant globalization, and central package management switched on) and `base/build/Packages.props` the package versions, one source for the base, new apps and old ones. A new app's root `Directory.Build.props` is its `<Version>` and `<Import Project="base/build/App.props" />`, its `Directory.Packages.props` is `<Import Project="base/build/Packages.props" />` and room for the app's own `PackageVersion` lines. A sync renews both files with the copy, so a new package version or setting arrives with the next sync; an app made before this keeps its own root files, which go on working (the sync adds `base/build/` and changes nothing else).
+
+**An existing repository (2.0.1).** A repository that already has projects of its own and takes only some of them onto the base (a copy in `base/`, see "Make an app") gives the base's settings to those projects only. Its root `Directory.Build.props` imports `base/build/App.props` under a path condition, and its `Directory.Packages.props` imports `base/build/Packages.props` (the versions switch nothing on; the other projects do not use central package management unless the repository already did):
+
+```xml
+<Project>
+  <PropertyGroup>
+    <Version>1.4.0</Version>
+    <ThisProjectDirectory>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</ThisProjectDirectory>
+    <!-- true for the copy of the base and the projects named here; the other projects of the repository keep their own settings -->
+    <UsesBase>false</UsesBase>
+    <UsesBase Condition="$(ThisProjectDirectory.StartsWith('$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory), base))')) Or $(ThisProjectDirectory.StartsWith('$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory), src, notes))'))">true</UsesBase>
+  </PropertyGroup>
+  <Import Project="base/build/App.props" Condition="'$(UsesBase)' == 'true'" />
+</Project>
+```
+
+```xml
+<Project>
+  <Import Project="base/build/Packages.props" />
+  <ItemGroup>
+    <PackageVersion Include="SomeOwnPackage" Version="3.2.1" />  <!-- the repository's own packages stay as they are -->
+  </ItemGroup>
+</Project>
+```
+
+`Version` is not in `App.props`: each repository, app or the base sets it itself. A `PackageVersion` the repository names twice (its own and the base's) is reported by NuGet (NU1506), so take the own line out when the base has the package. The base's tables stay out of the repository's own with `Schema` (see "An own schema for the base").
+
 ## Check an app before a push
 
 ```bash
@@ -368,7 +396,9 @@ A page that takes a large body (a form with a file) declares it on the class: `[
 
 An app that already owns a table called `schema_migrations` sets `MigrationTable` to another name (DATA-04).
 
-**Restoring a dump of an older version (2.0.1).** An app that restores a dump must not migrate the empty target to the newest schema and then copy the old rows in: the data steps (`update ...`) of the newer scripts would never see those rows. Take one connection and one transaction and call, on the app's `Migrator`: `RunUpToAsync(conn, tx, dumpIds)` with the ids of the dump's own migrations table (it applies only those scripts; an id this version does not know is a dump of a newer version and refuses with `InvalidOperationException` before anything runs); copy the rows (not the migrations table: the migrator writes it); then `RunRemainingAsync(conn, tx)`, which applies the newer scripts on the restored rows; then commit. A failure anywhere rolls the whole restore back. Both calls hold the migrator's advisory lock until the transaction ends, so a normal start waits for the restore and the other way round. `RunAsync()` stays the normal start. Pass the dump's migrations table as id to checksum; a newer id or another checksum is refused. Drop the target's schema (and its migrations table) in the same transaction first: a target that already holds a script the dump lacks is refused, because its rows would skip that script's data step.
+**An own schema for the base (2.0.1, decision 746).** An app that moves onto the base and whose database already holds tables of its own (maybe a `users`) sets `Schema = "app_base"` in its `BaseAppOptions`. Every connection the base opens (write and read) then has that schema as its Search Path, the base creates it before the migrations when it is missing (`create schema "app_base"`, under the migrator's advisory lock, only when `pg_namespace` does not know it), and the history table, the accounts, the settings and the scripts in `options.Migrations` all land in it; the app's tables in `public` are not touched and not seen. The name is a plain lower-case identifier (`^[a-z_][a-z0-9_]{0,62}$`; not `public`, not `pg_*`, not `information_schema`); a wrong one, or a connection string in `BASE_DB` that names another `Search Path`, stops the start with a message (the same Search Path is fine). Without `Schema` nothing changes: the tables are where the connection puts them (`public`). The app's own SQL then sees only that schema, so a table it keeps in `public` is written `public.name`. The base's own scripts name no schema and no extension (they run under any Search Path, as the tests do); the database user needs the right to create the schema, or the schema must exist already and the user own it or hold `CREATE` on it. Moving tables that already exist from `public` into the schema is the app's own step (`alter table ... set schema`); the base does not do it.
+
+**Restoring a dump of an older version (2.0.1).** An app that restores a dump must not migrate the empty target to the newest schema and then copy the old rows in: the data steps (`update ...`) of the newer scripts would never see those rows. Take one connection and one transaction and call, on the app's `Migrator`: `RunUpToAsync(conn, tx, dumpIds)` with the ids of the dump's own migrations table (it applies only those scripts; an id this version does not know is a dump of a newer version and refuses with `InvalidOperationException` before anything runs); copy the rows (not the migrations table: the migrator writes it); then `RunRemainingAsync(conn, tx)`, which applies the newer scripts on the restored rows; then commit. A failure anywhere rolls the whole restore back. Both calls hold the migrator's advisory lock until the transaction ends, so a normal start waits for the restore and the other way round. `RunAsync()` stays the normal start. Pass the dump's migrations table as id to checksum; a newer id or another checksum is refused. Drop the target's schema (and its migrations table) in the same transaction first (with an own `Schema`, drop that schema, never `public`): a target that already holds a script the dump lacks is refused, because its rows would skip that script's data step.
 
 ## Access tokens for the tool door (1.3)
 
@@ -893,7 +923,7 @@ Places =
 
 The base adds its own areas (Appearance, Account, AI, Installation, Connections, ...) in the groups "Personal" and "Installation". On a phone put `new SettingsAreas()` first on your `/settings` page: it is the tappable list of the areas, hidden from 900 px where the menu has them. Your area is a normal page: `page.Title(...)`, `SettingsBack.Apply` is for the base's own; use `page.Back("/settings")`.
 
-**Action pill.** `new ActionBar(null, null, discard, save) { Pill = true }` is a round, soft pill at the bottom centre of the content with every action in it (also on a phone). The save button of a form that stands elsewhere names it:
+**Top bar actions (decision 748, replaces the action pill).** `new ActionBar(null, null, discard, save) { Pill = true }`, with or without `Pill`, is written by the frame in the top bar: the first primary action is the one main action (an icon on a phone, a button with its text in the page head on a computer), every other action stands behind the three dots (a popover, works without script); nothing floats over the content. The save button of a form that stands elsewhere names it:
 
 ```csharp
 page.Add(new Card("settings.list", new Form("/settings", fields) { Id = "list-settings" }));
@@ -924,7 +954,7 @@ A bar without `Pill` is as before: on a phone folded into the pill of the places
 
 **Settings inside the app's menu (decision 488, UI-12).** An app's `/settings` page writes `new SettingsAreas()` (the areas as sections, personal first, then Administration); a place can stand under another one (`Place.Parent`); a page under the settings gets the way back to `/settings` from the frame; `new ActionBar(...) { Pill = true, ShowOnChangeOf = "form-id" }` shows Save and Cancel only after a change.
 
-**Page actions in the head on a computer (decision 489).** `new ActionBar(...) { Pill = true, InHeadWide = true }`: on a computer its own actions are written in the page head at the right of the title and the bar floats only while rows are chosen; on a phone the pill and its round button stay.
+**Page actions in the head on a computer (decision 489, widened by decision 748).** Every `ActionBar` of a page stands in the page head at the right of the title on a computer (`InHeadWide` is no longer needed) and in the top bar on a phone; the bar floats at the bottom only while rows are chosen (`SelectionForm`), on a computer. On a phone the selection turns the top bar into the selection bar: clear, "n selected", the actions as icons, the rest behind the three dots.
 
 **The foot of a dialog (decision 490).** Delete as a danger button in the first group of the foot, Cancel and the main button in the second: one row on every width.
 

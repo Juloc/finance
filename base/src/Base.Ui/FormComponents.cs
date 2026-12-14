@@ -485,11 +485,13 @@ internal static class ButtonLook
         if (iconOnly) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
     }
 
-    public static void Inside(ref Html h, string labelKey, string? icon, bool iconOnly, (string Name, string Value)[]? words = null)
+    public static void Inside(ref Html h, string labelKey, string? icon, bool iconOnly, (string Name, string Value)[]? words = null, bool slot = false)
     {
         if (icon is not null) Icon.Write(ref h, icon);
         if (iconOnly) return;
+        if (slot) { h.Open(Tag.Span); h.Class("act-label"u8); }
         if (words is null) h.T(labelKey); else h.T(labelKey, words);
+        if (slot) h.Close(Tag.Span);
     }
 }
 
@@ -520,9 +522,15 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
     public string? Name { get; init; }
     public string? Value { get; init; }
 
-    public void Write(ref Html h)
+    internal ButtonKind Kind => kind;
+    internal string LabelKey => labelKey;
+
+    public void Write(ref Html h) => WriteSlot(ref h, IconOnly, null);
+
+    /// <summary>The button as the top bar and the selection bar write it (<see cref="PageActions"/>): <paramref name="extra"/> is a class; with <paramref name="slot"/> the label stays in a span the stylesheet shows on a computer and hides on a phone (the label is still the button's name for a screen reader).</summary>
+    internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false)
     {
-        h.Open(Tag.Button); ButtonLook.Classes(ref h, kind, IconOnly, Wide);
+        h.Open(Tag.Button); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra);
         h.Set(Attr.Type, "submit");
         if (FormId is not null) h.Set(Attr.FormId, FormId);
         if (FormAction is not null)
@@ -531,8 +539,8 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
             h.Set(Attr.FormAction, FormAction);
         }
         if (Name is not null) { h.Set(Attr.NameOf, Name); h.Set(Attr.Value, Value ?? ""); }
-        ButtonLook.Content(ref h, labelKey, IconName, IconOnly);
-        ButtonLook.Inside(ref h, labelKey, IconName, IconOnly, Words);
+        ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
+        ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);
         h.Close(Tag.Button);
     }
 }

@@ -197,11 +197,12 @@ The levels: **MUST** (security, with its test), **GUIDE** (the normal way), **wi
 - **UI-22 (GUIDE)** A click on a row opens the item's own page: all its facts at the top and its actions in one row, the way back top left; a link to it always works. *Why:* the owner, 12 December 2026 (P2 of the family sheet); it replaces the rule of 8 December that opened a panel.
 - **UI-23 (GUIDE)** On a phone an entry has two lines (the name, then the most important fact), the switch at the right and the rest in a panel from below; words are never broken in the middle. *Why:* a phone has no room for columns.
 - **UI-24 (GUIDE)** Cards in one row have the same height and are filled; no loose text or button stands between cards. *Why:* half-empty cards look unfinished (UI-03).
-- **UI-25 (GUIDE)** The action pill sticks to the bottom: the main action, save and the actions for the selection. *Why:* the owner, 8 December 2026.
-- **UI-26 (GUIDE)** There is one save per area, in the pill, not a big button in every card. *Why:* a person cannot tell which button saves what.
+- **UI-25 (GUIDE)** The page's actions stand in the top bar (UI-30), not in a pill at the bottom; the bottom pill holds only the places. *Why:* the owner, 8 December 2026, replaced on 14 December 2026 ("Ja, base für alle").
+- **UI-26 (GUIDE)** There is one save per area, in the top bar, not a big button in every card. *Why:* a person cannot tell which button saves what.
 - **UI-27 (GUIDE)** Settings are one column at most about 720 px wide, the label above the field, the hint below, all on one edge (UI-05). *Why:* a long line of a form is hard to follow.
-- **UI-28 (GUIDE)** The pill never covers content: the page keeps room at the bottom as high as the pill. *Why:* the last row must be reachable.
+- **UI-28 (GUIDE)** Nothing covers content: the page keeps room at the bottom as high as the pill, and no action floats over it on a phone. *Why:* the last row must be reachable.
 - **UI-29 (GUIDE)** No chart without data: a short sentence stands instead of an empty line. *Why:* an empty chart looks broken.
+- **UI-30 (GUIDE)** The top bar holds the page's actions "the Google way": title, at most ONE main action (an icon on a phone, a button with text on a computer), "⋮" for the others, then the profile (a phone: also the page's search as an icon that opens the field; a sub page: the way back first, on a computer too); at most three buttons on the right of a phone; while rows are chosen the bar turns into the selection bar (clear, "n selected", the actions as icons, the rest behind "⋮"). An app writes `new ActionBar(...)` and the frame places it. *Why:* the owner, 14 December 2026 ("Ja, base für alle"): nothing floats over the content any more.
 
 ## DOC: the README
 

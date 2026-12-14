@@ -65,17 +65,24 @@ public sealed partial class Migrator
     private readonly NpgsqlDataSource db;
     private readonly IEnumerable<MigrationSet> sets;
     private readonly string table;
+    private readonly string? schema;
 
     /// <param name="table">
     /// The table that remembers the applied scripts. An app that already owns a table named <c>schema_migrations</c> with other columns picks another name.
     /// The name goes into SQL text, so only a plain identifier passes: a letter or underscore, then letters, digits and underscores, at most 63 characters.
     /// </param>
-    public Migrator(NpgsqlDataSource db, IEnumerable<MigrationSet> sets, string table = DefaultTable)
+    /// <param name="schema">
+    /// The own schema of the app (<c>BaseAppOptions.Schema</c>), or null for the default one. The data source must have it as its Search Path (<see cref="Database.Create"/> does that);
+    /// before the first script the migrator creates it when it does not exist, under the advisory lock, so the history table and every table of the scripts land in it.
+    /// </param>
+    public Migrator(NpgsqlDataSource db, IEnumerable<MigrationSet> sets, string table = DefaultTable, string? schema = null)
     {
+        if (schema is not null) Database.CheckSchema(schema);
         if (!Identifier().IsMatch(table)) throw new ArgumentException($"The migration table '{table}' is not a plain identifier (letters, digits, underscore; not starting with a digit; at most 63 characters).", nameof(table));
         this.db = db;
         this.sets = sets;
         this.table = table;
+        this.schema = schema;
     }
 
     /// <summary>Applies every script that is not applied yet, each in its own transaction, under the advisory lock. The normal start.</summary>
@@ -141,10 +148,23 @@ public sealed partial class Migrator
     private static Task LockAsync(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct) =>
         conn.ExecAsync(tx, "select pg_advisory_xact_lock($1)", ct, LockKey);
 
+    /// <summary>
+    /// Creates the own schema when it is missing. It asks first and creates only when needed: <c>create schema if not exists</c> wants the right to create in the database even for a schema that is there,
+    /// and an app whose user was only given that schema must still start. The identifier is the name checked at the constructor, quoted.
+    /// </summary>
+    private async Task EnsureSchemaAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CancellationToken ct)
+    {
+        if (schema is null) return;
+        bool exists;
+        await using (var probe = conn.Cmd(tx, "select exists (select 1 from pg_namespace where nspname = $1)", schema)) exists = (bool)(await probe.ExecuteScalarAsync(ct))!;
+        if (!exists) await conn.ExecAsync(tx, $"create schema if not exists \"{schema}\"", ct);
+    }
+
     /// <summary>Applies the wanted scripts that are missing. With no outer transaction each script gets its own; with one, they all run in it and the caller commits.</summary>
     private async Task<List<string>> ApplyAsync(NpgsqlConnection conn, NpgsqlTransaction? outer, Func<Migration, bool> wanted, CancellationToken ct)
     {
         var applied = new List<string>();
+        await EnsureSchemaAsync(conn, outer, ct);
         await conn.ExecAsync(outer, $"create table if not exists {table} (id text primary key, checksum text not null, applied_at timestamptz not null default now())", ct);
         var known = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var cmd = conn.Cmd(outer, $"select id, checksum from {table}"))

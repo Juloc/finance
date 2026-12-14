@@ -111,10 +111,9 @@ img, svg { display: block; max-width: 100%; }
 .page-back { display: none; margin-left: calc(var(--s3) * -1); }
 .shell-main { flex: 1 1 auto; padding: var(--s1) var(--s3) calc(var(--pill-h) + var(--s3) + var(--s5) + env(safe-area-inset-bottom)); outline: none; }     /* the room for the pill is taken from its height */
 /* while a bar floats above the pill the page leaves room for it */
-body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--pill-h) + var(--s3) + var(--s5) + 72px + env(safe-area-inset-bottom)); }
+body:has(.action-bar:not(.sel-only), .selection-bar) .shell-main { padding-bottom: calc(var(--pill-h) + var(--s3) + var(--s5) + 72px + env(safe-area-inset-bottom)); }
 
-/* the pill of a phone (Lavender crisp): ONE fixed box, never wider than the screen, above the gesture bar. In it: the places, swiped sideways (no snapping: a swipe stays free; a script scrolls it once at load, Dock.js),
- * and at its end the "+" and "⋯" of the page (.pill-act). It replaces the flat bottom bar and the floating bar of actions of 1.0. The page leaves room for it by --pill-h. On a wide screen the box is only a frame (below). */
+/* the pill of a phone (Lavender crisp): ONE fixed box, never wider than the screen, above the gesture bar. In it: the places, swiped sideways (no snapping: a swipe stays free; a script scrolls it once at load, Dock.js), The page's actions are not in it (they stand in the top bar, decision of 2026-12-14). */
 /* while a text field has focus the pill steps aside (0.4.7): with interactive-widget=resizes-content it would otherwise sit on the keyboard */
 /* only below 900 px, where the keyboard is (decision 569): on a PC the pill holds the Save of a ShowOnChangeOf bar, which must stay while a field is being typed in */
 @media (max-width: 899px) { body:has(:is(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file], [type=image])):focus) .pill { display: none; } }
@@ -138,21 +137,6 @@ body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--p
 /* the place you are in is a capsule: a crisp line in the accent on a solid ground with a soft tint (no glow outside: the row clips it into a hard edge) */
 .tab[aria-current="page"] { color: var(--accent-ink); font-weight: 600; border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); }
 
-/* the "+" and the "⋯" of the page: one fixed part at the end of the pill, set apart by a fine line */
-.pill-act { display: flex; align-items: center; gap: 6px; flex: none; align-self: stretch; margin-left: 2px; padding-left: 8px; border-left: 1px solid var(--line); }
-.pill-act > .icon, .pill-act > .action-bar-text { display: none; }     /* the text and the icon of the bar are for the wide bar; on the pill the text heads the menu of the "⋯" */
-.btn.pill-add { width: var(--touch); padding: 0; border-radius: 50%; }
-.btn.pill-add .icon { width: 22px; height: 22px; stroke-width: 1.8; }
-.pill-add > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }     /* the label is for a screen reader on the pill */
-.btn.pill-more-btn { border-radius: 50%; }
-.btn.pill-more-btn .icon { width: 22px; height: 22px; stroke-width: 2.6; }
-/* the menu of the "⋯" opens above the pill, at its right end, its actions as rows; the popover is the browser's (it opens, closes and takes Escape without script) */
-.menu.pill-more[popover] { top: auto; left: auto; right: max(var(--s3), env(safe-area-inset-right)); bottom: calc(var(--pill-h) + var(--s3) + var(--s2) + env(safe-area-inset-bottom)); min-width: 200px; }
-.pill-more > .btn, .pill-more form > .btn { width: 100%; justify-content: flex-start; padding-inline: var(--s3); border-color: transparent; background: none; box-shadow: none; border-radius: var(--r-m); color: var(--text); letter-spacing: 0; }
-.pill-more > .btn:hover, .pill-more form > .btn:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
-.pill-more > .btn.dgo, .pill-more form > .btn.dgo { color: var(--danger); }
-.pill-more > .btn.go { color: var(--accent-ink); }
-.pill-more .menu-label { padding-top: var(--s1); }
 
 
 /* a dot or a count on a place of the menu (navBadge()): an accent dot for something new, red for a count or "!" that needs a look */
@@ -209,25 +193,10 @@ body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--p
   .shell-head { display: none; }
   .page-back { display: block; }
   .shell-main { padding-inline: var(--s6); padding-top: var(--s5); padding-bottom: var(--s6); }
-  body:has(.pill-act, .action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--s7) + 72px); }
-  /* the pill is only a frame: the places stand in the side list, the actions of the page stand in the bottom right corner of the content */
+  body:has(.action-bar:not(.sel-only), .selection-bar) .shell-main { padding-bottom: calc(var(--s7) + 72px); }
+  /* the pill is only a frame: the places stand in the side list, the actions of the page stand in its head */
   .pill { display: contents; }
   .shell-tabs { display: none; }
-  .pill-act {
-    position: fixed; z-index: 30; left: auto; right: var(--s4); bottom: var(--s5); margin-inline: 0; width: fit-content; max-width: min(560px, calc(100vw - var(--side-w) - var(--s5))); align-self: auto;
-    padding: 6px; border-left: 0; gap: var(--s2); border-radius: calc(22px * var(--r-k)); border: 1px solid var(--glass-edge); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: 0 8px 30px -12px var(--glow);
-  }
-  .pill-act > .icon { display: block; margin-left: var(--s3); color: var(--accent-ink); }
-  .pill-act > .action-bar-text { display: block; flex: 1 1 auto; min-width: 0; padding-inline: var(--s3); font: 600 var(--text-s)/1.3 var(--font); }
-  .btn.pill-add { width: auto; padding: 0 18px 0 14px; border-radius: var(--r-btn); min-height: 46px; }
-  .btn.pill-add .icon { width: 18px; height: 18px; }
-  .pill-add > span { position: static; width: auto; height: auto; margin: 0; clip-path: none; }
-  .pill-more-btn, .pill-label { display: none; }
-  /* the actions of the "⋯" stand beside the "+" in a row, not in a popover (a popover that is not open is not drawn, but an author rule wins over the browser's) */
-  .menu.pill-more[popover] { position: static; display: flex; align-items: center; gap: var(--s2); min-width: 0; max-width: none; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
-  .pill-more > .btn, .pill-more form > .btn { width: auto; min-height: 46px; padding-inline: var(--s4); border-color: var(--line-2); border-radius: var(--r-btn); letter-spacing: normal; }
-  .pill-more > .btn.ghost, .pill-more form > .btn.ghost { border-color: transparent; }
-  .pill-more > .btn.dgo, .pill-more form > .btn.dgo { border-color: transparent; }
 }
 
 /* ---------- button (B2): outlined with a hairline by default, filled accent for the main action, soft red for danger, text for the quiet one; 600, radius 14, and it keeps its shape and colour when pressed ---------- */
@@ -619,7 +588,6 @@ html:has(.quick-sheet:target) { overflow: hidden; }
 @media (min-width: 900px) { .toasts { bottom: var(--s5); left: var(--side-w); } }
 /* above an action or selection bar (about 58 px high), never over it: "Eintrag angelegt" must not hide "Neuer Eintrag" */
 body:has(.action-bar, .float-bar, .selection-bar) .toasts { bottom: calc(var(--pill-h) + var(--s3) * 3 + 58px + env(safe-area-inset-bottom)); }
-@media (min-width: 900px) { body:has(.pill-act, .action-bar, .float-bar, .selection-bar) .toasts { bottom: calc(var(--s5) + var(--s3) + 58px); } }
 
 /* ---------- empty and loading ---------- */
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--s3); padding: var(--s6) var(--s4); text-align: center; border: 1px solid var(--glass-edge); border-radius: var(--r-card); background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
@@ -718,7 +686,6 @@ body:has(.action-bar, .float-bar, .selection-bar) .toasts { bottom: calc(var(--p
 .selection-bar .btn:focus-visible { outline-color: var(--bg); }
 body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { display: none; }
 @media (min-width: 900px) { .action-bar, .float-bar, .selection-bar { bottom: var(--s5); left: calc(var(--side-w) + var(--s3)); } }
-/* the bar of actions of a page is the pill's (.pill-act); one written in place, outside the frame, keeps this floating look */
 
 /* ---------- pieces of pages (0.4, steps 4 and 5; ui/parts.js) ---------- */
 /* a white panel: table, chart, feed, folding card */
@@ -1141,7 +1108,12 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .list-bar {
   position: sticky; top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); z-index: 15; display: flex; flex-direction: column; gap: var(--s2);
   margin-bottom: var(--s3); padding: var(--s2); border-radius: var(--r-l); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar);
-  box-shadow: var(--shadow-float);
+  box-shadow: none;
+}
+/* calm (decision of 2026-12-14): no float shadow where the bar sits at the top of the page, above a card (it looked heavy and doubled); a hairline only once the page has scrolled under it */
+@supports (animation-timeline: scroll()) {
+  .list-bar { animation: list-bar-stuck linear both; animation-timeline: scroll(root block); animation-range: 0 80px; }
+  @keyframes list-bar-stuck { from { box-shadow: 0 0 0 transparent; } to { box-shadow: 0 1px 0 var(--glass-edge); } }
 }
 @media (min-width: 900px) { .list-bar { top: var(--s3); padding: var(--s3); } }     /* no head on a wide screen: the bar keeps a little room to the window's edge */
 .list-bar-row { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
@@ -1249,7 +1221,7 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
   .side-panel-body { padding: var(--s4) var(--s5); }
   .side-panel-foot { padding: var(--s3) var(--s5) var(--s4); }
   body.has-side-panel .shell-body { margin-right: calc(var(--panel-w) + var(--panel-gap)); }
-  body.has-side-panel :is(.pill-act, .action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--panel-gap) + var(--s3)); }
+  body.has-side-panel :is(.action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--panel-gap) + var(--s3)); }
 }
 
 /* ---------- period stepper (0.5.1, finance; periodStepper()): ‹ Nov. 2026 › ---------- */
@@ -1598,7 +1570,6 @@ a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
   b-days.selecting .day-item.sel > .day-row { cursor: pointer; }
 }
 /* an action bar that holds nothing but the select button is of no use without script */
-@media (scripting: none) { .action-bar:not(:has(> :not([data-select-for]))) { display: none; } .pill-act:not(:has(.pill-add, .pill-more > :not([data-select-for]))) { display: none; } }
 /* rows without a day: the label is a quiet word, there is no date to be "today" */
 .day.undated .day-label { color: var(--text-2); }
 
@@ -2090,7 +2061,7 @@ b-menu { display: contents; }
 b-panel { display: contents; }
 @media (min-width: 900px) {
   body:has(.side-panel:not(.held)) .shell-body { margin-right: calc(var(--panel-w) + var(--panel-gap)); }
-  body:has(.side-panel:not(.held)) :is(.pill-act, .action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--panel-gap) + var(--s3)); }
+  body:has(.side-panel:not(.held)) :is(.action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--panel-gap) + var(--s3)); }
 }
 /* the inside of a panel (decision 421, the owner's mockup): a title that may wrap, the facts as rows tinted every second one (no line), and the buttons of the foot side by side */
 .side-panel-title { white-space: normal; overflow-wrap: anywhere; font-weight: 650; letter-spacing: -0.015em; }
@@ -2475,7 +2446,7 @@ b-table { display: block; }
   .sheet.as-page.size-s:not(:has(> .sheet-end)) { visibility: hidden; }       /* the card stands on the bottom edge and grows upward: it shows once the browser has read all of it, so it does not move up while the page loads (decision 722, SHELL-02) */
   .sheet.as-page.size-s .sheet-foot { position: static; border-top-color: transparent; padding-bottom: calc(var(--s4) + env(safe-area-inset-bottom)); }
 }
-body:has(.sheet.as-page) :is(.pill:not(.inline), .pill-act) { display: none; }
+body:has(.sheet.as-page) :is(.pill:not(.inline)) { display: none; }
 body:has(.sheet.as-page) .shell-main { padding-bottom: var(--s6); }
 
 /* ---------- a table of the server ----------
@@ -2671,10 +2642,10 @@ a.tile:hover, button.tile:hover { border: 0; box-shadow: var(--shadow-float); }
 .btn-split > .btn:first-child { margin-inline-end: 0; }
 .split-pop > .btn { box-shadow: var(--shadow-float); }
 @media (min-width: 900px) {
-  .pill-more > .btn, .pill-more form > .btn { background: var(--surface); }
-  .pill-more > .btn.go { background: var(--accent-fill); color: var(--on-accent); }
-  .pill-more > .btn.dgo, .pill-more form > .btn.dgo { background: color-mix(in oklab, var(--danger) 13%, var(--surface)); color: var(--danger); }
-  .pill-more > .btn.ghost, .pill-more form > .btn.ghost { background: transparent; box-shadow: none; }
+  .act-menu > .btn, .act-menu form > .btn { background: var(--surface); }
+  .act-menu > .btn.go { background: var(--accent-fill); color: var(--on-accent); }
+  .act-menu > .btn.dgo, .act-menu form > .btn.dgo { background: color-mix(in oklab, var(--danger) 13%, var(--surface)); color: var(--danger); }
+  .act-menu > .btn.ghost, .act-menu form > .btn.ghost { background: transparent; box-shadow: none; }
 }
 
 /* ---- chips: round, on a soft shadow; the chosen one a soft tint of the colour; 34 px high with a 44 px hit area ---- */
@@ -2879,9 +2850,6 @@ a.row:hover > .chev { transform: translateX(3px); }
 .pill .tab > span:last-child, .pill .tab-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pill .tab[aria-current="page"], .pill > a.on { border: 0; background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--shadow-btn-go); }
 .pill .tab[aria-current="page"] .nav-badge.dot { background: var(--on-accent); box-shadow: none; }
-.pill-act { align-self: auto; margin-left: 2px; padding-left: 0; border-left: 0; }
-.btn.pill-add { width: 46px; height: 46px; min-width: 0; border-radius: var(--r-btn); }
-.btn.pill-more-btn { width: 46px; height: 46px; min-width: 0; border-radius: var(--r-btn); background: none; box-shadow: none; }
 
 /* ---- the side menu of a wide screen: a card the height of the page, the mark of the app, the places as soft rows ---- */
 .brand { display: flex; align-items: center; gap: 10px; min-height: 0; margin: 0 8px 18px; padding: 0; border-radius: 0; font-size: 17px; font-weight: 400; letter-spacing: 0; }
@@ -2949,7 +2917,7 @@ a.row:hover > .chev { transform: translateX(3px); }
 a.row.danger:hover, button.row.danger:hover { background: color-mix(in oklab, var(--danger) 18%, var(--surface)); }
 .menu-item.danger { color: var(--danger); }
 .menu-item.danger:hover { background: var(--danger-soft); }
-.pill-more > .btn.dgo, .pill-more form > .btn.dgo { color: var(--danger); }
+.act-menu > .btn.dgo, .act-menu form > .btn.dgo { color: var(--danger); }
 .t-sub-m .badge, .t-sub-m .badge.wait, .t-sub-m .badge.ok, .t-sub-m .badge.gone, .t-sub-m .badge.danger { background-color: transparent; }
 
 /* ---- check box and tick: a soft round fill at rest, the colour itself with its tick when done; quick, with a small spring ---- */
@@ -4195,7 +4163,7 @@ a.mg-day:focus-visible { outline: none; box-shadow: var(--ring); }
 /* a phone has no side menu: the settings are the list of areas (.area-list) and the page of an area with its way back in the head; the pill of places has no place there, only the actions of the page */
 @media (max-width: 899px) {
   .settings-mode .shell-tabs { display: none; }
-  .settings-mode .pill:not(:has(.pill-act)) { display: none; }
+  .settings-mode .pill { display: none; }
   .settings-mode .action-pill { bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
 }
 .area-list { display: flex; flex-direction: column; gap: 2px; padding: var(--s2); border-radius: var(--r-card); background: var(--surface); }
@@ -4222,15 +4190,14 @@ b-pillsel.pill-sel[hidden] { display: none; }
 @media (scripting: none) {
   b-pillsel.pill-sel[hidden] { display: flex !important; }     /* must beat the kit's global [hidden] { display: none !important } */
   b-pillsel.pill-sel .pill-sel-count, b-pillsel.pill-sel .pill-sel-clear { display: none; }
-  :root:has(b-pillsel .btn:not(.pill-sel-clear)) .bulk-actions { display: none; }
 }
+@media (scripting: none) and (min-width: 900px) { :root:has(.sel-only b-pillsel .btn:not(.pill-sel-clear)) .bulk-actions { display: none; } }
 .pill-sel-count { padding-inline: var(--s3); font: 600 var(--text-s)/1.3 var(--font); white-space: nowrap; }
 .pill-sel-n { margin-right: 0.35em; }
 .action-pill.selecting > :not(.pill-sel) { display: none; }
 @media (min-width: 900px) {
   .action-bar, .float-bar, .selection-bar { right: 0; }
   .action-bar, .float-bar, .selection-bar { left: var(--side-w); }
-  .pill-act { right: 0; left: var(--side-w); margin-inline: auto; border: 0; box-shadow: var(--shadow-float); }
 }
 
 /* page tabs (decision 422): a pill track with the active tab raised, each tab as wide as its words (a few tabs do not stretch over the page); a phone keeps the track as wide as the page and the tabs share it */
@@ -4256,7 +4223,6 @@ form.line > .btn.icon-only { width: var(--input-h); min-width: 0; }
 .top-gear[aria-current="page"] { background: var(--accent-soft); color: var(--on-accent-soft); }
 .shell.topbar > .shell-head > .top-gear.wide-only { display: none; }
 .shell.topbar .shell-main { padding-bottom: calc(var(--s5) + env(safe-area-inset-bottom)); }
-body:has(.shell.topbar .pill-act, .shell.topbar .action-bar) .shell.topbar .shell-main { padding-bottom: calc(var(--s7) + var(--s7) + var(--s5) + env(safe-area-inset-bottom)); }
 .shell.topbar .action-bar, .shell.topbar .float-bar, .shell.topbar .selection-bar { bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) {
   .shell.topbar { flex-wrap: wrap; align-content: flex-start; }
@@ -4271,7 +4237,7 @@ body:has(.shell.topbar .pill-act, .shell.topbar .action-bar) .shell.topbar .shel
   .shell.topbar .shell-body { min-height: calc(100dvh - var(--head-h) - var(--s4)); }
   .shell.topbar .shell-main { padding-top: var(--s4); }
   .shell.topbar .shell-main .page-head { padding-right: 0; }
-  .shell.topbar:not(.settings-mode) :is(.action-bar, .float-bar, .selection-bar, .pill-act) { left: 0; max-width: min(560px, calc(100vw - var(--s5))); }
+  .shell.topbar:not(.settings-mode) :is(.action-bar, .float-bar, .selection-bar) { left: 0; max-width: min(560px, calc(100vw - var(--s5))); }
 }
 
 /* ---------- chips with a number and a label, twelve months as squares (decision 439, from the To-Do app) ---------- */
@@ -4288,6 +4254,65 @@ body:has(.shell.topbar .pill-act, .shell.topbar .action-bar) .shell.topbar .shel
 .card.pad > :is(p, form, .muted):first-child { margin-top: var(--s2); }
 /* the top bar's row wraps (decision 438): the body grows from nothing, so a long line that does not wrap (a hint) cannot push it under the side menu (decision 442) */
 @media (min-width: 900px) { .shell.topbar .shell-body { flex-basis: 0; min-width: 50%; } }     /* from nothing (a long line does not push it under the side menu), but never on the line of the head: half the width does not fit there (decision 461, found by the Files app) */
+
+/* ---------- the top bar's actions (decision of 2026-12-14, the owner: "Ja, base für alle"; PageActions) ----------
+ * Phone: title, ONE main action as an icon, "⋮" (the other actions stand in the popover of the head's "⋮", above the bell, the settings and the account). Selection: the head turns into the selection bar.
+ * Computer: the page's head holds the main action as a button with its text and its own "⋮" (the top bar frame: the bar does). Nothing floats over the content on a phone. */
+.top-acts, .page-acts { display: flex; align-items: center; gap: var(--s1); flex: none; }
+.top-acts { margin-left: auto; }
+.top-change { display: contents; }
+.top-change.unchanged { display: none; }
+.btn.top-act:not(.no-icon) > .act-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }     /* the label is the name for a screen reader on a phone */
+:is(.top-acts, .page-acts, .top-sel) .btn.top-act:not(.no-icon) { width: var(--touch); height: var(--touch); min-height: 0; min-width: 0; padding: 0; border-radius: 50%; position: relative; }
+.btn.top-act:not(.no-icon) .icon { width: 22px; height: 22px; }
+.btn.top-act.top-main { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; box-shadow: none; }
+.btn.top-act.top-main.no-icon { min-height: 40px; padding-inline: var(--s3); }
+.btn.top-act:not(.top-main):not(.go) { background: none; border-color: transparent; box-shadow: none; }
+.btn.page-more-btn { border-radius: 50%; }
+.btn.page-more-btn .icon { width: 22px; height: 22px; stroke-width: 2.6; }
+.top-acts .page-more-btn { display: none; }                /* the phone's "⋮" is the head's, which holds these actions */
+.page-acts { display: none; }
+/* the page's search on a phone (the owner's wish of 14 Dec): an icon in the bar, drawn only where the page has a search; it opens the field (the link's :target), which stays open while it holds words */
+.top-search { display: none; flex: none; margin-left: auto; }
+.top-search + .top-acts { margin-left: 0; }
+@media (max-width: 899px) {
+  body:has(.list-bar-search) .shell-head > .top-search { display: inline-grid; }
+  .list-bar-search:not(:target, :focus-within, :has(input[value]:not([value=""]))) { display: none; }
+}
+.page-head.acts-only { justify-content: flex-end; }
+/* the lines of a menu: the actions as rows (the menu is the browser's popover; it opens, closes and takes Escape without script) */
+.act-menu > .btn, .act-menu form > .btn, .head-more-menu > .btn, .head-more-menu form > .btn { width: 100%; justify-content: flex-start; padding-inline: var(--s3); border-color: transparent; background: none; box-shadow: none; border-radius: var(--r-m); color: var(--text); letter-spacing: 0; }
+.act-menu > .btn:hover, .head-more-menu > .btn:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
+.act-menu > .btn.dgo, .head-more-menu > .btn.dgo { color: var(--danger); }
+.act-menu > .btn.go, .head-more-menu > .btn.go { color: var(--accent-ink); }
+.act-menu > .menu-label { padding: var(--s2) var(--s3) 0; }
+/* the selection bar: clear, "n selected", the actions as icons, the rest behind "⋮" */
+b-pillsel.top-sel { display: none; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: var(--s1); }
+b-pillsel.top-sel:not([hidden]) { display: flex; }
+b-pillsel.top-sel .pill-sel-count { flex: 1 1 auto; min-width: 0; padding-inline: var(--s1); overflow: hidden; text-overflow: ellipsis; }
+b-pillsel.top-sel .btn.top-act { background: none; border-color: transparent; box-shadow: none; color: var(--text); }
+@media (max-width: 899px) {
+  .shell-head.sel-on { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); }
+  .shell-head.sel-on > :not(b-pillsel) { display: none !important; }
+}
+@media (scripting: none) { b-pillsel.top-sel[hidden] { display: none !important; } }
+.action-bar.sel-only { display: none; }
+@media (min-width: 900px) {
+  .page-acts { display: flex; margin-inline-start: auto; }
+  .top-acts .page-more-btn { display: inline-grid; }
+  :is(.top-acts, .page-acts, .top-sel) .btn.top-act:not(.no-icon) { width: auto; height: auto; min-height: var(--control-h); padding: 0 18px 0 14px; border-radius: var(--r-btn); }
+  .btn.top-act:not(.no-icon) > .act-label { position: static; width: auto; height: auto; margin: 0; clip-path: none; }
+  .btn.top-act.top-main { background: var(--accent-fill); color: var(--on-accent); }
+  .menu.act-menu[popover] { top: calc(var(--head-h) + var(--s1)); bottom: auto; left: auto; right: var(--s6); min-width: 200px; }
+  .page-acts .menu.act-menu[popover] { top: calc(var(--s5) + var(--touch) + var(--s5)); }
+  .action-bar.sel-only { display: flex; }
+  .action-bar.sel-only:not(.selecting) { display: none; }
+  .shell.topbar .action-bar.sel-only { display: none; }
+  .shell.topbar > .shell-head.has-back > .btn:first-child { display: inline-grid; }     /* the way back is the first item at the top on a computer too */
+  .shell.topbar > .shell-head.sel-on { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); }
+  .shell.topbar > .shell-head.sel-on > :not(b-pillsel) { display: none !important; }
+  .shell:not(.topbar) b-pillsel.top-sel { display: none !important; }     /* the menu frame's wide head is only the bell: the floating bar carries the selection */
+}
 
 /* ---------- the variants of cards and lists (COLOR-01, decision 387) ----------
  * The app's default stands on <html> (data-cards, data-lists); a single card or list names its own as a class (v-flat, v-dense, ...), which wins over the default (the default selectors leave out what has a v- class).
@@ -4508,8 +4533,6 @@ button.area-item > .icon:first-child { margin-left: 0; box-sizing: content-box; 
   .pill .tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill .tab.tab-more { border: 0; font: inherit; cursor: pointer; }
   .pill .tab.tab-more:not([aria-current="page"]) { background: none; }     /* under "More" the current tab keeps the filled look of a current tab (Calendar e) */
-  .pill-act { position: absolute; right: 0; bottom: calc(100% + var(--s2)); margin: 0; padding: 0; border: 0; gap: var(--s2); }
-  .pill-act > .btn.pill-more-btn { background: var(--surface); box-shadow: var(--sh); }
   .menu.tabs-more-menu[popover] { top: auto; left: auto; right: max(var(--s3), env(safe-area-inset-right)); bottom: calc(var(--pill-h) + var(--s3) + var(--s2) + var(--touch) + var(--s4) + env(safe-area-inset-bottom)); min-width: 200px; }
 }
 
@@ -4526,7 +4549,7 @@ html { scroll-padding-top: calc(var(--s3) + env(safe-area-inset-top, 0px)); }
 @media (max-width: 899px) {
   html { scroll-padding-top: calc(var(--head-h) + var(--s3) + env(safe-area-inset-top, 0px)); }
   /* a phone's toast appears under the bar, never over the pill, the "+" or the button just pressed (A31, Calendar 2) */
-  .toasts, body:has(.pill-act, .action-bar, .float-bar, .selection-bar) .toasts { top: calc(var(--head-h) + var(--s2) + env(safe-area-inset-top, 0px)); bottom: auto; }
+  .toasts, body:has(.action-bar, .float-bar, .selection-bar) .toasts { top: calc(var(--head-h) + var(--s2) + env(safe-area-inset-top, 0px)); bottom: auto; }
   .toast { animation-name: toast-down; }
   .toast.hint { animation-name: toast-down, hint-away; }
   /* A16: the same gap under the bar on every page: the first thing of the page starts var(--s3) below it, whatever it is */
@@ -4688,8 +4711,6 @@ input[type="color"] { min-height: 40px; }
 .head-more-menu .menu-label { padding: var(--s2) var(--s3) 0; }
 /* A27: a phone has nothing to drag a file onto: no drop text there, only the button */
 @media (pointer: coarse), (max-width: 899px) { .drop .drop-title, .drop .drop-hint { display: none; } }
-/* 6. Room under the content for the pill and the "+" at 375 and 768 (Calendar 1): the "+" (.pill-act) counts like the action bar, so the end of a long page is never under them */
-@media (max-width: 899px) { body:has(.pill-act) .shell-main { padding-bottom: calc(var(--pill-h) + var(--s3) + var(--s5) + var(--s7) + var(--s5) + env(safe-area-inset-bottom)); } }
 /* 7. Caddy 3: a phone sheet's foot with start buttons keeps every button on screen. The start buttons stand in a row of their own; the end group is two columns (Cancel and the next one),
    and the main button, last, takes the whole row when the count is odd, so its long label wraps instead of pushing Cancel under or out of the sheet. */
 @media (max-width: 599px) {
@@ -4718,8 +4739,6 @@ input[type="color"] { min-height: 40px; }
 .t-sub-m .badge.danger { color: var(--on-danger-soft); }
 
 /* Round 2b, Calendar b/c/d */
-.pill-act.unchanged { display: none; }
-@media (min-width: 900px) { .pill-act.in-head-wide .pill-add { display: none; } }     /* the "+" of the page stands in the head on a computer; the pill shows it on a phone only */
 @media (max-width: 599px) {
   /* a foot with Delete, Cancel and the main button is ONE row at 375: Delete is an icon at the left (its label stays for a screen reader), the labels shrink and wrap */
   .sheet-foot:has(> .sheet-foot-start) { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); }
