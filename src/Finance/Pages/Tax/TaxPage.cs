@@ -87,18 +87,19 @@ public sealed class TaxPage(ReadTaxView read) : Page
         var (year, overview) = (_view.Year, _view.Overview!);
         page.Add(new YearStepper(_view));
         page.Add(new Piece((ref Html h) => { h.Open(Tag.P); h.Class("rm"u8); h.T("tax.disclaimer"); h.Close(Tag.P); }));
+        page.Add(Actions.Links(year, _write));
         var nothing = overview.Confirmed.Count == 0 && overview.Suggested.Count == 0 && (_view.Other?.Items.Count ?? 0) == 0;
         if (nothing)
         {
             page.Add(new Card(null, new EmptyState(Ic.Search, "tax.empty.title", "tax.empty.text", _write ? TaxText.Year(year) + "/check" : null, "tax.run", Ic.Refresh)));
-            page.Add(new Actions(year, _write));
+            if (Actions.Bar(year, _write) is { } first) page.Add(first);
             return;
         }
         page.Add(new Figures(overview));
         if (overview.Checklist.Count > 0) page.Add(new Checklist(year, overview));
         if (_view.Other is { } one) page.Add(new Columns(new CaseList(year, _code, _view.Status!, one, _write, true), new Tree(year, overview, _code)));
         else page.Add(new Columns(new Stack(new CaseList(year, _code, "suggested", _view.Open!, _write, false) { Total = _code is null ? (int)overview.Suggested.Count : null }, new CaseList(year, _code, "confirmed", _view.Confirmed!, _write, false) { Total = _code is null ? (int)overview.Confirmed.Count : null }), new Tree(year, overview, _code)));
-        page.Add(new Actions(year, _write));
+        if (Actions.Bar(year, _write) is { } bar) page.Add(bar);
     }
 
     private sealed class Columns(IComponent left, IComponent right) : IComponent
@@ -238,14 +239,27 @@ internal sealed class CaseList(int year, string? code, string status, Page<TaxCa
             }));
 }
 
-/// <summary>The bar of the page: "Jahr prüfen" first, and the ways to the export, the print view, what was learned, adding by hand and choosing several cases.</summary>
-internal sealed class Actions(int year, bool write) : IComponent
+/// <summary>
+/// The ways of the page. The bar holds the steps of the year ("Jahr prüfen", adding by hand, choosing several cases): on a phone the frame puts it into the pill ("+" and "⋯"), on a wide screen it floats, and three fit there.
+/// The ways to read the year (the export, the print view, what was learned) are a row of quiet links under the note, so no bar is ever wider than the screen.
+/// </summary>
+internal static class Actions
 {
-    public void Write(ref Html h)
+    public static ActionBar? Bar(int year, bool write)
+    {
+        if (!write) return null;
+        var y = TaxText.Year(year);
+        return new ActionBar(null, null,
+            new LinkButton(y + "/bulk", "tax.select", ButtonKind.Quiet) { IconName = Ic.Check }, new LinkButton(y + "/add", "tax.add_manual", ButtonKind.Quiet) { IconName = Ic.Plus },
+            new LinkButton(y + "/check", "tax.run", ButtonKind.Primary) { IconName = Ic.Refresh });
+    }
+
+    public static IComponent Links(int year, bool write)
     {
         var y = TaxText.Year(year);
         List<IComponent> list = [new LinkButton(y + "/print", "tax.print", ButtonKind.Quiet) { IconName = "file" }, new LinkButton("/tax/mappings", "tax.mappings", ButtonKind.Quiet) { IconName = Ic.List }];
-        if (write) list.InsertRange(0, [new LinkButton(y + "/export", "tax.export", ButtonKind.Quiet) { IconName = Ic.Down }, new LinkButton(y + "/bulk", "tax.select", ButtonKind.Quiet) { IconName = Ic.Check }, new LinkButton(y + "/add", "tax.add_manual", ButtonKind.Quiet) { IconName = Ic.Plus }, new LinkButton(y + "/check", "tax.run", ButtonKind.Primary) { IconName = Ic.Refresh }]);
-        new ActionBar(null, null, [.. list]).Write(ref h);
+        if (write) list.Insert(0, new LinkButton(y + "/export", "tax.export", ButtonKind.Quiet) { IconName = Ic.Down });
+        IComponent[] all = [.. list];
+        return new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tax-actions"u8); foreach (var c in all) c.Write(ref h); h.Close(Tag.Div); });
     }
 }
