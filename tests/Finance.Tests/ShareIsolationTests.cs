@@ -457,6 +457,17 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (anna, shared, priv) = (w.Owner, w.Shared, w.Private);
         var herIds = await IdsOfAsync(anna.Id);
         var herTree = (await app.Db.QueryAsync("select id from categories where user_id = $1 and archived_at is null", r => r.GetGuid(0), None, anna.Id)).ToHashSet();
+        // ARCHITECTURE 17 ("The picker of a guest"), worked out here from the tables and not from the app's views: the categories the bookings and lines of the shared account use, with their ancestors, and the merchants its bookings
+        // that are not a guest's name; a person who has the account may see these on the two picker routes, nothing else of hers
+        var picked = (await app.Db.QueryAsync("""
+            with recursive used as (
+              select b.category_id as id from bookings b where b.user_id = $1 and b.account_id = $2 and b.category_id is not null
+              union select l.category_id from booking_lines l join bookings b on b.id = l.booking_id and b.user_id = l.user_id where b.user_id = $1 and b.account_id = $2 and l.category_id is not null
+              union select c.parent_id from used u join categories c on c.id = u.id and c.user_id = $1 where c.parent_id is not null)
+            select id from used
+            """, r => r.GetGuid(0), None, anna.Id, shared)).ToHashSet();
+        var named = (await app.Db.QueryAsync("select distinct merchant_id from bookings where user_id = $1 and account_id = $2 and merchant_id is not null and made_by is null", r => r.GetGuid(0), None, anna.Id, shared)).ToHashSet();
+        Assert.NotEmpty(picked);                                          // the world gives the shared account a category, so the exception is never empty by accident
         // what a refused call must show none of (all her ids and both canaries), and what a person who has the shared account may still never see (everything of the private one)
         var seen = new[] { w.CanaryAccount, w.CanaryPrivate };
         var privateOnly = new[] { "Privat " + w.CanaryAccount, w.CanaryPrivate, priv.ToString(), w.PrivateBooking.ToString() };
@@ -496,8 +507,11 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
                 if (allowed && status != HttpStatusCode.OK) bad.Add($"{role} GET {url} answered {(int)status}");
                 if (!allowed && status != HttpStatusCode.NotFound) bad.Add($"{role} GET {url} answered {(int)status} for an account that is not shared with them");
                 // ARCHITECTURE 17 ("The picker of a guest"): an editor gets the owner's whole category tree, archived ones left out, because he cannot choose a category he cannot see; on this one route, for this one role, only her not archived category ids may show, every other id of hers is still a leak (owner's decision 2026-12-13)
+                var guest = role is "editor" or "viewer";
                 var tree = role == "editor" && url.StartsWith("/api/shares/categories", StringComparison.Ordinal);
-                foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared && i != w.Booking && i != w.Split && i != w.Contracted && !(tree && herTree.Contains(i))).Select(i => i.ToString())).Where(text.Contains)) bad.Add($"{role} GET {url} shows {secret}");
+                var cats = guest && url.StartsWith("/api/shares/categories", StringComparison.Ordinal);
+                var shops = guest && url.StartsWith("/api/shares/merchants", StringComparison.Ordinal);
+                foreach (var secret in privateOnly.Concat(herIds.Where(i => i != shared && i != w.Booking && i != w.Split && i != w.Contracted && !(tree && herTree.Contains(i)) && !(cats && picked.Contains(i)) && !(shops && named.Contains(i))).Select(i => i.ToString())).Where(text.Contains)) bad.Add($"{role} GET {url} shows {secret}");
                 if (role == "stranger" && text.Contains(w.CanaryAccount)) bad.Add($"stranger GET {url} shows the shared account");
             }
             // the pages: the dialog and the confirm pages of the owner are hers alone; the page of the settings shows the person's own side
