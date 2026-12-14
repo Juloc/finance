@@ -258,6 +258,40 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_refresh_of_a_group_starts_every_connection_and_leads_to_one_page_that_leads_back_to_Konten()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        var second = await app.Db.ScalarAsync<Guid>("insert into bank_connections (id, user_id, provider, institution, country, state, created_at, updated_at) select gen_random_uuid(), user_id, provider, 'Probebank', country, 'active', now(), now() from bank_connections where id = $1 returning id", None, link.ConnectionId);
+
+        var one = await PostAsync(link.Person, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("back", "/accounts"));
+        Assert.Equal(HttpStatusCode.SeeOther, one.Status);
+        Assert.Matches(@"^/settings/banks/read/[0-9a-f-]{36}\?back=%2Faccounts$", one.Location);          // one connection: the page of that read, back to Konten
+
+        var both = await PostAsync(link.Person, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("id", second.ToString()), ("back", "/accounts"));
+        Assert.Equal(HttpStatusCode.SeeOther, both.Status);
+        Assert.StartsWith("/settings/banks/reads?jobs=", both.Location);
+        Assert.EndsWith("&back=%2Faccounts", both.Location);
+        var jobs = ReadAddressless().Matches(both.Location!).Select(m => m.Value).ToList();
+        Assert.Equal(2, jobs.Count);
+        var (status, html) = await GetAsync(link.Person, both.Location!);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(2, html.Split("data-stream=\"/api/live/bank/read/").Length - 1);            // a card for each read, each follows its own
+        Assert.Contains("Beispielbank", html);
+        Assert.Contains("Probebank", html);
+        Assert.Contains("href=\"/accounts\"", html);                                              // the way back is where the person started
+
+        // another person's connection is not found, a back address of another site is not followed
+        var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("back", "/accounts"))).Status);
+        var odd = await PostAsync(link.Person, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("back", "https://example.com/"));
+        Assert.Contains("back=%2Fsettings%2Fbanks", odd.Location);
+    }
+
+    [GeneratedRegex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
+    private static partial Regex ReadAddressless();
+
+    [Fact]
     public async Task The_refresh_of_an_account_reads_its_bank_account_and_one_no_bank_fills_says_so()
     {
         FinanceApp.SkipIfMissing();
@@ -266,8 +300,10 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Bank.Balances[Uid] = BalanceList("500.00");
 
         var (_, konten) = await GetAsync(link.Person, "/accounts");
-        Assert.Contains($"/settings/banks/{link.ConnectionId}/refresh", konten);                 // the group of the accounts a bank fills has the button, once for the connection
-        Assert.Equal(1, konten.Split($"/settings/banks/{link.ConnectionId}/refresh").Length - 1);
+        Assert.Contains("action=\"/settings/banks/refresh\"", konten);                           // the group of the accounts a bank fills has ONE button for all its connections
+        Assert.Equal(1, konten.Split("action=\"/settings/banks/refresh\"").Length - 1);
+        Assert.Contains($"name=\"id\" value=\"{link.ConnectionId}\"", konten);
+        Assert.DoesNotContain($"/settings/banks/{link.ConnectionId}/refresh", konten);
         Assert.DoesNotContain($"/accounts/{link.AccountId}/refresh", konten);                    // and the rows have none
         var manual = await link.Person.AccountAsync("Von Hand Bank Seite", "EUR");
         Assert.DoesNotContain($"/accounts/{manual}/refresh", (await GetAsync(link.Person, "/accounts")).Html);

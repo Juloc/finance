@@ -6,6 +6,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - Import: an account of the file goes to the connected account with the same IBAN on its own; before, every account of a Finanzguru export was offered as a new one. Accounts of the same name show their last digits in every account picker.
 - Accounts and Bookings: the import links led to a missing page.
+- Start, "Anpassen": Reset, Add a widget and Done stand in one row on a computer and on a phone (the bar had its own label that pushed "Fertig" onto a second line).
+- Accounts: ONE refresh button per group for all of its bank connections (it was one identical icon per bank); after the read "Back" leads to Accounts, not to Bank connections.
+- Accounts: the last digits stand once (after the name when accounts share one); the line under an account is shorter, "refreshed ..." is on Bank connections.
+- Settings: every settings page of Finanzen (Bank connections, Import from a file, Sharing, Taxes, Data) is an area of its own, listed with account, look, AI and administration on the Settings page, on a phone and on a computer.
 - Vermögen opened an error page in German (the server has no German number format to hand); the depot's returns now show the German comma without it.
 
 ## 1.0.3 (2026-12-14)

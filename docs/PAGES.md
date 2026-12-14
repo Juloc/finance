@@ -225,7 +225,7 @@ The app is growing from two entries to a dozen places; a phone's pill can hold a
 | **Planung** | `#/contracts` | a capsule on top: **Verträge** (`#/contracts`), **Budgets** (`#/budgets`), **Sparziele** (`/goals`), **Prognose** (`#/forecast`) | 4, 6 |
 | **Vermögen** | `#/wealth` | net worth, assets, depot, loans | 5 |
 | **Analyse** | `#/analysis` | a capsule: **Auswertung**, **Sammlungen** (`#/collections`) | 6 |
-| **Einstellungen** (foot) | `#/settings` | a card "Ordnen": **Kategorien**, **Regeln**, **Händler**; a card "Finanzen": Import aus Datei, Bankverbindungen, Teilen; a card "Allgemein": the base's parts | 1, 3 |
+| **Einstellungen** (foot) | `#/settings` | the list of the settings areas (`SettingsAreas`, the phone's view); on a wide screen the side menu switches to the same areas: group "Finanzen" (Bankverbindungen, Import aus Datei, Teilen, Steuern, Daten), then the base's (Konto, Darstellung, KI, Verwaltung). Kategorien, Regeln and Händler are reached from Buchungen, not from here | 1, 3 |
 
 - **Seven places, in the order of how often they are used.** An entry appears when its milestone is built; until then the menu is shorter, and it is never a menu of promises.
 - **Sub-places are a capsule on top of the page, not a menu entry** (the base's `capsule()`): Planung is one place with four pages, so the pill stays short and the three belong together.

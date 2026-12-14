@@ -108,7 +108,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             h.Open(Tag.P); h.Class("rm"u8); h.Class("start-edit-note"u8); h.T("start.edit_phone"); h.Close(Tag.P);
             h.Close(Tag.Section);
         }));
-        page.Add(new ActionBar("start.edit", Ic.Sliders,
+        page.Add(new ActionBar(null, null,
             new LinkButton("/start/reset", "start.reset", ButtonKind.Quiet) { IconName = Ic.Refresh },
             new LinkButton("/start/add", "start.add", ButtonKind.Tonal) { IconName = Ic.Plus },
             new LinkButton("/", "start.done", ButtonKind.Primary) { IconName = Ic.Check }) { Pill = true });

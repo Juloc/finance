@@ -72,3 +72,20 @@ from (select id from users order by created_at limit 1) u;
 insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at)
 select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen Beispiel', 5000.00, 'EUR', 5000.00, now() - interval '1 day', now()
 from (select id from users order by created_at limit 1) u;
+
+-- Bank connections (invented banks, never read): three connections fill the first three accounts and two more accounts share one name, so Konten shows
+-- the group's one refresh control, the last digits once after a twin's name and a bank account's line (UI round of 1.0.4).
+insert into bank_connections (id, user_id, provider, institution, country, state, valid_until, next_run_at, last_ok_at, created_at, updated_at)
+select ('00000000-0000-7000-8000-00000000050' || n)::uuid, u.id, 'enable_banking', (array['Musterbank', 'Beispielbank', 'Probebank'])[n], 'DE', 'active', now() + interval '60 days', now() + interval '1 day', now() - interval '2 hours', now(), now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, iban_last4, created_at, updated_at)
+select ('00000000-0000-7000-8000-00000000020' || n)::uuid, u.id, '00000000-0000-7000-8000-000000000101', 'current', 'Extra-Konto', 'Probebank', 'EUR', 'manual', (array['1234', '5678'])[n - 3], now(), now()
+from generate_series(4, 5) n, (select id from users order by created_at limit 1) u;
+
+update accounts set iban_last4 = '9012' where id = '00000000-0000-7000-8000-000000000201';
+
+insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, iban_last4, account_id, last_complete_at, last_attempt_at)
+select ('00000000-0000-7000-8000-00000000060' || n)::uuid, u.id, ('00000000-0000-7000-8000-00000000050' || n)::uuid, 'walk-identity-' || n, 'walk-uid-' || n, 'Konto ' || n, 'EUR', '9012',
+       ('00000000-0000-7000-8000-00000000020' || n)::uuid, now() - interval '2 hours', now() - interval '2 hours'
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;

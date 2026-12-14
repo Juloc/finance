@@ -223,6 +223,7 @@ data.apply_send = Restore
 # settings (M2)
 settings.account_sub = Password, sign-ins and devices
 settings.finance = Finances
+settings.group.finance = Finances
 settings.general = General
 settings.import = Import from a file
 settings.import_sub = Read CSV, MT940, CAMT and Finanzguru, take earlier imports back
@@ -1971,6 +1972,7 @@ merchant.merge_into = Everything of "{name}" goes to the merchant you choose. "{
 account.kind_fixed = The kind of this account comes from the bank and cannot be changed.
 accounts.no_balance = No balance
 accounts.refresh = Refresh at the bank
+accounts.refresh_group = Refresh all bank connections of this group
 accounts.shared = Shared with me
 accounts.shared_by = from {name}
 booking.changed_hint = Somebody changed this booking just now. It is loaded again; your change is not saved.
