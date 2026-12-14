@@ -189,3 +189,11 @@ The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 a
 - **2026-12-14 "Immer so zuordnen" counts once per match key, not once per case:** `TaxStore.SimilarAsync` and the index `bookings_counterparty_idx` (migration 039); the bulk page and a single case no longer ask for the count they do not show. Reason: with 10 000 rows the old statement ran past the 30 s timeout and /tax answered 500.
 - **2026-12-14 The tax page's bar holds only the steps of the year (check, add by hand, choose several); export, print view and learned assignments are a row of links under the note:** the bar is the base's own ActionBar now, so a phone puts it into its pill. Reason: six ways did not fit the bar, and on a phone and a wide screen "Add by hand" and "Learned assignments" were cut off.
 - **2026-12-14 The private key can be chosen as a file, read by a small page script into the text box (no multipart):** `BankProfileKey.js` fills the `privateKey` field, so the post, the step-up resume and the checks (PEM, 16 000 characters) stay exactly as for pasted text, and a file bigger than 32 KiB is refused in the browser. Reason: the base `Form` cannot send `multipart/form-data` and a file would not survive the step-up resume; without script the text box remains.
+
+## A failed bank read logs the database's message and SqlState (SEC-06)
+
+For an `NpgsqlException` or `PostgresException` the log of a failed bank read also holds its `Message` and `SqlState`, because without them a database fault could not be told from another; they hold no row data, and the command text, its parameters, `Detail` and the inner exception are never logged. Every other exception stays type-only (`FailureLog`).
+
+## The kind of a FinTS account is the bank's Kontoart
+
+The kind comes from the *Kontoart* of HIUPD (10-29 savings, 40-49 loan, 50-59 credit card, 70-99 other, 1-9 or none current) because reading the product name for it was guessed and put every savings account under "Girokonto".
