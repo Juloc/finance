@@ -61,7 +61,7 @@ public sealed record AccountDto(
 }
 
 /// <summary>The bank connection that fills an account, as far as a row of Konten says it: where it stands, when it was read last, until when the access holds, why it fails.</summary>
-public sealed record BankNote(string Provider, string State, DateTimeOffset? LastOkAt, DateTimeOffset? ValidUntil, string? ErrorCode);
+public sealed record BankNote(string Provider, string State, DateTimeOffset? LastOkAt, DateTimeOffset? ValidUntil, string? ErrorCode, Guid ConnectionId = default);
 
 /// <summary>What the accounts of a group hold and how many there are: of ALL the group's shown accounts, not only of the page (the head of a group card says it on the page the group starts).</summary>
 public sealed record GroupInfo(Guid? GroupId, int Count, IReadOnlyList<(string Currency, decimal Amount)> Sums);

@@ -71,8 +71,10 @@
 .group-head::-webkit-details-marker { display: none; }
 .group-head > .icon { transition: rotate 0.15s; rotate: -90deg; flex: none; }
 .group-card[open] > .group-head > .icon { rotate: 0deg; }
-.group-name { font-weight: 600; flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
-.group-count { color: var(--text-2); font-size: var(--text-s); white-space: nowrap; }
+.group-name { font-weight: 600; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.group-count { color: var(--text-2); font-size: var(--text-xs); white-space: nowrap; }
+.fold-post { display: none; }
+.row-twin { color: var(--text-2); font-weight: 400; font-size: var(--text-s); }
 .group-sum { font-weight: 600; text-align: end; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: 0 var(--s3) var(--s2); }
 .group-tools > form { display: contents; }

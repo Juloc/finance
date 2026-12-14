@@ -268,7 +268,9 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Bank.Balances[Uid] = BalanceList("500.00");
 
         var (_, konten) = await GetAsync(link.Person, "/accounts");
-        Assert.Contains($"/accounts/{link.AccountId}/refresh", konten);                          // the row of an account a bank fills has the button
+        Assert.Contains($"/settings/banks/{link.ConnectionId}/refresh", konten);                 // the group of the accounts a bank fills has the button, once for the connection
+        Assert.Equal(1, konten.Split($"/settings/banks/{link.ConnectionId}/refresh").Length - 1);
+        Assert.DoesNotContain($"/accounts/{link.AccountId}/refresh", konten);                    // and the rows have none
         var manual = await link.Person.AccountAsync("Von Hand Bank Seite", "EUR");
         Assert.DoesNotContain($"/accounts/{manual}/refresh", (await GetAsync(link.Person, "/accounts")).Html);
 
