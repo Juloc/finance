@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## 1.0.3 (not released)
+## 1.0.3 (2026-12-14)
 
 - Settings › Bank connections: PayPal and other banks that Enable Banking signs in on its second page can be connected (1.0.2 refused the redirect).
 - Settings lists Bank connections and Taxes.
