@@ -63,7 +63,7 @@ internal static class GoalForm
         var currency = g?.Currency ?? "EUR";
         List<IComponent> fields =
         [
-            new FormControl("name", "goal.name", state, maxLength: SavingsGoals.MaxName, start: g?.Name ?? "").Required().Autofocus(),
+            (g is null ? new FormControl("name", "goal.name", state, maxLength: SavingsGoals.MaxName, start: g?.Name ?? "").Required().Autofocus() : new FormControl("name", "goal.name", state, maxLength: SavingsGoals.MaxName, start: g?.Name ?? "").Required()),
             new FormControl("target", "goal.target", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Target), currency)).Required().Hints("off", "decimal"),
         ];
         if (g is null) fields.Add(new FormControl("currency", "goal.currency", state, maxLength: 3, start: currency).Required().Raw("characters"));

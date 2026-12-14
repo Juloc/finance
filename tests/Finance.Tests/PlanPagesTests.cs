@@ -79,7 +79,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         string Field(string name) => Regex.Match(form, $"name=\"{name}\" value=\"([^\"]*)\"").Groups[1].Value;
         var made = await PostAsync(p, "/contracts", ("do", "accept"), ("providerKey", Field("providerKey")), ("currency", Field("currency")), ("direction", Field("direction")), ("cycle", Field("cycle")), ("interval", Field("interval")), ("amount", Field("amount")));
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
-        Assert.StartsWith("/contracts/", made.Location);
+        Assert.Equal("/contracts", made.Location?.Split('?')[0]);      // it stays in the list: the next proposal is right there (DECISIONS)
         var (_, after) = await GetAsync(p, "/contracts");
         Assert.DoesNotContain("Musik Dienst Seite GmbH</span>", after.Split("Zeitung")[0]);       // it is a contract now, no more a proposal
         var dismissed = await PostAsync(p, "/contracts", ("do", "dismiss"), ("providerKey", Regex.Match(after, "name=\"providerKey\" value=\"([^\"]*)\"").Groups[1].Value), ("currency", "EUR"));

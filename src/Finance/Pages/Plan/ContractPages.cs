@@ -39,7 +39,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
             case "accept" when PlanText.TryNum(form.Get("amount"), out var amount):
             {
                 var made = await c.Run(accept, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), form.Get("direction"), form.Get("cycle"), int.TryParse(form.Get("interval"), out var n) ? n : null, amount));
-                return made.Ok ? PageResult.Redirect("/contracts/" + made.Value, "contract.added") : made.Error!.Code == "contract.proposal_gone" ? PageResult.Redirect("/contracts", "err.contract.proposal_gone") : PageResult.Fail(made.Error!);
+                return made.Ok ? PageResult.Redirect("/contracts", "contract.added") : made.Error!.Code == "contract.proposal_gone" ? PageResult.Redirect("/contracts", "err.contract.proposal_gone") : PageResult.Fail(made.Error!);
             }
             case "dismiss":
             {

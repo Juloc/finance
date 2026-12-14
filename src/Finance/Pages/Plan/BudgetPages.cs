@@ -115,7 +115,7 @@ internal static class BudgetForm
         var currency = b?.Currency ?? "EUR";
         List<IComponent> fields =
         [
-            new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required().Autofocus(),
+            (b is null ? new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required().Autofocus() : new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required()),
             new FormControl("amount", "budget.amount", state, ControlKind.Text, 30, b is null ? "" : FormAmount.Show(PlanText.Num(b.Amount), currency)).Required().Hints("off", "decimal"),
             new FormControl("currency", "budget.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormSelect("period", "budget.period", state, [.. BudgetCycle.Periods.Select(p => new Choice(p, "budget.period." + p))], b?.Period ?? "monthly"),

@@ -23,7 +23,7 @@ internal static class ContractForm
         var currency = c?.Currency ?? "EUR";
         List<IComponent> fields =
         [
-            new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
+            (c is null ? new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus() : new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required()),
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
             new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
             new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal"),
