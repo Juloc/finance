@@ -53,6 +53,28 @@ public static partial class CounterpartyName
         return joined.Any(char.IsLower) ? joined : Title(joined);
     }
 
+    [GeneratedRegex(@"KAUFUMSATZ|DEBITKARTENUMSATZ|KARTENEINSATZ|KARTENZAHLUNG|\bARN\d{8,}|\bNR\s+X{3,}\s*\d{3,}|\bVISA\s+CARD\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex CardText();
+    [GeneratedRegex(@"(GOOGLE|APPLE)\s*PAY\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex Wallet();
+
+    /// <summary>
+    /// How the purpose line reads under a name. A card payment's purpose is the card network's record (card number, date, time, amount, an ARN): it reads as
+    /// "card payment" and the wallet that paid (Google Pay, Apple Pay), nothing else. A purpose that only repeats the shown name is left out (empty text). Any
+    /// other purpose stands as the bank sent it. The stored text is never changed.
+    /// </summary>
+    public static (bool Card, string? Wallet, string Text) Purpose(string? purpose, string shown)
+    {
+        var text = Collapse(purpose);
+        if (text.Length == 0) return (false, null, "");
+        if (CardText().IsMatch(text))
+        {
+            var w = Wallet().Match(text);
+            return (true, w.Success ? (w.Groups[1].Value.Equals("google", StringComparison.OrdinalIgnoreCase) ? "Google Pay" : "Apple Pay") : null, "");
+        }
+        return string.Equals(Display(text), shown, StringComparison.OrdinalIgnoreCase) ? (false, null, "") : (false, null, text);
+    }
+
     private static string Key(string word) => word.Trim(',', ';', '.', '-');
 
     private static bool IsReference(string word) => (word.Length >= 4 && word.Count(char.IsDigit) >= word.Length - 1) || (word.Length >= 8 && word.Any(char.IsDigit) && word.All(char.IsLetterOrDigit));

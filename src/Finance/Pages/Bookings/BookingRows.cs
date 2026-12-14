@@ -60,7 +60,13 @@ public static class BookingRows
             if (r.ShowAccount && plan.AccountId is not null && b.Names?.Account is { } planAccount) { Dot(ref h, ref first); h.Text(planAccount); }
             return;
         }
-        if (b.Counterparty.Length > 0 && b.Purpose.Length > 0) { Dot(ref h, ref first); h.Text(b.Purpose); }
+        if (b.Counterparty.Length > 0 && b.Purpose.Length > 0)
+        {
+            // a card payment's record reads as "card payment" and its wallet; a purpose that repeats the name is left out (CounterpartyName.Purpose)
+            var (card, wallet, text) = CounterpartyName.Purpose(b.Purpose, Name(b));
+            if (card) { Dot(ref h, ref first); h.T("booking.card"); if (wallet is not null) { Dot(ref h, ref first); h.Text(wallet); } }
+            else if (text.Length > 0) { Dot(ref h, ref first); h.Text(text); }
+        }
         if (b.Status == "pending") { Dot(ref h, ref first); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); h.Close(Tag.Span); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }

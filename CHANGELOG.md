@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Bookings: a card payment's record (card number, date, time, ARN) reads as "Card payment" and its wallet (Google Pay); a purpose that only repeats the name is left out.
 - Base 2.0.1-dev.19: on a phone the page's actions sit in the top bar ("+" and "⋮"), nothing floats over the content any more.
 - Bookings read as people know them: the merchant's name when there is one, else the bank's text cleaned for reading (card prefix, city and reference, doubled words and ALL CAPS in order; the stored text is unchanged and the booking dialog shows it as "Text der Bank"). The bank's word "pending" no longer stands in a name; a pending row shows a quiet "vorgemerkt" mark.
 - Start: a pending card payment that already happened is under "Letzte Buchungen", not "Als Nächstes"; the bar of the month card says "n % der Einnahmen ausgegeben" instead of standing bare.

@@ -82,6 +82,7 @@ booking.note = Note
 booking.status = Status
 booking.bank_text = The bank's text: {text}
 booking.pending = pending
+booking.card = Card payment
 booking.booked = booked
 booking.by_hand = by hand
 booking.from_file = from a file
