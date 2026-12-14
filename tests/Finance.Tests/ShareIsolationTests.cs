@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Base.Data;
 using Finance.Logic;
 using Finance.Shares;
@@ -99,15 +100,13 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var ids = await ProbeIdsAsync(w);
         var herIds = await IdsOfAsync(anna.Id);
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
-        // the owner's side first: a GET route with a real id of the right kind answers (so the probe is not a probe of an id that exists nowhere), and then her rows are measured
-        var own = Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null).ToArray();
+        // the owner's side first: a GET address with a real id of the right kind answers (so the probe is not a probe of an id that exists nowhere), and then her rows are measured
+        var own = OwnAddresses().Select(a => Probe.Of(a, ids)).ToArray();
         var missing = new List<string>();
-        foreach (var r in own.Where(r => r.Method == "GET" && HasId(r.Endpoint) && r.Key != "GET /api/bank/connections/{id:guid}/challenge"))
+        foreach (var r in own.Where(r => r.Method == "GET" && r.HasId && r.Real && r.Address != "GET /api/bank/connections/{id:guid}/challenge"))
         {
-            var (url, real) = Url(r, ids);
-            if (!real) continue;
-            var (status, _) = await anna.Get(url);
-            if (status != HttpStatusCode.OK) missing.Add($"{r.Key} -> {(int)status}");
+            var (status, _) = await anna.Get(r.Url);
+            if (status != HttpStatusCode.OK) missing.Add($"{r.Address} -> {(int)status}");
         }
         Assert.True(missing.Count == 0, "the probe's ids of the owner are not the right kind for: " + string.Join("; ", missing));
         var before = await SnapshotAsync(anna.Id);
@@ -115,24 +114,28 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var bad = new List<string>();
         var probed = 0;
         foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
+        {
+            await app.ConfirmAsync(person);
             foreach (var r in own)
             {
-                var (url, _) = Url(r, ids);
-                var (status, body) = await Send(person, r.Method, url);
+                var (status, body) = await person.SendAsync(new HttpMethod(r.Method), r.Url, r.Method is "GET" or "DELETE" ? null : r.Path.EndsWith("/picture") ? Images.RealPng(64) : BodyWithHerIds(r, ids));
                 probed++;
                 var text = body.ValueKind == JsonValueKind.Undefined ? "" : body.GetRawText();
-                if (HasId(r.Endpoint) && (int)status is >= 200 and < 400) bad.Add($"{role} {r.Key} answered {(int)status} for her id");
-                if ((int)status >= 500) bad.Add($"{role} {r.Key} answered {(int)status}");
-                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
+                if (r.HasId && r.Real && status != HttpStatusCode.NotFound) bad.Add($"{role} {r.Address} answered {(int)status} for her id, not 404: {text}");
+                if ((int)status >= 500) bad.Add($"{role} {r.Address} answered {(int)status}");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Address} shows {secret}");
             }
+        }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        Assert.True(own.Length >= 15, "the probe covered only " + own.Length + " routes");   // what moved to services is held by the probe of the services below (M6a moved the 20 of Vermögen, M6b the 16 of the depot)
+        // every own address of the app (the services that took over the JSON addresses of 0.x, held by ServiceRoutes, and what is still mapped), for four people each, with the owner's ids in the path and the query; the shared ones stay out (OwnAddresses)
+        Assert.True(own.Length >= 165, "the probe covered only " + own.Length + " routes");
+        Assert.Equal(4 * own.Length, probed);
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
     /// <summary>
-    /// The own services of Konten and Buchungen (the routes of 0.x that were not marked) in four roles, with the owner's real ids in the address and in every field of the body (what the two probes above do for the routes that are still
-    /// mapped; M7 rebuilds all of it around services). Each answers "not found" or refuses, shows nothing of hers, and her rows stay byte for byte.
+    /// The own services of Konten and Buchungen (the routes of 0.x that were not marked) in four roles, with the owner's real ids in the address and in every field of the body (what the two probes above do for every address of the app, these services included;
+    /// this one keeps its hand-written bodies as a second, independent list). Each answers "not found" or refuses, shows nothing of hers, and her rows stay byte for byte.
     /// </summary>
     [Fact]
     public async Task Every_own_service_of_Konten_and_Buchungen_refuses_the_owners_ids_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_as_they_were()
@@ -232,7 +235,15 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     /// <summary>Routes that answer 2xx to a body full of the owner's ids and change nothing of hers: the id is only counted (a bulk call tells how many of the ids were not his).</summary>
-    private static readonly string[] AnswersWithCounts = ["POST /api/tax/candidates/bulk"];
+    private static readonly string[] AnswersWithCounts = ["POST /api/tax/candidates/bulk", "POST /api/bookings/bulk"];
+
+    /// <summary>
+    /// The writes that take no row of hers in the body (they make or work on the caller's own rows, or take a year; the preview of a rule is a dry run over the caller's own bookings): they answer 2xx to anybody for the person's own data and are not part of the second pass.
+    /// </summary>
+    private static readonly string[] OwnWritesWithoutIds =
+    [
+        "POST /api/groups", "POST /api/collections", "POST /api/export", "POST /api/rules/preview", "POST /api/rules/reapply", "POST /api/transfers/detect", "POST /api/tax/years/{year:int}/analyse", "DELETE /api/tax/data",
+    ];
 
     [Fact]
     public async Task The_owners_ids_in_every_id_field_of_a_body_are_refused_to_an_editor_a_reader_a_stranger_and_an_invited_person_and_her_rows_stay_byte_for_byte()
@@ -243,10 +254,9 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var ids = await ProbeIdsAsync(w);
         var herIds = await IdsOfAsync(anna.Id);
         var canaries = new[] { w.CanaryAccount, w.CanaryPrivate };
-        var own = Routes().Where(r => r.Method != "GET" && r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null).ToArray();
-        var withBody = own.Select(r => (Route: r, Body: BodyWithHerIds(r.Handler, ids))).Where(r => r.Body is not null).ToArray();
-        // M2 moved the five routes of the import with a body to services (docs/MOVE-1.0.md, decision 9: the probe is rebuilt around services in M7); Ben and Anna hold them in IsolationTests; M6a took the loan and asset bodies the same way
-        Assert.True(withBody.Length >= 2, "the second pass found a body with ids in only " + withBody.Length + " routes");
+        var withBody = OwnAddresses().Select(a => Probe.Of(a, ids)).Where(r => r.Method != "GET" && !OwnWritesWithoutIds.Contains(r.Address)).Select(r => (Route: r, Body: BodyWithHerIds(r, ids))).ToArray();
+        // the bodies are one object with the owner's real id of the kind in every field that can name one (BodyWithHerIds); a service takes the fields it knows and ignores the others
+        Assert.True(withBody.Length >= 102, "the second pass found a body with ids in only " + withBody.Length + " routes");
         var before = await SnapshotAsync(anna.Id);
         var bad = new List<string>();
         var notFound = 0;
@@ -256,48 +266,104 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
             await app.ConfirmAsync(person);
             foreach (var (r, body) in withBody)
             {
-                var (url, _) = Url(r, ids);
-                var (status, answer) = await person.SendAsync(new HttpMethod(r.Method), url, body);
+                var (status, answer) = await person.SendAsync(new HttpMethod(r.Method), r.Url, r.Path.EndsWith("/picture") ? Images.RealPng(64) : body);
                 var text = answer.ValueKind == JsonValueKind.Undefined ? "" : answer.GetRawText();
-                if ((int)status >= 500) bad.Add($"{role} {r.Key} answered {(int)status}");
-                if (status == HttpStatusCode.NotFound) notFound++; else if (role == "stranger") other.Add($"{r.Key} {(int)status} {text}");
-                if ((int)status is >= 200 and < 400 && !AnswersWithCounts.Contains(r.Key)) bad.Add($"{role} {r.Key} answered {(int)status} to her ids in the body");
-                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Key} shows {secret}");
+                if ((int)status >= 500) bad.Add($"{role} {r.Address} answered {(int)status}");
+                if (status == HttpStatusCode.NotFound) notFound++; else if (role == "stranger") other.Add($"{r.Address} {(int)status} {text}");
+                if ((int)status is >= 200 and < 400 && !AnswersWithCounts.Contains(r.Address)) bad.Add($"{role} {r.Address} answered {(int)status} to her ids in the body");
+                foreach (var secret in herIds.Select(i => i.ToString()).Concat(canaries).Where(text.Contains)) bad.Add($"{role} {r.Address} shows {secret}");
             }
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        // the routes of Planung (every one answered "not found" for her ids) moved to services in M5, so a smaller share of the routes left looks an id up first: a third, not a half; the services are held by Every_own_service_of_Planung
         Assert.True(notFound >= 4 * withBody.Length / 3, "only " + notFound + " of " + 4 * withBody.Length + " answers looked an id up (the others failed on something else first):\n" + string.Join("\n", other));
         Assert.Equal(before, await SnapshotAsync(anna.Id));
     }
 
-    /// <summary>The body of a route as an object with the owner's real ids in every property whose name ends in Id or Ids (the budget's Accounts too): the kind that the name says. Null for a route without such a body.</summary>
-    private static Dictionary<string, object?>? BodyWithHerIds(MethodInfo handler, Dictionary<string, Guid> ids)
+    /// <summary>
+    /// The addresses that a guest may use on a shared account on purpose (what <c>[GuestMay]</c> marks, held exactly by the first test of this class) and the picker routes of sharing: they answer a guest and are not probed as own.
+    /// Everything else of <see cref="ServiceRoutes"/> and of the routes still mapped is own.
+    /// </summary>
+    private static readonly string[] SharedOnPurpose =
+    [
+        "GET /api/groups", "GET /api/accounts", "GET /api/bookings", "GET /api/bookings/{id:guid}", "POST /api/bookings", "PUT /api/bookings/{id:guid}/lines", "PUT /api/bookings/{id:guid}/note", "PUT /api/bookings/{id:guid}/category",
+        "GET /api/budgets", "GET /api/contracts", "GET /api/shares/categories", "GET /api/shares/merchants",
+    ];
+
+    /// <summary>
+    /// Every own address of the app, in the form of <see cref="ServiceRoutes"/>: the addresses that moved to services (the ones the pages and the tool door call) and the routes that are still mapped, without the ones marked <c>SharedRoute</c>
+    /// (the picture of a merchant), the ones a guest may use (<see cref="SharedOnPurpose"/>) and sharing itself (<c>/shares</c>: held in five roles by the last test of this class).
+    /// </summary>
+    private IEnumerable<string> OwnAddresses()
     {
-        var type = handler.GetParameters().Select(p => p.ParameterType).FirstOrDefault(t => t.Assembly == typeof(Program).Assembly && t.Name.EndsWith("Request"));
-        if (type is null) return null;
-        Guid Of(string name)
+        string[] services = [.. ServiceRoutes.Addresses, .. ServiceRoutes.PlanAddresses, .. ServiceRoutes.WealthAddresses, .. ServiceRoutes.ShareAddresses, .. ServiceRoutes.AnalysisAddresses, .. ServiceRoutes.TaxAddresses, .. ServiceRoutes.StartAddresses, .. ServiceRoutes.DepotAddresses];
+        string[] mapped = [.. Routes().Where(r => r.Endpoint.Metadata.GetMetadata<SharedRoute>() is null).Select(r => r.Key)];
+        var all = services.Concat(mapped).Distinct().ToArray();
+        // an entry of the list that no address has any more would be a hole nobody sees
+        foreach (var name in SharedOnPurpose) Assert.Contains(all, a => a.Split('?')[0] == name);
+        return all.Where(a => !a.Contains("/shares", StringComparison.Ordinal)).Where(a => !SharedOnPurpose.Contains(a.Split('?')[0]));
+    }
+
+    /// <summary>One address with the owner's ids put in: <c>Real</c> says that every id in the path is hers (a kind without a fixture here gets an id nobody has), <c>HasId</c> that the path names a row by id.</summary>
+    private sealed record Probe(string Address, string Method, string Path, string Url, bool HasId, bool Real)
+    {
+        public static Probe Of(string address, Dictionary<string, Guid> ids)
         {
-            var n = name.ToLowerInvariant();
-            foreach (var (needle, kind) in new[] { ("categor", "categories"), ("merchant", "merchants"), ("collection", "collections"), ("contract", "contracts"), ("account", "accounts"), ("group", "groups"), ("rule", "rules"), ("budget", "budgets"), ("loan", "loans"), ("asset", "assets") })
-                if (n.Contains(needle)) return ids[kind];
-            return ids["bookings"];
-        }
-        // what a validator wants besides the ids, so the request gets as far as the lookup of the id
-        var plain = new Dictionary<string, object> { ["Name"] = "Probe", ["Kind"] = "current", ["Currency"] = "EUR", ["Amount"] = 1m, ["AnchorOn"] = "2026-11-01", ["AsOf"] = "2026-11-01", ["MatchField"] = "counterparty", ["Pattern"] = "Probe", ["Action"] = "ignore", ["Cycle"] = "monthly", ["Period"] = "monthly" };
-        var body = new Dictionary<string, object?>();
-        var any = false;
-        foreach (var p in type.GetProperties())
-        {
-            var key = char.ToLowerInvariant(p.Name[0]) + p.Name[1..];
-            if (p.Name.EndsWith("Id") || p.Name.EndsWith("Ids") || p.Name == "Accounts")
+            var space = address.IndexOf(' ');
+            var (method, rest) = (address[..space], address[(space + 1)..]);
+            var q = rest.IndexOf('?');
+            var path = q < 0 ? rest : rest[..q];
+            var names = q < 0 ? [] : rest[(q + 1)..].Split('&');
+            var real = true;
+            Guid Pick(string name)
             {
-                any = true;
-                body[key] = p.PropertyType == typeof(Guid[]) ? new[] { Of(p.Name) } : p.PropertyType == typeof(string) ? Of(p.Name).ToString() : p.Name == "Id" ? ids["rules"] : Of(p.Name);
+                var kind = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault() ?? "";
+                if (path.Contains("/price-changes/")) kind = "price-changes";
+                else if (path.StartsWith("/api/depots/") && name == "accountId") kind = "depots";
+                else if (name is "valuationId" || path.EndsWith("/rows") || path.Contains("/transfers/rules/") || path.StartsWith("/api/bank/") || kind is "securities" or "trades") { real = false; return Guid.NewGuid(); }
+                if (ids.TryGetValue(kind, out var id)) return id;
+                real = false;
+                return Guid.NewGuid();
             }
-            else if (plain.TryGetValue(p.Name, out var value)) body[key] = value;
+            var hasId = path.Contains(":guid}", StringComparison.Ordinal);
+            var url = Regex.Replace(Regex.Replace(path, @"\{(\w+):guid\}", m => Pick(m.Groups[1].Value).ToString()), @"\{year:int\}", "2026");
+            // the query names that name a row: the kind is in the name
+            var query = names.Select(n => (n, kind: n switch
+                {
+                    "accountId" or "accountIds" or "accounts" => "accounts", "categoryId" or "categoryIds" => "categories", "merchantId" => "merchants", "collectionId" => "collections",
+                    "contractId" or "skip" => "contracts", _ => null,
+                }))
+                .Where(x => x.kind is not null).Select(x => x.n + "=" + ids[x.kind!]);
+            var qs = string.Join("&", query.Concat(names.Where(n => n == "spelling").Select(n => "spelling=probe")));
+            return new(address, method, path, qs.Length == 0 ? url : url + "?" + qs, hasId, real);
         }
-        return any ? body : null;
+    }
+
+    /// <summary>
+    /// The body of an address as one object with the owner's real id of the kind in every field that can name a row: a service reads the fields it knows and ignores the others. What a validator wants besides the ids is put in
+    /// too, so the request gets as far as the lookup of the id.
+    /// </summary>
+    private static Dictionary<string, object?> BodyWithHerIds(Probe r, Dictionary<string, Guid> ids)
+    {
+        var path = r.Path;
+        var target = path.Contains("/merchants/") ? ids["merchants2"] : path.Contains("/contracts") ? ids["contracts2"] : path.Contains("/collections/") ? ids["collections"] : ids["categories2"];
+        var own = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault() ?? "";
+        var row = ids.TryGetValue(own, out var mine) ? mine : ids["bookings"];
+        var (account, booking) = (ids["accounts"], ids["bookings"]);
+        var body = new Dictionary<string, object?>
+        {
+            ["id"] = path.EndsWith("/refund-of") ? ids["bookings2"] : row, ["accountId"] = account, ["groupId"] = ids["groups"], ["countsAsId"] = ids["accounts2"], ["targetAccountId"] = account, ["categoryId"] = ids["categories"], ["parentId"] = ids["categories2"],
+            ["merchantId"] = ids["merchants"], ["collectionId"] = ids["collections"], ["contractId"] = ids["contracts"], ["budgetId"] = ids["budgets"], ["loanId"] = ids["loans"], ["assetId"] = ids["assets"],
+            ["targetId"] = target, ["firstId"] = booking, ["secondId"] = booking, ["originalId"] = booking, ["survivorId"] = ids["contracts"], ["bookingId"] = booking, ["upload"] = ids["imports"],
+            ["ids"] = new[] { own is "collections" or "bookings" ? booking : row }, ["bookingIds"] = new[] { booking }, ["absorbedIds"] = new[] { ids["contracts2"] }, ["accountIds"] = new[] { account }, ["categoryIds"] = new[] { ids["categories"] },
+            ["accounts"] = path.StartsWith("/api/bank/") ? new object[] { new { bankAccountId = Guid.NewGuid(), choice = "existing", accountId = account } } : path.StartsWith("/api/imports") || path.StartsWith("/api/export") ? new object[] { new { sourceKey = "probe", accountId = account } } : new object[] { account },
+            ["merchants"] = new[] { ids["merchants"] }, ["collections"] = new[] { ids["collections"] },
+            ["categories"] = new[] { new { id = ids["categories"], includeChildren = true } },
+            // what the validators want
+            ["name"] = "Probe", ["kind"] = own == "loans" ? "installment" : own == "assets" ? "real_estate" : "current", ["currency"] = "EUR", ["amount"] = 1m, ["anchorOn"] = "2026-11-01", ["asOf"] = "2026-11-01",
+            ["matchField"] = path.StartsWith("/api/rules") ? "merchant" : "counterparty", ["pattern"] = "Probe", ["digest"] = new string('a', 64), ["items"] = new[] { new { bookingId = booking, quantity = 1m } }, ["action"] = "ignore", ["cycle"] = "monthly", ["period"] = "monthly", ["interestRate"] = 12m, ["payment"] = 100m, ["firstPaymentOn"] = "2026-02-01",
+            ["direction"] = path.EndsWith("/move") ? "up" : path.StartsWith("/api/contracts") ? "expense" : "out", ["mode"] = "viewer", ["person"] = "probe", ["domain"] = "probe.example", ["text"] = "Probe", ["spelling"] = "probe", ["accept"] = true, ["preview"] = false, ["mark"] = true,
+        };
+        return body;
     }
 
     [Fact]
@@ -397,44 +463,17 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var loan = (await anna.OkAsync(anna.Post("/api/loans", new { name = "Kredit " + w.CanaryAccount, kind = "installment", currency = "EUR", amount = 1000m, asOf = "2026-01-15", interestRate = 12m, payment = 100m, cycle = "monthly", firstPaymentOn = "2026-02-01" }))).GetProperty("id").GetGuid();
         var asset = (await anna.OkAsync(anna.Post("/api/assets", new { name = "Wohnung " + w.CanaryAccount, kind = "real_estate", currency = "EUR", sharePercent = 50m, facts = new { areaM2 = 92.5m, builtYear = 1998, usage = "own" } }))).GetProperty("id").GetGuid();
         var run = (await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(anna.Id, new Finance.Imports.ImportUpload(Guid.CreateVersion7(), "csv", "konto.csv", new byte[32], null), Rows.Source(Rows.Row("2026-10-21", -8m)), w.Shared)).Value.Id;
+        // a second row of hers of the kinds that a request must not name twice (a merge into itself, a category under itself, a refund of itself are refused before any lookup)
+        var merchant2 = (await anna.OkAsync(anna.Post("/api/merchants", new { name = "Zweiter " + w.CanaryAccount }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        var contract2 = (await anna.OkAsync(anna.Post("/api/contracts", new { name = "Zweiter " + w.CanaryAccount, amount = 1m, currency = "EUR", cycle = "monthly", anchorOn = "2026-09-09" }))).GetProperty("id").GetGuid();
         var change = Guid.NewGuid();
         await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values ($1, $2, $3, 9.99, 12, 20.12, current_date, now())", None, change, anna.Id, w.Contract);
         return new()
         {
             ["groups"] = group, ["accounts"] = w.Shared, ["bookings"] = w.Booking, ["merchants"] = w.Merchant, ["categories"] = w.Food, ["rules"] = rule, ["collections"] = collection, ["contracts"] = w.Contract, ["budgets"] = budget,
-            ["loans"] = loan, ["assets"] = asset, ["imports"] = run, ["price-changes"] = change, ["depots"] = (await anna.OkAsync(anna.Post("/api/accounts", new { name = "Depot " + w.CanaryAccount, kind = "depot", currency = "EUR" }))).GetProperty("id").GetGuid(),
+            ["bookings2"] = w.Split, ["accounts2"] = w.Private, ["categories2"] = w.Leisure, ["merchants2"] = merchant2, ["contracts2"] = contract2, ["loans"] = loan, ["assets"] = asset, ["imports"] = run, ["price-changes"] = change, ["depots"] = (await anna.OkAsync(anna.Post("/api/accounts", new { name = "Depot " + w.CanaryAccount, kind = "depot", currency = "EUR" }))).GetProperty("id").GetGuid(),
         };
     }
-
-    /// <summary>Whether the route names a row by its id (a year of the tax sorter names none: it answers a person's own rows for it, whoever asks).</summary>
-    private static bool HasId(RouteEndpoint e) => e.RoutePattern.Parameters.Any(p => p.ParameterPolicies.Any(policy => policy.Content == "guid"));
-
-    /// <summary>The address of a route with the owner's ids of the right kind in its path and its query. <c>Real</c> says whether every id is the owner's own (a kind without a fixture here gets an id nobody has).</summary>
-    private static (string Url, bool Real) Url((RouteEndpoint Endpoint, string Method, string Key, MethodInfo Handler) r, Dictionary<string, Guid> ids)
-    {
-        var real = true;
-        Guid Pick(string path, string name)
-        {
-            var kind = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault() ?? "";
-            if (path.Contains("/price-changes/")) kind = "price-changes";
-            else if (path.StartsWith("/api/depots/") && name == "accountId") kind = "depots";
-            else if (name is "valuationId" || path.EndsWith("/rows") || path.Contains("/transfers/rules/") || path.StartsWith("/api/bank/") || kind is "securities" or "trades") { real = false; return Guid.NewGuid(); }
-            else if (kind == "accounts" && path.Contains("/shares")) kind = "accounts";
-            if (ids.TryGetValue(kind, out var id)) return id;
-            real = false;
-            return Guid.NewGuid();
-        }
-        var path = r.Endpoint.RoutePattern.RawText!;
-        var url = System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(path, @"\{(\w+):guid\}", m => Pick(path, m.Groups[1].Value).ToString()), @"\{year:int\}", "2026");
-        var query = r.Handler.GetParameters()
-            .Where(p => r.Endpoint.RoutePattern.GetParameter(p.Name!) is null && (p.ParameterType == typeof(Guid?) || p.ParameterType == typeof(Guid)) && p.Name!.EndsWith("Id"))
-            .Select(p => p.Name + "=" + Pick(path, p.Name!).ToString());
-        var qs = string.Join("&", query);
-        return (qs.Length == 0 ? url : url + "?" + qs, real);
-    }
-
-    private static Task<(HttpStatusCode Status, JsonElement Body)> Send(Person p, string method, string url) =>
-        method == "GET" ? p.Get(url) : p.SendAsync(new HttpMethod(method), url, method == "DELETE" ? null : new { });
 
     private static async Task<(HttpStatusCode Status, string Html, string? Location)> PageAsync(Person p, HttpMethod method, string url, params (string, string)[] fields)
     {
