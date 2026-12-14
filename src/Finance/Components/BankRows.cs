@@ -34,6 +34,9 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
     /// <summary>Bank accounts that wait for the person's choice: the bank lists them, none is linked, none was declined.</summary>
     public static bool Unchosen(BankConnection c) => c.Accounts.Any(a => a.AccountId is null && a.Sync);
 
+    /// <summary>Any bank account without an account of its own, skipped ones included: the choice page opens for it and can turn it on.</summary>
+    public static bool Unlinked(BankConnection c) => c.Accounts.Any(a => a.AccountId is null);
+
     /// <summary>The state as a badge: its text key and kind.</summary>
     public static (string Key, string Kind) Word(BankConnection c) => ("banks.state." + c.State, c.State switch { "active" => "ok", "tan_needed" => "warn", "consent_ended" or "failing" => "danger", _ => "" });
 }
@@ -69,7 +72,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
                 if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
                 h.Close(Tag.Span);
             }));
-        if (c.Accounts.Count > 0) extra.Add(new Piece((ref Html h) => Accounts(ref h, c)));
+        if (c.Accounts.Count > 0) extra.Add(new Piece((ref Html h) => Accounts(ref h, c, write)));
         if (runs.TryGetValue(c.Id, out var list) && list.Count > 0) extra.Add(new Piece((ref Html h) => Runs(ref h, c, list)));
         return new ListRow(new Avatar(c.Institution) { IconName = "bank", Cat = 4 }, name, facts, write ? [new Piece((ref Html h) => Actions(ref h, c, concern))] : []) { Extra = extra };
     }
@@ -91,7 +94,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
             }
         }
         List<MenuItem> menu = [MenuItem.Post("banks.action.refresh", $"/settings/banks/{id}/refresh", Ic.Refresh)];
-        if (BankConcern.Unchosen(c)) menu.Add(MenuItem.Link("banks.action.choose", $"/settings/banks/choose/{id}", Ic.List));
+        if (BankConcern.Unlinked(c)) menu.Add(MenuItem.Link("banks.action.choose", $"/settings/banks/choose/{id}", Ic.List));
         if (c.State == "tan_needed") menu.Add(MenuItem.Link("banks.action.tan", $"/settings/banks/{id}/tan", Ic.Lock));
         menu.Add(c.Provider == "fints" ? MenuItem.Link("banks.action.pin", $"/settings/banks/{id}/pin", Ic.Lock) : MenuItem.Link("banks.action.renew", $"/settings/banks/{id}/renew", Ic.Key));
         menu.Add(MenuItem.Separator());
@@ -100,7 +103,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
         h.Close(Tag.Span);
     }
 
-    private static void Accounts(ref Html h, BankConnection c)
+    private static void Accounts(ref Html h, BankConnection c, bool write)
     {
         h.Open(Tag.Ul); h.Class("bank-accounts"u8);
         foreach (var a in c.Accounts)
@@ -111,7 +114,11 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
             if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); }
             if (a.Currency is { } currency) { h.Text(" · "); h.Text(currency); }
             if (a.AccountId is not null) h.Close(Tag.A);
-            else { h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped"); }
+            else
+            {
+                h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped");
+                if (!a.Sync && write) { h.Text(" · "); h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/choose/" + c.Id.ToString()); h.T("banks.account.turn_on"); h.Close(Tag.A); }
+            }
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);
