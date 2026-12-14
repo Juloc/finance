@@ -4,11 +4,12 @@ Every session updates this page at the end of its work: what was built, what was
 
 ## Where it stands (2026-12-14, v1.0.0 released)
 
-- **v1.0.0 is released** (main = dev = 3a52119, tag v1.0.0, GitHub Release, image `ghcr.io/juloc/finance:1.0.0`), with the owner's yes (2026-12-13 here, and the release round of 2026-12-14 through the coordinator). Before the tag every page was walked at 375/820/1440 px, light and dark: no error; the /tax bar that was cut off is fixed (5f2f0c2). The store entry (`store/install.json`) went to the coordinator, the route data (subdomain finance, upstream finance:8080 on proxy) to the Caddy chat; the owner installs it himself.
+- **v1.0.0 is released** (main = dev = 3a52119, tag v1.0.0, GitHub Release, image `ghcr.io/juloc/finance:1.0.0`), with the owner's yes (2026-12-13 here, and the release round of 2026-12-14 through the coordinator). Before the tag every page was walked at 375/820/1440 px, light and dark: no error; the /tax bar that was cut off is fixed (5f2f0c2). Installed from the store on the home server on 2026-12-14: one stack, healthy, 70 migrations; the address finance points to finance:8080 behind Caddy (the old redirect on that name was removed, the owner's choice), trusted proxy is Caddy's proxy network, time zone Europe/Berlin. A first try left an empty database that blocked the next install (`db_exists`); it was removed by hand.
+- **Installs and deploys run only through the coordinator chat** (from 2026-12-14). This chat builds and releases; it does not install, reinstall or change stacks on the server.
 - In it: the whole 1.0 round (see CHANGELOG 1.0.0), ORDNEN-6 and AI-3 (the owner's decisions of 2026-12-14), the rebuilt sharing probes, the fast /tax.
 - **Looks for later (not broken):** the hint chips on Start are wider than a phone (569 px, they scroll sideways); the floating bar on wide shows a "⋮" next to the round button; buttons of many dialogs have no icon; the budget page jumps while loading (shift 0.08) and its rows part makes 4 trips (budget 3); the walkthrough seed shows category groups twice.
 - **Next:** build in base `FileAnswer` cache headers/ETag/304 and `FoldCard` continued head and hooks (BASE-SWITCH 3, 9), then switch 10 and 11 to base dev.9 (JobPanel, CategoryPicker, MarkChoice); ORDNEN-10 and 15 (search in the merchant dialog); the review sections AB and "today in the person's zone" (AI-10).
-- **Not checked:** the install from the store and the app on the server; AI-3 through a real token on `/api/mcp/v1`; the tax plans on a database with statistics.
+- **Not checked:** a full walk of the installed app on the server (only the Start page was opened); AI-3 through a real token on `/api/mcp/v1`; the tax plans on a database with statistics.
 
 ## Where it stands
 
