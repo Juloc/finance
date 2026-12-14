@@ -118,12 +118,12 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         var p = await app.NewPersonAsync("iban" + Guid.NewGuid().ToString("N")[..6]);
         // two accounts of one name, as a bank names its savings accounts: the one with the file's IBAN is meant, and the pickers tell them apart by their last digits
         var meant = (await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = FinanzguruWorkbook.SampleIban }))).GetProperty("id").GetGuid();
-        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000202051" }));
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "1234567890" }));
         var posted = await PostFileAsync(p, "/settings/import", "export.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample));
         var page = await EndedAsync(p, posted.Location!);
         Assert.Matches($@"<option value=""{meant}""\s+selected", page);
         Assert.Contains("Extra-Konto …3000", page);
-        Assert.Contains("Extra-Konto …2051", page);
+        Assert.Contains("Extra-Konto …7890", page);
     }
 
     [Fact]
