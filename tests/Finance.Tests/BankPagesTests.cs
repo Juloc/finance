@@ -285,17 +285,24 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var off = await PostAsync(member, "/settings/banks", ("_form", "auto"), ("do", "auto"));
         Assert.Equal(HttpStatusCode.SeeOther, off.Status);                                         // an unchecked switch is not sent: it is off
         Assert.Equal("false", await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'bank.auto_sync'", None, member.Id));
-        var denied = await PostAsync(member, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "400"));
+        var denied = await PostAsync(member, "/settings/banks", ("_form", "instance"), ("bank.min_interval_minutes", "400"));
         Assert.NotEqual(HttpStatusCode.SeeOther, denied.Status);
 
         var admin = app.Anna;
         var (_, card) = await GetAsync(admin, "/settings/banks");
         Assert.Contains("bank.min_interval_minutes", card);
-        var wrong = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "10"));
+        var wrong = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("bank.min_interval_minutes", "10"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);                            // below the 6 hours PSD2 allows: the rule says no, at the field
-        var saved = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("do", "instance"), ("bank.min_interval_minutes", "720"));
+        var saved = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("bank.min_interval_minutes", "720"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         Assert.Equal("720", await app.Db.ScalarAsync<string>("select value::text from instance_settings where key = 'bank.min_interval_minutes'", None));
-        await app.Db.ExecAsync("delete from instance_settings where key = 'bank.min_interval_minutes'", None);
+        var before = await app.Db.ScalarAsync<string>("select value::text from instance_settings where key = 'bank.redirect_url'", None);
+        // exactly what the drawn form sends: every field, the empty ones too, and no "do" (1.0.0 answered 400 here)
+        var whole = await PostAsync(admin, "/settings/banks", ("_form", "instance"), ("bank.redirect_url", "https://finance.example.com/bank/callback"), ("bank.base_url", ""),
+            ("bank.min_interval_minutes", "360"), ("bank.rate_limit_rest_minutes", "360"), ("bank.overlap_days", "7"), ("bank.fints_product_id", ""), ("bank.fints_history_days", "90"));
+        Assert.Equal(HttpStatusCode.SeeOther, whole.Status);
+        Assert.Equal("\"https://finance.example.com/bank/callback\"", await app.Db.ScalarAsync<string>("select value::text from instance_settings where key = 'bank.redirect_url'", None));
+        await app.Db.ExecAsync("delete from instance_settings where key in ('bank.min_interval_minutes', 'bank.redirect_url', 'bank.rate_limit_rest_minutes', 'bank.overlap_days', 'bank.fints_history_days', 'bank.base_url', 'bank.fints_product_id')", None);
+        if (before is not null) await app.Db.ExecAsync("insert into instance_settings (key, value) values ('bank.redirect_url', $1::jsonb)", None, before);   // other tests of the class read it
     }
 }

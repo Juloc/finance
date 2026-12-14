@@ -46,7 +46,9 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
     /// <summary>The switch of the person (<c>auto</c>), the check of the application at the provider (<c>verify</c>) and the installation's settings (<c>instance</c>).</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        switch (form.Get("do"))
+        // the installation's settings come from a SettingsGroup, which writes no "do" of its own, only its form id (_form = "instance")
+        var action = form.Get("do");
+        switch (action.Length > 0 ? action : form.Get(FormState.FormField))
         {
             case "auto":
                 var saved = await c.Run(save, new SaveSettingsInput([SettingChange.Flag(BankSettings.AutoSync, form.Get(BankSettings.AutoSync) == "1")]));

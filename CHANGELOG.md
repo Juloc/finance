@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.1 (not released)
+
+- Settings › Bank connections: saving the installation's bank settings (the return address, FinTS product id, reading pace) works again; 1.0.0 refused it with "That did not work".
+
 ## 1.0.0 (2026-12-14)
 
 The first release: every part of Finanzen is a page of its own on phone and computer.
