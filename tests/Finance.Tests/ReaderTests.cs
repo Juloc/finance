@@ -306,6 +306,19 @@ public class ReaderTests
     }
 
     [Fact]
+    public void A_part_the_reader_never_opens_may_pack_tightly()
+    {
+        // Finanzguru's styles pack about 228:1 (a real export, 2026-12-14); the reader never opens them, so they are no bomb
+        using var source = new System.IO.Compression.ZipArchive(new MemoryStream(FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)), System.IO.Compression.ZipArchiveMode.Read);
+        var parts = source.Entries.Select(e => { using var s = e.Open(); using var m = new MemoryStream(); s.CopyTo(m); return (e.FullName, m.ToArray()); }).ToList();
+        parts.Add(("xl/styles.xml", new byte[2 * 1024 * 1024]));
+
+        var read = FinanzguruReader.Read(FinanzguruWorkbook.Zip([.. parts]), Today, Tokens);
+
+        Assert.True(read.Ok, read.Error?.Code);
+    }
+
+    [Fact]
     public void A_sheet_with_a_dtd_is_refused()
     {
         var sheet = "<!DOCTYPE worksheet [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&x;</t></is></c></row></sheetData></worksheet>";

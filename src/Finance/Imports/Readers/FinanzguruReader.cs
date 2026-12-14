@@ -219,7 +219,7 @@ public static class FinanzguruReader
 
     /// <summary>
     /// The ZIP, checked before anything in it is unpacked: its end record (the count of its entries, the size of its directory, where that stands),
-    /// then never more than it declares, never more than 100 MB together, never compressed more than 100:1. The caller disposes it.
+    /// then never more than it declares, never more than 100 MB together, and no part the reader opens compressed more than 100:1. The caller disposes it.
     /// </summary>
     private static Result<ZipArchive> Open(byte[] bytes)
     {
@@ -230,7 +230,7 @@ public static class FinanzguruReader
             // the directory must end where the end record starts: else it is not where it says, and reading it would go by the file's say-so alone
             if (end.Start + end.Size != end.At) return Error.Invalid("import.xlsx_invalid", "The file is not a readable workbook.");
             var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-            if (zip.Entries.Count > MaxEntries || zip.Entries.Sum(e => e.Length) > MaxUnpacked || zip.Entries.Any(e => e.Length > MaxRatio * e.CompressedLength))
+            if (zip.Entries.Count > MaxEntries || zip.Entries.Sum(e => e.Length) > MaxUnpacked || zip.Entries.Any(e => IsRead(e) && e.Length > MaxRatio * e.CompressedLength))
             {
                 zip.Dispose();
                 return Error.Invalid("import.zip_refused", "The workbook unpacks to more than it may.");
@@ -239,6 +239,14 @@ public static class FinanzguruReader
         }
         catch (InvalidDataException) { return Error.Invalid("import.xlsx_invalid", "The file is not a readable workbook."); }
     }
+
+    /// <summary>
+    /// The parts the reader unpacks: the worksheets and the shared strings. Only these are held to the ratio; a part it never opens (Finanzguru's
+    /// <c>xl/styles.xml</c> packs about 228:1, seen in a real export on 2026-12-14) cannot be a bomb here and counts only towards the total.
+    /// </summary>
+    private static bool IsRead(ZipArchiveEntry e) =>
+        e.FullName.Equals("xl/sharedStrings.xml", StringComparison.OrdinalIgnoreCase)
+        || (e.FullName.StartsWith("xl/worksheets/", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The first sheet's rows with their cells, the shared strings filled in, one row at a time and one cell at a time (no document is ever held). The

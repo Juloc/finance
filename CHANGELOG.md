@@ -13,6 +13,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - FinTS: savings, loan and credit card accounts get their kind from the bank instead of all being current accounts (for newly connected accounts).
 - Accounts: "Bank verbinden" right on the accounts page; one fold control per group, the count next to the group name, names without underline, one refresh per bank, accounts with the same name show their last digits.
 - The account choice shows one row per account, without the repeated label.
+- Import: a real Finanzguru export was refused as "too strongly packed" because of its style sheet, which Finanzen never reads; only the parts it reads are held to that limit now.
 
 ## 1.0.2 (2026-12-14)
 
