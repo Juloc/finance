@@ -2,13 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-14, the 1.0 round is in `dev`)
+## Where it stands (2026-12-14, v1.0.0 released)
 
-- `dev` = the whole 1.0 round (PR #4 merged, 1208621): Start B, Buchungen, small faults, savings goals, Depot, Teilen, Analyse and Steuern, Start editor and hints, the bank, import and planning fixes, the reviews, plus `fix-ordnen`, `switch-a` (BASE-SWITCH 2, 6, 7), `fix-ai`, the rebuilt sharing probes (165 own addresses, 102 with bodies), the fast "Immer so zuordnen" count (/tax with 10 000 rows; migration 039), ORDNEN-6 (a hand un-mark of a transfer holds, `transfer_source = 'none'`, migration 038) and AI-3 (the owner's AI switch hides her shared data from a guest's tools, `Shares/ToolReach.cs`). Build and all tests green on GitHub (run 49277204347). On base 2.0.1-dev.4.
-- The owner decided 2026-12-14: ORDNEN-6 and AI-3 both yes. 2026-12-13: release v1.0.0 once green; an editor sees the owner's not archived category tree (ARCHITECTURE 17), and the sharing test follows the doc.
-- **Next step:** release v1.0.0 (the coordinator brings it to the owner with the Cubi install), then the store and the Caddy route.
-- Then: build in base `FileAnswer` cache headers/ETag/304 and `FoldCard` continued head and hooks (BASE-SWITCH 3, 9), then switch 10 and 11 to base dev.9 (JobPanel, CategoryPicker, MarkChoice); ORDNEN-10 and 15 (search in the merchant dialog); the review sections AB and "today in the person's zone" (AI-10).
-- **Not checked:** the new pages in a browser on phone and wide (Buchungen, Sparziele, Depot, Teilen, Analyse, Steuern); AI-3 through a real token on `/api/mcp/v1`; the tax plans on a database with statistics.
+- **v1.0.0 is released** (main = dev = 3a52119, tag v1.0.0, GitHub Release, image `ghcr.io/juloc/finance:1.0.0`), with the owner's yes (2026-12-13 here, and the release round of 2026-12-14 through the coordinator). Before the tag every page was walked at 375/820/1440 px, light and dark: no error; the /tax bar that was cut off is fixed (5f2f0c2). The store entry (`store/install.json`) went to the coordinator, the route data (subdomain finance, upstream finance:8080 on proxy) to the Caddy chat; the owner installs it himself.
+- In it: the whole 1.0 round (see CHANGELOG 1.0.0), ORDNEN-6 and AI-3 (the owner's decisions of 2026-12-14), the rebuilt sharing probes, the fast /tax.
+- **Looks for later (not broken):** the hint chips on Start are wider than a phone (569 px, they scroll sideways); the floating bar on wide shows a "⋮" next to the round button; buttons of many dialogs have no icon; the budget page jumps while loading (shift 0.08) and its rows part makes 4 trips (budget 3); the walkthrough seed shows category groups twice.
+- **Next:** build in base `FileAnswer` cache headers/ETag/304 and `FoldCard` continued head and hooks (BASE-SWITCH 3, 9), then switch 10 and 11 to base dev.9 (JobPanel, CategoryPicker, MarkChoice); ORDNEN-10 and 15 (search in the merchant dialog); the review sections AB and "today in the person's zone" (AI-10).
+- **Not checked:** the install from the store and the app on the server; AI-3 through a real token on `/api/mcp/v1`; the tax plans on a database with statistics.
 
 ## Where it stands
 
