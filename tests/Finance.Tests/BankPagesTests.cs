@@ -126,6 +126,8 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (status, html) = await GetAsync(person, $"/settings/banks/choose/{id}");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Girokonto", html);
+        Assert.Contains("Beispielbank", html);                                                   // the title names the bank
+        Assert.DoesNotContain("{bank}", html);                                                    // 1.0.2 showed the placeholder
         Assert.Contains($"name=\"a.{bankAccount:N}\"", html);
         Assert.Contains($"value=\"existing:{own}\"", html);                                      // an empty account of the person's own may be filled
         Assert.Contains("value=\"new\"", html);

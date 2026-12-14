@@ -205,9 +205,10 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
             fields.Add(new El(Tag.H3, new Text(a.DisplayName + (a.IbanLast4 is { } last ? " …" + last : "") + (a.Currency is { } currency ? " · " + currency : ""))).Class("bank-account-name"));
             fields.Add(new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 });
         }
-        page.Title("banks.choose.title").AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
+        // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
+        page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
             [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}", [.. fields]) { Id = id }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.choose.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.choose.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
     }
 }
 
