@@ -2,6 +2,10 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-14: names as people know them, pending, next up, the month bar
+
+A page shows the merchant's name, else `CounterpartyName.Display` of the bank's text (pure, display only; stored text and `counterparty_norm` unchanged, the dialog keeps the bank's text). A trailing "pending" of the bank is cut from the name and shown as the app's own "vorgemerkt" mark. "Als Nächstes" holds only what is still to come (contracts, budgets, booked rows dated ahead); a pending payment that already happened is a latest booking. The month bar was bare and full whenever spending reached income, so it got a visible text ("n % der Einnahmen ausgegeben") instead of being removed.
+
 ## Merchant logos and pictures are data, not symbols (KIT-01, SEC-02)
 
 KIT-01 ("no brand logos") is about the app's own symbols. A merchant's logo or a picture the person chose for a merchant is the person's content, like a profile picture (agreed with the base's chief chat on 2026-11-28; the base adds this sentence to KIT-01). Conditions:

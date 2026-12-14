@@ -129,7 +129,12 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         if (income > 0)
         {
             h.Open(Tag.Div); h.Class("start-bar"u8);
-            new Meter((double)Math.Min(100m, spending / income * 100m), 100) { Bare = true, LabelKey = "start.month_bar", Tone = spending > income ? "danger" : "" }.Write(ref h);
+            new Meter((double)Math.Min(100m, spending / income * 100m), 100)
+            {
+                LabelKey = "start.month_bar", Tone = spending > income ? "danger" : "",
+                // the bar says in words what it is: the share of the income that is spent (it was bare, and full as soon as the spending reached the income)
+                Text = h.Plain("start.month_bar_text").Replace("{percent}", decimal.Round(spending / income * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal),
+            }.Write(ref h);
             h.Close(Tag.Div);
         }
         var items = new List<TrioItem>
@@ -220,6 +225,7 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
         {
             if (b.Names?.Category is { } category) { h.Text(category); h.Text(" · "); }
             if (b.Day is { } day) StartText.PastDay(ref h, day, today);
+            if (b.Status == "pending") { h.Text(" · "); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T("booking.pending"); h.Close(Tag.Span); }
         });
         return new ListRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, row)), sub, new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id };
     }

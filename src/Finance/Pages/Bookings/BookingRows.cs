@@ -40,10 +40,13 @@ public static class BookingRows
     {
         var b = r.B;
         if (r.Plan is { Source: ExpectedGenerator.BudgetSource } budget) { h.T("booking.budget_of", ("name", budget.Label), ("left", PlanText.Money(h, -budget.Amount, budget.Currency))); return; }
-        if (b.Counterparty.Length > 0) h.Text(b.Counterparty);
+        if (b.Counterparty.Length > 0) h.Text(Name(b));
         else if (b.Purpose.Length > 0) h.Text(b.Purpose);
         else h.T("booking.no_name");
     }
+
+    /// <summary>The name a page shows for a booking: its merchant's name, else the bank's text cleaned (CounterpartyName); the stored text is unchanged.</summary>
+    public static string Name(BookingDto b) => CounterpartyName.Shown(b.Names?.Merchant, b.Counterparty);
 
     private static void Sub(ref Html h, BRow r)
     {
@@ -58,7 +61,7 @@ public static class BookingRows
             return;
         }
         if (b.Counterparty.Length > 0 && b.Purpose.Length > 0) { Dot(ref h, ref first); h.Text(b.Purpose); }
-        if (b.Status == "pending") { Dot(ref h, ref first); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); }
+        if (b.Status == "pending") { Dot(ref h, ref first); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); h.Close(Tag.Span); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
         if (b.HasLines) { Dot(ref h, ref first); h.T("booking.split"); }
@@ -97,7 +100,7 @@ public static class BookingRows
     {
         if (b.Status == "expected") { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
         var n = b.Names;
-        var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
+        var name = b.Counterparty.Length > 0 ? Name(b) : b.Purpose;
         var avatar = new Avatar(name)
         {
             Image = n?.Picture is { } v && b.MerchantId is { } m ? "/api/merchants/" + m + "/picture?v=" + v : null,

@@ -1,0 +1,85 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Finance.Bookings;
+
+/// <summary>
+/// How a counterparty reads on a page (pure; the stored text is never changed). The name of the merchant when the booking has one, else the bank's text cleaned for people:
+/// a status word the bank glued on ("- pending") and a card prefix ("VISA", "Debitkartenumsatz") dropped, a card string cut at its slash (city and reference) and at
+/// its double dot (product), country codes and reference numbers at the end dropped, a word that stands twice in a row once, and ALL CAPS in title case.
+/// A text that is not all upper case keeps its own spelling. When nothing is left the trimmed bank text stands.
+/// </summary>
+public static partial class CounterpartyName
+{
+    [GeneratedRegex(@"\s*(?:[-–—:]\s*|\(\s*)?(?:pending|vorgemerkt|reserved|reserviert)\s*\)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex Status();
+
+    private static readonly HashSet<string> CardWords = new(StringComparer.OrdinalIgnoreCase)
+    { "VISA", "MASTERCARD", "MAESTRO", "GIROCARD", "DEBITKARTENUMSATZ", "DEBITKARTE", "KARTENZAHLUNG", "KARTENUMSATZ", "KREDITKARTE", "KREDITKARTENUMSATZ", "CARD" };
+
+    private static readonly HashSet<string> Countries = new(StringComparer.Ordinal) { "DE", "AT", "CH", "IE", "LU", "NL", "BE", "FR", "IT", "ES", "PL", "CZ", "DK", "SE", "GB", "UK", "US" };
+
+    private static readonly Dictionary<string, string> Legal = new(StringComparer.OrdinalIgnoreCase)
+    { ["GMBH"] = "GmbH", ["MBH"] = "mbH", ["LTD"] = "Ltd", ["INC"] = "Inc", ["EV"] = "e.V." };
+
+    /// <summary>What a page shows: the merchant's name when there is one, else <see cref="Display"/> of the bank's text.</summary>
+    public static string Shown(string? merchant, string? counterparty) => !string.IsNullOrWhiteSpace(merchant) ? merchant.Trim() : Display(counterparty);
+
+    public static string Display(string? raw)
+    {
+        var text = Collapse(raw);
+        if (text.Length == 0) return "";
+        var s = Status().Replace(text, "").Trim();
+        // a card string: "MERCHANT..PRODUCT.SUB/CITY.4": what stands before the slash, then before the double dot
+        var slash = s.IndexOf('/', StringComparison.Ordinal);
+        if (slash > 0) s = s[..slash];
+        var dots = s.IndexOf("..", StringComparison.Ordinal);
+        if (dots > 0) s = s[..dots];
+        // "PAYPAL *SPOTIFY": the processor's star
+        var star = s.IndexOf('*', StringComparison.Ordinal);
+        if (star >= 0 && star < s.Length - 1 && s[..star].Trim().Length <= 6) s = s[(star + 1)..];
+        s = s.Replace('*', ' ');
+        var words = Collapse(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        while (words.Count > 1 && CardWords.Contains(words[0])) words.RemoveAt(0);
+        while (words.Count > 1 && (IsReference(words[^1]) || Countries.Contains(words[^1]))) words.RemoveAt(words.Count - 1);
+        for (var i = words.Count - 1; i > 0; i--)
+            if (string.Equals(Key(words[i]), Key(words[i - 1]), StringComparison.OrdinalIgnoreCase)) words.RemoveAt(i);
+        if (words.Count == 0) return text;
+        var joined = string.Join(' ', words).Trim(',', ';', '-', '.', ' ');
+        if (joined.Length == 0) return text;
+        return joined.Any(char.IsLower) ? joined : Title(joined);
+    }
+
+    private static string Key(string word) => word.Trim(',', ';', '.', '-');
+
+    private static bool IsReference(string word) => (word.Length >= 4 && word.Count(char.IsDigit) >= word.Length - 1) || (word.Length >= 8 && word.Any(char.IsDigit) && word.All(char.IsLetterOrDigit));
+
+    private static string Collapse(string? text)
+    {
+        var s = new StringBuilder();
+        foreach (var c in (text ?? "").Trim()) { if (char.IsWhiteSpace(c)) { if (s.Length > 0 && s[^1] != ' ') s.Append(' '); } else s.Append(c); }
+        return s.ToString();
+    }
+
+    private static string Title(string upper)
+    {
+        var words = upper.Split(' ');
+        for (var i = 0; i < words.Length; i++) words[i] = TitleWord(words[i]);
+        return string.Join(' ', words);
+    }
+
+    private static string TitleWord(string word)
+    {
+        if (Legal.TryGetValue(word.Trim('.'), out var legal)) return legal;
+        if (word.Length <= 2) return word;
+        var sb = new StringBuilder(word.Length);
+        var start = true;
+        foreach (var c in word)
+        {
+            sb.Append(start ? char.ToUpper(c, CultureInfo.InvariantCulture) : char.ToLower(c, CultureInfo.InvariantCulture));
+            start = c is '-' or '\'' or '.' or '&';
+        }
+        return sb.ToString();
+    }
+}
