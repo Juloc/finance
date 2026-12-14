@@ -10,7 +10,7 @@ namespace Finance.Imports;
 /// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
-public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending)
+public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids)
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     public const int MaxFile = 20 * 1024 * 1024;
@@ -96,14 +96,28 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
         // each account of the file goes where the person said, else where it went the last time, else to the account with its IBAN, else to a new account made on apply
         var remembers = await imports.RememberedAsync(userId, format, [.. sources.Select(s => s.Key)], ct);
-        // else to the account that has the same IBAN (a connected bank account), each such account once
-        var sameIban = await imports.SameIbanAsync(userId, [.. sources.Select(s => s.Key)], ct);
+        // else to the account the file's reference finds among all the ids of the person's accounts (IBAN, e-mail, account or depot number, another id), only when it is one account
+        var found = await ids.FindAsync(userId, [.. sources.SelectMany(s => s.Matches?.Select(m => m.Token) ?? [s.Key]).Distinct()], ct);
+        var byIds = AccountMatching.ByIds(sources, found);
+        var targets = new Dictionary<string, (Guid? Account, string? By)>(StringComparer.Ordinal);
+        foreach (var source in sources)
+            targets[source.Key] = accountId is not null ? (accountId, null) : remembers.TryGetValue(source.Key, out var kept) ? (kept.AccountId, null)
+                : byIds.TryGetValue(source.Key, out var match) ? (match.AccountId, match.Via) : (null, null);
+        // else, for a file that names its accounts, one whose name fits is suggested (marked, for the person to confirm)
+        if (accountId is null && format != ImportFile.Csv && targets.Values.Any(t => t.Account is null))
+        {
+            var named = await ids.NamedAsync(userId, ct);
+            var taken = targets.Values.Where(t => t.Account is not null).Select(t => t.Account!.Value).ToHashSet();
+            foreach (var source in sources.Where(s => targets[s.Key].Account is null))
+                if (AccountMatching.ByNameOf(source.Name, named, taken) is { } suggested) { targets[source.Key] = (suggested, AccountMatching.ByName); taken.Add(suggested); }
+        }
         var upload = new ImportUpload(uploadId, format, FileName(fileName), sha, roles);
         var runs = new List<PlannedRun>();
-        foreach (var source in sources)
+        foreach (var fromFile in sources)
         {
             job.Step("planning", runs.Count + 1, sources.Count);
-            var target = accountId ?? remembers.GetValueOrDefault(source.Key)?.AccountId ?? (sameIban.TryGetValue(source.Key, out var same) ? same : null);
+            var (target, by) = targets[fromFile.Key];
+            var source = by is null ? fromFile with { Matches = null } : fromFile with { Matches = null, MatchedBy = by };
             var planned = await imports.PlanAsync(userId, upload, source, target, ct, today);
             if (!planned.Ok) return JobEnd.Failed(planned.Error!);
             runs.Add(planned.Value);
@@ -220,7 +234,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         return new DryRunDto("dry_run", uploadId, upload.Format, total, [.. upload.Runs.Select(r =>
         {
             var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
-            return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance);
+            return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance, r.Source.MatchedBy);
         })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 }

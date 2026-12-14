@@ -1,3 +1,4 @@
+using Finance.Accounts;
 using System.Text.Json;
 using Base.Core;
 using Finance.Banks.EnableBanking;
@@ -18,7 +19,7 @@ public sealed record SyncSummary(string Result, string? ErrorCode, JsonElement C
 /// read), pending that a booking replaced paired, the balances written last. <b>An incomplete read resolves nothing</b>: a truncated history may simply
 /// not have reached the row. A page that was applied stays applied whatever happens later in the same read.
 /// </summary>
-public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, TimeProvider time, ILogger<BankSyncService> log)
+public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, TimeProvider time, ILogger<BankSyncService> log)
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
@@ -91,6 +92,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
     private async Task<AccountOutcome> SyncAccountAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, CancellationToken ct)
     {
         var today = Today;
+        await ReadIdsAsync(userId, app, account, psu, ct);
         var overlap = await config.OverlapDaysAsync(ct);
         // the first read asks for the whole history; a later one for the window behind the newest booked day (a date in the future is pulled back)
         DateOnly? from = account.LatestBookingDay is { } latest ? (latest.AddDays(-overlap) > today ? today.AddDays(-overlap) : latest.AddDays(-overlap)) : null;
@@ -150,6 +152,22 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, EbClie
         if (failure is null && balances is not null) counts.Add("balances", await store.AddBalancesAsync(userId, account.AccountId, "enable_banking", balances.Balances, today, ct));
         await store.FinishAccountAsync(userId, account.Id, complete, newest, failure?.Code, ct);
         return new(complete, null, failure);
+    }
+
+    /// <summary>
+    /// The identifications of the account the bank gives (an IBAN, an e-mail, a provider's id), asked once per bank account (also for those linked before this existed): the details of
+    /// the account. Best effort: a refusal or an unreadable answer is no fault of the read, and is asked again at the next one.
+    /// </summary>
+    private async Task ReadIdsAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, CancellationToken ct)
+    {
+        try
+        {
+            if (!await ids.NeverReadAsync(userId, account.Id, ct)) return;
+            var reply = await client.GetAccountDetailsAsync(userId, app, account.Uid, psu, ct);
+            if (!reply.Ok) return;
+            await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromEnableBanking(reply.Body, tokens), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Bank: the account ids could not be read ({Type})", e.GetType().Name); }
     }
 
     /// <summary>Failures that end the run (ARCHITECTURE 6.8): they are about the connection, so reading the next account would only meet them again.</summary>
