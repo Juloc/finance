@@ -88,7 +88,7 @@ public class ContractActionTests(FinanceApp app) : IClassFixture<FinanceApp>
         var oldAccount = await p.AccountAsync("Altes Konto Beispiel");
         var newAccount = await p.AccountAsync("Neues Konto Beispiel");
         foreach (var ago in new[] { 95, 65, 34, 4 }) await p.BookingAsync(newAccount, Ago(ago), -14.99m, "STREAMING BEISPIEL");
-        var old = await RunAsync<CreateContract, ContractRequest, Guid>(p, new ContractRequest("expense", "Streaming Alt", 9.99m, "EUR", "monthly", 1, Today.AddDays(-400), Today.AddDays(-100), oldAccount, null, true, true, null, null, null, null, null, null, null, null, null, null, "STREAMING BEISPIEL"));
+        var old = await RunAsync<CreateContract, ContractRequest, Guid>(p, new ContractRequest("expense", "Streaming Alt", 9.99m, "EUR", "monthly", 1, Today.AddDays(-400), Today.AddDays(-100), oldAccount, null, true, true, null, null, null, null, null, null, null, null, null, null, "STREAMING ALT"));
         Assert.True(old.Ok, old.Error?.Code);
         var proposal = (await ProposalsAsync(p)).Single();
         Assert.Equal("14.99", proposal.Amount);

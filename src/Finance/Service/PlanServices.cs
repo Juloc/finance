@@ -474,3 +474,32 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
         return new ForecastChoices([.. accounts.Items.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, ForecastService.Liquid(a), a.IsActive))], contracts.Items);
     }
 }
+
+/// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed.</summary>
+[NoTool("contracts are set up on their pages")]
+public sealed class UndoContractChange(ContractStore contracts) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await contracts.UndoChangeAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>The past payments a proposal stands for (newest first), for its page.</summary>
+[NoTool("contracts are set up on their pages")]
+public sealed class ReadProposalPayments(ContractStore contracts) : Service<ProposalRequest, IReadOnlyList<ProposalPayment>>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ProposalRequest input)
+    {
+        ContractInput.Proposal(input, true, out var error);
+        return error;
+    }
+
+    protected override async ValueTask<Result<IReadOnlyList<ProposalPayment>>> Run(Call<ProposalRequest> c) =>
+        await contracts.ProposalPaymentsAsync(c.Sql, c.UserId, c.In.ProviderKey!, c.In.Currency!, c.In.Direction!, c.In.Amount!.Value, c.Ct);
+}

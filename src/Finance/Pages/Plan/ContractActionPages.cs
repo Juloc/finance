@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Bookings;
 using Finance.Contracts;
 using Finance.Services;
 
@@ -121,5 +122,73 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
                 new FormSelect("accountId", "contract.account", Form, [.. accounts], _row.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 },
                 new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+    }
+}
+
+/// <summary>
+/// One proposal on a page of its own (<c>/contracts/proposal/view</c>, named by the same fields the list posts): the name, the rhythm, the amount and how sure it is, the next expected day, the payments it is made of, and the four answers
+/// as buttons. "Anlegen" and "Nein" answer here and return to the list; "Gekündigt" and "Gehört zu …" open their dialogs. Nothing takes focus, so no keyboard opens on a phone.
+/// </summary>
+[Page("/contracts/proposal/view", FinanzenHost.Perm.Write)]
+public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPayments payments, AcceptProposal accept, DismissProposal dismiss) : Page
+{
+    private ProposalDto? _proposal;
+    private IReadOnlyList<ProposalPayment> _payments = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ContractsQuery());
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        PlanText.TryNum(c.Query("amount"), out var amount);
+        _proposal = r.Value.Proposals.FirstOrDefault(p => p.ProviderKey == c.Query("providerKey") && p.Currency == c.Query("currency") && p.Direction == c.Query("direction") && p.Cycle == c.Query("cycle")
+            && p.Interval.ToString(CultureInfo.InvariantCulture) == c.Query("interval") && PlanText.Num(p.Amount) == amount);
+        if (_proposal is null) { c.Fail(Error.Conflict("contract.proposal_gone", "This proposal is not there any more.")); return; }
+        var list = await c.Run(payments, new ProposalRequest(_proposal.ProviderKey, _proposal.Currency, _proposal.Direction, _proposal.Cycle, _proposal.Interval, PlanText.Num(_proposal.Amount)));
+        if (list.Ok) _payments = list.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (!PlanText.TryNum(form.Get("amount"), out var amount)) return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        if (form.Get("do") == "dismiss")
+        {
+            var done = await c.Run(dismiss, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), null, null, null, amount));
+            return done.Ok ? PageResult.Redirect("/contracts", "contract.proposal_dismissed") : done.Error!.Code == "contract.proposal_gone" ? PageResult.Redirect("/contracts", "err.contract.proposal_gone") : PageResult.Fail(done.Error!);
+        }
+        var made = await c.Run(accept, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), form.Get("direction"), form.Get("cycle"), int.TryParse(form.Get("interval"), out var n) ? n : null, amount));
+        if (made.Ok) return PageResult.Redirect("/contracts", "contract.added");
+        return made.Error!.Code == "contract.proposal_gone" ? PageResult.Redirect("/contracts", "err.contract.proposal_gone") : PageResult.Fail(made.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        var p = _proposal!;
+        var fields = ProposalList.Fields(p);
+        var query = ProposalList.Query(p);
+        var facts = new RowList(
+        [
+            new ListRow(null, new T("contract.view_cycle"), null, new Piece((ref Html w) => PlanText.Cycle(ref w, p.Cycle, p.Interval))),
+            new ListRow(null, new T("contract.view_amount"), null, new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true))),
+            new ListRow(null, new T("contract.view_confidence"), null, new T(p.Sure ? "contract.sure" : "contract.likely")),
+            new ListRow(null, new T("contract.view_next"), null, new Piece((ref Html w) => w.Text(PlanText.Day(p.NextDay)))),
+        ]);
+        var past = _payments.Count == 0
+            ? new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("contract.view_no_payments"); w.Close(Tag.P); })
+            : (IComponent)new RowList(_payments.Select(b => new ListRow(null,
+                new Piece((ref Html w) => w.Text(PlanText.Day(b.Day ?? DateOnly.MinValue))),
+                new Piece((ref Html w) => { w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
+                new Piece((ref Html w) => MoneyText.Write(ref w, b.Amount, b.Currency, plusSign: true)))));
+        var answers = new Piece((ref Html w) =>
+        {
+            w.Open(Tag.Div); w.Class("row-actions"u8);
+            PostButton.Write(ref w, "/contracts/proposal/view", "contract.proposal_yes", ButtonKind.Primary, null, false, [("do", "accept"), .. fields]);
+            new LinkButton("/contracts/proposal?do=same&" + query, "contract.proposal_same", ButtonKind.Tonal) { IconName = Ic.List }.Write(ref w);
+            new LinkButton("/contracts/proposal?do=ended&" + query, "contract.proposal_ended", ButtonKind.Tonal) { IconName = Ic.Pause }.Write(ref w);
+            PostButton.Write(ref w, "/contracts/proposal/view", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
+            w.Close(Tag.Div);
+        });
+        page.Title("contract.view_title").AddDialog(new DialogCard("contract.view_title", "/contracts",
+            [new Notice("", new Piece((ref Html w) => w.Text(p.Name))), facts, answers, new Piece((ref Html w) => { w.Open(Tag.H2); w.Class("card-title"u8); w.T("contract.view_payments"); w.Close(Tag.H2); }), past], [],
+            [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 }

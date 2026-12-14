@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Bookings;
 using Finance.Contracts;
 using Finance.Services;
 
@@ -111,7 +112,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 /// One contract as a dialog page (DIALOG-01, <c>/contracts/{id}</c>): the line that says when it must be cancelled by, the form in its groups, the price change that waits, the last payments with a small line of their amounts, and at the foot "Beenden" or "Wieder aufnehmen" and "Löschen".
 /// </summary>
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, TimeProvider time) : Page
+public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -140,6 +141,11 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             {
                 var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, form.Get("do") == "reactivate")));
                 return done.Ok ? PageResult.Redirect(here, form.Get("do") == "end" ? "contract.ended_hint" : "contract.reactivated") : PageResult.From(done.Error!);
+            }
+            case "undo" when Guid.TryParse(form.Get("change"), out var undoId):
+            {
+                var done = await c.Run(undo, new ById(undoId));
+                return done.Ok ? PageResult.Redirect(here, "contract.change_undone") : PageResult.From(done.Error!);
             }
             case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change"), out var change):
             {
@@ -174,7 +180,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         }
         body.Add(new Form("/contracts/" + row.Id, ContractForm.Fields(Form, row, _choices, today)) { Id = id });
         body.Add(new Payments(_detail.Payments));
-        if (_detail.History.Count > 0) body.Add(new History(_detail.History));
+        if (_detail.History.Count > 0 || _detail.Changes.Count > 0) body.Add(new History(_detail.History, _detail.Changes, _write, row.Id));
         if (_write && _detail.MergeWith.Count > 0) body.Add(new LinkRow("contract.merge", null, "/contracts/merge?survivor=" + row.Id, "contract.merge_with_hint"));
         List<IComponent> start = [];
         if (_write)
@@ -198,15 +204,32 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         }
     }
 
-    /// <summary>The changes of price kept for the contract ("Changed from"): the day, the old and the new amount.</summary>
-    private sealed class History(IReadOnlyList<PriceChangeRow> items) : IComponent
+    /// <summary>
+    /// The contract's changes: what "Gehört zu" and "Geändert ab" did (the newest one that is not undone has "Rückgängig"), then the changes of price that were confirmed otherwise (the day, the old and the new amount).
+    /// </summary>
+    private sealed class History(IReadOnlyList<PriceChangeRow> items, IReadOnlyList<ContractChangeRow> changes, bool write, Guid contract) : IComponent
     {
         public void Write(ref Html h)
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
             h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.history"); h.Close(Tag.H2);
-            new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
-                new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref h);
+            if (changes.Count > 0)
+                new RowList(changes.Select(c => new ListRow(null,
+                    new Piece((ref Html w) =>
+                    {
+                        w.Text(PlanText.Day(c.Day)); w.Text(" · ");
+                        if (c.Kind == "attach") { if (c.AliasKey is { Length: > 0 } key) w.T("contract.change_attach", ("key", CounterpartyName.Display(key)), ("n", c.Payments.ToString(CultureInfo.InvariantCulture))); else w.T("contract.change_attach_same", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
+                        else w.T("contract.change_change", "day", PlanText.Day(c.Day));
+                    }),
+                    c.Undone ? new T("contract.undone") : null,
+                    new Piece((ref Html w) =>
+                    {
+                        w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency));
+                        if (write && c.CanUndo) PostButton.Write(ref w, "/contracts/" + contract.ToString("D"), "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
+                    })) { })).Write(ref h);
+            if (items.Count > 0)
+                new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
+                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref h);
             h.Close(Tag.Section);
         }
     }

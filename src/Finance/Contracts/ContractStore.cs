@@ -21,6 +21,12 @@ public sealed record ContractRow(Guid Id, string Direction, string Name, string 
     bool IsActive, bool CountsAsFixedCost, bool AutoDetected, DateOnly? MinTermEndsOn, int? NoticeValue, string? NoticeUnit, bool AutoRenews, string CancelState, DateOnly? CancelSentOn, DateOnly? CancelConfirmedOn,
     string CustomerNumber, string Contact, string Note, DateOnly? NextDay, string PerMonth, string PerYear, DateOnly? CancelBy, DateOnly? MissingSince, long Payments, DateOnly? LastPaid, Guid? MerchantId, bool Ended, string MatchText);
 
+/// <summary>One line of a contract's "Änderungen": a "Gehört zu" (kind <c>attach</c>, with the provider it added and the payments it linked) or a "Geändert ab" (<c>change</c>). Only the newest one that is not undone can be taken back.</summary>
+public sealed record ContractChangeRow(Guid Id, string Kind, DateOnly Day, string Currency, string OldAmount, string NewAmount, string? AliasKey, int Payments, bool Undone, bool CanUndo);
+
+/// <summary>A past payment of a proposal, as its page lists it: the day, the signed amount, the account's name and the bank's own text.</summary>
+public sealed record ProposalPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Account, string Counterparty, string Purpose);
+
 public sealed record PriceChangeRow(Guid Id, Guid ContractId, string ContractName, string Currency, string OldAmount, string NewAmount, decimal Percent, DateOnly DetectedOn, Guid? EvidenceId);
 
 public sealed record ContractSum(string Currency, string PerMonth, string PerYear, long Contracts);
@@ -35,7 +41,7 @@ public sealed record ContractsView(IReadOnlyList<ContractRow> Items, IReadOnlyLi
 public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status);
 
 /// <summary>One contract with what its page shows besides it: its latest payments (at most <see cref="ContractStore.PaymentsShown"/>), the price change waiting for an answer, and the contracts it could be merged with.</summary>
-public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<ContractPayment> Payments, PriceChangeRow? PriceChange, IReadOnlyList<ContractName> MergeWith, IReadOnlyList<PriceChangeRow> History);
+public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<ContractPayment> Payments, PriceChangeRow? PriceChange, IReadOnlyList<ContractName> MergeWith, IReadOnlyList<PriceChangeRow> History, IReadOnlyList<ContractChangeRow> Changes);
 
 
 /// <summary>
@@ -196,8 +202,16 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var others = batch.Add("select o.id, o.name from contracts o, contracts c where c.user_id = $1 and c.id = $2 and o.user_id = $1 and o.id <> c.id and o.currency = c.currency and o.direction = c.direction order by lower(o.name), o.id limit 100",
             r => new ContractName(r.GetGuid(0), r.GetString(1)), userId, id);
         var history = batch.Add(HistorySql, ReadPriceChange, userId, id);
+        var log = batch.Add(
+            """
+            select ch.id, ch.kind, ch.day, c.currency, ch.old_amount, ch.new_amount, ch.alias_key, jsonb_array_length(ch.booking_ids), ch.undone_at is not null
+            from contract_changes ch join contracts c on c.user_id = ch.user_id and c.id = ch.contract_id
+            where ch.user_id = $1 and ch.contract_id = $2 order by ch.created_at desc, ch.id desc limit 20
+            """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetString(3), MoneyJson.Text(r.GetDecimal(4)), MoneyJson.Text(r.GetDecimal(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetInt32(7), r.GetBoolean(8)), userId, id);
         await batch.RunAsync(ct);
-        return raw.Items.Count == 0 ? null : new(Derive(raw.Items[0], today, ByContract(payments.Items).GetValueOrDefault(id) ?? []), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items);
+        var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
+        return raw.Items.Count == 0 ? null : new(Derive(raw.Items[0], today, ByContract(payments.Items).GetValueOrDefault(id) ?? []), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]);
     }
 
     // ---- one contract
@@ -282,8 +296,12 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     /// <summary>The active contracts as the matcher reads them.</summary>
     public static async Task<ContractIndex> LoadIndexAsync(IWriteDb db, Guid userId, CancellationToken ct) =>
-        new(await db.QueryAsync("select id, provider_key, direction, currency, amount, ends_on from contracts where user_id = $1 and is_active",
-            r => new ContractRef(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5)), ct, userId));
+        new(await db.QueryAsync(
+            """
+            select id, provider_key, direction, currency, amount, ends_on from contracts where user_id = $1 and is_active
+            union all
+            select c.id, a.provider_key, c.direction, c.currency, c.amount, c.ends_on from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and c.is_active
+            """, r => new ContractRef(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5)), ct, userId));
 
     /// <summary>The active contracts as the matcher reads them, for a writer that has its own connection and transaction (the assigner of a page of rows).</summary>
     public static Task<ContractIndex> LoadIndexAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => LoadIndexAsync(new ConnDb(conn, tx), userId, ct);
@@ -296,7 +314,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     public static async Task<int> RelinkAsync(IWriteDb db, Guid userId, CancellationToken ct)
     {
         var index = await LoadIndexAsync(db, userId, ct);
-        var keys = await db.QueryAsync("select provider_key from contracts where user_id = $1 and is_active", r => r.GetString(0), ct, userId);
+        var keys = await db.QueryAsync("select provider_key from contracts where user_id = $1 and is_active union select a.provider_key from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and c.is_active", r => r.GetString(0), ct, userId);
         // the counterparties that could be a provider of a contract are told apart first (a few thousand texts), so the bookings read are only those
         var norms = new List<string>();
         if (keys.Count > 0)
@@ -350,6 +368,27 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         return Result.Success;
     }
 
+    /// <summary>
+    /// The payments a proposal stands for (newest first): the bookings of the lookback whose provider is the proposal's, of its currency and direction and within the allowed variation of its amount. Two reads: the counterparties that could be the provider are told apart first.
+    /// </summary>
+    public async Task<List<ProposalPayment>> ProposalPaymentsAsync(SqlScope sql, Guid userId, string providerKey, string currency, string direction, decimal amount, CancellationToken ct = default)
+    {
+        var today = Today;
+        var income = direction == "income";
+        var norms = (await sql.QueryAsync("select counterparty_norm from bookings where user_id = $1 and counterparty_norm <> '' and not is_transfer group by counterparty_norm", r => r.GetString(0), ct, userId))
+            .Where(n => Counterparty.ProviderKey(n) == providerKey).ToArray();
+        if (norms.Length == 0) return [];
+        var rows = await sql.QueryAsync(
+            """
+            select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6
+            order by b.day desc, b.id desc limit 200
+            """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
+            ct, userId, norms, currency, today.AddDays(-ContractDetection.LookbackDays), today, income);
+        var tolerance = income ? ContractDetection.IncomeVariation : ContractDetection.MaxVariation;
+        return [.. rows.Where(b => Math.Abs(Math.Abs(b.Amount) - amount) <= amount * tolerance)];
+    }
+
     // ---- proposals
 
     /// <summary>What detection reads: the bookings of the lookback with a counterparty, what the person said no to, and the contracts that exist.</summary>
@@ -358,6 +397,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         public List<ContractProposal> Proposals(DateOnly today) => ContractDetection.Find(rows.Items, today, dismissed.Items, existing.Items);
     }
 
+    /// <summary>The provider keys that contracts cover: each contract's own and its aliases, with the contract's currency, direction and amount.</summary>
+    private const string ExistingSql =
+        """
+        select provider_key, currency, direction, amount from contracts where user_id = $1
+        union all
+        select a.provider_key, c.currency, c.direction, c.amount from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1
+        """;
+
     private static Detection AddDetection(SqlBatch batch, Guid userId, DateOnly today) =>
         new(batch.Add(
             """
@@ -365,7 +412,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
             """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), userId, today.AddDays(-ContractDetection.LookbackDays), today),
             batch.Add("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), userId),
-            batch.Add("select provider_key, currency, direction, amount from contracts where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), userId));
+            batch.Add(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), userId));
 
     private async Task<(List<ContractProposal> Proposals, List<(string, string, decimal)> Dismissed)> FindAsync(IWriteDb db, Guid userId, CancellationToken ct, DateOnly today)
     {
@@ -375,7 +422,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
             """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), ct, userId, today.AddDays(-ContractDetection.LookbackDays), today);
         var dismissed = await db.QueryAsync("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), ct, userId);
-        var existing = await db.QueryAsync("select provider_key, currency, direction, amount from contracts where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), ct, userId);
+        var existing = await db.QueryAsync(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), ct, userId);
         return (ContractDetection.Find(rows, today, dismissed, existing), dismissed);
     }
 
@@ -422,12 +469,18 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var p = await FindOneAsync(db, userId, providerKey, currency, direction, cycle, interval, amount, ct);
         if (p is null) return Error.Conflict("contract.proposal_gone", "This proposal is not there any more.");
         await LockAllAsync(db, userId, ct);
-        var target = await db.QueryAsync("select direction, currency, ends_on from contracts where user_id = $1 and id = $2 for update", r => (Direction: r.GetString(0), Currency: r.GetString(1), EndsOn: Day(r, 2)), ct, userId, contractId);
+        var target = await db.QueryAsync("select direction, currency, ends_on, amount, account_id, provider_key from contracts where user_id = $1 and id = $2 for update",
+            r => (Direction: r.GetString(0), Currency: r.GetString(1), EndsOn: Day(r, 2), Amount: r.GetDecimal(3), Account: Id(r, 4), Key: r.GetString(5)), ct, userId, contractId);
         if (target.Count == 0) return Error.NotFound();
-        if (target[0].Direction != p.Direction || target[0].Currency != p.Currency) return Error.Conflict("contract.attach_mismatch", "A contract of another currency or direction cannot take this proposal.");
-        var changed = await ChangeAsync(db, userId, contractId, p.Amount, p.AccountId, p.FirstDay, ct);
+        var before = target[0];
+        if (before.Direction != p.Direction || before.Currency != p.Currency) return Error.Conflict("contract.attach_mismatch", "A contract of another currency or direction cannot take this proposal.");
+        var changed = await ChangeCoreAsync(db, userId, contractId, p.Amount, p.AccountId, p.FirstDay, false, ct);
         if (!changed.Ok) return changed.Error!;
-        if (target[0].EndsOn is { } end && end < p.LastDay) await db.ExecAsync("update contracts set ends_on = null where user_id = $1 and id = $2", ct, userId, contractId);
+        if (before.EndsOn is { } end && end < p.LastDay) await db.ExecAsync("update contracts set ends_on = null where user_id = $1 and id = $2", ct, userId, contractId);
+        // the provider of the proposal becomes one more provider of the contract: its future payments link to it, and its proposal is not made again
+        var alias = Counterparty.SameKey(before.Key, p.ProviderKey) ? null : p.ProviderKey;
+        if (alias is not null)
+            await db.ExecAsync("insert into contract_aliases (user_id, contract_id, provider_key, created_at) values ($1, $2, $3, $4) on conflict (user_id, provider_key) do update set contract_id = excluded.contract_id", ct, userId, contractId, alias, time.GetUtcNow());
         var rows = await db.QueryAsync(
             """
             select id, counterparty, amount from bookings
@@ -435,8 +488,47 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2)), ct, userId, p.Currency, Today.AddDays(-ContractDetection.LookbackDays), Today);
         var mine = rows.Where(b => Counterparty.ProviderKey(b.Counterparty) == p.ProviderKey && (b.Amount > 0) == (p.Direction == "income") && Math.Abs(Math.Abs(b.Amount) - p.Amount) <= p.Amount * ContractDetection.MaxVariation).Select(b => b.Id).ToArray();
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = 'manual', updated_at = $4 where user_id = $1 and id = any($2)", ct, userId, mine, contractId, time.GetUtcNow());
+        await RelinkAsync(db, userId, ct);
+        var after = (await db.QueryAsync("select amount, account_id from contracts where user_id = $1 and id = $2", r => (Amount: r.GetDecimal(0), Account: Id(r, 1)), ct, userId, contractId))[0];
+        await db.ExecAsync(
+            """
+            insert into contract_changes (id, user_id, contract_id, kind, day, old_amount, new_amount, old_account_id, new_account_id, old_ends_on, alias_key, booking_ids, created_at)
+            values ($1, $2, $3, 'attach', $4, $5, $6, $7, $8, $9, $10, $11::text::jsonb, $12)
+            """, ct, Ids.New(), userId, contractId, p.FirstDay, before.Amount, after.Amount, before.Account, after.Account, before.EndsOn, alias, System.Text.Json.JsonSerializer.Serialize(mine), time.GetUtcNow());
         await audit.AddAsync(db, userId, "contract.attached", contractId, new Dictionary<string, string> { ["payments"] = mine.Length.ToString() }, ct);
         return contractId;
+    }
+
+    /// <summary>
+    /// "Rückgängig" on a line of the contract's changes: the old amount and account (and end) come back, the payments that this change linked are unlinked (only those), the provider it added is removed, and the links are judged again, so a proposal that was gone returns by itself.
+    /// Only the newest change that is not undone can be taken back (an older one would restore what a later one has changed since).
+    /// </summary>
+    public async Task<Result> UndoChangeAsync(IWriteDb db, Guid userId, Guid changeId, CancellationToken ct = default)
+    {
+        await LockAllAsync(db, userId, ct);
+        var found = await db.QueryAsync(
+            "select contract_id, old_amount, new_amount, old_account_id, old_ends_on, alias_key, booking_ids::text, undone_at is not null from contract_changes where user_id = $1 and id = $2 for update",
+            r => (Contract: r.GetGuid(0), Old: r.GetDecimal(1), New: r.GetDecimal(2), Account: Id(r, 3), EndsOn: Day(r, 4), Alias: r.IsDBNull(5) ? null : r.GetString(5), Bookings: r.GetString(6), Undone: r.GetBoolean(7)), ct, userId, changeId);
+        if (found.Count == 0) return Error.NotFound();
+        var c = found[0];
+        if (c.Undone) return Error.Conflict("contract.undo_done", "This change is already taken back.");
+        var newest = await db.QueryAsync("select id from contract_changes where user_id = $1 and contract_id = $2 and undone_at is null order by created_at desc, id desc limit 1", r => r.GetGuid(0), ct, userId, c.Contract);
+        if (newest.Count == 0 || newest[0] != changeId) return Error.Conflict("contract.undo_not_latest", "Only the newest change can be taken back.");
+        var now = time.GetUtcNow();
+        await db.ExecAsync(
+            """
+            update contracts set amount = $3, account_id = (select a.id from accounts a where a.user_id = $1 and a.id = $4), ends_on = case when ends_on is null then $5 else ends_on end, updated_at = $6
+            where user_id = $1 and id = $2
+            """, ct, userId, c.Contract, c.Old, c.Account, c.EndsOn, now);
+        if (c.Old != c.New)
+            await db.ExecAsync("delete from contract_price_changes where user_id = $1 and contract_id = $2 and new_amount = $3 and old_amount = $4 and status = 'confirmed'", ct, userId, c.Contract, c.New, c.Old);
+        if (c.Alias is not null) await db.ExecAsync("delete from contract_aliases where user_id = $1 and contract_id = $2 and provider_key = $3", ct, userId, c.Contract, c.Alias);
+        var ids = System.Text.Json.JsonSerializer.Deserialize<Guid[]>(c.Bookings) ?? [];
+        var unlinked = ids.Length == 0 ? 0 : await db.ExecAsync("update bookings set contract_id = null, contract_source = null, updated_at = $4 where user_id = $1 and contract_id = $2 and contract_source = 'manual' and id = any($3)", ct, userId, c.Contract, ids, now);
+        await db.ExecAsync("update contract_changes set undone_at = $3 where user_id = $1 and id = $2", ct, userId, changeId, now);
+        await RelinkAsync(db, userId, ct);
+        await audit.AddAsync(db, userId, "contract.change_undone", c.Contract, new Dictionary<string, string> { ["unlinked"] = unlinked.ToString(), ["alias"] = (c.Alias is not null).ToString() }, ct);
+        return Result.Success;
     }
 
     /// <summary>
@@ -444,6 +536,13 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     /// A value that is the one it has is no change; the links of bookings are judged again after it (the amount decides what a payment is matched with).
     /// </summary>
     public async Task<Result> ChangeAsync(IWriteDb db, Guid userId, Guid id, decimal? amount, Guid? accountId, DateOnly from, CancellationToken ct = default)
+    {
+        var done = await ChangeCoreAsync(db, userId, id, amount, accountId, from, true, ct);
+        return done.Ok ? Result.Success : done.Error!;
+    }
+
+    /// <summary><see cref="ChangeAsync"/>; with <paramref name="log"/> a change is kept in the contract's changes so that it can be taken back (the attach of a proposal keeps its own line).</summary>
+    private async Task<Result<bool>> ChangeCoreAsync(IWriteDb db, Guid userId, Guid id, decimal? amount, Guid? accountId, DateOnly from, bool log, CancellationToken ct)
     {
         try
         {
@@ -454,7 +553,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             var newAmount = amount is { } a ? Math.Round(a, Money.Digits(now.Currency), MidpointRounding.AwayFromZero) : now.Amount;
             var priceChanged = newAmount != now.Amount;
             var accountChanged = accountId is { } acc && acc != now.Account;
-            if (!priceChanged && !accountChanged) return Result.Success;
+            if (!priceChanged && !accountChanged) return false;
             await db.ExecAsync("update contracts set amount = $3, account_id = $4, updated_at = $5 where user_id = $1 and id = $2", ct, userId, id, newAmount, accountChanged ? accountId : now.Account, time.GetUtcNow());
             if (priceChanged)
                 await db.ExecAsync(
@@ -462,9 +561,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
                     insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, status, created_at) values ($1, $2, $3, $4, $5, $6, $7, 'confirmed', $8)
                     on conflict (contract_id, new_amount) do update set old_amount = excluded.old_amount, percent = excluded.percent, detected_on = excluded.detected_on, evidence_id = null, status = 'confirmed'
                     """, ct, Ids.New(), userId, id, now.Amount, newAmount, now.Amount > 0 ? Math.Round((newAmount - now.Amount) / now.Amount * 100m, 2, MidpointRounding.AwayFromZero) : 0m, from, time.GetUtcNow());
+            if (log)
+                await db.ExecAsync(
+                    """
+                    insert into contract_changes (id, user_id, contract_id, kind, day, old_amount, new_amount, old_account_id, new_account_id, created_at) values ($1, $2, $3, 'change', $4, $5, $6, $7, $8, $9)
+                    """, ct, Ids.New(), userId, id, from, now.Amount, newAmount, now.Account, accountChanged ? accountId : now.Account, time.GetUtcNow());
             await RelinkAsync(db, userId, ct);
             await audit.AddAsync(db, userId, "contract.changed", id, new Dictionary<string, string> { ["price"] = priceChanged.ToString(), ["account"] = accountChanged.ToString() }, ct);
-            return Result.Success;
+            return true;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }

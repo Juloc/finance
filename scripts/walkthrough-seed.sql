@@ -89,3 +89,16 @@ insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, d
 select ('00000000-0000-7000-8000-00000000060' || n)::uuid, u.id, ('00000000-0000-7000-8000-00000000050' || n)::uuid, 'walk-identity-' || n, 'walk-uid-' || n, 'Konto ' || n, 'EUR', '9012',
        ('00000000-0000-7000-8000-00000000020' || n)::uuid, now() - interval '2 hours', now() - interval '2 hours'
 from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+-- Contract proposals (Planung > Vertraege > Vorschlaege): two services that come back every month and a salary whose day and amount move a little (invented).
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-00000000c' || lpad(n::text, 3, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkc' || n, 'booked',
+       current_date - (array[95, 65, 34, 4, 93, 63, 32, 2, 120, 90, 60, 31])[n], -(array[9.99, 9.99, 9.99, 9.99, 2.99, 2.99, 2.99, 2.99, 0, 0, 0, 0])[n], 'EUR',
+       (array['Streaming Beispiel', 'Streaming Beispiel', 'Streaming Beispiel', 'Streaming Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', '', '', '', ''])[n],
+       upper((array['Streaming Beispiel', 'Streaming Beispiel', 'Streaming Beispiel', 'Streaming Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', 'Cloud Speicher Beispiel', '', '', '', ''])[n]),
+       'Abbuchung', now(), now()
+from generate_series(1, 8) n, (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-00000000c' || lpad((20 + n)::text, 3, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkc' || (20 + n), 'booked',
+       current_date - (array[150, 119, 88, 58, 27])[n], (array[2380.00, 2520.00, 2450.00, 2410.00, 2490.00])[n], 'EUR', 'Lohn Muster AG', 'LOHN MUSTER AG', 'Gehalt', now(), now()
+from generate_series(1, 5) n, (select id from users order by created_at limit 1) u;
