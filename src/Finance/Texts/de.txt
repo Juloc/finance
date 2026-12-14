@@ -1466,6 +1466,7 @@ hint.contract.deadline = {name} lässt sich bis {day} kündigen.
 hint.contract.missing = Die Zahlung für {name} fehlt.
 hint.contract.price = {name} ist {percent} % teurer geworden. Stimmt das?
 hint.transfers = {n} mögliche Umbuchungen warten auf dich.
+hint.transfers_one = {n} mögliche Umbuchung wartet auf dich.
 hint.forecast = Am {day} fällt der Kontostand voraussichtlich unter 0, um {amount}.
 hint.spending = {category} liegt weit über dem Üblichen (üblich {usual}).
 hint.rate = Für {currency} fehlt ein Kurs.

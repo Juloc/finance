@@ -87,9 +87,11 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
             foreach (var hint in hints.Items.Take(rows))
             {
                 var args = Args(h, hint);
-                h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link); h.AttrT(Attr.Title, hint.Code, args);
+                // a count of one has its own text where the language needs it ("1 possible transfer is waiting"): the key with "_one", else the key itself
+                var key = hint.Args.GetValueOrDefault("n") == "1" && h.Texts.TryGet(hint.Code + "_one", out _) ? hint.Code + "_one" : hint.Code;
+                h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link); h.AttrT(Attr.Title, key, args);
                 Icon.Write(ref h, hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info);
-                h.Open(Tag.Span); h.T(hint.Code, args); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.T(key, args); h.Close(Tag.Span);
                 h.Close(Tag.A);
             }
             h.Close(Tag.Div);
@@ -135,7 +137,8 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
             new(new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("money"u8); w.Class("in"u8); w.Text(PlanText.Whole(w, income, f.Income.Currency)); w.Close(Tag.Span); }), new T("start.in")),
             new(new Piece((ref Html w) => w.Text(PlanText.Whole(w, spending, f.Spending.Currency))), new T("start.out")),
         };
-        if (f.SavingsRate is { } rate && PlanText.TryNum(rate, out var r))
+        // a rate below −100 % (spent more than twice the income, as early in a month before the salary) says nothing: it is left out (DECISIONS)
+        if (f.SavingsRate is { } rate && PlanText.TryNum(rate, out var r) && r >= -1m)
             items.Add(new(new Piece((ref Html w) => w.Text(decimal.Round(r * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) + " %")), new T("start.rate")));
         new NumberTrio([.. items]).Write(ref h);
         if (month.Change?.Spending is { } change && PlanText.TryNum(change, out var diff))

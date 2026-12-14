@@ -198,7 +198,7 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer) : IComponent
             var text = points ? (n * 100m).ToString("+0.0;-0.0;0", info) + " " + points : (n > 0 ? "+" : "") + PlanText.Whole(language, n, answer.Currency);
             return new NumberChange(text, n > 0 ? ChangeDirection.Up : n < 0 ? ChangeDirection.Down : ChangeDirection.Flat, n == 0 ? "" : (n > 0) == upIsGood ? "ok" : "warn");
         }
-        var rate = f.SavingsRate is { } r ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";
+        var rate = f.SavingsRate is { } r && PlanText.Num(r) >= -1m ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";      // below −100 % it says nothing (DECISIONS)
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
         new NumberStrip("analysis.numbers",
             new NumberBox("down", Money(f.Income), "analysis.income") { Change = Diff(c?.Income, true) },

@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Start and Analysis: a savings rate below −100 % (early in a month, before the salary) is no longer shown as a number such as "-5860 %".
+- Start: "1 possible transfer is waiting" in the singular.
 - Base 2.0.1-dev.16: on a computer the side menu under Settings switches to the settings areas with a way back to the app; no "new version" note any more (a new version takes over on the next page load); pages load faster through navigation preload.
 - Finanzen opens as a window on the JulOS desktop (only the linked hub may show it in a frame; sharing an account never shows in a frame).
 

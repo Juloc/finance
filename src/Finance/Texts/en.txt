@@ -1466,6 +1466,7 @@ hint.contract.deadline = {name} can be cancelled until {day}.
 hint.contract.missing = The payment for {name} is missing.
 hint.contract.price = {name} got {percent} % more expensive. Is that right?
 hint.transfers = {n} possible transfers are waiting for you.
+hint.transfers_one = {n} possible transfer is waiting for you.
 hint.forecast = On {day} the balance is expected to fall below 0, by {amount}.
 hint.spending = {category} is far above its usual ({usual}).
 hint.rate = A rate for {currency} is missing.
