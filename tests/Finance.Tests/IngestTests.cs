@@ -158,6 +158,100 @@ public class IngestTests
         Assert.Equal(new Dictionary<string, int> { ["split_mismatch"] = 1 }, plan.Counts().Refused);
     }
 
+    /// <summary>The bank books days after the purchase and names the shop longer: the second pass pairs them (Same), the day before is the purchase day.</summary>
+    [Fact]
+    public void A_Finanzguru_row_four_days_before_the_bank_booking_with_a_longer_name_is_the_same()
+    {
+        var bank = Stored("er:bank-1", "2026-11-10", -7.45m, "Muster Markt Musterstadt");
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1"));
+
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([bank.Id], plan.Rows[0].Matches);
+    }
+
+    [Fact]
+    public void A_window_match_with_split_lines_enriches_a_booking_without_lines()
+    {
+        var bank = Stored("er:bank-1", "2026-11-10", -7.45m, "Muster Markt Musterstadt");
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1", lines: [new(-5m, "Essen"), new(-2.45m, "Pfand")]));
+
+        Assert.Equal(["enriches"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void Two_rows_of_one_amount_in_the_window_of_one_booking_are_both_probably_the_same_and_nothing_is_enriched()
+    {
+        var bank = Stored("er:bank-1", "2026-11-10", -7.45m, "Muster Markt Musterstadt");
+        CandidateLine[] lines = [new(-7.45m, "")];
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1", lines: lines), Row("2026-11-08", -7.45m, "MUSTER MARKT", id: "2", lines: lines));
+
+        Assert.Equal(["probably_same:ambiguous", "probably_same:ambiguous"], Outcomes(plan));
+        Assert.All(plan.Rows, r => Assert.Equal([bank.Id], r.Matches));
+    }
+
+    [Fact]
+    public void One_row_with_two_bookings_in_its_window_is_probably_the_same_with_both()
+    {
+        var (a, b) = (Stored("er:bank-1", "2026-11-08", -7.45m, "Muster Markt"), Stored("er:bank-2", "2026-11-12", -7.45m, "Muster Markt"));
+        var plan = Finanzguru(Snapshot(a, b), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1"));
+
+        Assert.Equal(["probably_same:ambiguous"], Outcomes(plan));
+        Assert.Equal([a.Id, b.Id], plan.Rows[0].Matches);
+    }
+
+    [Fact]
+    public void The_window_runs_from_three_days_before_to_ten_days_after_the_row()
+    {
+        Assert.Equal(["same"], Outcomes(Finanzguru(Snapshot(Stored("er:1", "2026-11-17", -7.45m, "Muster Markt")), Row("2026-11-07", -7.45m, "MUSTER MARKT", id: "1"))));
+        Assert.Equal(["same"], Outcomes(Finanzguru(Snapshot(Stored("er:1", "2026-11-04", -7.45m, "Muster Markt")), Row("2026-11-07", -7.45m, "MUSTER MARKT", id: "1"))));
+        Assert.Equal(["new"], Outcomes(Finanzguru(Snapshot(Stored("er:1", "2026-11-18", -7.45m, "Muster Markt")), Row("2026-11-07", -7.45m, "MUSTER MARKT", id: "1"))));
+        Assert.Equal(["new"], Outcomes(Finanzguru(Snapshot(Stored("er:1", "2026-11-03", -7.45m, "Muster Markt")), Row("2026-11-07", -7.45m, "MUSTER MARKT", id: "1"))));
+    }
+
+    [Fact]
+    public void A_row_twenty_days_from_the_booking_or_of_another_amount_is_new()
+    {
+        var bank = Stored("er:bank-1", "2026-11-26", -7.45m, "Muster Markt");
+
+        Assert.Equal(["new"], Outcomes(Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1"))));
+        Assert.Equal(["new"], Outcomes(Finanzguru(Snapshot(bank), Row("2026-11-24", -7.46m, "MUSTER MARKT", id: "1"))));
+    }
+
+    /// <summary>An equal amount alone in the window is no proof: the person decides (probably the same is not imported unless kept).</summary>
+    [Fact]
+    public void An_equal_amount_with_another_counterparty_alone_in_the_window_is_only_probably_the_same()
+    {
+        var bank = Stored("er:bank-1", "2026-11-10", -7.45m, "Beispiel Kiosk");
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-07", -7.45m, "MUSTER MARKT", id: "1"));
+
+        Assert.Equal(["probably_same:near_day"], Outcomes(plan));
+        Assert.Equal([bank.Id], plan.Rows[0].Matches);
+    }
+
+    [Theory]
+    [InlineData("PENNY", "Penny Musterstadt", true)]
+    [InlineData("Penny Markt", "PENNY-Filiale 12", true)]
+    [InlineData("Muster Markt", "Muster Kiosk", true)]
+    [InlineData("Muster Markt", "Beispiel Kiosk", false)]
+    [InlineData("AB", "Abc Markt", false)]
+    public void Counterparties_are_alike_when_one_contains_the_other_or_the_first_words_are_equal(string file, string bank, bool same)
+    {
+        var plan = Finanzguru(Snapshot(Stored("er:bank-1", "2026-11-10", -3m, bank)), Row("2026-11-07", -3m, file, id: "1"));
+
+        Assert.Equal([same ? "same" : "probably_same:near_day"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void A_booking_taken_by_the_exact_pass_or_a_key_is_not_offered_to_the_window()
+    {
+        var exact = Stored("er:bank-1", "2026-11-07", -7.45m, "Muster Markt");
+        var keyed = Stored("finanzguru:9", "2026-11-09", -7.45m, "Muster Markt");
+        var plan = Finanzguru(Snapshot(exact, keyed), Row("2026-11-07", -7.45m, "Muster Markt", id: "1"), Row("2026-11-08", -7.45m, "Muster Markt", id: "2"), Row("2026-11-09", -7.45m, "Muster Markt", id: "9"));
+
+        // 1 is the exact match; 2 has no free booking (the other is known by its key and is not a bank booking); 9 is known by its id
+        Assert.Equal(["same", "new", "same"], Outcomes(plan));
+    }
+
     /// <summary>ARCHITECTURE 4: the balance of the file becomes an anchor only if it recomputes from its bookings, otherwise it is not believed.</summary>
     [Fact]
     public void The_reported_balance_becomes_an_anchor_only_if_it_recomputes()
