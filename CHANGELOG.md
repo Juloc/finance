@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## 1.0.1 (not released)
+## 1.0.1 (2026-12-14)
 
 - Settings › Bank connections: saving the installation's bank settings (the return address, FinTS product id, reading pace) works again; 1.0.0 refused it with "That did not work".
 
