@@ -229,3 +229,7 @@ The row on Konten drops "aktualisiert vor ..." and shows the last digits only on
 ## A connect left at the bank is removed when its sign-in has run out
 
 An Enable Banking `connecting` row older than the state's life (15 minutes) with no bank account and no usable state is deleted by the hourly `bank_callbacks` job and audited as `bank.connect_expired`; the lists already hide `connecting` rows, a fresh one stays so the callback works.
+
+## FinTS: the bank's kind is taken over once, only for an account the bank link made
+
+On a read, an account of source `fints` that still has kind `current` gets the Kontoart the bank reports (audit `account.kind_from_bank`); the person cannot edit the kind of such an account (`AccountStore.UpdateAsync` writes it for manual accounts only), so no extra flag is needed. While a stored account has no Kontoart the dialog sends UPD version 0 so the bank sends the accounts again; unconfirmed against a real bank.

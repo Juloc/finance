@@ -66,7 +66,8 @@ internal static class FinTsMessages
         => new([
             Header("HKVVB", 0, 3),
             FinTsGroup.Of(FinTsValue.T(parameters.BpdVersion.ToString(CultureInfo.InvariantCulture))),
-            FinTsGroup.Of(FinTsValue.T(parameters.UpdVersion.ToString(CultureInfo.InvariantCulture))),
+            // version 0 asks the bank for the accounts again (FinTS 3.0 Formals, HKVVB): done while an account stored before 1.0.3 has no Kontoart
+            FinTsGroup.Of(FinTsValue.T((parameters.Accounts.Any(a => a.KindCode is null) ? 0 : parameters.UpdVersion).ToString(CultureInfo.InvariantCulture))),
             FinTsGroup.Of(FinTsValue.T("1")),
             FinTsGroup.Of(FinTsValue.T(productId)),
             FinTsGroup.Of(FinTsValue.T("1.0"))

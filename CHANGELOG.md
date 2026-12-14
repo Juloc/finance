@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.4 (not released)
 
+- FinTS: an account that the bank link made before 1.0.3 and that still says "current account" takes the kind the bank reports (savings, loan, credit card, other) on the next read; a kind that is not "current", and an account you made yourself, is never changed.
 - Bank connections: an attempt left at the bank (closed tab, refused redirect) is removed once its sign-in has run out (15 minutes), checked every hour; before, it stayed until the daily clean-up a day later. A fresh attempt is kept.
 - Import: an account of the file goes to the connected account with the same IBAN on its own; before, every account of a Finanzguru export was offered as a new one. Accounts of the same name show their last digits in every account picker.
 - Accounts and Bookings: the import links led to a missing page.

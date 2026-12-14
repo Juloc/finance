@@ -500,6 +500,36 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(2, Bank.WrongPinsOf(Own, "11111"));
     }
 
+    [Fact]
+    public async Task A_read_gives_a_bank_made_current_account_the_kind_the_bank_reports_and_never_overwrites_another_kind()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        Bank.OmitKinds = true;                                                      // connected before 1.0.3: the stored accounts know no Kontoart
+        var (connection, cash, depot) = await LinkedAsync(person);
+        Bank.OmitKinds = false;
+        Task<string?> KindAsync(Guid account) => app.Db.ScalarAsync<string?>("select kind from accounts where id = $1", None, account);
+        Assert.Equal("current", await KindAsync(cash));
+
+        // connected before 1.0.3: still "current"; the bank says savings (invented Kontoart 12)
+        Bank.CashKind = "12";
+        await SyncAsync(person, connection);
+        Assert.Equal("savings", await KindAsync(cash));
+        Assert.Equal("depot", await KindAsync(depot));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action = 'account.kind_from_bank'", None, person.Id));
+
+        // a kind that is not "current" is left alone, also when the bank says something else later
+        Bank.CashKind = "41";
+        await SyncAsync(person, connection);
+        Assert.Equal("savings", await KindAsync(cash));
+
+        // an account the person made (source manual, linked to the bank account) keeps its kind
+        await app.Db.ExecAsync("update accounts set kind = 'current', source = 'manual' where id = $1", None, cash);
+        Bank.CashKind = "12";
+        await SyncAsync(person, connection);
+        Assert.Equal("current", await KindAsync(cash));
+    }
+
     // --- removing, the runner, the account refresh
 
     [Fact]

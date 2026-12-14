@@ -303,6 +303,29 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             return written;
         }, ct);
 
+    /// <summary>
+    /// The kind the bank reports for a bank account (FinTS: the HIUPD Kontoart), taken over once for an account that the bank link itself made (source
+    /// <c>fints</c>, whose kind the person cannot change: <c>AccountStore.UpdateAsync</c> writes the kind of a manual account only) and that still says
+    /// "current account", the kind every account had before 1.0.3 read the Kontoart. An account the person made or chose a kind for is never touched.
+    /// </summary>
+    public Task<bool> AdoptBankKindAsync(Guid userId, Guid bankAccountId, string? cashAccountType, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            var kind = EbData.KindOf(cashAccountType);
+            await conn.ExecAsync(tx, "update bank_accounts set cash_account_type = $3 where user_id = $1 and id = $2 and cash_account_type is distinct from $3", ct, userId, bankAccountId, cashAccountType);
+            if (kind == "current") return false;
+            var changed = await conn.Cmd(tx,
+                """
+                update accounts a set kind = $3, updated_at = $4
+                from bank_accounts b
+                where b.user_id = $1 and b.id = $2 and a.user_id = b.user_id and a.id = b.account_id and a.source = 'fints' and a.kind = 'current'
+                returning a.id
+                """, userId, bankAccountId, kind, time.GetUtcNow()).ExecuteScalarAsync(ct);
+            if (changed is not Guid accountId) return false;
+            await audit.AddAsync(conn, tx, userId, "account.kind_from_bank", accountId, new Dictionary<string, string> { ["kind"] = kind }, ct);
+            return true;
+        }, ct);
+
     /// <summary>What a read left on its bank account: when it was tried, whether it was complete (then its newest booked day moves the next window forward, never back), and its error.</summary>
     public Task<int> FinishAccountAsync(Guid userId, Guid bankAccountId, bool complete, DateOnly? newestBooked, string? errorCode, CancellationToken ct) =>
         db.ExecAsync(
