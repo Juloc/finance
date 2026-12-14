@@ -12,15 +12,18 @@ using Finance.Wealth;
 namespace Finance.Forecast;
 
 /// <summary>What the person asks of the forecast: the horizon, the accounts (none means the liquid ones), the contracts to leave out and the one-off payments (in the report currency): scenarios live in the request, never in the database.</summary>
-public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency);
+public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency, bool Behaviour = false);
 
 public sealed record StartDto(Guid AccountId, string Amount, string Currency, string Kind);
-public sealed record PointDto(DateOnly Day, string Plan, string Fixed);
+/// <summary><see cref="Low"/> and <see cref="High"/> are the band of typical months around <see cref="Plan"/> (equal to it when the behaviour is not counted); <see cref="Fixed"/> is the plan with only contracts and income.</summary>
+public sealed record PointDto(DateOnly Day, string Plan, string Fixed, string Low, string High);
 public sealed record LowestDto(DateOnly Day, string Plan);
 /// <summary><see cref="Name"/> is the name of the thing <see cref="Ref"/> points at when the page cannot find it itself (a budget: the page does not load them).</summary>
 public sealed record AssumptionDto(string Code, string? Ref, string? Name = null);
+/// <summary>What the person's habits add: <see cref="Basis"/> (none, days90, months6), the everyday spending and the other income <b>per 30 days</b> (positive amounts), the blocks it was read from and how far a typical month strays (net, per 30 days).</summary>
+public sealed record BehaviourDto(string Basis, string SpendPerMonth, string IncomePerMonth, int Blocks, string LowMonth, string HighMonth);
 public sealed record ForecastAnswer(string Currency, string StartTotal, DateOnly From, DateOnly To, string Step, IReadOnlyList<StartDto> Start, IReadOnlyList<PointDto> Points, LowestDto Lowest, LowestDto? FirstNegative,
-    IReadOnlyList<string> Missing, IReadOnlyList<AssumptionDto> Assumptions);
+    IReadOnlyList<string> Missing, IReadOnlyList<AssumptionDto> Assumptions, BehaviourDto? Behaviour = null);
 public sealed record DayMove(string Source, Guid RefId, string Label, string Amount, string Currency, bool Late, bool Spread, bool InPlan, bool InFixed, Guid? AccountId);
 
 /// <summary>The inputs of one forecast, worked out once: both the series and the moves of a day are made from the same.</summary>
@@ -31,7 +34,7 @@ public sealed record ForecastShared(IReadOnlyList<Account> Accounts, string Curr
 /// <param name="Contracts">The contracts the future knows (active, counting as fixed costs): what a scenario may leave out.</param>
 /// <param name="AccountsOwned">Whether every account the question names is the person's own (a stranger's account is "not found").</param>
 public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, IReadOnlyList<StartFigure> Starts, IReadOnlyList<Move> Moves, RateBook Book, IReadOnlyList<AssumptionDto> Assumptions,
-    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned);
+    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned, Behaviour? Behaviour = null);
 
 /// <summary>
 /// The forecast (ARCHITECTURE 16.3): the booked balance of the accounts plus what is coming, as the one generator of 14.4 gives it. Nothing here is stored. The starting figure is the <b>booked</b> balance, never an
@@ -62,15 +65,25 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         where b.user_id = $1 and b.type = any($3)
         """;
 
+    // the counted rows the behaviour reads: day, amount, currency, category, account, merchant, original account (a refund), the contract the booking is linked to; $1 person, $2 first day, $3 last day, $4 the accounts
+    private const string HistorySql =
+        """
+        select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id
+        from counted_rows c join bookings b on b.id = c.booking_id and b.user_id = c.user_id
+        where c.user_id = $1 and c.status = 'booked' and c.day between $2 and $3 and c.account_id = any($4)
+        """;
+
     // the rows that have not moved the booked balance yet (BookingStore.ComingAsync) for every account; $1 person, $2 today, $3 the most
     private const string ComingSql =
         """
-        select id, account_id, day, amount, currency, label, pending from (
-          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
-           where user_id = $1 and not is_ignored and status = 'pending')
+        select id, account_id, day, amount, currency, label, pending, merchant from (
+          (select b.id, b.account_id, b.day, b.amount, b.currency, case when b.counterparty <> '' then b.counterparty else b.purpose end as label, true as pending, m.name as merchant from bookings b
+           left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
+           where b.user_id = $1 and not b.is_ignored and b.status = 'pending')
           union all
-          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
-           where user_id = $1 and not is_ignored and status = 'booked' and day > $2)) c
+          (select b.id, b.account_id, b.day, b.amount, b.currency, case when b.counterparty <> '' then b.counterparty else b.purpose end, false, m.name from bookings b
+           left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
+           where b.user_id = $1 and not b.is_ignored and b.status = 'booked' and b.day > $2)) c
         order by day nulls first, id limit $3
         """;
 
@@ -88,7 +101,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var accountRows = shared is null ? first.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId) : null;
         var bookedRows = first.Add(BookedSql, r => (Balance: BalanceStore.Read(r), Moved: r.GetDecimal(8), Started: r.GetBoolean(9)), userId, today, BalanceStore.BookedTypes);
         var latestRows = first.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)", BalanceStore.Read, userId);
-        var comingRows = shared?.Coming is null ? first.Add(ComingSql, r => new BookingStore.Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)), userId, today, BookingStore.AheadLimit) : null;
+        var comingRows = shared?.Coming is null ? first.Add(ComingSql, r => new BookingStore.Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), CounterpartyName.Shown(r.IsDBNull(7) ? null : r.GetString(7), r.GetString(5)), r.GetBoolean(6)), userId, today, BookingStore.AheadLimit) : null;
         var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
         var needRows = !(shared?.Rows is not null && q.Skip is null);
         var contracts = needRows ? ExpectedStore.AddContracts(first, userId, today) : null;
@@ -104,6 +117,11 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var second = sql.Batch();
         var asked = basics is null ? null : BudgetStore.AddSnapshotLedger(second, userId, basics, today, to);
         var fx = second.Add("select day, currency, rate from fx_rates where day between $1 and $2 and currency <> 'EUR'", r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), today.AddDays(-RateBook.LookbackDays), today);
+        // the behaviour reads the counted rows of the last 6 full months (and the 90 days, which they may not cover) of the accounts looked at: in this trip, no extra one
+        var from = new[] { today.AddDays(-ForecastMath.BlockDays * ForecastMath.BlockCount), new DateOnly(today.Year, today.Month, 1).AddMonths(-ForecastMath.Months) }.Min();
+        var history = q.Behaviour && chosenIds.Length > 0 ? second.Add(HistorySql, r => new HistoryRow(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetGuid(4), r.IsDBNull(5) ? null : r.GetGuid(5),
+            r.IsDBNull(7) ? null : r.GetGuid(7), r.GetDecimal(1) < 0 || !r.IsDBNull(6)), userId, from, today, chosenIds) : null;
+        var firstDay = q.Behaviour && chosenIds.Length > 0 ? second.Add("select min(day) from bookings where user_id = $1 and status = 'booked' and day is not null and account_id = any($2)", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId, chosenIds) : null;
         await second.RunAsync(ct);
         var snapshot = shared?.Budgets ?? (asked is null ? null : await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct));
 
@@ -158,7 +176,24 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         foreach (var (day, amount) in q.Extra ?? [])
             moves.Add(new("extra", Guid.Empty, day, "", amount, currency, false, true, true));
 
-        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)));
+        // the behaviour: what the contracts, the budgets and the transfers do not explain, as an even daily share of everyday spending and other income; a budget replaces what it covers, a contract its own payments
+        Behaviour? behaviour = null;
+        if (q.Behaviour)
+        {
+            var book = new RateBook(fx.Items);
+            var contractIds = (contracts?.Contracts() ?? []).Select(c => c.Id).ToHashSet();
+            behaviour = history is null ? Behaviour.None : ForecastMath.Estimate(today, firstDay!.Items.FirstOrDefault(), history.Items, rows.Scopes.Values, contractIds, book, currency);
+            if (!behaviour.Any) assumptions.Add(new("behaviour_none", null));
+            else
+            {
+                var days = to.DayNumber - today.DayNumber + 1;
+                moves.Add(new(ForecastSeries.BehaviourSource, Guid.Empty, to, "", -behaviour.SpendPerDay * days, currency, false, true, false, today));
+                moves.Add(new(ForecastSeries.BehaviourSource, Guid.Empty, to, "", behaviour.IncomePerDay * days, currency, false, true, false, today));
+            }
+            foreach (var m in behaviour.Missing) if (!assumptions.Any(a => a.Code == "behaviour_rate" && a.Ref == m)) assumptions.Add(new("behaviour_rate", m));
+        }
+
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour);
     }
 
     /// <summary>The currency the person's figures are reported in: the one they chose, else the one most of their accounts are in (ties by what they hold there), else EUR.</summary>
@@ -196,11 +231,12 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     private static ForecastAnswer Answer(ForecastPlan plan, string? step)
     {
         var granularity = ForecastSeries.StepFor(plan.Today, plan.To, step);
-        var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, granularity);
+        var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, granularity, plan.Behaviour);
         string Text(decimal v) => MoneyJson.Text(new Derived(v, plan.Currency).Rounded);
         var start = plan.Starts.Select(s => new StartDto(s.AccountId, MoneyJson.Text(s.Amount), s.Currency, s.Available ? "available" : "booked")).ToList();
-        return new(plan.Currency, Text(result.Start), plan.Today, plan.To, granularity, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
-            result.FirstNegative is { } n ? new(n.Day, Text(n.Plan)) : null, [.. result.Missing], plan.Assumptions);
+        return new(plan.Currency, Text(result.Start), plan.Today, plan.To, granularity, start, [.. result.Points.Select(p => new PointDto(p.Day, Text(p.Plan), Text(p.Fixed), Text(p.Low), Text(p.High)))], new(result.Lowest.Day, Text(result.Lowest.Plan)),
+            result.FirstNegative is { } n ? new(n.Day, Text(n.Plan)) : null, [.. result.Missing], plan.Assumptions,
+            plan.Behaviour is { } b ? new(b.Basis, Text(b.SpendPerDay * ForecastMath.BlockDays), Text(b.IncomePerDay * ForecastMath.BlockDays), b.Blocks, Text(b.LowMonth), Text(b.HighMonth)) : null);
     }
 
     private static (DateOnly? Day, List<DayMove> Moves) Moves(ForecastPlan plan, DateOnly? day)

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Forecast (Planung › Prognose): now answers "how much money in x months": the line adds your past behaviour (everyday spending and other income that no contract, budget or transfer explains: the median of the last 3 times 30 days or 6 months, big one-offs left out) to contracts and budgets, with a band of typical months, a headline sentence (today, end, lowest point), horizons 30 days, 3 and 6 months, 1 and 2 years (6 months opens), one line for accounts that know only an available balance, readable names in the moves, and an "Ausblick" link on Start.
 - Contracts: a proposal can be added as "Gekündigt" (already ended, on the day of its last payment or a day you pick; it shows under Ended, not in the forecast) or as "Gehört zu …" (an existing contract that changed: it takes the new amount and account, the old and new amount are kept in its history, the proposal's payments become its payments). Both sit behind the row's "⋮". A contract has "Geändert ab …" (new amount and/or account from a day) and a list of its changes; proposal and contract names read cleanly ("Netflix.com"), the stored provider text is unchanged.
 - Bookings: a card payment's record (card number, date, time, ARN) reads as "Card payment" and its wallet (Google Pay); a purpose that only repeats the name is left out.
 - Base 2.0.1-dev.19: on a phone the page's actions sit in the top bar ("+" and "⋮"), nothing floats over the content any more.

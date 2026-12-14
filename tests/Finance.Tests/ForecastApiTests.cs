@@ -100,7 +100,7 @@ public class ForecastApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, note, captured_at) values (gen_random_uuid(), $1, $2, 400, 'EUR', 'ITAV', 'enable_banking', $3, '', now())", None, p.Id, available, Today);
         var f = await p.OkAsync(p.Get($"/api/forecast?to={Day(5)}"));
         Assert.Equal(("available", "400"), (f.GetProperty("start")[0].GetProperty("kind").GetString(), f.GetProperty("start")[0].GetProperty("amount").GetString()));
-        var codes = f.GetProperty("assumptions").EnumerateArray().Select(a => (a.GetProperty("code").GetString(), a.GetProperty("ref").GetString())).ToArray();
+        var codes = f.GetProperty("assumptions").EnumerateArray().Select(a => (a.GetProperty("code").GetString(), a.TryGetProperty("ref", out var r) ? r.GetString() : null)).ToArray();
         Assert.Contains(("account_available_only", available.ToString()), codes);
         Assert.Contains(("account_no_balance", none.ToString()), codes);       // not 0: named
         Assert.Equal(400m, Num(f.GetProperty("points")[0], "plan"));
