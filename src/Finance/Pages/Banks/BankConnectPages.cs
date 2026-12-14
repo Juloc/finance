@@ -202,8 +202,11 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
             if (a.Currency is not null) options.Add(new Choice("new", "banks.choose.new"));
             options.AddRange(_view.Own.Where(x => a.Currency is null || x.Currency == a.Currency).Select(x => new Choice("existing:" + x.Id, "", Text: x.Name)));
             options.Add(new Choice("skip", "banks.choose.skip"));
-            fields.Add(new El(Tag.H3, new Text(a.DisplayName + (a.IbanLast4 is { } last ? " …" + last : "") + (a.Currency is { } currency ? " · " + currency : ""))).Class("bank-account-name"));
-            fields.Add(new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 });
+            // one row per account: its name with "...last4 · currency" as its label, the select under it; the select's own label ("Damit soll geschehen") is kept for readers but not shown
+            fields.Add(new El(Tag.Div,
+                new El(Tag.H3, new Text(a.DisplayName)).Class("bank-account-name"),
+                new El(Tag.P, new Text((a.IbanLast4 is { } last ? "…" + last : "") + (a.IbanLast4 is not null && a.Currency is not null ? " · " : "") + (a.Currency ?? ""))).Class("muted bank-account-meta"),
+                new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 }).Class("bank-account-row"));
         }
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
