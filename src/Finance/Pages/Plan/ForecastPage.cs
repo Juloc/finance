@@ -173,7 +173,7 @@ internal sealed class Notes(ForecastAnswer answer, ForecastView view, ForecastAd
         // the accounts that know only an available balance are said once, in one line, each name once
         var available = answer.Assumptions.Where(a => a.Code == "account_available_only").Select(Name).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
         if (available.Count > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.available_only", "names", string.Join(", ", available)); h.Close(Tag.P); }
-        foreach (var a in answer.Assumptions.Where(a => a.Code != "account_available_only").DistinctBy(a => (a.Code, a.Ref)))
+        foreach (var a in answer.Assumptions.Where(a => a.Code != "account_available_only").DistinctBy(a => (a.Code, Name(a))))
         {
             h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.assume." + a.Code, "name", Name(a)); h.Close(Tag.P);
         }
