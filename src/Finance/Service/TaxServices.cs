@@ -15,7 +15,7 @@ public sealed record TaxSettingsView(bool Enabled, bool AutoSuggest, IReadOnlyLi
 public sealed record TaxSettingsChange(bool? Enabled = null, bool? AutoSuggest = null);
 public sealed record TaxCatalogItem(string Code, string? Parent, bool NeedsShare);
 public sealed record TaxCatalog(int Year, string RuleVersion, IReadOnlyList<TaxCatalogItem> Items);
-public sealed record TaxCandidatesQuery(int? Year = null, string? Code = null, string? Status = null, string? Cursor = null, int? Limit = null);
+public sealed record TaxCandidatesQuery(int? Year = null, string? Code = null, string? Status = null, string? Cursor = null, int? Limit = null, bool Similar = true);   // Similar: the count of "Immer so zuordnen" per case; a page that does not show it (the bulk list) leaves it out
 public sealed record TaxChange(Guid Id, string? Status = null, string? TaxCode = null, decimal? EligiblePercent = null, string? Note = null, bool? Learn = null);
 public sealed record TaxChanged(TaxCandidateDto Candidate, bool Learned);
 public sealed record TaxAdd(Guid? BookingId = null, Guid? LineId = null, string? TaxCode = null, decimal? EligiblePercent = null);
@@ -122,18 +122,18 @@ public sealed class ReadTaxCandidates(TaxStore store, TaxService service) : Stor
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         var page = PageRequest.From(c.In.Limit, c.In.Cursor);
-        return await service.ListAsync(c.UserId, new TaxFilter(c.In.Year!.Value, c.In.Code, c.In.Status is null ? null : [c.In.Status]), page.Cursor, page.Limit, c.Ct);
+        return await service.ListAsync(c.UserId, new TaxFilter(c.In.Year!.Value, c.In.Code, c.In.Status is null ? null : [c.In.Status]), page.Cursor, page.Limit, c.Ct, c.In.Similar);
     }
 }
 
-/// <summary>One case by its id, for its page.</summary>
+/// <summary>One case by its id, for its page (which does not show the count of "Immer so zuordnen", so it is not counted).</summary>
 [NoTool("feeds the page of one case; the tool lists the cases")]
 public sealed class ReadTaxCandidate(TaxStore store, TaxService service) : StoreRead<ById, TaxCandidateDto>
 {
     protected override async ValueTask<Result<TaxCandidateDto>> Run(Call<ById> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
-        return await store.GetAsync(c.UserId, c.In.Id, c.Ct) is { } found ? await service.DtoAsync(c.UserId, found, c.Ct) : Error.NotFound();
+        return await store.GetAsync(c.UserId, c.In.Id, c.Ct) is { } found ? await service.DtoAsync(c.UserId, found, c.Ct, withSimilar: false) : Error.NotFound();
     }
 }
 

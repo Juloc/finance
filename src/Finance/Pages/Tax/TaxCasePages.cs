@@ -103,7 +103,7 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
     public override async ValueTask Load(PageContext c)
     {
         _year = c.RouteInt("year");
-        var r = await c.Run(read, new TaxCandidatesQuery(_year, null, "suggested", null, TaxBulkLimit));
+        var r = await c.Run(read, new TaxCandidatesQuery(_year, null, "suggested", null, TaxBulkLimit, Similar: false));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _open = r.Value;
         _rows = [.. _open.Items.Select(i => new CheckRow(i.Id.ToString("D"), null, false, TaxLine(i)))];
@@ -116,7 +116,7 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var year = c.RouteInt("year");
-        var r = await c.Run(read, new TaxCandidatesQuery(year, null, "suggested", null, TaxBulkLimit));
+        var r = await c.Run(read, new TaxCandidatesQuery(year, null, "suggested", null, TaxBulkLimit, Similar: false));
         if (!r.Ok) return PageResult.From(r.Error!);
         var rows = r.Value.Items.Select(i => new CheckRow(i.Id.ToString("D"), null)).ToArray();
         if (!CheckList.TryRead(form, "ids", rows, out var ticked)) return PageResult.Again(TaxInput.Fields("ids", Validator.NotValid));
