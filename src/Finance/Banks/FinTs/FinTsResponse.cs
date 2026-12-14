@@ -151,7 +151,10 @@ internal static class FinTsResponseParser
                     break;
                 case "HIUPD":
                     var account = ParseAccount(segment);
-                    if (account is not null && !accounts.Any(x => SameAccount(x, account))) accounts.Add(account);
+                    if (account is null) break;
+                    // an account known already takes the Kontoart the bank names now (what was stored before 1.0.3 has none)
+                    if (accounts.FindIndex(x => SameAccount(x, account)) is var known and >= 0) { if (account.KindCode is not null && accounts[known].KindCode != account.KindCode) accounts[known] = accounts[known] with { KindCode = account.KindCode }; }
+                    else accounts.Add(account);
                     break;
                 case "HIPINS":
                     foreach (var pair in ParsePinTanRules(segment)) tanRequired[pair.Key] = pair.Value;

@@ -21,6 +21,10 @@ public sealed class FakeFinTsBank : IFinTsTransport
     /// <summary>The login the bank accepts (a test that counts its own requests sets its own).</summary>
     public string LoginName { get; set; } = Login;
     /// <summary>The bank has locked the access (9931): whatever the PIN.</summary>
+    /// <summary>The Kontoart the bank reports for the cash account (HIUPD), "1" is a Girokonto.</summary>
+    public string CashKind { get; set; } = "1";
+    /// <summary>The bank leaves the Kontoart out of HIUPD, as what a connection stored before 1.0.3 knows.</summary>
+    public bool OmitKinds { get; set; }
     public bool Locked { get; set; }
     /// <summary>The first dialog of a login wants a TAN (an HKTAN for the identification), until one was given.</summary>
     public bool TanAtOpen { get; set; }
@@ -57,6 +61,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         lock (_gate)
         {
+            (CashKind, OmitKinds) = ("1", false);
             (Pin, LoginName, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, Login, false, false, false, false, false, false, false, 1234.56m);
             Pages.Clear();
             FailNext = 0;
@@ -115,6 +120,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
 
             codes.Add(Code("0010", "Nachricht entgegengenommen."));
             if (request.Find("HKSYN") is not null) body.AddRange(Announcement(codes));
+            else if (request.Find("HKVVB")?.GetText(2, 0) == "0") body.AddRange(AccountSegments());      // UPD version 0: the bank sends the accounts again
 
             var hktan = request.Find("HKTAN");
             var asksForTan = hktan?.GetText(1, 0) == "4" && !ScaValid && (hktan.GetText(2, 0) == "HKIDN" ? TanAtOpen : hktan.GetText(2, 0) == "HKKAZ" && TanAtTransactions);
@@ -180,6 +186,13 @@ public sealed class FakeFinTsBank : IFinTsTransport
         return FinTsWire.Serialize(segments);
     }
 
+    /// <summary>The HIUPD of the two accounts; without <see cref="OmitKinds"/> with their Kontoart.</summary>
+    private IEnumerable<FinTsSegment> AccountSegments()
+    {
+        yield return new([Header("HIUPD", 6), G("1234567", "", "280", "12345678"), G(SampleIban), G("kunde1"), G(OmitKinds ? "" : CashKind), G("EUR"), G("Erika Musterfrau"), G(""), G("Girokonto Beispiel")]);
+        yield return new([Header("HIUPD", 5), G("7654321", "", "280", "12345678"), G("kunde1"), G(OmitKinds ? "" : "33"), G("EUR"), G("Erika Musterfrau"), G(""), G("Depot Beispiel")]);
+    }
+
     /// <summary>What the bank announces about itself in the synchronisation: its data version, the TAN methods, what needs a TAN, the versions, a system id and the accounts.</summary>
     private IEnumerable<FinTsSegment> Announcement(List<FinTsGroup> codes)
     {
@@ -187,8 +200,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
         yield return new([Header("HIBPA", 3), G("5")]);
         yield return new([Header("HIUPA", 3), G("3")]);
         yield return new([Header("HISYN", 4), G("SYSTEM-ID-1")]);
-        yield return new([Header("HIUPD", 6), G("1234567", "", "280", "12345678"), G(SampleIban), G("kunde1"), G("1"), G("EUR"), G("Erika Musterfrau"), G(""), G("Girokonto Beispiel")]);
-        yield return new([Header("HIUPD", 5), G("7654321", "", "280", "12345678"), G("kunde1"), G("33"), G("EUR"), G("Erika Musterfrau"), G(""), G("Depot Beispiel")]);
+        foreach (var account in AccountSegments()) yield return account;
         yield return new([Header("HIPINS", 1), G("1"), G("2"), G("HKKAZ", TanAtTransactions ? "J" : "N", "HKSAL", "N", "HKWPD", "N")]);
         yield return Decoupled ? HitansFixture.Segment(7, HitansFixture.Method(7, "942", "App-Freigabe", "Decoupled", polls: (3, 1, 1))) : HitansFixture.Segment(6, HitansFixture.Method(6, "942", "TAN-Eingabe"));
         yield return new([Header("HISALS", 7), G("1")]);

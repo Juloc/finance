@@ -84,6 +84,7 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
                     counts.Flag(SyncCounts.AccountSyncFailed);
                     continue;
                 }
+                await store.AdoptBankKindAsync(userId, account.Id, known.CashAccountType, ct);
                 var read = known.IsDepot ? await ReadDepotAsync(userId, client, bank, credentials, session, known, account, counts, ct) : await ReadCashAsync(userId, client, bank, credentials, session, known, account, counts, ct);
                 session = read.Session;
                 complete &= read.Complete;

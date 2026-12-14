@@ -359,11 +359,37 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     /// </summary>
     public async Task PurgeCallbacksAsync(CancellationToken ct)
     {
+        await ExpireStaleConnectingAsync(ct);
         var before = time.GetUtcNow() - CallbackKept;
         await db.ExecAsync("delete from bank_callbacks where used_at < $1 or expires_at < $1", ct, before);
         await db.ExecAsync("delete from bank_connections c where c.state = 'connecting' and c.secret is null and not exists (select 1 from bank_callbacks b where b.connection_id = c.id)", ct);
         // a FinTS attempt waits for a TAN, not for a callback: one nobody answered for a day goes with its sealed login and PIN
         await db.ExecAsync("delete from bank_connections where provider = 'fints' and state = 'connecting' and updated_at < $1", ct, before);
+    }
+
+    /// <summary>
+    /// An Enable Banking attempt that was left at the bank (closed tab, refused redirect) is no connection once its sign-in has run out
+    /// (<see cref="StateLifetime"/>): the row goes, with its state, and the audit says so. A row with a bank account, or whose state could still be used, stays.
+    /// </summary>
+    public async Task<int> ExpireStaleConnectingAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return await db.InTransactionAsync(async (conn, tx) =>
+        {
+            var gone = new List<(Guid User, Guid Id)>();
+            await using (var cmd = conn.Cmd(tx,
+                """
+                delete from bank_connections c where c.provider = 'enable_banking' and c.state = 'connecting' and c.created_at < $1
+                  and not exists (select 1 from bank_accounts a where a.connection_id = c.id and a.user_id = c.user_id)
+                  and not exists (select 1 from bank_callbacks b where b.connection_id = c.id and b.user_id = c.user_id and b.used_at is null and b.expires_at > $2)
+                returning c.user_id, c.id
+                """, now - StateLifetime, now))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct)) gone.Add((r.GetGuid(0), r.GetGuid(1)));
+            foreach (var (user, id) in gone)
+                await audit.AddAsync(conn, tx, user, "bank.connect_expired", id, new Dictionary<string, string> { ["provider"] = "enable_banking" }, ct);
+            return gone.Count;
+        }, ct);
     }
 
     /// <summary>Some connection keeps failing on its own (state <c>failing</c> with a time to try again): the installation, not the person, has a problem (6.3).</summary>
