@@ -104,8 +104,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             : _query.Before is not null || _query.After is not null ? new DayMore(BookingsAddress.Href(_path, _query)) : (DayMore?)null;
         var selection = _guest ? null : BookingRows.Selection(_here);
         var bar = Bar();
-        page.Add(bar.Toolbar);
-        page.Add(new FilterChips(bar.Chips));
+        page.Add(bar);
         var empty = _query.Q is null && Filters(_query).Count == 0
             ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");
@@ -123,16 +122,16 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     /// <summary>The filters that narrow the list besides the account and the search (each one is a chip).</summary>
     private static List<(string Name, string Value)> Filters(BookingsQuery q) => [.. BookingsAddress.Pairs(q).Where(p => p.Name is not ("accountId" or "q"))];
 
-    private (Toolbar Toolbar, List<FilterChip> Chips) Bar()
+    private Toolbar Bar()
     {
-        var chips = new List<FilterChip>();
+        var chips = new List<ToolbarChip>();
         string Without(string name) => BookingsAddress.Href(_path, _query, except: name);
-        void Chip(string key, string name) => chips.Add(new FilterChip(key, null, Without(name)));
-        void Named(string? text, string name) => chips.Add(new FilterChip(null, text ?? "?", Without(name)));
-        if (_query.AccountId is not null) chips.Add(new FilterChip(null, _view.Account?.Name ?? "?", BookingsAddress.Href("/bookings", _query, except: "accountId")));
+        void Chip(string key, string name) => chips.Add(new ToolbarChip("", Without(name), key));
+        void Named(string? text, string name) => chips.Add(new ToolbarChip(text ?? "?", Without(name)));
+        if (_query.AccountId is not null) chips.Add(new ToolbarChip(_view.Account?.Name ?? "?", BookingsAddress.Href("/bookings", _query, except: "accountId")));
         if (_query.Direction is { } d) Chip("filter." + d, "direction");
-        if (_query.From is not null || _query.To is not null) chips.Add(new FilterChip(null, (_query.From?.ToString("dd.MM.yyyy") ?? "…") + " – " + (_query.To?.ToString("dd.MM.yyyy") ?? "…"), BookingsAddress.Href(_path, _query with { From = null, To = null })));
-        foreach (var category in _query.CategoryIds ?? []) chips.Add(new FilterChip(null, _view.Named?.Categories.GetValueOrDefault(category) ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
+        if (_query.From is not null || _query.To is not null) chips.Add(new ToolbarChip((_query.From?.ToString("dd.MM.yyyy") ?? "…") + " – " + (_query.To?.ToString("dd.MM.yyyy") ?? "…"), BookingsAddress.Href(_path, _query with { From = null, To = null })));
+        foreach (var category in _query.CategoryIds ?? []) chips.Add(new ToolbarChip(_view.Named?.Categories.GetValueOrDefault(category) ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
         if (_query.CollectionId is { } col) Named(_view.Named?.Collection, "collectionId");
         if (_query.ContractId is { } con) Named(_view.Named?.Contract, "contractId");
         if (_query.MerchantId is not null) Chip("filter.merchant", "merchantId");
@@ -156,11 +155,11 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
             if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
         }
-        return (new Toolbar("bookings.label", _path)
+        return new Toolbar("bookings.label", _path)
         {
-            SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
+            Chips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
             Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
             Menu = _guest ? null : new Menu("bookings.more", [.. menu]),
-        }, chips);
+        };
     }
 }

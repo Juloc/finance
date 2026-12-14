@@ -274,7 +274,7 @@ public sealed class DeleteTaxMapping(TaxStore store) : StoreWrite<ById, None>
 
 /// <summary>
 /// The file of a tax year (CSV or JSON, the confirmed cases and, when asked, the suggestions, marked as such). The proof that it is the person is asked (AUTH-15); ten an hour, audited without amounts. The file is written to the
-/// disk once, kept ten minutes (or until it is sent) under the id this answers, and offered by the one address that answers a file (<c>/settings/data/export/{id}/file</c>).
+/// disk once, kept ten minutes (or until it is sent) under the id this answers, and offered by the page that answers a file (<c>/settings/data/export/{id}/file</c>).
 /// </summary>
 [NoTool("a tax export is made on the page, after the person's second factor")]
 public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimiter limiter, JobRegistry jobs, TimeProvider time) : Service<TaxExportAsk, TaxExported>
