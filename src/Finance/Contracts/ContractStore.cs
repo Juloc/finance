@@ -146,7 +146,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     /// <summary>
     /// Everything Verträge shows, from one read (one trip, and the contracts of other people a person may see after it when there are any): the contracts, the fixed costs per currency, what detection proposes, the price changes waiting.
     /// </summary>
-    public async Task<ContractsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, string? state, CancellationToken ct = default)
+    public async Task<ContractsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, string? state, CancellationToken ct = default, Guid[]? hidden = null)
     {
         var today = Today;
         var batch = sql.Batch();
@@ -154,7 +154,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
         var found = AddDetection(batch, userId, today);
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
-        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_contracts"), SharedPlanning.ReadVerdict, userId);
+        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_contracts"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         await batch.RunAsync(ct);
         var items = Filtered(raws.Items, today, ByContract(payments.Items), state);
         var fixedCosts = FixedCosts(raws.Items.Select(r => r.Fields), today);

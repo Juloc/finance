@@ -354,12 +354,12 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     }
 
     /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged), and beside them the budgets shared with the person. Two trips.</summary>
-    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default)
+    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default, Guid[]? hidden = null)
     {
         var day = at ?? Today;
         var batch = sql.Batch();
         var basics = AddBasics(batch, userId, null, false);
-        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId);
+        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         await batch.RunAsync(ct);
         return new(Statuses(await SnapshotOfAsync(sql, userId, basics, day, day, ct)), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct));
     }

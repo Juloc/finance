@@ -29,7 +29,7 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
 
     internal const string ModeSql = "select access from shared_accounts where person_id = $1 and id = $2";
 
-    internal const string AccountsSql = "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id";
+    internal const string AccountsSql = "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 and x.owner_id <> all($2::uuid[]) order by x.name, x.id";
 
     internal const string LatestBalancesSql =
         """
@@ -43,7 +43,7 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
     internal static Balance ReadBalance(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
 
     public async Task<List<SharedAccountDto>> AccountsAsync(Guid me, CancellationToken ct = default) =>
-        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
+        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me, Array.Empty<Guid>()), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
 
     /// <summary>The accounts shared with the person with their current balance, from the two statements above (alone, or in the batch of a read that makes them anyway).</summary>
     internal static List<SharedAccountDto> Compose(IEnumerable<(Guid Id, string Owner, string Mode, string Kind, string Name, string Institution, string Currency, string? Last4, string Source, bool Active)> accounts, IEnumerable<Balance> balances)
