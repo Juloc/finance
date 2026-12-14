@@ -50,6 +50,9 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         var sha = SHA256.HashData(bytes);
         var v = new Validator();
         var format = ImportFile.Detect(bytes);
+        // the old Excel format (an OLE2 file) is no text and no XLSX: it is refused with a plain way out instead of being read as a CSV of garbage
+        if (bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]))
+            return JobEnd.Failed(Error.Invalid("import.old_excel", "The old Excel format (.xls) cannot be read: save the file as .xlsx or CSV."));
         string[]? roles = null;
         Result<IReadOnlyList<SourceRows>> read;
         if (format == ImportFile.Csv)

@@ -191,6 +191,7 @@ err.cancelled = Der Vorgang wurde abgebrochen.
 # import (M2)
 err.import.no_file = Wähle eine Datei.
 err.import.file_too_large = Die Datei ist größer als 20 MB.
+err.import.old_excel = Das alte Excel-Format (.xls) kann nicht gelesen werden. Speichere die Datei als .xlsx oder CSV.
 import.col.file = Datei
 import.col.when = Wann
 import.col.counts = Was

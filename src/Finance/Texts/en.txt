@@ -191,6 +191,7 @@ err.cancelled = The job was cancelled.
 # import (M2)
 err.import.no_file = Choose a file.
 err.import.file_too_large = The file is larger than 20 MB.
+err.import.old_excel = The old Excel format (.xls) cannot be read. Save the file as .xlsx or CSV.
 import.col.file = File
 import.col.when = When
 import.col.counts = What

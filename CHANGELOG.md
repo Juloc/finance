@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import: a file whose name ends in .xls is taken (a phone sometimes saves the Finanzguru export as "….xlsx.xls"); the content decides the format, and a real old Excel file gets a plain message.
 - Contracts: "Add" on a proposal adds it and stays in the list (the next proposal is right there); an existing contract, budget or goal opens without the keyboard popping up.
 - Bookings: the coming days are ordinary day cards above today, like in Finanzguru: the page opens at "Heute" and scrolling up shows what is still to come (contracts, budgets, pending); the folded card "Kommt noch" is gone.
 - Contracts: a proposal can be added as "Gekündigt" (already ended, on the day of its last payment or a day you pick; it shows under Ended, not in the forecast) or as "Gehört zu …" (an existing contract that changed: it takes the new amount and account, the old and new amount are kept in its history, the proposal's payments become its payments). Both sit behind the row's "⋮". A contract has "Geändert ab …" (new amount and/or account from a day) and a list of its changes; proposal and contract names read cleanly ("Netflix.com"), the stored provider text is unchanged.
