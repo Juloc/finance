@@ -32,13 +32,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         Icon.Write(ref h, Ic.Down);
         h.Open(Tag.Span); h.Class("group-name"u8); if (titleKey is not null) h.T(titleKey); else if (name.Length > 0) h.Text(name); else h.T("group.default"); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("group-count"u8); h.Plural("accounts.count", info?.Count ?? accounts.Count); h.Close(Tag.Span);
-        if (!openIsListed) { h.Open(Tag.Span); h.Class("group-sum"u8); Sums(ref h, info, accounts); h.Close(Tag.Span); }
-        h.Close(Tag.Summary);
-        // the head is the one way to fold (the browser's own); the script tells the server through this form, which is never shown
-        h.Open(Tag.Div); h.Class("fold-post"u8);
-        PostButton.Write(ref h, "/accounts", folded ? "accounts.unfold" : "accounts.fold", ButtonKind.Quiet, folded ? Ic.Plus : Ic.Minus, false, [("do", "fold"), ("group", key), ("folded", (openIsListed ? !folded : folded) ? "0" : "1")]);
-        h.Close(Tag.Div);
-        // the tools of the group: one refresh for each bank connection its accounts come from (a read is per connection), and the rename, both quiet icons
+        // the tools of the group, quiet icons in the head after the count (a click on them does not fold): one refresh for each bank connection its accounts come from (a read is per connection), and the rename, both quiet icons
         var connections = accounts.Where(a => a.Bank is { } b && b.ConnectionId != Guid.Empty).Select(a => a.Bank!.ConnectionId).Distinct().ToList();
         if (write && (connections.Count > 0 || groupId is not null))
         {
@@ -47,6 +41,12 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
             if (groupId is { } gid) new LinkButton("/accounts/groups/" + gid, "group.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true }.Write(ref h);
             h.Close(Tag.Div);
         }
+        if (!openIsListed) { h.Open(Tag.Span); h.Class("group-sum"u8); Sums(ref h, info, accounts); h.Close(Tag.Span); }
+        h.Close(Tag.Summary);
+        // the head is the one way to fold (the browser's own); the script tells the server through this form, which is never shown
+        h.Open(Tag.Div); h.Class("fold-post"u8);
+        PostButton.Write(ref h, "/accounts", folded ? "accounts.unfold" : "accounts.fold", ButtonKind.Quiet, folded ? Ic.Plus : Ic.Minus, false, [("do", "fold"), ("group", key), ("folded", (openIsListed ? !folded : folded) ? "0" : "1")]);
+        h.Close(Tag.Div);
         WriteRows(ref h);
         h.Close(Tag.Details);
     }
