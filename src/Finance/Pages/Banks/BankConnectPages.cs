@@ -45,16 +45,22 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
             new FormSegmented("psu", "banks.pick.type", Form, [new Choice("personal", "banks.psu.personal"), new Choice("business", "banks.psu.business")], _psu),
             new FormControl("q", "banks.pick.search", Form, ControlKind.Search, 100, _q).LabelHidden().Hints("off"),
             new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("form-actions")) { Get = true }));
-        if (_failed is not null) { page.Add(new Notice("danger", new ProblemText(_failed))); return; }
+        List<IComponent> results = [];
+        if (_failed is not null) { results.Add(new Notice("danger", new ProblemText(_failed))); page.Add(Results(results)); return; }
         var shown = _list.Items.Where(b => b.PsuTypes.Count == 0 || b.PsuTypes.Contains(_psu, StringComparer.OrdinalIgnoreCase)).Where(b => _q.Length == 0 || b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase)).ToList();
         if (shown.Count == 0)
         {
-            page.Add(new EmptyState(Ic.Globe, _q.Length > 0 ? "banks.pick.nothing" : _list.EmptyReason is { } reason ? "err." + reason : "err.bank.empty_list"));
+            results.Add(new EmptyState(Ic.Globe, _q.Length > 0 ? "banks.pick.nothing" : _list.EmptyReason is { } reason ? "err." + reason : "err.bank.empty_list"));
+            page.Add(Results(results));
             return;
         }
-        page.Add(new Card(null, new BankChoices(shown.Take(Shown).ToList(), _country, _psu, shown.Count > Shown)) { Flush = true });
-        page.Add(new El(Tag.P, new T("banks.pick.hint")).Class("muted"));
+        results.Add(new Card(null, new BankChoices(shown.Take(Shown).ToList(), _country, _psu, shown.Count > Shown)) { Flush = true });
+        results.Add(new El(Tag.P, new T("banks.pick.hint")).Class("muted"));
+        page.Add(Results(results));
     }
+
+    /// <summary>What the search changes, in one box: with script the page asks the server again as the person types and swaps this box (the server stays the one that searches; without script the button does it).</summary>
+    private static IComponent Results(List<IComponent> parts) => new El(Tag.Div, [.. parts]).Set(Attr.Id, "bank-results").Class("stack");
 
     /// <summary>The banks of the list, one row each; the row's button is a form that posts the choice.</summary>
     private sealed class BankChoices(IReadOnlyList<InstitutionView> banks, string country, string psu, bool more) : IComponent

@@ -209,3 +209,7 @@ Starting or renewing a bank connection (`bank.connect`) no longer asks the perso
 ## The bank's sign-in fields are typed in the app, as FullWorth did
 
 A bank whose provider entry lists `auth_methods` with credential fields gets its own sign-in page before the connection starts (the fields go to `POST /auth` once, validated against the provider's schema, never stored, logged or echoed), because DKB and C24 ended in an error at the provider without them and no callback came back; C24's fields have texts of their own in a small table, the provider's words stay for every other bank.
+
+## The bank list filters as you type
+
+The connect page asks the server again while the person types (a small page script, no build) and swaps the box of results, because the list is long and shown in part, so only the server can search all of it; without script the "Anzeigen" button still does the same by a reload.
