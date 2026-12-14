@@ -428,8 +428,11 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task<(HttpStatusCode Status, byte[] Bytes, string Type)> ExportAsync(Person p, int year, object body)
     {
         await app.ConfirmAsync(p);
-        var res = await p.SendRawAsync(Person.Request(HttpMethod.Post, $"/api/tax/years/{year}/export", body, p.Cookie));
-        return (res.StatusCode, await res.Content.ReadAsByteArrayAsync(), res.Content.Headers.ContentType?.ToString() ?? "");
+        // the file is made and kept under the id of the answer; the one address that sends it is held by ExportTests
+        var (status, made) = await p.Post($"/api/tax/years/{year}/export", body);
+        if (status != HttpStatusCode.OK) return (status, [], "");
+        var file = app.Services.GetRequiredService<Finance.Jobs.JobRegistry>().Take<Finance.Services.ExportDownload>(p.Id, made.GetProperty("id").GetGuid())!;
+        using (file) return (status, await File.ReadAllBytesAsync(file.Path), file.ContentType);
     }
 
     [Fact]

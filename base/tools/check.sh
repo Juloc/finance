@@ -11,6 +11,9 @@
 # skipped and named in the last line; it never turns the check red. BASE_REPO names the base repository for the file rules (default: ../base).
 # Logs of a red run stay in ~/.cache/base-check/<app>/ for reading.
 set -uo pipefail
+# a machine with the job queue devq runs this script in one of its slots (C-08: builds and browsers one after another); a run inside a held slot
+# (DEVQ_HELD=1, which devq and this line set) goes on at once, so check.sh and its walkthrough share one slot; no devq (Windows): runs as it is
+if [ -z "${DEVQ_HELD:-}" ] && command -v devq >/dev/null 2>&1; then exec devq env DEVQ_HELD=1 nice -n 10 bash "$0" "$@"; fi
 
 # a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on the disk of this folder (the capacity is the field
 # before the mount point, so a file system name with a space, such as Git Bash's "C:/Program Files/Git", is read right)
@@ -39,8 +42,11 @@ step() {
   else
     printf '  FAIL %s (%s s)\n' "$name" "$((SECONDS - t))"
     # the lines that name a failure first (a failed test, a compiler error, a fault of the walkthrough), else the end of the log
-    if grep -qE '^failed |^- |: error |^error' "$log"; then grep -E -A4 '^failed |^- |: error |^error' "$log" | head -n 30 | sed 's/^/       /'
-    else tail -n 25 "$log" | sed 's/^/       /'; fi
+    # colour codes off first (decision 620): on a GitHub runner the test lines start with them, and the grep found nothing
+    local plain="$log.plain"
+    sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$log" >"$plain"
+    if grep -qE '^failed |^- |: error |^error' "$plain"; then grep -E -A4 '^failed |^- |: error |^error' "$plain" | head -n 30 | sed 's/^/       /'
+    else tail -n 25 "$plain" | sed 's/^/       /'; fi
     printf '       log: %s\n' "$log"
     failed+=("$name")
   fi
@@ -56,15 +62,19 @@ tests() {
   [ -n "$projects" ] || { echo "the app has no tests yet"; return 3; }
   if [ -z "${BASE_TEST_DB:-}" ]; then
     command -v docker >/dev/null 2>&1 || { echo "Docker is not available and BASE_TEST_DB is not set"; return 3; }
-    local pg="check-pg-$$" port
-    docker run -d --rm --name "$pg" -e POSTGRES_DB=base -e POSTGRES_USER=base -e POSTGRES_PASSWORD=test-throwaway -p 127.0.0.1::5432 postgres:18 >/dev/null || return 1
+    local pg="check-pg-$$" port probe
+    . "$here/probe-db.sh"; probe_sweep; probe="$(probe_args postgres:18 check)" || return 1
+    # shellcheck disable=SC2086 # the probe arguments are words on purpose
+    docker run -d --rm --name "$pg" $probe -e POSTGRES_DB=base -e POSTGRES_USER=base -e POSTGRES_PASSWORD=test-throwaway -p 127.0.0.1::5432 postgres:18 >/dev/null || return 1
     trap 'docker rm -f -v "'"$pg"'" >/dev/null 2>&1' RETURN
     port="$(docker port "$pg" 5432/tcp | head -n1 | sed 's/.*://')"
     for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U base -d base >/dev/null 2>&1 && break; sleep 0.5; done
     export BASE_TEST_DB="Host=127.0.0.1;Port=$port;Database=base;Username=base;Password=test-throwaway"
   fi
   local p code=0
-  for p in $projects; do nice -n 10 dotnet test --project "$p" || code=1; done
+  # `--project` is the form of Microsoft.Testing.Platform (global.json "test": {"runner": ...}, xunit.v3); an app still on the older runner (xunit 2) takes the project as a plain argument (decision 573)
+  local mtp=""; grep -qs 'Microsoft.Testing.Platform' "$root/global.json" && mtp="--project"
+  for p in $projects; do nice -n 10 dotnet test $mtp "$p" || code=1; done
   return $code
 }
 

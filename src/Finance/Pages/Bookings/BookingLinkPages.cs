@@ -193,7 +193,7 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
             new RowList(offers.Select(o => new ListRow(null,
                 new Piece((ref Html w) =>
                 {
-                    w.Text(o.Counterparty.Length > 0 ? o.Counterparty : "–"); w.Text(" · "); w.Text(o.Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); w.Text(" · "); MoneyText.Write(ref w, ImportNumber.TryParse(o.Amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, o.Currency);
+                    w.Text(o.Counterparty.Length > 0 ? o.Counterparty : "–"); w.Text(" · "); w.Text(o.Day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); w.Text(" · "); MoneyText.Write(ref w, PlanText.TryNum(o.Amount, out var amount) ? amount : 0m, o.Currency);
                     w.Text(" · "); w.T("booking.strength." + o.Strength);
                 }), null,
                 new Piece((ref Html w) =>

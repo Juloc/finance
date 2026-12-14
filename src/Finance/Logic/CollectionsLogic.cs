@@ -123,11 +123,12 @@ public static class CollectionsLogic
         if ((await tx.QueryAsync("select 1 from collections where user_id = $1 and id = $2", r => r.GetInt32(0), ct, userId, id)).Count == 0) return Error.NotFound();
         var owned = (int)(await tx.QueryAsync("select count(*) from bookings where user_id = $1 and id = any($2)", r => r.GetInt64(0), ct, userId, bookingIds))[0];
         var now = time.GetUtcNow();
-        var changed = remove
-            ? await tx.ExecAsync("delete from booking_collections where user_id = $1 and collection_id = $2 and booking_id = any($3)", ct, userId, id, bookingIds)
-            : await tx.ExecAsync("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, $2, b.id, $4 from bookings b where b.user_id = $1 and b.id = any($3) on conflict do nothing", ct, userId, id, bookingIds, now);
-        // a membership is the person's work on a booking, like a note: the booking says when it last changed
-        if (changed > 0) await tx.ExecAsync("update bookings set updated_at = $3 where user_id = $1 and id = any($2)", ct, userId, bookingIds, now);
+        var touched = remove
+            ? await tx.QueryAsync("delete from booking_collections where user_id = $1 and collection_id = $2 and booking_id = any($3) returning booking_id", r => r.GetGuid(0), ct, userId, id, bookingIds)
+            : await tx.QueryAsync("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, $2, b.id, $4 from bookings b where b.user_id = $1 and b.id = any($3) on conflict do nothing returning booking_id", r => r.GetGuid(0), ct, userId, id, bookingIds, now);
+        var changed = touched.Count;
+        // a membership is the person's work on a booking, like a note: the booking says when it last changed. Only the bookings whose membership changed (ORDNEN-12)
+        if (changed > 0) await tx.ExecAsync("update bookings set updated_at = $3 where user_id = $1 and id = any($2)", ct, userId, touched.ToArray(), now);
         return new BulkOutcome(changed, owned - changed, bookingIds.Length - owned);
     }
 
@@ -139,9 +140,10 @@ public static class CollectionsLogic
             await TakeLocksAsync(tx, userId, [bookingId], ct);
             if ((await tx.QueryAsync("select 1 from bookings where user_id = $1 and id = $2", r => r.GetInt32(0), ct, userId, bookingId)).Count == 0) return Error.NotFound();
             var now = time.GetUtcNow();
-            await tx.ExecAsync("delete from booking_collections where user_id = $1 and booking_id = $2 and collection_id <> all($3)", ct, userId, bookingId, ids);
-            await tx.ExecAsync("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, c, $2, $4 from unnest($3::uuid[]) c on conflict do nothing", ct, userId, bookingId, ids, now);
-            await tx.ExecAsync("update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
+            var removed = await tx.ExecAsync("delete from booking_collections where user_id = $1 and booking_id = $2 and collection_id <> all($3)", ct, userId, bookingId, ids);
+            var added = await tx.ExecAsync("insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, c, $2, $4 from unnest($3::uuid[]) c on conflict do nothing", ct, userId, bookingId, ids, now);
+            // the same set is no change, so the booking is not touched (ORDNEN-12)
+            if (removed + added > 0) await tx.ExecAsync("update bookings set updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
             return Result.Success;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }

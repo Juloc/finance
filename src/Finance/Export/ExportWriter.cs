@@ -25,7 +25,8 @@ public sealed record ExportResult(IReadOnlyDictionary<string, long> Rows, long B
 public sealed class ExportWriter(NpgsqlDataSource db, TimeProvider time, SettingsStore settings, ReportCurrency report, AppInfo app, ExportLimits limits)
 {
     public const string Format = "finanzen-export";
-    public const int Version = 1;
+    /// <summary>The version of the format (docs/EXPORT-FORMAT.md): 2 since the kind <c>savings_goals</c>; a build that reads only 1 refuses such a file as too new, never half reads it.</summary>
+    public const int Version = 2;
 
     private static readonly JsonWriterOptions Pretty = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

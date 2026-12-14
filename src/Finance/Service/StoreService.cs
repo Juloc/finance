@@ -22,8 +22,11 @@ public abstract class StoreWrite<TIn, TOut> : Service<TIn, TOut>
     }
 }
 
-/// <summary>A read the store makes on its own connection (see <see cref="StoreWrite{TIn, TOut}"/>).</summary>
+/// <summary>
+/// A read the store makes on its own connection (see <see cref="StoreWrite{TIn, TOut}"/>). It is an <see cref="Op.Read"/> for the framework (AI-2): the tool gate frees only reads, a read-only token lists it and the client is told <c>readOnlyHint</c>.
+/// The statements the store makes on its own connections are still counted for the page (<c>RequestDb</c> counts every pool), so nothing is hidden from the trip budget.
+/// </summary>
 public abstract class StoreRead<TIn, TOut> : Service<TIn, TOut>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 }

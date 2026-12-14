@@ -22,6 +22,9 @@ public sealed record RestoreApplyIn(Stream? File, string? Digest);
 public sealed class ExportDownload(string path, string name, long bytes) : IDisposable
 {
     public string Path { get; } = path;
+
+    /// <summary>What the file is: a personal export is a ZIP, a tax export a CSV or a JSON.</summary>
+    public string ContentType { get; init; } = "application/zip";
     public string Name { get; } = name;
     public long Bytes { get; } = bytes;
 
@@ -30,11 +33,12 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
         try { File.Delete(Path); } catch (IOException) { /* a file that is gone is gone */ }
     }
 
-    /// <summary>The temporary files an export leaves when the server stops in the middle of one: any older than an hour is gone at the next start.</summary>
+    /// <summary>The temporary files an export or a restore upload leaves when the server stops in the middle of one: any older than an hour is gone at the next start (a restore's file is up to 256 MB).</summary>
     public static void SweepOld(TimeProvider time)
     {
-        foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), "finanzen-export-*.zip"))
-            try { if (File.GetLastWriteTimeUtc(file) < time.GetUtcNow().UtcDateTime.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
+        foreach (var pattern in new[] { "finanzen-export-*.zip", "finanzen-import-*.zip" })
+            foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), pattern))
+                try { if (File.GetLastWriteTimeUtc(file) < time.GetUtcNow().UtcDateTime.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
     }
 }
 
@@ -88,7 +92,9 @@ public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, Expo
                 {
                     ExportResult done;
                     job.Step("exporting");
-                    await using (var file = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 64 * 1024 }))
+                    var fileOptions = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 64 * 1024 };
+                    if (!OperatingSystem.IsWindows()) fileOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                    await using (var file = new FileStream(path, fileOptions))
                     {
                         var written = await writer.WriteAsync(userId, file, ct, job);
                         if (!written.Ok) { await Failed(userId, written.Error!.Code); File.Delete(path); return JobEnd.Failed(written.Error!); }

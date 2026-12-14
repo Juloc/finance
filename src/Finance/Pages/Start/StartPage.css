@@ -1,0 +1,22 @@
+.start-hero { display: block; color: inherit; text-decoration: none; }
+.start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }
+.start-hero-line { margin: 0; color: var(--text-2); font-size: 13px; }
+.start-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.start-w:empty { display: none; }
+@media (min-width: 900px) { .start-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-w.w2 { grid-column: 1 / -1; } }
+.start-edit-note { margin: 0; }
+.start-bar { margin: 0 0 var(--s2); }
+.start-day { display: inline-block; min-width: 3.2rem; font-size: 12px; color: var(--text-2); }
+.start-next .row .dot { margin-left: 0; }
+.start-day { min-width: 2.6rem; }
+.start-next .row.wrap { flex-wrap: nowrap; }
+.start-next .row.wrap .g { min-width: 0; flex: 1 1 auto; }
+.start-month .trio b .money, .start-hero .trio b .money { font: inherit; }
+.start-month .meter-label { display: none; }
+.start-chips { display: flex; flex-wrap: wrap; overflow: visible; gap: var(--s2); }
+.start-chips .chip { max-width: 100%; min-width: 0; }
+.start-chips .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.start-more { margin: var(--s2) 0 0; }
+.start-more a { display: inline-flex; align-items: center; gap: 4px; font: 600 var(--text-s) var(--font); color: var(--text-2); text-decoration: none; }
+.start-more a:hover { color: var(--text); }
+.start-more .icon { width: 14px; height: 14px; }

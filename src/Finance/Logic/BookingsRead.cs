@@ -44,7 +44,7 @@ public static class BookingsRead
         };
     }
 
-    public static async Task<Result<BookingsView>> LoadAsync(SqlScope sql, ExpectedStore expected, Guid userId, BookingsQuery q, DateOnly today, CancellationToken ct)
+    public static async Task<Result<BookingsView>> LoadAsync(SqlScope sql, ExpectedStore expected, Guid userId, BookingsQuery q, DateOnly today, CancellationToken ct, Guid[]? hidden = null)
     {
         if (q.Check() is { } wrong) return wrong;
         var filter = q.Filter(today);
@@ -54,7 +54,7 @@ public static class BookingsRead
         var batch = sql.Batch();
         // the account the list is of: its currency, and what its page names (name, shown or hidden, made by hand), so the page needs no call of its own for them
         var own = q.AccountId is { } id ? batch.Add("select id, currency, name, is_active, source = 'manual', source in ('enable_banking', 'fints') from accounts where user_id = $1 and id = $2", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Account: new BookingsAccount(r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5))), userId, id) : null;
-        var mode = q.AccountId is { } sharedId ? batch.Add("select access, name from shared_accounts where person_id = $1 and id = $2", r => (Mode: r.GetString(0), Name: r.GetString(1)), userId, sharedId) : null;
+        var mode = q.AccountId is { } sharedId ? batch.Add("select access, name from shared_accounts where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", r => (Mode: r.GetString(0), Name: r.GetString(1)), userId, sharedId, (object)(hidden ?? [])) : null;
         var currency = batch.Add("select currency from accounts where user_id = $1 and is_active group by currency order by count(*) desc, currency limit 1", r => r.GetString(0), userId);
         var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select id, name from categories where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, c) : null;
         var accountsOwned = q.AccountIds is { Length: > 0 } ids ? batch.Add("select count(*) from accounts where user_id = $1 and id = any($2)", r => r.GetInt64(0), userId, ids) : null;

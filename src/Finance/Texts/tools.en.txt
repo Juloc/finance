@@ -163,3 +163,81 @@ read_loan.id = The id of the loan (from read_loans).
 
 read_loan_schedule = Reads the repayment plan of a loan from its newest remaining debt: every payment with interest and principal, the payoff day and the sums per year.
 read_loan_schedule.id = The id of the loan.
+
+read_savings_goals = Lists the person's savings goals, newest first: id, name, target, saved (the figure the person typed; it is not linked to an account), currency, the due day if any, percent (saved / target, one digit, not capped) and per_month (what to put aside each month until the due day; absent without a future due day or when the goal is reached). Amounts are exact strings in the goal's currency. Use it to see what the person saves for.
+
+add_savings_goal = Adds a savings goal. It never moves money: "saved" is only what the person says they have set aside. Returns the id of the new goal. A person has at most 200 goals.
+add_savings_goal.name = The name of the goal, 1 to 80 characters.
+add_savings_goal.target = The amount to reach, greater than zero, a decimal such as 3000.00.
+add_savings_goal.currency = The currency code such as EUR. Leave it out for EUR.
+add_savings_goal.saved = What is saved so far, zero or more. Leave it out for zero.
+add_savings_goal.due = The day the goal should be reached, written 2027-03-31. Leave it out for none.
+
+update_savings_goal = Changes a savings goal. Arguments you leave out stay as they are; the currency never changes. It never moves money.
+update_savings_goal.id = The id of the goal (from read_savings_goals).
+update_savings_goal.name = The new name, 1 to 80 characters.
+update_savings_goal.target = The new target, greater than zero.
+update_savings_goal.saved = The new saved amount, zero or more.
+update_savings_goal.due = The new due day, written 2027-03-31.
+update_savings_goal.clearDue = true takes the due day away.
+
+read_spending_summary = Sums what was spent or earned in a period, grouped by category, weekday or month. It counts only what the analysis counts: no transfers, no ignored bookings, no pending ones, and only the person's own accounts. Sums are signed (money out is negative; a refund counts against what was spent) and are kept per currency, never added across currencies; each group has key, label, sum, currency and count. The largest groups by absolute sum come first, at most 60 of each currency; "truncated" is true when more groups were left out, so never add the list up as the whole. Use it to answer "where does my money go".
+read_spending_summary.from = The first day, written 2026-01-31. Leave it out for 90 days before "to".
+read_spending_summary.to = The last day, written 2026-01-31. Leave it out for today. The period is at most 3 years.
+read_spending_summary.group = "category" (default), "weekday" or "month".
+read_spending_summary.direction = "out" for money that went out (default), "in" for money that came in, "both".
+
+read_analysis = Reads the analysis of one period: income, spending, what was set aside and the savings rate with their change against the period before, the months (or days) of the period, the spending by category as a tree and by merchant, and how many pending bookings were left out. Only the person's own accounts count. A total that leaves out an amount with no rate says so and has no change or rate. Use it to answer "how did last month go" and "where does the money go".
+read_analysis.period = The kind of period: month (default), quarter, year, last12, pay_cycle (needs an income contract), custom (needs from and to), week, day or all.
+read_analysis.at = A day inside the period to read, written 2026-01-31. Leave it out for the period that holds today.
+read_analysis.from = The first day of a custom period, written 2026-01-31.
+read_analysis.to = The last day of a custom period.
+read_analysis.accounts = Only these accounts, a list of account ids (from read_accounts). Leave it out for all accounts.
+read_analysis.collection = Only the bookings of this collection (an id from read_collections).
+read_analysis.compare = Whether the period before is read as well, for the change. True by default.
+read_analysis.currency = The currency code to show the figures in, such as EUR. Leave it out for the person's own.
+
+read_tax_settings = Reads the switches of the tax assistant (on or off, suggestions once a day) and the tax years that have rules.
+
+read_tax_catalog = Reads the catalogue of tax codes of a tax year: each code with its group and whether it usually needs a share, and the version of the rules. This is a sorting aid, not tax advice.
+read_tax_catalog.year = The tax year, such as 2026. It needs rules (see read_tax_settings).
+
+read_tax_year = Reads the overview of a tax year: what is confirmed and what is only suggested (never added together), how many cases wait, the figures per code and the checklist of the year. Answers "not found" while the person has the tax assistant off.
+read_tax_year.year = The tax year, such as 2026.
+
+read_tax_candidates = Reads the cases of a tax year (bookings that may matter for a tax return), newest first, one page at a time: the booking, the code, the share, the amount that would count, the reason and the status. This is a sorting aid, not tax advice.
+read_tax_candidates.year = The tax year, such as 2026.
+read_tax_candidates.code = Only this tax code (the cases of a group too), such as werbungskosten.
+read_tax_candidates.status = Only cases in this status: suggested, confirmed or rejected.
+read_tax_candidates.cursor = The cursor of the next page, as the last answer gave it.
+read_tax_candidates.limit = How many cases to a page, 1 to 200.
+
+read_tax_mappings = Reads what the tax sorter learned from the person's decisions: always assign a name to a code, or never suggest it again.
+
+read_hints = Lists what needs the person's attention, the most important first, one page at a time: each hint has a key, a rank (lower is more important), a code that names the kind (a bank that wants the person, a budget near or over its limit, a contract to cancel in time, the forecast falling below zero, spending that rose, data to check, the tax year to review), the figures it is about as args, and the page where it is handled as link. "incomplete" is true when one kind of hint could not be worked out, so the list is not a whole one. Hints the person hid are left out. Use it to answer "what should I look at?".
+read_hints.limit = How many hints at most. Leave it out for the usual page size.
+read_hints.cursor = The "next" value of the previous page, to get the page after it. Leave it out for the first page.
+
+read_depots = Reads the depots: for each its value, bank, the day of the bank's report and the number of positions. A depot with no positions shows the balance entered by hand, marked so.
+read_depots.currency = The currency code to show the values in, such as EUR. Leave it out for the person's own.
+
+read_depot = Reads one depot on a day: each position with its pieces, price and the day of the price, value, cost and gain, and what the ledger does not explain or no price covers. An account that is no depot is reported as not found.
+read_depot.id = The id of the depot (an account of kind depot).
+read_depot.on = The day, written 2026-01-31. Leave it out for today.
+read_depot.currency = The currency code to show the values in.
+
+read_trades = Reads the ledger of a depot (buys, sales, payouts, fees), newest day first, one page at a time.
+read_trades.id = The id of the depot.
+read_trades.limit = How many trades to read at most.
+read_trades.cursor = The cursor of the page before, to read the next one.
+
+read_proposals = Reads the purchases the giro bookings suggest for a depot: the booking, the security, the amount and the pieces when they can be told.
+read_proposals.id = The id of the depot.
+
+read_performance = Reads how a depot did over a span: the time-weighted and the money-weighted return as fractions, or the reason there is none.
+read_performance.id = The id of the depot.
+read_performance.from = The first day, written 2026-01-31. Leave it out for a year back.
+read_performance.to = The last day. Leave it out for today.
+read_performance.securityId = Only one security of the depot; leave it out for the whole depot.
+
+read_securities = Reads the securities of the person: ISIN, WKN, name, the symbol of the price source and the last error of asking it.

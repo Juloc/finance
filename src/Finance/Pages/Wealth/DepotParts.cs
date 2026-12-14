@@ -1,0 +1,162 @@
+using System.Globalization;
+using Base.Ui;
+using Finance.Depot;
+using Finance.Services;
+using Finance.Wealth;
+
+namespace Finance.Pages;
+
+/// <summary>"Depots" on Vermögen (the approved draft, MOVE-1.0 M6b): one card per depot account that folds open. The head has the mark, the name, the bank and the day of the bank's report, and the value; inside are the performance over a window, the positions, the purchases the bookings suggest and the trades.</summary>
+internal sealed class DepotCardsView(DepotCards cards, bool write, string range) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        if (cards.Items.Count == 0) return;
+        h.Open(Tag.Section); h.Class("stack"u8); h.Class("s2"u8);
+        h.Open(Tag.H2); h.Class("ct"u8); h.T("wealth.group.depots"); h.Close(Tag.H2);
+        foreach (var card in cards.Items) new DepotCardFold(card, cards, write, range, cards.Items.Count == 1).Write(ref h);
+        h.Close(Tag.Section);
+    }
+}
+
+internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write, string range, bool open) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var s = card.Summary;
+        var id = s.AccountId.ToString("D");
+        List<IComponent> body =
+        [
+            new HiddenHeading("depot.performance"),
+            Performance(range),
+            new Piece((ref Html w) => { w.Open(Tag.H3); w.Class("grp"u8); w.T("depot.positions.title"); w.Close(Tag.H3); }),
+            new Positions(card.View?.Positions ?? []),
+        ];
+        if (card.Proposals.Count > 0) body.Add(new ProposalsCard(s.AccountId, card.Proposals, write));
+        body.Add(new Trades(s.AccountId, card.Trades, cards.Names, write));
+        if (write) body.Add(new ActionBar(null, null,
+            new LinkButton("/wealth/prices", "depot.refresh", ButtonKind.Quiet) { IconName = Ic.Refresh },
+            new LinkButton($"/wealth/depots/{id}/trades/new", "trade.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        new FoldCard("wealth.group.depots", [.. body])
+        {
+            TitleText = s.Name,
+            Lead = new Lead(Sym.Chart),
+            Open = open,
+            SubKey = null,
+            SubText = null,
+            Actions = [new Piece((ref Html w) =>
+            {
+                w.Open(Tag.Span); w.Class("rm"u8);
+                w.Text(s.Institution);
+                if (s.LastReport is { } day) { w.Text(" · "); w.T("depot.report", "day", PlanText.Day(day)); }
+                if (s.FromBalance) { w.Text(" · "); w.T("depot.by_hand"); }
+                w.Close(Tag.Span);
+                w.Open(Tag.Span); w.Class("amt"u8); w.Text(PlanText.Whole(w, PlanText.Num(s.Value.Amount), s.Value.Currency)); w.Close(Tag.Span);
+                if (!s.Value.Complete) { w.Open(Tag.Span); w.Class("rm"u8); w.T("wealth.without", "what", WealthText.Missing(w.Texts, s.Value.Missing)); w.Close(Tag.Span); }
+            })],
+        }.Write(ref h);
+    }
+
+    private Piece Performance(string rangeKey) => new((ref Html w) => Performance(ref w, rangeKey));
+
+    private void Performance(ref Html w, string rangeKey)
+    {
+        var path = rangeKey == "1y" ? "/wealth" : "/wealth?range=" + rangeKey;
+        new Chips("depot.window", [.. ReadDepotCards.Windows.Select(k => new Chip(Chips.Pick(path, "pw", k == "ytd" ? null : k), "depot.window." + k, k == cards.Window))]).Write(ref w);
+        var p = card.Performance;
+        var culture = w.Texts.Language == "de" ? new CultureInfo("de-DE") : CultureInfo.InvariantCulture;
+        string? Fraction(string? x) => x is null ? null : (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", culture) + " %";
+        var (twr, mwr) = (Fraction(p?.Twr), Fraction(p?.Mwr));
+        new NumberTrio(
+            new(new Piece((ref Html x) => { if (twr is not null) x.Text(twr); else x.T("depot.unavailable"); }), new T("depot.twr")),
+            new(new Piece((ref Html x) => { if (mwr is not null) x.Text(mwr); else x.T("depot.unavailable"); }), new T("depot.mwr"))).Write(ref w);
+        if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { w.Open(Tag.P); w.Class("rm"u8); if (!w.TryT("depot.reason." + reason)) w.T("depot.reason.other"); w.Close(Tag.P); }
+    }
+}
+
+/// <summary>The positions of a depot as a table: the security, pieces, price with its day (and "old price"), value, and wide the cost and the gain where a cost is known. A holding with no price says so and leads to the price; one the ledger does not explain says how many pieces.</summary>
+internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var columns = new Column<PositionView>[]
+        {
+            new("depot.col.security", static (ref Html w, PositionView p) =>
+            {
+                new Avatar(p.Name) { Size = AvatarSize.Small }.Write(ref w);
+                w.Open(Tag.Span); w.Text(p.Name);
+                if (p.Isin is { } isin) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" " + isin); w.Close(Tag.Span); }
+                if (p.PriceError is { } e) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); if (!w.TryT("err." + e)) w.T("depot.no_price"); w.Close(Tag.Span); }
+                if (PlanText.Num(p.Unexplained) != 0) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); w.T("depot.unexplained", "n", p.Unexplained); w.Close(Tag.Span); }
+                w.Close(Tag.Span);
+            }),
+            new("depot.col.pieces", static (ref Html w, PositionView p) => { if (p.Quantity is { } q) w.Text(PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); }) { End = true },
+            new("depot.col.price", static (ref Html w, PositionView p) =>
+            {
+                if (p.Price is not { } price) { w.T("depot.no_price"); return; }
+                w.Text(PlanText.Money(w, PlanText.Num(price.Price), price.Currency)); w.Text(" · " + PlanText.Day(price.Day));
+                if (price.Stale) { w.Text(" · "); w.T("depot.stale"); }
+            }) { PhoneHide = true },
+            new("depot.col.value", static (ref Html w, PositionView p) => { if (p.Value is { } v) w.Text(PlanText.Money(w, PlanText.Num(v), p.ValueCurrency ?? "EUR")); }) { End = true },
+            new("depot.col.cost", static (ref Html w, PositionView p) => { if (p.CostPrice is { } c) w.Text(PlanText.Money(w, PlanText.Num(c), p.ValueCurrency ?? "EUR")); }) { From = ColumnFrom.M, End = true },
+            new("depot.gain", static (ref Html w, PositionView p) => { if (p.Gain is { } g) w.Text(PlanText.Money(w, PlanText.Num(g), p.ValueCurrency ?? "EUR")); }) { From = ColumnFrom.M, End = true },
+        };
+        new Table<PositionView>(items, columns, "depot.no_positions") { LabelKey = "depot.positions.label" }.Write(ref h);
+    }
+}
+
+/// <summary>"Käufe aus Kontobuchungen (3)", folded: a row per proposal with the booking's day and text, the pieces (or a link to enter them) and "Take it" / "Not a purchase"; "Take all sure ones" under them when some are confident.</summary>
+internal sealed class ProposalsCard(Guid account, IReadOnlyList<ProposalView> items, bool write) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var id = account.ToString("D");
+        var rows = items.Select(p => (IComponent)new ListRow(new Lead(Ic.Plus), new Text(p.SecurityName), new Piece((ref Html w) =>
+        {
+            w.Text(PlanText.Day(p.Day) + " · " + p.Text + " · " + PlanText.Money(w, PlanText.Num(p.Gross), p.Currency) + " · ");
+            if (p.Quantity is { } q) w.T("depot.pieces", "n", PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); else w.T("depot.quantity_needed");
+        }), write ? Buttons(p, id) : [])).ToArray();
+        List<IComponent> body = [new RowList(rows)];
+        if (write && items.Any(p => p.Confident && p.Quantity is not null))
+            body.Add(new PostButton("/wealth", "depot.accept_confident") { Fields = [("do", "accept_all"), ("depot", id)], Kind = ButtonKind.Tonal, IconName = Ic.Check, Mini = false });
+        new FoldCard("depot.proposals", [.. body]) { SubText = items.Count.ToString(CultureInfo.InvariantCulture) }.Write(ref h);
+    }
+
+    private static IComponent[] Buttons(ProposalView p, string id) =>
+    [
+        p.Quantity is null
+            ? new LinkButton($"/wealth/depots/{id}/proposals/{p.BookingId:D}", "depot.accept", ButtonKind.Tonal) { IconName = Ic.Check }
+            : new PostButton("/wealth", "depot.accept") { Fields = [("do", "accept"), ("depot", id), ("booking", p.BookingId.ToString("D"))], Kind = ButtonKind.Tonal, IconName = Ic.Check },
+        new PostButton("/wealth", "depot.dismiss") { Fields = [("do", "dismiss"), ("depot", id), ("booking", p.BookingId.ToString("D"))], IconName = Ic.X },
+    ];
+}
+
+/// <summary>"Geschäfte": the newest trades with the type word, pieces, price and amount, and the menu of a row: change, delete (which asks first).</summary>
+internal sealed class Trades(Guid account, IReadOnlyList<TradeDto> items, IReadOnlyDictionary<Guid, string> names, bool write) : IComponent
+{
+    private static string Icon(string type) => type switch { "buy" or "transfer_in" or "deposit" => Ic.Plus, "dividend" or "interest" => Sym.Coins, _ => Ic.Minus };
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.H3); h.Class("grp"u8); h.T("depot.trades"); h.Close(Tag.H3);
+        if (items.Count == 0) { h.Open(Tag.P); h.Class("rm"u8); h.T("depot.no_trades"); h.Close(Tag.P); return; }
+        var id = account.ToString("D");
+        new RowList(items.Select(t => (IComponent)new ListRow(new Lead(Icon(t.Type)), new Piece((ref Html w) =>
+        {
+            w.T("trade.type." + t.Type);
+            if (t.SecurityId is { } s && names.TryGetValue(s, out var name)) w.Text(" · " + name);
+        }), new Piece((ref Html w) =>
+        {
+            w.Text(PlanText.Day(t.Day));
+            if (t.Quantity is { } q) { w.Text(" · "); w.T("depot.pieces", "n", PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); }
+            if (t.Price is { } p) { w.Text(" · "); w.T("depot.at", "price", PlanText.Money(w, PlanText.Num(p), t.Currency)); }
+            if (t.BookingId is not null) { w.Text(" · "); w.T("depot.from_booking"); }
+        }), [.. Amount(t), .. write ? [Menu(id, t)] : Array.Empty<IComponent>()]))).Write(ref h);
+    }
+
+    private static IComponent[] Amount(TradeDto t) => t.Amount is { } a ? [new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(a), t.Currency)))] : [];
+
+    private static IComponent Menu(string id, TradeDto t) => new Menu("depot.trade_menu",
+        MenuItem.Link("trade.edit", $"/wealth/depots/{id}/trades/{t.Id:D}", Ic.Edit),
+        MenuItem.Link("common.delete", $"/wealth/depots/{id}/trades/{t.Id:D}/delete", Ic.Trash, danger: true));
+}

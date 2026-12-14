@@ -62,7 +62,8 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
             case "toggle":
             {
                 var done = await c.Run(enable, new RuleEnabled(id, form.Get("on") == "1"));
-                return done.Ok ? PageResult.Redirect(_showOff ? "/rules?off=1" : "/rules") : PageResult.Fail(done.Error!);
+                // Post runs without Load: the flag is read from the address here, not from a field Load set (POST-2)
+                return done.Ok ? PageResult.Redirect(c.QueryFlag("off") == true ? "/rules?off=1" : "/rules") : PageResult.Fail(done.Error!);
             }
             case "move":
             {
@@ -133,13 +134,23 @@ internal static class RuleForm
                 new FormSwitch("more", "rule.more_rules", state, !(r?.Stop ?? true)),
                 new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true)) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new Button("rule.preview", ButtonKind.Quiet) { FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l');
+            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("rule.preview", ButtonKind.Quiet) { IconName = Ic.Eye, FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static RuleInput Read(FormData f) => new(f.Get("isEnabled") == "on", f.Get("matchField"), f.Get("matchMode"), f.Get("pattern"), Guid.TryParse(f.Get("merchantId"), out var m) ? m : null, f.Get("iban") is { Length: > 0 } iban ? iban : null,
         f.Get("direction"), Decimal(f.Get("minAmount")), Decimal(f.Get("maxAmount")), f.Get("mcc"), Guid.TryParse(f.Get("categoryId"), out var c) ? c : null, f.Get("markTransfer") == "on", f.Get("more") != "on");
 
-    private static decimal? Decimal(string text) => ImportNumber.TryParse(text.Trim(), ImportNumber.ThreeDigitTail.Decimal);
+    /// <summary>The bounds of a rule are amounts of money: "1.000" is a thousand (ORDNEN-5), "0,125" an eighth (AI-7).</summary>
+    private static decimal? Decimal(string? text) => ImportNumber.TryParse(text?.Trim(), ImportNumber.ThreeDigitTail.Grouping, out var amount) ? amount : null;
+
+    /// <summary>The bounds that were typed and are no number: the form comes back with those fields marked, and nothing is saved, counted or previewed with a bound left out (an empty field is no bound, a wrong one is an error).</summary>
+    public static Error? Bad(FormData f)
+    {
+        var v = new Validator();
+        foreach (var name in new[] { "minAmount", "maxAmount" })
+            if (!string.IsNullOrWhiteSpace(f.Get(name)) && Decimal(f.Get(name)) is null) v.Fail(name, Validator.NotValid);
+        return v.Error;
+    }
 }
 
 [Page("/rules/new", FinanzenHost.Perm.Write)]
@@ -158,6 +169,7 @@ public sealed class RuleNewPage(ReadBookingChoices choices, ReadRules read, Crea
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
         var made = await c.Run(create, RuleForm.Read(form));
         return made.Ok ? PageResult.Redirect("/rules", "rule.saved") : PageResult.From(made.Error!);
     }
@@ -185,6 +197,7 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (RuleForm.Bad(form) is { } bad) return PageResult.From(bad);
         var done = await c.Run(update, new RuleUpdate(c.RouteGuid("id") ?? Guid.Empty, RuleForm.Read(form)));
         return done.Ok ? PageResult.Redirect("/rules", "rule.saved") : PageResult.From(done.Error!);
     }
@@ -192,9 +205,9 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
     public override void Define(PageBody page) =>
         page.Title("rule.edit").AddDialog(RuleForm.Dialog("rule.edit", "/rules/" + _rule.Id, Form, _rule, _choices, _rules.Merchants, $"/rules/{_rule.Id}/delete",
             new Card(null,
-                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
-                new PostButton("/rules", "category.up") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/rules", "category.down") { Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
+                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { IconName = Ic.Pause, Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
+                new PostButton("/rules", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/rules", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
 }
 
 /// <summary>"Passt auf n von m": the rule as the form describes it is counted over the person's bookings, with three examples; nothing is saved.</summary>
@@ -207,10 +220,14 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        // this page has no form of its own to show again (Post runs without Load, and a re-render has no result to draw): a wrong field sends the person to the rule form with the plain notice (ORDNEN-3)
+        if (RuleForm.Bad(form) is not null) return PageResult.Redirect("/rules/new", "err.invalid");
         var input = RuleForm.Read(form);
         // a rule on an IBAN that is already kept cannot be counted before it is saved: only the typed one can
         var done = await c.Run(preview, input);
-        if (!done.Ok) return done.Error!.Code is "rules.busy" or "rules.too_slow" ? PageResult.Redirect("/rules/new", "err." + done.Error.Code) : PageResult.From(done.Error);
+        if (!done.Ok)
+            return done.Error!.Code is "rules.busy" or "rules.too_slow" ? PageResult.Redirect("/rules/new", "err." + done.Error.Code)
+                : done.Error.Fields is { Count: > 0 } ? PageResult.Redirect("/rules/new", "err.invalid") : PageResult.Fail(done.Error);
         _result = done.Value;
         return PageResult.Render();
     }
@@ -221,14 +238,14 @@ public sealed class RulePreviewPage(PreviewRule preview) : Page
         List<IComponent> body = [new Notice("ok", new Say("rule.preview.count", ("n", r.Matches.ToString(CultureInfo.InvariantCulture)), ("total", r.Total.ToString(CultureInfo.InvariantCulture))))];
         if (r.Examples.Count > 0) body.Add(new OrderRows([.. r.Examples.Select(e => new OrderRow(null, e.Counterparty.Length > 0 ? e.Counterparty : "–", e.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), Sym.Tag, 0, null,
             new MoneyAmount(e.Amount, e.Currency)))]));
-        page.Title("rule.preview").AddDialog(new DialogCard("rule.preview", "/rules", [.. body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
+        page.Title("rule.preview").AddDialog(new DialogCard("rule.preview", "/rules", [.. body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
 
 /// <summary>An amount as the services give it (text), drawn as money.</summary>
 internal sealed class MoneyAmount(string amount, string currency) : IComponent
 {
-    public void Write(ref Html h) => MoneyText.Write(ref h, ImportNumber.TryParse(amount, ImportNumber.ThreeDigitTail.Decimal) ?? 0m, currency);
+    public void Write(ref Html h) => MoneyText.Write(ref h, ImportNumber.TryParse(amount, ImportNumber.ThreeDigitTail.Decimal, out var number) ? number : 0m, currency);
 }
 
 [Page("/rules/{id:guid}/delete", FinanzenHost.Perm.Write, MaxBody = 4096)]
@@ -288,7 +305,7 @@ public sealed class ReapplyPage(StartReapply start) : Page
 
     public override void Define(PageBody page) =>
         page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [new T("reapply.protected")], [],
-            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet), new PostButton("/rules/reapply", "reapply.check") { Fields = [("do", "check")], Mini = false, Kind = ButtonKind.Primary }]));
+            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new PostButton("/rules/reapply", "reapply.check") { IconName = Ic.Check, Fields = [("do", "check")], Mini = false, Kind = ButtonKind.Primary }]));
 }
 
 /// <summary>What an ended run shows: what it found (or did) and, after a check, the button that applies it.</summary>
@@ -323,6 +340,6 @@ public sealed class ReapplyRunPage(ReadJob read) : Page
     {
         var here = "/rules/reapply/" + _job;
         IComponent body = _view is { State: "done", Result: ReapplyOutcome outcome } ? new ReapplyBody(outcome) : JobAddress.Region(_job, _view, here, "/rules/reapply");
-        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet)]));
+        page.Title("reapply.title").AddDialog(new DialogCard("reapply.title", "/rules", [body], [], [new LinkButton("/rules", "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }

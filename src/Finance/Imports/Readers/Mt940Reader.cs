@@ -37,6 +37,8 @@ public static partial class Mt940Reader
         public string Account = "";
         public string? Currency;
         public (decimal Amount, string Currency, string Date)? Opening, Closing;
+        /// <summary>Set by the closing balance (and the available balances after it): a <c>:86:</c> after them is information for the account owner, not for the last statement line (IMP-6).</summary>
+        public bool Ended;
         public List<(int Line, string Head, string? Info)> Entries { get; } = [];
     }
 
@@ -58,11 +60,15 @@ public static partial class Mt940Reader
                     break;
                 case "62F" or "62M":
                     current.Closing = Figure(value, current);
+                    current.Ended = true;
+                    break;
+                case "64" or "65":
+                    current.Ended = true;
                     break;
                 case "61":
                     current.Entries.Add((line, value, null));
                     break;
-                case "86" when current.Entries.Count > 0 && current.Entries[^1].Info is null:
+                case "86" when !current.Ended && current.Entries.Count > 0 && current.Entries[^1].Info is null:
                     // information belongs to the statement line above it
                     current.Entries[^1] = current.Entries[^1] with { Info = value };
                     break;

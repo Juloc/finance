@@ -19,7 +19,7 @@ namespace Base.Web;
 internal sealed class WebClientReader : IClientReader
 {
     public ClientInfo Read(HttpContext ctx) =>
-        new(ClientAddress.Key(ctx.Connection.RemoteIpAddress), ctx.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, ClientInfo.Plain(ctx.Connection.RemoteIpAddress));
+        new(ClientAddress.Key(ctx.Connection.RemoteIpAddress), ctx.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, ClientInfo.Plain(ctx.Connection.RemoteIpAddress), Host: ClientInfo.HostOf(ctx.Request));
 }
 
 /// <summary>
@@ -74,6 +74,7 @@ public static class BaseApp
         services.AddSingleton<OutsideRevoker>();
         if (options.Outside is { Enabled: true }) services.AddHostedService(sp => sp.GetRequiredService<OutsideRevoker>());      // the queue of tokens to revoke is worked only while the app names a provider
         services.AddSingleton(options);
+        services.AddSingleton(new HandBackSchemes(options.HandBackSchemes));      // the native apps a sign-in may be handed back to (decision 587); a wrong scheme stops the start
         services.AddSingleton(info);
         services.AddSingleton(options.Connect ?? ConnectOptions.Off);     // before the accounts, which only add the "off" value when nobody did
         services.AddSingleton(new ShownPages(options.BaseApp));
@@ -85,7 +86,7 @@ public static class BaseApp
         services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
-        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false));
+        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false, options.Desk?.OwnPlaces ?? false));
         // the search of the desk (decision 398): the two sources of the base exist only with a desk; the host adds its own with AddSingleton<ISearchSource, ...>
         if (options.Desk is not null)
         {
@@ -99,7 +100,7 @@ public static class BaseApp
             services.AddSingleton<Base.Ui.IAppSymbols>(sp => sp.GetRequiredService<Base.Web.Desk.DeskIcons>());       // the desk fills the symbols of foreign apps itself (decision 468)
         }
         services.AddSingleton(sp => new Base.Web.Desk.SearchSources(sp.GetServices<Base.Web.Desk.ISearchSource>()));
-        services.AddSingleton(new SettingRules([.. SettingRules.OfTheBase, .. (options.Files is null ? [] : SettingRules.OfFiles), .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
+        services.AddSingleton(new SettingRules([.. SettingRules.OfTheBaseFor(options.Languages), .. (options.Files is null ? [] : SettingRules.OfFiles), .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
         services.AddSingleton<SettingsStore>();
         services.AddServices<SessionAccess>(options.Id, PermissionTable(options.Roles), typeof(AccountsModule).Assembly, typeof(BaseApp).Assembly, options.Assembly);
         services.AddSingleton<IClientReader, WebClientReader>();
@@ -117,6 +118,7 @@ public static class BaseApp
         services.AddSingleton<RateLimit>();
         services.AddSingleton(new Base.Web.Files.FileDisk(cfg["BASE_DATA"] ?? "data"));      // where the bytes of the files are (FILE-01): the data folder's own subfolder
         services.AddSingleton<Base.Web.Files.FileUploads>();
+        services.AddSingleton<Base.Web.Files.FileSaver>();      // a save of the server: the app's own bytes become a person's file by the road of an upload (decision 547)
         if (options.Files is not null)
         {
             services.AddSingleton<Base.Web.Files.FileThumbnails>();      // the thumbnails of pictures (FILE-06): an observer with its own background worker
@@ -138,10 +140,10 @@ public static class BaseApp
         services.AddSingleton<AiChangeJob>();
         services.AddHostedService(sp => sp.GetRequiredService<AiChangeJob>());           // the batched notices and the purge of the archive (decision 375)
         services.AddHostedService<IdleTrim>();   // memory back after work, once the app is quiet: the hash of a sign-in needs 64 MiB (LESSONS, 0.4.7)
-        services.AddUi(typeof(BaseApp).Assembly, options.Assembly);
+        services.AddUi(options.Languages, typeof(BaseApp).Assembly, options.Assembly);
         if (options.IconPack is not ("outline" or "filled")) throw new ArgumentException($"The icon pack '{options.IconPack}' is not one of outline and filled.", nameof(options));
         // the shell: the app's name, its mark (the same drawing as at the door), the places of its menu and its icon pack; a place with an icon the base does not have stops the start
-        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame });
+        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame, Dock = options.Dock });
         // The middleware itself believes any address, but only requests from a trusted proxy reach it at all (UseWhen in UseBase, ProxyTrust).
         services.Configure<ForwardedHeadersOptions>(o =>
         {
@@ -168,11 +170,6 @@ public static class BaseApp
         // the SETTINGS AREAS (decision 422): the places of the base's own pages under the settings. They stand in no menu of places; under the settings the side menu shows them instead of the places. The groups, in a fixed order (UI-RULES B6, decision 423): the app's own settings (its foot place), then "System" (the installation's) and last "Me" (the person's own: account, look, AI). People stay a place of work (a person who manages people does it often), so they are no area.
         // the order is fixed (UI-RULES B6, decision 423): the app's own settings first (its foot place), then System, then Me (account, appearance, AI)
         const string Person = "settings.group.person", System = "settings.group.system";
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.install"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connections"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside"));
         if (options.BaseApp.HasFlag(BasePageSet.Account) && own.All(p => p.Path != "/account")) places.Add(new Place("/account", "account.title", Ic.Shield, Permissions.Session, MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.account"));
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != AppearanceCard.Address)) places.Add(new Place(AppearanceCard.Address, "settings.appearance", Ic.Eye, Permissions.Session, SettingsGroup: Person, SubKey: "settings.sub.appearance"));
         // the tool door is in every app (1.3), so its two pages of the person are too, whatever pages of the base the app shows (TOOL-03)
@@ -181,6 +178,17 @@ public static class BaseApp
         if (own.All(p => p.Path != AiToolsPage.Address)) places.Add(options.AiTab is { } aiTab
             ? new Place(aiTab.Path, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiToolsPage.Address, AiActivityPage.Address, AccessTokensPage.Address, AiCard.Address], MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.ai")
             : new Place(AiToolsPage.Address, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiActivityPage.Address, AccessTokensPage.Address, AiCard.Address], MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.ai"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.install"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connections"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto") { Parent = "/settings/connections" });
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps") { Parent = "/settings/connections" });
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside") { Parent = "/settings/connections" });
+        // the areas stand by group, so a heading is written once: Personal first, then the app's own other groups, Administration last; inside a group the app's own areas come before the base's (the order they were added in)
+        var slots = Enumerable.Range(0, places.Count).Where(i => places[i].IsArea).ToList();
+        var groups = slots.Select(i => places[i].SettingsGroup).Distinct().ToList();
+        int Rank(Place p) => p.SettingsGroup == Person ? -1 : p.SettingsGroup == System ? int.MaxValue : groups.IndexOf(p.SettingsGroup);
+        var ordered = slots.Select(i => places[i]).OrderBy(Rank).ToList();      // OrderBy is stable
+        for (var k = 0; k < slots.Count; k++) places[slots[k]] = ordered[k];
         // decision 441: an app that marks its admin areas has the base's admin areas marked the same way
         if (options.TagAdminAreas)
             for (var k = 0; k < places.Count; k++)
@@ -290,6 +298,14 @@ public static class BaseApp
             app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
     }
 
+    /// <summary>Every language the app offers has its own name (<c>lang.&lt;code&gt;</c>) for the language choice: one that is missing stops the start, not the first person who opens the menu (decision 561).</summary>
+    private static void CheckLanguageNames(WebApplication app)
+    {
+        var texts = app.Services.GetRequiredService<TextCatalog>();
+        foreach (var language in texts.Languages)
+            if (!texts.For("en").Has("lang." + language)) throw new InvalidOperationException($"The app offers the language '{language}' but has no text 'lang.{language}' (the language's own name, in de and en) for the language choice.");
+    }
+
     /// <summary>The consent page shows each scope with a text of the app: one that is missing in German or English stops the start, not the first person who connects an app.</summary>
     private static void CheckConnectTexts(WebApplication app, ConnectOptions connect)
     {
@@ -334,6 +350,7 @@ public static class BaseApp
         var info = app.Services.GetRequiredService<AppInfo>();
         app.MapPages(t => Shown(t, options), typeof(BaseApp).Assembly, options.Assembly);
         CheckToolTexts(app);
+        CheckLanguageNames(app);
         _ = app.Services.GetRequiredService<ToolCatalog>();      // the descriptions, the schemas: a tool with no description (Texts/tools.en.txt) stops the start here, not at the first call
         app.MapToolDoor();               // POST /api/mcp/v1 in every app: the tools as one person, by an access token (RawDoors.All)
         app.MapHealth(info);

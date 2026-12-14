@@ -110,7 +110,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
             const string id = "dialog-form";
             new DialogCard("banks.renew_title", "/settings/banks",
                 [.. Body(bank, action, id)], [],
-                [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
+                [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
         }
     }
 }
@@ -145,19 +145,19 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
         page.Title("bank.callback.working").Layout("narrow stack");
         if (_failed is not null)
         {
-            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new ProblemText(_failed))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary)], 's'));
+            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new ProblemText(_failed))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary) { IconName = Ic.Left }], 's'));
             return;
         }
         if (_state.Length == 0 || _code.Length == 0 && _error.Length == 0)
         {
-            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new Say("err.bank.state_invalid"))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary)], 's'));
+            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new Say("err.bank.state_invalid"))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary) { IconName = Ic.Left }], 's'));
             return;
         }
         const string id = "callback";
         page.AddDialog(new DialogCard("bank.callback.working", "/settings/banks",
             [new Notice("", new T("bank.callback.working")),
              new Form(BankUrls.CallbackPath, new HiddenField("state", _state), new HiddenField("code", _code), new HiddenField("error", _error)) { Id = id, Layout = "" }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("bank.callback.finish", ButtonKind.Primary) { FormId = id }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("bank.callback.finish", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
 
@@ -207,7 +207,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         page.Title("banks.choose.title").AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
             [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}", [.. fields]) { Id = id }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("banks.choose.save", ButtonKind.Primary) { FormId = id }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.choose.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
 

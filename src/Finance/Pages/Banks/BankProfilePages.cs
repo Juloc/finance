@@ -40,7 +40,7 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
             new FormControl("privateKey", "banks.app.key", Form, ControlKind.Multiline, 0).NoEcho().Hint("banks.app.key_hint").Raw(),
             new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox")) { Id = id });
         page.Title("banks.app.title").AddDialog(new DialogCard("banks.app.title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 

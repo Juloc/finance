@@ -14,12 +14,16 @@ public sealed record TransferRule(Guid Id, Guid AccountId, string CounterpartyNo
 public static class TransferRuleStore
 {
     /// <summary>The rules as the assignment and the detection read them, loaded once.</summary>
-    public static async Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMemoryAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct)
+    public static async Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMemoryAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
         var memory = new Dictionary<(Guid, string, bool), Guid?>();
-        await using var cmd = conn.Cmd(tx, "select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1", userId);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) memory[(r.GetGuid(0), r.GetString(1), r.GetString(2) == "in")] = r.IsDBNull(3) ? null : r.GetGuid(3);
+        foreach (var (account, counterparty, income, target) in await db.QueryAsync("select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1",
+            r => (Account: r.GetGuid(0), Counterparty: r.GetString(1), Income: r.GetString(2) == "in", Target: r.IsDBNull(3) ? (Guid?)null : r.GetGuid(3)), ct, userId))
+            memory[(account, counterparty, income)] = target;
         return memory;
     }
+
+    /// <summary>The same on a connection and transaction a store opened itself (the assigner of an import or a sync).</summary>
+    public static Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMemoryAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) =>
+        LoadMemoryAsync(new Finance.Logic.ConnDb(conn, tx), userId, ct);
 }

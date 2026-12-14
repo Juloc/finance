@@ -18,6 +18,8 @@ public sealed class FakeFinTsBank : IFinTsTransport
     private int _dialogs;
 
     public string Pin { get; set; } = FirstPin;
+    /// <summary>The login the bank accepts (a test that counts its own requests sets its own).</summary>
+    public string LoginName { get; set; } = Login;
     /// <summary>The bank has locked the access (9931): whatever the PIN.</summary>
     public bool Locked { get; set; }
     /// <summary>The first dialog of a login wants a TAN (an HKTAN for the identification), until one was given.</summary>
@@ -33,6 +35,8 @@ public sealed class FakeFinTsBank : IFinTsTransport
     /// <summary>A TAN has been given: no later dialog asks for one (the bank's exemption).</summary>
     public bool ScaValid { get; set; }
     public decimal Balance { get; set; } = 1234.56m;
+    /// <summary>The next messages fail on the way (a network hiccup) instead of being answered: how many are left to fail.</summary>
+    public int FailNext { get; set; }
     /// <summary>The pages of the cash account: booked MT940 and, perhaps, the unbooked one. The second page is asked for with the touchdown of the first.</summary>
     public List<(string Booked, string? Pending)> Pages { get; } = [];
     public string DepotReport { get; set; } = Mt535(new DateOnly(2026, 11, 20));
@@ -43,7 +47,9 @@ public sealed class FakeFinTsBank : IFinTsTransport
     public List<(DateOnly From, DateOnly To, string Touchdown)> Windows { get; } = [];
     /// <summary>The number of messages that carried a PIN the bank did not accept.</summary>
     public int WrongPins { get; private set; }
-    private readonly Dictionary<string, int> _wrongBy = [];
+    private readonly Dictionary<string, int> _wrongBy = [], _askedBy = [];
+    /// <summary>The messages that carried one of these PINs, right or wrong: a test that counts its own requests uses a PIN nobody else has, so a read of another test that outlives it does not count.</summary>
+    public int RequestsOf(params string[] pins) { lock (_gate) return pins.Sum(p => _askedBy.GetValueOrDefault(p)); }
     /// <summary>The wrong-PIN messages that carried one of these PINs. A read that outlives its test (the wait for an approval polls minutes later) still sends its own old PIN, so a test that counts uses PINs nobody else has.</summary>
     public int WrongPinsOf(params string[] pins) { lock (_gate) return pins.Sum(p => _wrongBy.GetValueOrDefault(p)); }
 
@@ -51,12 +57,14 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         lock (_gate)
         {
-            (Pin, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, false, false, false, false, false, false, false, 1234.56m);
+            (Pin, LoginName, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, Login, false, false, false, false, false, false, false, 1234.56m);
             Pages.Clear();
+            FailNext = 0;
             Requests.Clear();
             Windows.Clear();
             WrongPins = 0;
             _wrongBy.Clear();
+            _askedBy.Clear();
             DepotReport = Mt535(new DateOnly(2026, 11, 20));
         }
     }
@@ -85,6 +93,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         lock (_gate)
         {
+            if (FailNext > 0) { FailNext--; throw new HttpRequestException("the network failed (test)"); }
             var request = FinTsResponseParser.Parse(message);
             Requests.Add([.. request.Segments.Select(s => s.Type).Where(t => t.StartsWith("HK", StringComparison.Ordinal))]);
             var incoming = request.Find("HNHBK")!.GetText(3, 0);
@@ -95,8 +104,9 @@ public sealed class FakeFinTsBank : IFinTsTransport
             var sign = request.Find("HNSHA");
             var (pin, tan) = (sign?.GetText(3, 0) ?? "", sign?.GetText(3, 1) ?? "");
             var login = request.Find("HKIDN")?.GetText(2, 0) ?? Login;
+            _askedBy[pin] = _askedBy.GetValueOrDefault(pin) + 1;
             if (Locked) codes.Add(Code("9931", "Zugang gesperrt."));
-            else if (pin != Pin || login != Login) codes.Add(Code("9942", "PIN falsch."));
+            else if (pin != Pin || login != LoginName) codes.Add(Code("9942", "PIN falsch."));
             if (codes.Count > 0)
             {
                 if (!Locked) { WrongPins++; _wrongBy[pin] = _wrongBy.GetValueOrDefault(pin) + 1; }

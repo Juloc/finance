@@ -6,6 +6,7 @@ using Finance.Budgets;
 using Finance.Categories;
 using Finance.Collections;
 using Finance.Contracts;
+using Finance.Logic;
 using Finance.Shares;
 using Finance.Transfers;
 using Finance.Bookings;
@@ -31,28 +32,29 @@ public sealed record ContractName(Guid Id, string Name);
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : Service<BookingsQuery, BookingsView>
+public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolReach reach, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
     protected override async ValueTask<Result<BookingsView>> Run(Call<BookingsQuery> c) =>
-        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [NoTool("an amount or the split of a booking is entered by the person on the page")]
-public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : StoreWrite<BookingRequest, BookingDto>
+public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Service<BookingRequest, BookingDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
 
-    protected override async ValueTask<Result<BookingDto>> Write(Call<BookingRequest> c)
+    protected override async ValueTask<Result<BookingDto>> Run(Call<BookingRequest> c)
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
-        var made = await writes.BookAsync(c.UserId, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
+        var made = await writes.BookAsync(c.Tx, c.Caller, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
         return made.Ok ? made.Value.Value : made.Error!;
     }
 }
@@ -94,7 +96,7 @@ public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Serv
 /// </summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBooking : Service<ById, BookingView>
+public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -104,6 +106,7 @@ public sealed class ReadBooking : Service<ById, BookingView>
 
     protected override async ValueTask<Result<BookingView>> Run(Call<ById> c)
     {
+        var hidden = await reach.HiddenOwnersAsync(c.Caller, c.Ct);
         var batch = c.Sql.Batch();
         var own = batch.Add($"select {BookingStore.Columns} from bookings where user_id = $1 and id = $2", BookingStore.Read, c.UserId, c.In.Id);
         var lines = batch.Add("select id, amount, category_id, note from booking_lines where user_id = $1 and booking_id = $2 order by sort, id",
@@ -112,10 +115,10 @@ public sealed class ReadBooking : Service<ById, BookingView>
         var original = batch.Add(Linked + "id = (select refund_of_id from bookings where user_id = $1 and id = $2)", Link, c.UserId, c.In.Id);
         var refunds = batch.Add(Linked + "refund_of_id = $2 order by day, id", Link, c.UserId, c.In.Id);
         var contract = batch.Add("select k.id, k.name from contracts k where k.user_id = $1 and k.id = (select contract_id from bookings where user_id = $1 and id = $2)", r => new ContractName(r.GetGuid(0), r.GetString(1)), c.UserId, c.In.Id);
-        var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2", SharedReadStore.ReadBooking, c.UserId, c.In.Id);
+        var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", SharedReadStore.ReadBooking, c.UserId, c.In.Id, (object)hidden);
         var seenLines = batch.Add("select id, amount, category_id, note from shared_booking_lines where person_id = $1 and booking_id = $2 order by sort, id",
             r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
-        var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2)", r => r.GetString(0), c.UserId, c.In.Id);
+        var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])) and owner_id <> all($3::uuid[])", r => r.GetString(0), c.UserId, c.In.Id, (object)hidden);
         await batch.RunAsync(c.Ct);
         if (own.Items.Count == 0)
             return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
@@ -124,10 +127,11 @@ public sealed class ReadBooking : Service<ById, BookingView>
 }
 
 [GuestMay(SharedAction.Split)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [NoTool("an amount or the split of a booking is entered by the person on the page")]
-public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChange, None>
+public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, None>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(LinesChange input) => Lines(input, out _);
 
     private static Error? Lines(LinesChange input, out SplitLine[] lines)
@@ -142,41 +146,73 @@ public sealed class SetBookingLines(SharedWrites writes) : StoreWrite<LinesChang
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Write(Call<LinesChange> c)
+    protected override async ValueTask<Result<None>> Run(Call<LinesChange> c)
     {
         Lines(c.In, out var lines);
-        var done = await writes.SplitAsync(c.UserId, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
+        var done = await writes.SplitAsync(c.Tx, c.Caller, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
 /// <summary>The note alone: the one thing of <see cref="UpdateBooking"/> that a person who may change a shared account may set.</summary>
 [GuestMay(SharedAction.Note)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic)
 [Tool]
-public sealed class SetBookingNote(SharedWrites writes, SharedAnswers answers) : StoreWrite<NoteChange, BookingDto>
+public sealed class SetBookingNote(SharedWrites writes) : Service<NoteChange, BookingDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
 
-    protected override async ValueTask<Result<BookingDto>> Write(Call<NoteChange> c)
+    protected override async ValueTask<Result<BookingDto>> Run(Call<NoteChange> c)
     {
-        var done = await writes.NoteAsync(c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
+        var done = await writes.NoteAsync(c.Tx, c.Caller, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
         if (!done.Ok) return done.Error!;
-        return await answers.BookingAsync(c.UserId, c.In.Id, c.Ct) is { } booking ? booking : Error.NotFound();
+        return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? booking : Error.NotFound();
     }
 }
 
 /// <summary>The person's own act on a category, and the one a person who may change a shared account has (without "always like this", which makes the owner's rule).</summary>
 [GuestMay(SharedAction.Categorise)]
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M7 (Teilen: SharedWrites becomes Logic; the category rules are M4)
 [Tool(Main = true)]
-public sealed class SetBookingCategory(SharedWrites writes, SharedAnswers answers) : StoreWrite<CategoryChange, CategorySet>
+public sealed class SetBookingCategory(SharedWrites writes) : Service<CategoryChange, CategorySet>
 {
-    protected override async ValueTask<Result<CategorySet>> Write(Call<CategoryChange> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<CategorySet>> Run(Call<CategoryChange> c)
     {
-        var set = await writes.CategoriseAsync(c.UserId, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
+        var set = await writes.CategoriseAsync(c.Tx, c.Caller, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
         if (!set.Ok) return set.Error!;
-        return await answers.BookingAsync(c.UserId, c.In.Id, c.Ct) is { } booking ? new CategorySet(booking, set.Value.Value.Learned, set.Value.Value.Changed) : Error.NotFound();
+        return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? new CategorySet(booking, set.Value.Value.Learned, set.Value.Value.Changed) : Error.NotFound();
+    }
+}
+
+/// <summary>
+/// What a bulk write tells the base about what it changed (TOOL-06, AI-11): the bookings' note, category, ignore mark and collections before and after, one change per booking that differs, so "what my AI did" shows them and the person can see what happened.
+/// Read inside the call's own transaction; nothing is read when the call is not recorded (a page).
+/// </summary>
+internal static class BookingJournal
+{
+    public static async Task<Dictionary<Guid, System.Text.Json.Nodes.JsonObject>?> BeforeAsync<T>(Call<T> c, Guid[] ids)
+    {
+        if (!c.Recording) return null;
+        var rows = await c.Tx.QueryAsync(
+            "select b.id, b.note, b.category_id, b.is_ignored, array(select bc.collection_id from booking_collections bc where bc.user_id = b.user_id and bc.booking_id = b.id order by 1) from bookings b where b.user_id = $1 and b.id = any($2)",
+            r => (Id: r.GetGuid(0), Note: r.IsDBNull(1) ? null : r.GetString(1), Category: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Ignored: r.GetBoolean(3), Collections: r.GetFieldValue<Guid[]>(4)),
+            c.Ct, c.UserId, ids);
+        return rows.ToDictionary(r => r.Id, r => new System.Text.Json.Nodes.JsonObject
+        {
+            ["note"] = r.Note, ["categoryId"] = r.Category?.ToString("D"), ["ignored"] = r.Ignored,
+            ["collections"] = new System.Text.Json.Nodes.JsonArray([.. r.Collections.Select(x => (System.Text.Json.Nodes.JsonNode?)x.ToString("D"))]),
+        });
+    }
+
+    public static async Task RecordAsync<T>(Call<T> c, Guid[] ids, Dictionary<Guid, System.Text.Json.Nodes.JsonObject>? before)
+    {
+        if (before is null) return;
+        var after = await BeforeAsync(c, ids);
+        foreach (var (id, was) in before)
+            if (after!.TryGetValue(id, out var now) && was.ToJsonString() != now.ToJsonString())
+                c.Changed("update", "booking", id.ToString("D"), was, now);
     }
 }
 
@@ -195,8 +231,11 @@ public sealed class SetBookingCollections(TimeProvider time) : Service<Collectio
 
     protected override async ValueTask<Result<None>> Run(Call<CollectionsChange> c)
     {
+        var before = await BookingJournal.BeforeAsync(c, [c.In.Id]);
         var done = await CollectionsLogic.SetForBookingAsync(c.Tx, time, c.UserId, c.In.Id, [.. c.In.Ids!.Distinct()], c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        if (!done.Ok) return done.Error!;
+        await BookingJournal.RecordAsync(c, [c.In.Id], before);
+        return new None();
     }
 }
 
@@ -226,8 +265,14 @@ public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutc
         return v.Error;
     }
 
-    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c) =>
-        await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, c.In.Ids!.Distinct().ToArray(), c.In.Note?.Trim() ?? "", c.Ct);
+    protected override async ValueTask<Result<BulkOutcome>> Run(Call<NoteBulk> c)
+    {
+        var ids = c.In.Ids!.Distinct().ToArray();
+        var before = await BookingJournal.BeforeAsync(c, ids);
+        var done = await BookingsWrite.SetNotesAsync(c.Tx, time, c.UserId, ids, c.In.Note?.Trim() ?? "", c.Ct);
+        await BookingJournal.RecordAsync(c, ids, before);
+        return done;
+    }
 }
 
 /// <summary>Deletes the chosen rows that may be deleted (made by hand, or a pending row the bank dropped), in ONE transaction; the others are counted as kept.</summary>
@@ -271,8 +316,15 @@ public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutco
     protected override async ValueTask<Result<BulkOutcome>> Run(Call<BulkChange> c)
     {
         var ids = c.In.Ids!.Distinct().ToArray();
-        if (c.In.Action is "collection_add" or "collection_remove") return await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
-        try { return await BookingOrder.BulkAsync(c.Tx, time, c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
-        catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        var before = await BookingJournal.BeforeAsync(c, ids);
+        Result<BulkOutcome> done;
+        if (c.In.Action is "collection_add" or "collection_remove") done = await CollectionsLogic.ChangeMembersAsync(c.Tx, time, c.UserId, c.In.CollectionId!.Value, ids, c.In.Action == "collection_remove", c.Ct);
+        else
+        {
+            try { done = await BookingOrder.BulkAsync(c.Tx, time, c.UserId, ids, c.In.Action!, c.In.CategoryId, c.Ct); }
+            catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        }
+        if (done.Ok) await BookingJournal.RecordAsync(c, ids, before);
+        return done;
     }
 }

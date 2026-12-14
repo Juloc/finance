@@ -47,9 +47,11 @@ internal static class LoanForm
             if (wrong) bad ??= name;
             return read;
         }
+        var rate = PlainNumber.Rate(f.Get("interestRate"), out var wrongRate);
+        if (wrongRate) bad ??= "interestRate";
         var cycle = f.Get("cycle");
         var request = new LoanRequest(f.Get("name"), f.Get("kind"), currency, Guid.TryParse(f.Get("accountId"), out var account) ? account : null, null, f.Get("inNetWorth") is "on" or "true" or "1",
-            Money("interestRate", "XXX"), Money("payment", currency), cycle.Length == 0 ? null : cycle, 1, PlanText.ReadDay(f.Get("firstPaymentOn")), PlanText.ReadDay(f.Get("endsOn")), null, true, f.Get("note"),
+            rate, Money("payment", currency), cycle.Length == 0 ? null : cycle, 1, PlanText.ReadDay(f.Get("firstPaymentOn")), PlanText.ReadDay(f.Get("endsOn")), null, true, f.Get("note"),
             first ? Money("amount", currency) : null, first ? PlanText.ReadDay(f.Get("asOf")) : null);
         wrongField = bad;
         return request;
@@ -72,16 +74,18 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create) : 
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var made = await c.Run(create, LoanForm.Read(form, true, out var wrongField));
+        var request = LoanForm.Read(form, true, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var made = await c.Run(create, request);
         if (made.Ok) return PageResult.Redirect("/wealth", "loan.added");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
+        return PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
         page.Title("loan.new").AddDialog(new DialogCard("loan.new", "/wealth", [new Form("/wealth/loans/new", LoanForm.Fields(Form, null, _accounts)) { Id = id }], [],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -106,9 +110,11 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var done = await c.Run(update, new LoanChange(id, LoanForm.Read(form, false, out var wrongField)));
+        var change = LoanForm.Read(form, false, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var done = await c.Run(update, new LoanChange(id, change));
         if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.saved");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
+        return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -126,7 +132,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         if (l.ContractId is { } contract) body.Add(new LinkRow("loan.open_contract", null, "/contracts/" + contract.ToString("D")));
         page.Title("nav.wealth").AddDialog(new DialogCard("nav.wealth", "/wealth", [.. body],
             _write ? [new LinkButton(back + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 }
 
@@ -164,7 +170,7 @@ public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
                 new FormControl("asOf", "loan.debt_on", Form, ControlKind.Date, start: "").Required(),
                 new FormControl("note", "loan.figure_note", Form, ControlKind.Text, 500, ""),
             ]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -197,7 +203,7 @@ public sealed class LoanSchedulePage(ReadLoan read, ReadLoanSchedule schedule) :
             new TrioItem(new Text(_plan.PayoffOn is { } end ? end.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), new T("loan.end"))));
         body.Add(new RowList(_plan.Years.Select(y => new ListRow(new Lead(Sym.Debt), new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
             new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, PlanText.Num(y.Interest), l.Currency)), ("principal", PlanText.Money(w, PlanText.Num(y.Principal), l.Currency)))), []))));
-        page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth", [.. body], [], [new LinkButton("/wealth", "common.close", ButtonKind.Quiet)], 'l'));
+        page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth", [.. body], [], [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 }
 

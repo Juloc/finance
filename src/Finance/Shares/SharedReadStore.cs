@@ -25,9 +25,11 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
 {
     /// <summary>The mode the person has on the account when it is shared with them and accepted, else null: the same null for "no such account" and "not shared".</summary>
     public Task<string?> ModeOnAsync(Guid me, Guid accountId, CancellationToken ct = default) =>
-        db.FirstAsync("select access from shared_accounts where person_id = $1 and id = $2", r => r.GetString(0), ct, me, accountId);
+        db.FirstAsync(ModeSql, r => r.GetString(0), ct, me, accountId);
 
-    internal const string AccountsSql = "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id";
+    internal const string ModeSql = "select access from shared_accounts where person_id = $1 and id = $2";
+
+    internal const string AccountsSql = "select x.id, u.name, x.access, x.kind, x.name, x.institution, x.currency, x.iban_last4, x.source, x.is_active from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 and x.owner_id <> all($2::uuid[]) order by x.name, x.id";
 
     internal const string LatestBalancesSql =
         """
@@ -41,7 +43,7 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
     internal static Balance ReadBalance(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
 
     public async Task<List<SharedAccountDto>> AccountsAsync(Guid me, CancellationToken ct = default) =>
-        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
+        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me, Array.Empty<Guid>()), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
 
     /// <summary>The accounts shared with the person with their current balance, from the two statements above (alone, or in the batch of a read that makes them anyway).</summary>
     internal static List<SharedAccountDto> Compose(IEnumerable<(Guid Id, string Owner, string Mode, string Kind, string Name, string Institution, string Currency, string? Last4, string Source, bool Active)> accounts, IEnumerable<Balance> balances)
@@ -104,20 +106,29 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
         return (booking, lines, (await ModeOnAsync(me, booking.AccountId, ct))!);
     }
 
+    internal const string CategoriesSql =
+        """
+        select c.id, c.parent_id, c.key, c.name, c.color, c.icon, c.sort, c.archived from shared_categories c
+        where c.person_id = $1 and ($2::uuid is null or c.owner_id = (select owner_id from shared_accounts where person_id = $1 and id = $2)) order by c.sort, c.name, c.id
+        """;
+
+    internal static SharedCategoryDto ReadCategory(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4), r.TextOrNull(5), r.GetInt32(6), r.GetBoolean(7));
+
+    internal const string MerchantsSql =
+        """
+        select m.id, m.name, m.color, m.icon, m.picture_version from shared_merchants m where m.person_id = $1
+          and ($2::uuid is null or m.id in (select b.merchant_id from shared_bookings b where b.person_id = $1 and b.account_id = $2)) order by m.name, m.id
+        """;
+
+    internal static SharedMerchantDto ReadMerchant(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3), r.TextOrNull(4));
+
     /// <summary>The owner's categories as the picker of a shared account: the ones its bookings use with their ancestors, the whole tree for a person who may change.</summary>
     public async Task<List<SharedCategoryDto>> CategoriesAsync(Guid me, Guid? accountId, CancellationToken ct = default) =>
-        await db.QueryAsync(
-            """
-            select c.id, c.parent_id, c.key, c.name, c.color, c.icon, c.sort, c.archived from shared_categories c
-            where c.person_id = $1 and ($2::uuid is null or c.owner_id = (select owner_id from shared_accounts where person_id = $1 and id = $2)) order by c.sort, c.name, c.id
-            """, r => new SharedCategoryDto(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4), r.TextOrNull(5), r.GetInt32(6), r.GetBoolean(7)), ct, me, accountId);
+        await db.QueryAsync(CategoriesSql, ReadCategory, ct, me, accountId);
 
     public async Task<List<SharedMerchantDto>> MerchantsAsync(Guid me, Guid? accountId, CancellationToken ct = default) =>
-        await db.QueryAsync(
-            """
-            select m.id, m.name, m.color, m.icon, m.picture_version from shared_merchants m where m.person_id = $1
-              and ($2::uuid is null or m.id in (select b.merchant_id from shared_bookings b where b.person_id = $1 and b.account_id = $2)) order by m.name, m.id
-            """, r => new SharedMerchantDto(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3), r.TextOrNull(4)), ct, me, accountId);
+        await db.QueryAsync(MerchantsSql, ReadMerchant, ct, me, accountId);
 
     /// <summary>The owner of a merchant that a booking shared with the person names, or null: the one door to a merchant's picture for a guest.</summary>
     public async Task<Guid?> MerchantOwnerAsync(Guid me, Guid merchantId, CancellationToken ct = default) =>

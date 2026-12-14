@@ -47,12 +47,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
         if (Asks.Contains(_action) && !confirmed)
         {
             _step = Step.Ask;
-            if (_action is "category" or "collection")
-            {
-                var all = await c.Run(choices, new ChoiceQuery());
-                if (!all.Ok) return PageResult.Fail(all.Error!);
-                _choices = all.Value;
-            }
+            if (await ReadChoicesAsync(c) is { } failed) return PageResult.Fail(failed);
             return PageResult.Render();
         }
         var done = _action switch
@@ -66,12 +61,28 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
         if (!done.Ok)
         {
             // a field that is wrong shows the question again with the words; anything else is said, not hidden
-            if (done.Error!.Fields is { Count: > 0 } && Asks.Contains(_action)) { _step = Step.Ask; return PageResult.From(done.Error); }
+            // (the choices are read again: Post runs on a fresh page and Load has nothing, so the question would come back without its list; POST-4)
+            if (done.Error!.Fields is { Count: > 0 } && Asks.Contains(_action))
+            {
+                _step = Step.Ask;
+                if (await ReadChoicesAsync(c) is { } failed) return PageResult.Fail(failed);
+                return PageResult.From(done.Error);
+            }
             return PageResult.Fail(done.Error);
         }
         _step = Step.Answer;
         _outcome = done.Value;
         return PageResult.Render();
+    }
+
+    /// <summary>The categories and collections the question offers, for the two actions that ask for one; the error when they cannot be read.</summary>
+    private async ValueTask<Error?> ReadChoicesAsync(PageContext c)
+    {
+        if (_action is not ("category" or "collection")) return null;
+        var all = await c.Run(choices, new ChoiceQuery());
+        if (!all.Ok) return all.Error;
+        _choices = all.Value;
+        return null;
     }
 
     public override void Define(PageBody page)

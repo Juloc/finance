@@ -39,11 +39,7 @@ public sealed record ForecastAsk(DateOnly? To = null, string? Accounts = null, s
         return null;
     }
 
-    private static decimal? Amount(string text)
-    {
-        try { return ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Grouping); }
-        catch (FormatException) { return null; }
-    }
+    private static decimal? Amount(string text) => ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Grouping, out var amount) ? amount : null;
 
     private static Guid[]? Guids(Validator v, string field, string? text)
     {

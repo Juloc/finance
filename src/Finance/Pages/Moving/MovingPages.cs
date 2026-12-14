@@ -17,27 +17,3 @@ public abstract class MovingPage(string titleKey) : Page
     }
 }
 
-[Page("/", FinanzenHost.Perm.Read)]
-public sealed class StartMovingPage() : MovingPage("nav.start");
-
-[Page("/tax", FinanzenHost.Perm.Read)]
-public sealed class TaxMovingPage() : MovingPage("tax.title");
-
-[Page("/tax/{year:int}", FinanzenHost.Perm.Read)]
-public sealed class TaxYearMovingPage() : MovingPage("tax.title");
-
-[Page("/tax/{year:int}/print", FinanzenHost.Perm.Read)]
-public sealed class TaxPrintMovingPage() : MovingPage("tax.title");
-
-[Page("/analysis", FinanzenHost.Perm.Read)]
-public sealed class AnalysisMovingPage() : MovingPage("nav.analysis");
-
-[Page("/analysis/{q}", FinanzenHost.Perm.Read)]
-public sealed class AnalysisOfMovingPage() : MovingPage("nav.analysis");
-
-[Page("/settings/sharing", FinanzenHost.Perm.Read)]
-public sealed class SettingsSharingMovingPage() : MovingPage("settings.sharing");
-
-[Page("/settings/tax", FinanzenHost.Perm.Read)]
-public sealed class SettingsTaxMovingPage() : MovingPage("tax.title");
-

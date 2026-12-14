@@ -36,7 +36,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         h.Close(Tag.Summary);
         // what the head does with script (folding is the browser's own) has a button without it: the fold is a setting of the person, posted to the page
         h.Open(Tag.Div); h.Class("group-tools"u8);
-        PostButton.Write(ref h, "/accounts", folded ? "accounts.unfold" : "accounts.fold", ButtonKind.Quiet, null, false, [("do", "fold"), ("group", key), ("folded", (openIsListed ? !folded : folded) ? "0" : "1")]);
+        PostButton.Write(ref h, "/accounts", folded ? "accounts.unfold" : "accounts.fold", ButtonKind.Quiet, folded ? Ic.Plus : Ic.Minus, false, [("do", "fold"), ("group", key), ("folded", (openIsListed ? !folded : folded) ? "0" : "1")]);
         if (write && groupId is { } gid) new LinkButton("/accounts/groups/" + gid, "group.rename", ButtonKind.Quiet) { IconName = Ic.Edit }.Write(ref h);
         h.Close(Tag.Div);
         WriteRows(ref h);

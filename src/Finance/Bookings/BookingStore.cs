@@ -76,7 +76,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     public static string Untouched(string a) =>
         $"""
          {a}.note = '' and not {a}.is_ignored and {a}.transfer_id is null and {a}.refund_of_id is null
-           and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import')
+           and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import', 'none')
            and coalesce({a}.contract_source, '') not in ('manual', 'none')
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
@@ -236,37 +236,38 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     /// The body of <see cref="AddManualAsync"/> inside the caller's transaction, for a person who may book on a shared account (ARCHITECTURE 17.2): <paramref name="userId"/> is the
     /// owner, <paramref name="madeBy"/> the person who booked (null: the owner). The booking is the account's: its owner is the owner's; a guest's booking is assigned nothing (<see cref="AssignmentContext.None"/>). The caller looks for transfers after the commit (not for a guest's).
     /// </summary>
-    public async Task<Result<Booking>> AddManualInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
+    public async Task<Result<Booking>> AddManualInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
     {
         var id = Ids.New();
-        await using (var find = conn.Cmd(tx, "select source from accounts where user_id = $1 and id = $2", userId, accountId))
-            switch (await find.ExecuteScalarAsync(ct))
-            {
-                case null: return Error.NotFound();
-                case not "manual": return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
-            }
-        await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
+        var source = await db.QueryAsync("select source from accounts where user_id = $1 and id = $2", r => r.GetString(0), ct, userId, accountId);
+        if (source.Count == 0) return Error.NotFound();
+        if (source[0] != "manual") return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
+        await db.ExecAsync(AccountLock.Sql, ct, accountId);
         var guest = madeBy is { } by && by != userId;
-        var context = guest ? AssignmentContext.None : await assigner.LoadAsync(conn, tx, userId, ct);
-        await writer.InsertAsync(conn, tx, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
+        var context = guest ? AssignmentContext.None : await assigner.LoadAsync(db, userId, ct);
+        await writer.InsertAsync(db, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
         // a guest's row is linked to no contract ('none', which the owner can still override by hand), so it is no evidence for the contract jobs either
-        await conn.ExecAsync(tx, "update bookings set note = $3, made_by = $4, contract_source = case when $4::uuid is null then contract_source else 'none' end where user_id = $1 and id = $2", ct, userId, id, note, guest ? madeBy : null);
-        await using var read = conn.Cmd(tx, $"select {Columns} from bookings where user_id = $1 and id = $2", userId, id);
-        await using var r = await read.ExecuteReaderAsync(ct);
-        await r.ReadAsync(ct);
-        return Read(r);
+        await db.ExecAsync("update bookings set note = $3, made_by = $4, contract_source = case when $4::uuid is null then contract_source else 'none' end where user_id = $1 and id = $2", ct, userId, id, note, guest ? madeBy : null);
+        return (await db.QueryAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id))[0];
     }
+
+    /// <summary>The same on a connection and transaction a store opened itself.</summary>
+    public Task<Result<Booking>> AddManualInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct) =>
+        AddManualInAsync(new Finance.Logic.ConnDb(conn, tx), userId, accountId, day, money, counterparty, purpose, note, madeBy, ct);
 
     /// <summary>
     /// Sets the note of a booking inside the caller's transaction. <paramref name="expected"/> is the <c>updated_at</c> the person read: a booking that changed meanwhile is
     /// <c>booking.changed</c>, so two people editing one booking never overwrite each other silently (ARCHITECTURE 17.2). Null checks nothing (the owner's own page).
     /// </summary>
-    public async Task<Result> SetNoteInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct)
+    public async Task<Result> SetNoteInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct)
     {
-        var changed = await conn.ExecAsync(tx, "update bookings set note = $3, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)", ct, userId, id, note, time.GetUtcNow(), expected);
+        var changed = await db.ExecAsync("update bookings set note = $3, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)", ct, userId, id, note, time.GetUtcNow(), expected);
         if (changed > 0) return Result.Success;
-        return await conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and id = $2)", userId, id).ExecuteScalarAsync(ct) is true ? Changed : Error.NotFound();
+        return (await db.QueryAsync("select exists (select 1 from bookings where user_id = $1 and id = $2)", r => r.GetBoolean(0), ct, userId, id))[0] ? Changed : Error.NotFound();
     }
+
+    public Task<Result> SetNoteInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct) =>
+        SetNoteInAsync(new Finance.Logic.ConnDb(conn, tx), userId, id, note, expected, ct);
 
     public static readonly Error Changed = Error.Conflict("booking.changed", "The booking was changed by somebody else meanwhile.");
 

@@ -61,8 +61,16 @@ public partial class PageBudgetTests
         await db.ExecAsync("insert into loans (id, user_id, name, kind, currency, interest_rate, payment, cycle, first_payment_on, created_at, updated_at) values ('00000000-0000-7000-8000-00000000b001', $1, 'Baudarlehen', 'mortgage', 'EUR', 3.5, 900, 'monthly', current_date - 400, now(), now())", CancellationToken.None, admin.Id);
         await db.ExecAsync("insert into loan_balances (id, user_id, loan_id, as_of, amount, captured_at) select gen_random_uuid(), $1, '00000000-0000-7000-8000-00000000b001', current_date - g * 10, 150000 - g * 100, now() from generate_series(1, 30) g", CancellationToken.None, admin.Id);
         var valuation = await db.ScalarAsync<Guid>("select id from asset_valuations where user_id = $1 limit 1", CancellationToken.None, admin.Id);
+        // Steuern (M6c): 600 cases of the year with most outgoing bookings, a third of each status, and what the pages with an id of one of them ask for
+        var taxYear = await db.ScalarAsync<int>("select extract(year from day)::int from bookings where user_id = $1 and status = 'booked' and amount < 0 and day is not null group by 1 order by count(*) desc, 1 desc limit 1", CancellationToken.None, admin.Id);
+        await db.ExecAsync("insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, created_at, updated_at) select gen_random_uuid(), $1, $2, id, 'spenden', case n % 3 when 0 then 'confirmed' when 1 then 'suggested' else 'rejected' end, 100, 'keyword', 0.6, 'donation_keyword', $3, now(), now() from (select id, row_number() over () n from bookings where user_id = $1 and status = 'booked' and amount < 0 and extract(year from day) = $2 limit 600) b", CancellationToken.None, admin.Id, taxYear, Finance.Tax.GermanyTax.RuleVersion(taxYear));
+        var taxCase = await db.ScalarAsync<Guid>("select id from tax_candidates where user_id = $1 and status = 'suggested' limit 1", CancellationToken.None, admin.Id);
+        var taxBooking = await db.ScalarAsync<Guid>("select booking_id from tax_candidates where user_id = $1 and status = 'rejected' limit 1", CancellationToken.None, admin.Id);
         string[] withIds =
         [
+            "/analysis", "/analysis/p%3Dquarter", "/analysis/p%3Dyear", "/analysis/p%3Dlast12", "/analysis/p%3Dcustom%26from%3D2026-01-01%26to%3D2026-06-30", "/analysis/p%3Dmonth%26col%3D" + collection.ToString("N"),
+            "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=suggested", $"/tax/{taxYear}/print", $"/tax/{taxYear}/bulk", $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
+            $"/tax/case/{taxCase}", $"/tax/{taxYear}/check/{Guid.NewGuid()}", $"/tax/{taxYear}/export/{Guid.NewGuid()}",
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts/more?after={cursor}", $"/accounts?after={cursor}",
             $"/bookings/{booking}", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
             // the import (M2): its runs, the page of an upload that is no longer open (a plan that is gone), the question before a rollback, a job that is gone (its panel as a part and as the page of an export)
@@ -76,11 +84,21 @@ public partial class PageBudgetTests
             "/wealth/assets/00000000-0000-7000-8000-00000000a001/debts", "/wealth/assets/00000000-0000-7000-8000-00000000a001/delete", $"/wealth/assets/00000000-0000-7000-8000-00000000a001/valuations/{valuation}/delete",
             "/wealth/loans/new", "/wealth/loans/00000000-0000-7000-8000-00000000b001", "/wealth/loans/00000000-0000-7000-8000-00000000b001/figure", "/wealth/loans/00000000-0000-7000-8000-00000000b001/schedule",
             "/wealth/loans/00000000-0000-7000-8000-00000000b001/contract", "/wealth/loans/00000000-0000-7000-8000-00000000b001/delete",
+            "/wealth?pw=1m", "/wealth?pw=all", "/wealth/prices", "/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/new", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201/delete",
             "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;
+        // the depot is seeded after the fixed addresses were asked: the start page (M7) reads it with trips of its own, and its budget is not this slice's
+        var depotSeeded = false;
         foreach (var route in routes.Concat(withIds))
         {
+            if (!depotSeeded && withIds.Contains(route)) {
+                depotSeeded = true;
+            await db.ExecAsync("insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at) select '00000000-0000-7000-8000-00000000e001', $1, group_id, 'depot', 'Depot Test', 'Musterbank', 'EUR', 'manual', now(), now() from accounts where user_id = $1 limit 1", CancellationToken.None, admin.Id);
+            await db.ExecAsync("insert into securities (id, user_id, isin, name, created_at) values ('00000000-0000-7000-8000-00000000e101', $1, 'DE000EXMPL01', 'Beispiel-ETF Eins', now()), ('00000000-0000-7000-8000-00000000e102', $1, 'DE000EXMPL02', 'Beispiel-ETF Zwei', now())", CancellationToken.None, admin.Id);
+            await db.ExecAsync("insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, fees, taxes, currency, source, note, created_at) select gen_random_uuid(), $1, '00000000-0000-7000-8000-00000000e001', case when g % 2 = 0 then '00000000-0000-7000-8000-00000000e101'::uuid else '00000000-0000-7000-8000-00000000e102'::uuid end, 'buy', current_date - g, 1, 100, 100, 0, 0, 'EUR', 'manual', '', now() from generate_series(1, 300) g", CancellationToken.None, admin.Id);
+            await db.ExecAsync("insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, fees, taxes, currency, source, note, created_at) values ('00000000-0000-7000-8000-00000000e201', $1, '00000000-0000-7000-8000-00000000e001', '00000000-0000-7000-8000-00000000e101', 'buy', current_date - 400, 1, 100, 100, 0, 0, 'EUR', 'manual', '', now())", CancellationToken.None, admin.Id);
+            }
             var response = await kit.Client.SendAsync(kit.Get(route, admin.Token));
             if (response.StatusCode != HttpStatusCode.OK) { Assert.False(withIds.Contains(route), $"{route} answered {(int)response.StatusCode}"); continue; }       // an address that only takes a form (a post) or leads on: the walkthrough sees it
             asked++;

@@ -81,7 +81,7 @@ internal static class MerchantForm
         if (m is null) fields.Add(new FormControl("spelling", "merchant.first_spelling", state, maxLength: 200, start: firstSpelling));
         return new DialogCard(titleKey, back, [new Form(action, [.. fields]) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'l');
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static MerchantInput Read(FormData f, bool create) => new(f.Get("name"), int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), Guid.TryParse(f.Get("categoryId"), out var k) ? k : null,
@@ -173,10 +173,10 @@ public sealed class MerchantPage(ReadMerchant read, ReadBookingChoices choices, 
         if (_write)
         {
             more.Add(new Form(here, new HiddenField("do", "add_spelling"), new FormControl("text", "merchant.add_spelling", Form, maxLength: 200, start: "")) { Id = "spelling-form" });
-            more.Add(new Button("merchant.add", ButtonKind.Quiet) { FormId = "spelling-form" });
+            more.Add(new Button("merchant.add", ButtonKind.Quiet) { IconName = Ic.Plus, FormId = "spelling-form" });
             more.Add(new Deferred($"/merchants/{m.Id}/proposals", 120, 120));
             List<IComponent> picture = [new LinkButton($"/merchants/{m.Id}/picture", "merchant.photo", ButtonKind.Quiet) { IconName = Sym.Upload }, new LinkButton($"/merchants/{m.Id}/logo", "merchant.fetch_logo", ButtonKind.Quiet) { IconName = Ic.Globe }];
-            if (m.PictureVersion is not null) picture.Add(new PostButton(here, "merchant.remove_picture") { Fields = [("do", "remove_picture")], Mini = false });
+            if (m.PictureVersion is not null) picture.Add(new PostButton(here, "merchant.remove_picture") { IconName = Ic.Trash, Fields = [("do", "remove_picture")], Mini = false });
             more.Add(new Card("merchant.change_picture", [.. picture]));
             more.Add(new LinkButton($"/merchants/{m.Id}/merge", "merchant.merge", ButtonKind.Quiet) { IconName = Sym.Arrows });
         }
@@ -226,7 +226,7 @@ public sealed class MerchantProposalsPart(ReadMerchantProposals read) : Part
     }
 }
 
-/// <summary>The person's own picture (a png, jpeg, gif or webp up to 256 KB): the file field of the base, read from the form's files and checked by its bytes, never by its name or the type the browser says.</summary>
+/// <summary>The person's own picture (a png, jpeg or webp up to 256 KB): the file field of the base, read from the form's files and checked by its bytes, never by its name or the type the browser says.</summary>
 [Page("/merchants/{id:guid}/picture", FinanzenHost.Perm.Write, MaxBody = PictureCheck.MaxBytes + 8 * 1024)]
 public sealed class MerchantPicturePage(ReadMerchant read, SetMerchantPicture set) : Page
 {
@@ -253,8 +253,8 @@ public sealed class MerchantPicturePage(ReadMerchant read, SetMerchantPicture se
 
     public override void Define(PageBody page) =>
         page.Title("merchant.photo").AddDialog(new DialogCard("merchant.photo", "/merchants/" + _merchant.Id,
-            [new FileDrop($"/merchants/{_merchant.Id}/picture", "picture") { Accept = "image/png,image/jpeg,image/gif,image/webp", HintKey = "merchant.picture_hint" }], [],
-            [new LinkButton("/merchants/" + _merchant.Id, "common.cancel", ButtonKind.Quiet)]));
+            [new FileDrop($"/merchants/{_merchant.Id}/picture", "picture") { Accept = "image/png,image/jpeg,image/webp", HintKey = "merchant.picture_hint" }], [],
+            [new LinkButton("/merchants/" + _merchant.Id, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
 }
 
 /// <summary>"Logo holen": the person types the merchant's website; the app asks it once for known icon addresses (only a public address, no redirect off the site) and keeps the first picture that passes the checks.</summary>
@@ -285,7 +285,7 @@ public sealed class MerchantLogoPage(ReadMerchant read, FetchMerchantPicture fet
         List<IComponent> body = [new T("merchant.fetch_hint")];
         if (_merchant.PictureVersion is not null) body.Add(new T("merchant.fetch_replaces"));
         body.Add(new Form(back + "/logo", new FormControl("domain", "merchant.website", Form, maxLength: 200, start: "").Required().Autofocus().Raw("characters")) { Id = id });
-        page.Title("merchant.fetch_logo").AddDialog(new DialogCard("merchant.fetch_logo", back, [.. body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("merchant.fetch_go", ButtonKind.Primary) { FormId = id }]));
+        page.Title("merchant.fetch_logo").AddDialog(new DialogCard("merchant.fetch_logo", back, [.. body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("merchant.fetch_go", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]));
     }
 }
 
@@ -318,7 +318,7 @@ public sealed class MerchantMergePage(ReadMerchant read, ReadMerchants list, Mer
         IComponent body = _others.Count == 0
             ? new Notice("", new T("merchant.no_other"))
             : new Form(back + "/merge", new Say("merchant.merge_into", ("name", _merchant.Name)), new FormSelect("target", "merchant.merge_title", Form, [.. _others.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], "") { Search = true }) { Id = id };
-        page.Title("merchant.merge_title").AddDialog(new DialogCard("merchant.merge_title", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _others.Count > 0 ? [new Button("merchant.merge", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()]));
+        page.Title("merchant.merge_title").AddDialog(new DialogCard("merchant.merge_title", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _others.Count > 0 ? [new Button("merchant.merge", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()]));
     }
 }
 

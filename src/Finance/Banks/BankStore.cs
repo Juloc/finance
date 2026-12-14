@@ -75,11 +75,11 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     public Task<int> SetProfileCheckedAsync(Guid userId, bool active, CancellationToken ct) =>
         db.ExecAsync("update bank_profiles set active = $2, verified_at = $3 where user_id = $1", ct, userId, active, time.GetUtcNow());
 
-    /// <summary>Removes the application, unless a connection of the person still lives by it (the remote sessions are signed with its key).</summary>
+    /// <summary>Removes the application, unless an Enable Banking connection of the person still lives by it (a FinTS connection has no application, BANKS-9) (the remote sessions are signed with its key).</summary>
     public Task<Result> DeleteProfileAsync(Guid userId, CancellationToken ct) =>
         db.InTransactionAsync<Result>(async (conn, tx) =>
         {
-            if (await conn.ExecAsync(tx, "delete from bank_profiles where user_id = $1 and not exists (select 1 from bank_connections where user_id = $1)", ct, userId) == 1)
+            if (await conn.ExecAsync(tx, "delete from bank_profiles where user_id = $1 and not exists (select 1 from bank_connections where user_id = $1 and provider = 'enable_banking')", ct, userId) == 1)
             {
                 await audit.AddAsync(conn, tx, userId, "bank.profile_removed", null, null, ct);
                 return Result.Success;
@@ -305,7 +305,11 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         {
             target = choice.AccountId!.Value;
             await conn.ExecAsync(tx, AccountLock.Sql, ct, target);
-            if (!(bool)(await conn.Cmd(tx, "select exists (select 1 from accounts where user_id = $1 and id = $2)", userId, target).ExecuteScalarAsync(ct))!) return Error.NotFound();
+            var currency = (string?)await conn.Cmd(tx, "select currency from accounts where user_id = $1 and id = $2", userId, target).ExecuteScalarAsync(ct);
+            if (currency is null) return Error.NotFound();
+            // the page only offers accounts of the bank account's currency; the server holds to it too, or rows would be booked in a wrong currency (BANKS-3)
+            if (bank.Currency is not null && !string.Equals(bank.Currency, currency.Trim(), StringComparison.OrdinalIgnoreCase))
+                return Error.Conflict("bank.currency_mismatch", "This account has another currency than the bank account.");
             if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
                 return Error.Conflict("bank.account_has_bookings", "An account that has bookings cannot be filled by a bank: its rows would be read twice.");
             if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bank_accounts where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
@@ -341,9 +345,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     public async Task<string?> SessionIdAsync(Guid userId, Guid id, CancellationToken ct)
     {
         var secret = await db.ScalarAsync<byte[]>("select secret from bank_connections where user_id = $1 and id = $2", ct, userId, id);
-        if (secret is null || box.Open("bank_connections", "secret", id, secret) is not { } json) return null;
-        using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.TryGetProperty("session_id", out var s) ? s.GetString() : null;
+        return secret is not null && box.Open("bank_connections", "secret", id, secret) is { } json ? SessionOf(json) : null;
     }
 
     public Task<int> DeleteRemovedAsync(Guid userId, Guid id, CancellationToken ct) =>

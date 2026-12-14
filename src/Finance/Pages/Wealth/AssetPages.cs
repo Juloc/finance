@@ -24,7 +24,7 @@ internal static class AssetForm
         ];
         foreach (var (key, type) in AssetFacts.Of(kind))
         {
-            var start = a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture) : f.GetString() ?? "") : "";
+            var start = a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture).Replace('.', ',') : f.GetString() ?? "") : "";
             fields.Add(new FormControl("fact_" + key, WealthText.FactKey(key), state, type switch { FactType.Number => ControlKind.Text, FactType.Day => ControlKind.Date, _ => ControlKind.Text }, 100, start));
         }
         fields.Add(new FormControl("acquiredOn", "asset.acquired_on", state, ControlKind.Date, start: Day(a?.AcquiredOn)));
@@ -56,12 +56,13 @@ internal static class AssetForm
         {
             var text = f.Get("fact_" + key).Trim();
             if (text.Length == 0) continue;
-            if (type == FactType.Number) { if (FormAmount.Read(text, "XXX", out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
+            if (type == FactType.Number) { if (PlainNumber.Quantity(text, out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
             else facts[key] = text;
         }
         var share = f.Get("sharePercent").Trim();
-        decimal? sharePercent = share.Length == 0 ? 100m : FormAmount.Read(share, "XXX", out var badShare);
-        if (share.Length > 0 && sharePercent is null) bad ??= "sharePercent";
+        bool badShare = false;
+        decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out badShare);
+        if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
         var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
             JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("method") : null);
         wrongField = bad;
@@ -84,9 +85,10 @@ public sealed class AssetNewPage(CreateAsset create) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var request = AssetForm.Read(form, true, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
         var made = await c.Run(create, request);
         if (made.Ok) return PageResult.Redirect("/wealth/assets/" + made.Value, "asset.added");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
+        return PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page)
@@ -94,12 +96,12 @@ public sealed class AssetNewPage(CreateAsset create) : Page
         if (_kind is null)
         {
             page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Card("asset.kind", new Chips("asset.kind", [.. AssetFacts.Kinds.Select(k => new Chip("/wealth/assets/new?kind=" + k, "asset.kind." + k))]))], [],
-                [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet)], 'm'));
+                [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
             return;
         }
         const string id = "dialog-form";
         page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Form("/wealth/assets/new?kind=" + _kind, AssetForm.Fields(Form, _kind, null)) { Id = id }], [],
-            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -122,9 +124,11 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var done = await c.Run(update, new AssetChange(id, AssetForm.Read(form, false, out var wrongField)));
+        var change = AssetForm.Read(form, false, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var done = await c.Run(update, new AssetChange(id, change));
         if (done.Ok) return PageResult.Redirect("/wealth/assets/" + id, "asset.saved");
-        return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
+        return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -145,7 +149,7 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
         }
         page.Title("nav.wealth").AddDialog(new DialogCard("nav.wealth", "/wealth", [.. body],
             _write ? [new LinkButton(back + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>The value that counts, its day, and the equity when there are loans on it.</summary>
@@ -197,7 +201,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
                 new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"),
                 new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""),
             ]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("asset.add_value", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -228,7 +232,7 @@ public sealed class AssetDebtsPage(ReadAsset read, ReadLoans loans, SetAssetDebt
         {
             var text = form.Get("loan_" + loan.Id.ToString("N")).Trim();
             if (text.Length == 0) continue;
-            var percent = FormAmount.Read(text, "XXX", out var wrong);
+            var percent = PlainNumber.Rate(text, out var wrong);
             if (wrong || percent is null) return PageResult.From(FormAmount.Wrong(Base.Core.Error.Invalid("asset.debt_percent", "The share is not valid."), "loan_" + loan.Id.ToString("N")));
             var relation = current.Value.Debts.FirstOrDefault(d => d.LoanId == loan.Id)?.Relation ?? (loan.Kind == "mortgage" ? "mortgage" : "secured");
             debts.Add(new(loan.Id, percent, relation));
@@ -251,7 +255,7 @@ public sealed class AssetDebtsPage(ReadAsset read, ReadLoans loans, SetAssetDebt
         }
         page.Title("asset.loans").AddDialog(new DialogCard("asset.loans", back, [new Notice("", new T("asset.loans_hint")),
                 .. _loans.Count == 0 ? [new EmptyState(Sym.Debt, "asset.loans_none")] : (IComponent[])[new Form(back + "/debts", [.. fields]) { Id = id }]], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _loans.Count == 0 ? Array.Empty<IComponent>() : [new Button("common.save", ButtonKind.Primary) { FormId = id }]], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _loans.Count == 0 ? Array.Empty<IComponent>() : [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]], 'm'));
     }
 }
 

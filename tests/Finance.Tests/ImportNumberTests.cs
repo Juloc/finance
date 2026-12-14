@@ -97,9 +97,9 @@ public class ImportNumberTests
     [Fact]
     public void Blank_input_is_absent_rather_than_zero()
     {
-        Assert.Null(ImportNumber.TryParse(null, Tail.Grouping));
-        Assert.Null(ImportNumber.TryParse("   ", Tail.Grouping));
-        Assert.Null(ImportNumber.TryParse("€", Tail.Grouping));
+        Assert.False(ImportNumber.TryParse(null, Tail.Grouping, out _));
+        Assert.False(ImportNumber.TryParse("   ", Tail.Grouping, out _));
+        Assert.False(ImportNumber.TryParse("€", Tail.Grouping, out _));
         Assert.Throws<FormatException>(() => ImportNumber.Parse("", Tail.Grouping));
     }
 
@@ -117,7 +117,7 @@ public class ImportNumberTests
 
     /// <summary>
     /// The rule holds only while nobody writes a second parser: in FullWorth three importers had built their own again after P0-1 was fixed. No
-    /// number in the app may skip ImportNumber.
+    /// number in the app may skip ImportNumber, except PlainNumber: the reader of a rate, a percent, a count or a fact that is no amount (PW-3), where ImportNumber would guess.
     /// </summary>
     [Fact]
     public void Only_ImportNumber_parses_a_decimal_in_the_app()
@@ -125,7 +125,7 @@ public class ImportNumberTests
         var app = Path.Combine(Repository.Root, "src", "Finance");
 
         var offenders = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && Path.GetFileName(file) != "ImportNumber.cs")
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && Path.GetFileName(file) is not ("ImportNumber.cs" or "PlainNumber.cs"))
             .Where(file => Regex.IsMatch(WithoutComments(File.ReadAllText(file)), @"\bdecimal\.(Try)?Parse\s*\("))
             .Select(file => Path.GetRelativePath(app, file))
             .ToArray();
@@ -136,4 +136,58 @@ public class ImportNumberTests
     // A guard that reads prose reports the sentence that explains why the guard exists.
     private static string WithoutComments(string code) =>
         Regex.Replace(Regex.Replace(code, @"/\*.*?\*/", "", RegexOptions.Singleline), @"(?m)^\s*//.*$", "");
+
+    // IMP-8, AI-7: a group of thousands never follows a leading zero, so "0,125" is an eighth and "0.500" a half, never 125 or 500.
+    [Theory]
+    [InlineData("0,125", 0.125)]
+    [InlineData("0.500", 0.5)]
+    [InlineData("0,500", 0.5)]
+    [InlineData("-0,125", -0.125)]
+    public void A_leading_zero_is_never_a_group_of_thousands(string text, double expected)
+    {
+        Assert.Equal((decimal)expected, ImportNumber.Parse(text, Tail.Grouping));
+        Assert.Equal((decimal)expected, ImportNumber.Parse(text, Tail.Decimal));
+    }
+
+    // ORDNEN-5: where a thousands separator is meant, "1.000" is a thousand; a zero in front still makes it a decimal.
+    [Theory]
+    [InlineData("1.000", 1000)]
+    [InlineData("1,000", 1000)]
+    [InlineData("12.345", 12345)]
+    public void One_separator_and_three_digits_after_a_nonzero_head_is_a_thousands_group_for_money(string text, double expected) =>
+        Assert.Equal((decimal)expected, ImportNumber.Parse(text, Tail.Grouping));
+
+    [Theory]
+    [InlineData("0.123.456")]
+    [InlineData("00,500")]
+    public void A_group_after_a_leading_zero_is_refused_or_read_as_a_decimal_never_as_thousands(string text)
+    {
+        Assert.NotEqual(123456m, ImportNumber.TryParse(text, Tail.Grouping, out var n) ? n : 0m);
+        Assert.NotEqual(500m, ImportNumber.TryParse(text, Tail.Grouping, out var m) ? m : 0m);
+    }
+
+    // A Try method never throws: blank and text that is no number are false.
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("1.2.3x")]
+    [InlineData("1..2")]
+    [InlineData("1e5")]
+    [InlineData("--5")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    [InlineData("€")]
+    public void TryParse_says_false_and_never_throws(string? text)
+    {
+        Assert.False(ImportNumber.TryParse(text, Tail.Grouping, out var amount));
+        Assert.Equal(0m, amount);
+        Assert.False(ImportNumber.TryParse(text, Tail.Decimal, out _));
+    }
+
+    [Fact]
+    public void TryParse_gives_the_number_when_it_is_one()
+    {
+        Assert.True(ImportNumber.TryParse(" 1.234,56- ", Tail.Grouping, out var amount));
+        Assert.Equal(-1234.56m, amount);
+    }
 }

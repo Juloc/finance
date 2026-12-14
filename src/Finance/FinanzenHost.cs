@@ -24,6 +24,7 @@ using Finance.Forecast;
 using Finance.Hints;
 using Finance.Imports;
 using Finance.Jobs;
+using Finance.Logic;
 using Finance.Loans;
 using Finance.Pages;
 using Finance.Services;
@@ -71,12 +72,15 @@ public static class FinanzenHost
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): the app is black and white
         AccentHue = 150,
         Start = "/",
+        AiToolsOffByDefault = true,                       // the AI tools are off until the person turns them on (setting ai.tools, page /settings/ai-tools)
         Migrations = [Migrations],
         // which groups of accounts the person folded (Konten remembers it on every device), and the settings of the installation of every part
         Settings =
         [
             SettingRule.TextList("accounts.folded", SettingScope.Person, maxItems: 100, maxLength: 40),
             SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40),
+            // the widgets of Start and their order (ARCHITECTURE 16.11): the same check for a form, the service and a restore
+            new(StartLayout.Key, SettingScope.Person, StartLayout.Normalize),
             MerchantSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
@@ -85,7 +89,7 @@ public static class FinanzenHost
             new("/", "nav.start", "home", Perm.Read),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/categories", "/rules", "/merchants"]),
-            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast"]),
+            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
             new("/settings", "settings.title", "sliders", Permissions.Session, Also: ["/settings/sharing", "/settings/banks", "/settings/data", "/settings/tax", "/settings/import"], Foot: true),
@@ -116,7 +120,6 @@ public static class FinanzenHost
         app.MapLegacy();      // the JSON of 0.x, still mapped for the tests and the stores (stopgap of the move)
         // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
         app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
-        app.MapExportDownload();
         // the streams the pages of the banks follow: a read a person started and the wait for an approval (the topic holds the person, so nobody can listen to another's)
         app.MapLiveStream("/api/live/bank/read/{job}", Perm.Read, call => BankReads.Topic(call.Caller.UserId, Guid.ParseExact(call["job"], "D")), [LiveValue.Id("job", optional: false)]);
         app.MapLiveStream("/api/live/bank/tan/{id}", Perm.Read, call => ApprovalWaits.Topic(call.Caller.UserId, Guid.ParseExact(call["id"], "D")), [LiveValue.Id("id", optional: false)]);
@@ -209,6 +212,7 @@ public static class FinanzenHost
         services.AddSingleton<InviteLimiter>();
         services.AddSingleton<ShareStore>();
         services.AddSingleton<SharedReadStore>();
+        services.AddSingleton<ToolReach>();
         services.AddSingleton<SharedWrites>();
         services.AddSingleton<SharedPlanning>();
         services.AddSingleton<SharedAnswers>();

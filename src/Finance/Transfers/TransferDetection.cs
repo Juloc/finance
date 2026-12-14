@@ -35,13 +35,14 @@ public static class TransferDetection
 
         // first the pairs that link by themselves: the best by score is unique on both sides
         var ordered = candidates.OrderBy(c => Math.Abs(c.Amount)).ThenBy(c => c.Day).ThenBy(c => c.Id).ToList();
-        var scored = ordered.ToDictionary(c => c.Id, _ => new List<(Guid Id, int Score)>());
+        var scored = ordered.ToDictionary(c => c.Id, _ => new List<(Guid Id, int Score, int Gap)>());
         foreach (var (a, b) in options)
         {
             var score = Score(byId[a], byId[b], rules);
             if (score <= 0) continue;
-            scored[a].Add((b, score));
-            scored[b].Add((a, score));
+            var gap = Math.Abs(byId[a].Day.DayNumber - byId[b].Day.DayNumber);
+            scored[a].Add((b, score, gap));
+            scored[b].Add((a, score, gap));
         }
         foreach (var candidate in ordered)
         {
@@ -116,11 +117,13 @@ public static class TransferDetection
     private static bool Last4(string? counterparty, string? account) =>
         counterparty is { Length: 4 } && account is { Length: 4 } && string.Equals(counterparty, account, StringComparison.OrdinalIgnoreCase);
 
-    private static List<Guid> Best(IReadOnlyList<(Guid Id, int Score)> options, HashSet<Guid> used)
+    /// <summary>The best counterparts: the highest score, and of those the fewest days apart (ORDNEN-7: with a standing order of one amount every week, the leg of the same week is the one, not the leg of the next).</summary>
+    private static List<Guid> Best(IReadOnlyList<(Guid Id, int Score, int Gap)> options, HashSet<Guid> used)
     {
         var available = options.Where(x => !used.Contains(x.Id)).ToList();
         if (available.Count == 0) return [];
         var top = available.Max(x => x.Score);
-        return [.. available.Where(x => x.Score == top).Select(x => x.Id).Distinct()];
+        var nearest = available.Where(x => x.Score == top).Min(x => x.Gap);
+        return [.. available.Where(x => x.Score == top && x.Gap == nearest).Select(x => x.Id).Distinct()];
     }
 }

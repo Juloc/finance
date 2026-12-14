@@ -32,41 +32,24 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
     /// The body of <see cref="SetAsync"/> inside the caller's transaction: a person who may categorise on a shared account calls it with the owner's id and without <paramref name="learn"/> (a learned rule
     /// is the owner's, ARCHITECTURE 17.2). <paramref name="expected"/> is the <c>updated_at</c> the person read; a booking changed meanwhile is <c>booking.changed</c>. <paramref name="activeOnly"/> (a person who is not the owner) refuses an archived category as "not found", like one that is not there. The caller turns a foreign key violation (a category that is not the owner's) into "not found".
     /// </summary>
-    public async Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false)
+    public async Task<Result<SetOutcome>> SetInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false)
     {
-        if (activeOnly && categoryId is { } picked && !await CategoryStore.AllActiveAsync(conn, tx, userId, [picked], ct)) return Error.NotFound();
-        Guid? merchant;
-        string norm;
-        decimal amount;
-        await using (var find = conn.Cmd(tx, "select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2", userId, bookingId))
-        await using (var r = await find.ExecuteReaderAsync(ct))
-        {
-            if (!await r.ReadAsync(ct)) return Error.NotFound();
-            (merchant, norm, amount) = (r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetDecimal(2));
-        }
-        if (learn) await AccountLock.TakeAllAsync(conn, tx, userId, ct); else await LockAccountsAsync(conn, tx, userId, [bookingId], ct);
-        var written = await conn.ExecAsync(tx, "update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)",
+        if (activeOnly && categoryId is { } picked && !await CategoryStore.AllActiveAsync(db, userId, [picked], ct)) return Error.NotFound();
+        var found = await db.QueryAsync("select merchant_id, counterparty_norm, amount from bookings where user_id = $1 and id = $2",
+            r => (Merchant: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Norm: r.GetString(1), Amount: r.GetDecimal(2)), ct, userId, bookingId);
+        if (found.Count == 0) return Error.NotFound();
+        var (merchant, norm, amount) = found[0];
+        if (learn) await AccountLock.TakeAllAsync(db, userId, ct); else await AccountLock.TakeForBookingsAsync(db, userId, [bookingId], ct);
+        var written = await db.ExecAsync("update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)",
             ct, userId, bookingId, categoryId, time.GetUtcNow(), expected);
         if (written == 0) return BookingStore.Changed;
-        if (!learn || categoryId is not { } category || await rules.LearnAsync(conn, tx, userId, merchant, norm, amount, category, ct) is null) return new SetOutcome(false, 0);
-        var context = await assigner.LoadAsync(conn, tx, userId, ct);
+        if (!learn || categoryId is not { } category || await rules.LearnAsync(db, userId, merchant, norm, amount, category, ct) is null) return new SetOutcome(false, 0);
+        var context = await assigner.LoadAsync(db, userId, ct);
         var scope = merchant is { } m ? new AssignScope(MerchantId: m, Income: amount > 0) : new AssignScope(CounterpartyNorm: norm, Income: amount > 0);
-        return new SetOutcome(true, (await assigner.ReassignAsync(conn, tx, userId, context, scope, false, 0, ct)).Changes);
+        return new SetOutcome(true, (await assigner.ReassignAsync(db, userId, context, scope, false, 0, ct)).Changes);
     }
 
-    /// <summary>Takes the locks of the accounts the bookings are on, in the order of their ids (two writers that take several can then never wait for each other).</summary>
-    private static async Task LockAccountsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] bookings, CancellationToken ct)
-    {
-        foreach (var account in await QueryAsync(conn, tx, "select distinct account_id from bookings where user_id = $1 and id = any($2) order by 1", r => r.GetGuid(0), userId, bookings))
-            await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-    }
-
-    private static async Task<List<T>> QueryAsync<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Func<NpgsqlDataReader, T> map, params object?[] args)
-    {
-        await using var cmd = conn.Cmd(tx, sql, args);
-        await using var r = await cmd.ExecuteReaderAsync();
-        var list = new List<T>();
-        while (await r.ReadAsync()) list.Add(map(r));
-        return list;
-    }
+    /// <summary>The same on a connection and transaction a store opened itself.</summary>
+    public Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false) =>
+        SetInAsync(new Finance.Logic.ConnDb(conn, tx), userId, bookingId, categoryId, learn, expected, ct, activeOnly);
 }

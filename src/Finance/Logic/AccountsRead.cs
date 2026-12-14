@@ -32,7 +32,7 @@ public static class AccountsRead
         return true;
     }
 
-    public static async Task<AccountsView> LoadAsync(SqlScope sql, SettingRules rules, Guid userId, AccountsQuery q, CancellationToken ct)
+    public static async Task<AccountsView> LoadAsync(SqlScope sql, SettingRules rules, Guid userId, AccountsQuery q, CancellationToken ct, Guid[]? hidden = null)
     {
         var page = PageRequest.From(q.Limit ?? PageRows, q.After);
         var from = TryCursor(page.Cursor, out var at) ? at : (Hidden: false, Sort: int.MinValue, Group: Guid.Empty, Account: Guid.Empty);
@@ -53,7 +53,7 @@ public static class AccountsRead
              """, BalanceStore.Read, userId);
         // what each group holds as a whole (the shown accounts, with the currency each is declared in) and how many are hidden
         var all = batch.Add($"select id, currency, coalesce(group_id, {DefaultGroup}), is_active from accounts where user_id = $1 limit {MaxRows * 10}", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Group: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Active: r.GetBoolean(3)), userId);
-        var sharedAccounts = batch.Add(SharedReadStore.AccountsSql, SharedReadStore.ReadAccount, userId);
+        var sharedAccounts = batch.Add(SharedReadStore.AccountsSql, SharedReadStore.ReadAccount, userId, (object)(hidden ?? []));
         var sharedBalances = batch.Add(SharedReadStore.LatestBalancesSql, SharedReadStore.ReadBalance, userId);
         var banks = batch.Add(
             """

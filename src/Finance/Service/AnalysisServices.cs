@@ -1,0 +1,106 @@
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Finance.Accounts;
+using Finance.Analysis;
+using Finance.Categories;
+using Finance.Collections;
+using Npgsql;
+
+namespace Finance.Services;
+
+// Analyse › Auswertung (M6c): the analysis of 0.x as a service. The figures chain through stores that open their own connections (cells, categories, rates), so the reads are Op.Execute wrappers (stopgap of the move: they
+// become Op.Read when the cells and the rate book read over the request's connection, with M7). A person's accounts and collection are the person's own or "not found" (DATA-03); shared accounts are never part of it (17.2).
+
+/// <summary>What the analysis asks: the period (a kind and the day that holds it, or a custom range), the accounts and the collection it is narrowed to, whether the period before is read, and the currency of the figures.</summary>
+public sealed record AnalysisAsk(string? Period = null, DateOnly? At = null, DateOnly? From = null, DateOnly? To = null, Guid[]? Accounts = null, Guid? Collection = null, bool? Compare = null, string? Currency = null);
+
+/// <summary>The check of the question that the endpoint of 0.x made, kept as it was: a wrong field is named, a day outside the plan window would be centuries of buckets.</summary>
+internal static class AnalysisInput
+{
+    public const string NoPayDay = "analysis.no_pay_day";
+
+    public static Error? Check(AnalysisAsk q, DateOnly today)
+    {
+        var v = new Validator();
+        var kind = v.OneOf("period", q.Period ?? "month", Periods.Kinds);
+        if (q.Currency is not null && (q.Currency.Length != 3 || !q.Currency.All(char.IsAsciiLetterUpper))) v.Fail("currency", Validator.NotValid);
+        if (q.Accounts is { Length: > 50 }) v.Fail("accounts", Validator.OutOfRange);
+        if (q.Accounts is not null && q.Accounts.Contains(Guid.Empty)) v.Fail("accounts", Validator.NotValid);
+        foreach (var (field, day) in new[] { ("at", q.At), ("from", q.From), ("to", q.To) }) PlanDates.Check(v, field, day, today);
+        if (kind == "custom" && (q.From is null || q.To is null)) v.Fail(q.From is null ? "from" : "to", Validator.Required);
+        else if (q.From is { } f && q.To is { } t && t < f) v.Fail("to", Validator.OutOfRange);
+        return v.Error;
+    }
+
+    /// <summary>The accounts and the collection of the question must be the person's own: anything else is "not found", whichever of them it is.</summary>
+    public static async Task<Error?> OwnedAsync(AnalysisAsk q, Guid userId, AccountStore accounts, CollectionExists collections, CancellationToken ct)
+    {
+        if (q.Accounts is { Length: > 0 } ids)
+        {
+            var wanted = ids.Distinct().ToArray();
+            if ((await accounts.AllAsync(userId, ct)).Count(a => wanted.Contains(a.Id)) != wanted.Length) return Error.NotFound();
+        }
+        if (q.Collection is { } c && !await collections.ExistsAsync(userId, c, ct)) return Error.NotFound();
+        return null;
+    }
+
+    public static AnalysisQuery Query(AnalysisAsk q) =>
+        new(q.Period ?? "month", q.At, q.From, q.To, q.Accounts is { Length: > 0 } ? [.. q.Accounts.Distinct()] : null, q.Collection, q.Compare != false, q.Currency);
+}
+
+/// <summary>
+/// The analysis of a period in one answer: income, spending, what was set aside and the savings rate with their change against the period before, the months (or days) of the period, the spending by category as a tree and by merchant, and
+/// how many pending bookings were left out. A total that lacks a rate says so and has no change. A pay cycle without an income contract is an error on the field <c>period</c>.
+/// </summary>
+// stopgap (move to base 1.0): the cells, the categories and the rate book are read on their own connections; M7 makes this an Op.Read
+[Tool(Main = true)]
+public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisAnswer>
+{
+    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
+
+    protected override async ValueTask<Result<AnalysisAnswer>> Run(Call<AnalysisAsk> c)
+    {
+        if (await AnalysisInput.OwnedAsync(c.In, c.UserId, accounts, collections, c.Ct) is { } stranger) return stranger;
+        if (await analysis.AnalyzeAsync(c.UserId, AnalysisInput.Query(c.In), c.Ct) is { } answer) return answer;
+        var v = new Validator();
+        v.Fail("period", AnalysisInput.NoPayDay);
+        return v.Error!;
+    }
+}
+
+/// <summary>A name the page of the analysis writes: of an account, a merchant or the collection it is narrowed to.</summary>
+public sealed record AnalysisName(Guid Id, string Name);
+
+/// <summary>What the page of Auswertung shows: the answer (null when the period cannot be made, say a pay cycle without an income contract), and the names of what the answer points at.</summary>
+public sealed record AnalysisView(AnalysisAnswer? Answer, string? Problem, IReadOnlyList<Category> Categories, IReadOnlyList<AnalysisName> Merchants, IReadOnlyList<AnalysisName> Accounts, string? CollectionName);
+
+/// <summary>The page Auswertung as one read: the analysis and the names it needs (categories, merchants, the person's accounts for the filter, the collection) in one call.</summary>
+// stopgap (move to base 1.0): see ReadAnalysis
+[NoTool("feeds the page; the tool reads the analysis, the categories, the merchants and the accounts one by one")]
+public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore accounts, CollectionExists collections, CategoryStore categories, NpgsqlDataSource db, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisView>
+{
+    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
+
+    protected override async ValueTask<Result<AnalysisView>> Run(Call<AnalysisAsk> c)
+    {
+        if (await AnalysisInput.OwnedAsync(c.In, c.UserId, accounts, collections, c.Ct) is { } stranger) return stranger;
+        var answer = await analysis.AnalyzeAsync(c.UserId, AnalysisInput.Query(c.In), c.Ct);
+        var mine = (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name)).ToList();
+        var merchantIds = answer?.Merchants.Where(m => m.Id is not null).Select(m => m.Id!.Value).Distinct().ToArray() ?? [];
+        var merchants = merchantIds.Length == 0 ? [] : await db.QueryAsync("select id, name from merchants where user_id = $1 and id = any($2)", r => new AnalysisName(r.GetGuid(0), r.GetString(1)), c.Ct, c.UserId, merchantIds);
+        var collection = c.In.Collection is { } id ? await db.ScalarAsync<string?>("select name from collections where user_id = $1 and id = $2", c.Ct, c.UserId, id) : null;
+        return new AnalysisView(answer, answer is null ? AnalysisInput.NoPayDay : null, await categories.ListAsync(c.UserId, c.Ct), merchants, mine, collection);
+    }
+}
+
+/// <summary>The person's active accounts, for the list the figures are narrowed to: one read, not the whole analysis.</summary>
+[NoTool("feeds the page; the tool for the accounts lists them")]
+public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None, AnalysisName[]>
+{
+    protected override async ValueTask<Result<AnalysisName[]>> Run(Call<None> c)
+    {
+        AnalysisName[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name))];
+        return mine;
+    }
+}

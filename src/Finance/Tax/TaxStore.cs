@@ -218,14 +218,33 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     /// </summary>
     public async Task<Dictionary<Guid, int>> SimilarAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         ids.Count == 0 ? [] : (await db.QueryAsync("""
-            select tc.id, (select count(*) from counted_rows o join bookings ob on ob.id = o.booking_id and ob.user_id = o.user_id
-                           where o.user_id = tc.user_id and o.status = 'booked' and o.amount < 0 and o.day >= make_date(tc.tax_year, 1, 1) and o.day < make_date(tc.tax_year + 1, 1, 1)
-                             and not (o.booking_id = tc.booking_id and o.line_id is not distinct from tc.line_id)
-                             and case when b.merchant_id is not null then ob.merchant_id = b.merchant_id else ob.merchant_id is null and b.counterparty_norm <> '' and ob.counterparty_norm = b.counterparty_norm end
-                             and case when tc.status = 'rejected'
-                                      then exists (select 1 from tax_candidates x where x.user_id = o.user_id and x.booking_id = o.booking_id and x.line_id is not distinct from o.line_id and x.status = 'suggested')
-                                      else not exists (select 1 from tax_candidates x where x.user_id = o.user_id and x.booking_id = o.booking_id and x.line_id is not distinct from o.line_id and (x.status <> 'suggested' or x.reviewed_at is not null)) end)
-            from tax_candidates tc join bookings b on b.id = tc.booking_id and b.user_id = tc.user_id where tc.user_id = $1 and tc.id = any($2)
+            with cand as (               -- the page's cases with their match key: the merchant, else the normalised counterparty (null: nothing matches)
+              select tc.id, tc.user_id, tc.tax_year, tc.booking_id, tc.line_id, tc.status = 'rejected' as rej, b.merchant_id as mid,
+                     case when b.merchant_id is null and b.counterparty_norm <> '' then b.counterparty_norm end as cn
+              from tax_candidates tc join bookings b on b.id = tc.booking_id and b.user_id = tc.user_id
+              where tc.user_id = $1 and tc.id = any($2)),
+            keys as (select distinct tax_year, rej, mid, cn from cand where mid is not null or cn is not null),
+            hits as materialized (       -- the year's booked bookings of each key, once per key and not once per case (offset 0 keeps the lookup per key, through the index, whatever the statistics say)
+              select k.tax_year, k.rej, k.mid, k.cn, ob.id as booking_id
+              from keys k cross join lateral (select ob.id from bookings ob where ob.user_id = $1 and ob.merchant_id = k.mid and ob.status = 'booked' and ob.day >= make_date(k.tax_year, 1, 1) and ob.day < make_date(k.tax_year + 1, 1, 1) offset 0) ob where k.mid is not null
+              union all
+              select k.tax_year, k.rej, k.mid, k.cn, ob.id
+              from keys k cross join lateral (select ob.id from bookings ob where ob.user_id = $1 and ob.merchant_id is null and ob.counterparty_norm <> '' and ob.counterparty_norm = k.cn and ob.status = 'booked' and ob.day >= make_date(k.tax_year, 1, 1) and ob.day < make_date(k.tax_year + 1, 1, 1) offset 0) ob where k.cn is not null),
+            counted as materialized (    -- how many counted rows of the year each key has, the status condition by the kind of case; the rows of a booking are looked up one booking at a time
+              select h.tax_year, h.rej, h.mid, h.cn, count(*) as n
+              from hits h cross join lateral (select o.user_id, o.booking_id, o.line_id from counted_rows o where o.user_id = $1 and o.booking_id = h.booking_id
+                                                 and o.status = 'booked' and o.amount < 0 and o.day >= make_date(h.tax_year, 1, 1) and o.day < make_date(h.tax_year + 1, 1, 1)
+                                                 offset 0) o      -- offset 0: the planner keeps the lookup per booking and does not read the whole view
+              left join tax_candidates x on x.user_id = o.user_id and x.booking_id = o.booking_id and coalesce(x.line_id, '00000000-0000-0000-0000-000000000000') = coalesce(o.line_id, '00000000-0000-0000-0000-000000000000')
+              where case when h.rej then x.status = 'suggested'                                       -- a rejected case: the other open suggestions
+                         else x.id is null or (x.status = 'suggested' and x.reviewed_at is null) end   -- any other: rows with no case, or a suggestion nobody has reviewed (a booking or a line has at most one case)
+              group by 1, 2, 3, 4)
+            select c.id, coalesce(k.n, 0)::int - (select count(*) from counted_rows o       -- the case's own row is not one of the others
+                                                  where (c.mid is not null or c.cn is not null) and o.user_id = c.user_id and o.booking_id = c.booking_id and o.line_id is not distinct from c.line_id
+                                                    and o.status = 'booked' and o.amount < 0 and o.day >= make_date(c.tax_year, 1, 1) and o.day < make_date(c.tax_year + 1, 1, 1)
+                                                    and case when c.rej then exists (select 1 from tax_candidates x where x.id = c.id and x.status = 'suggested')
+                                                             else not exists (select 1 from tax_candidates x where x.id = c.id and (x.status <> 'suggested' or x.reviewed_at is not null)) end)::int
+            from cand c left join counted k on k.tax_year = c.tax_year and k.rej = c.rej and k.mid is not distinct from c.mid and k.cn is not distinct from c.cn
             """, r => (r.GetGuid(0), r.GetInt32(1)), ct, userId, ids.ToArray())).ToDictionary(x => x.Item1, x => x.Item2);
 
     /// <summary>The years of the person's candidates, newest first.</summary>

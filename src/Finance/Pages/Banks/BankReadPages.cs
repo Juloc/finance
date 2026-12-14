@@ -50,7 +50,7 @@ internal sealed class BankReadBody(BankReadView view, Guid job, string back) : I
         if (view.Summary is { } summary) Summary(ref h, summary); else new Notice("danger", new ErrorWords(view.Error!.Code)).Write(ref h);
         h.Open(Tag.Div); h.Class("form-actions"u8);
         if (tan && view.ConnectionId is { } id) new LinkButton($"/settings/banks/{id}/tan", "banks.action.tan", ButtonKind.Primary) { IconName = Ic.Lock }.Write(ref h);
-        new LinkButton(back, "banks.read.back", tan ? ButtonKind.Quiet : ButtonKind.Primary).Write(ref h);
+        new LinkButton(back, "banks.read.back", tan ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Left }.Write(ref h);
         h.Close(Tag.Div);
     }
 

@@ -65,7 +65,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
             new Chip(Chips.Pick("/contracts", "state", _state == "active" ? null : "active"), "contracts.state.active", _state == "active"),
             new Chip(Chips.Pick("/contracts", "state", _state == "ended" ? null : "ended"), "contracts.state.ended", _state == "ended"),
             new Chip(Chips.Pick("/contracts", "state", _state == "income" ? null : "income"), "contracts.state.income", _state == "income")));
-        if (_view.Summary.Count > 0) page.Add(Strip());
+        if (_view.Summary.Count > 0) page.Add(new Piece((ref Html w) => Strip(w).Write(ref w)));
         if (_write && _view.Proposals.Count > 0) page.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
         if (_write && _view.PriceChanges.Count > 0) page.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
         var items = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
@@ -74,17 +74,17 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         else page.Add(new ContractList(items, _today));
         if (_view.Shared.Count > 0) page.Add(new SharedContracts(_view.Shared));
         if (_write)
-            page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
+            page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
     }
 
-    private NumberStrip Strip()
+    private NumberStrip Strip(in Html h)
     {
         // the fixed costs per currency, never added across currencies (a missing rate is no 1:1); two currencies fit the four boxes of the strip
         var boxes = new List<NumberBox>();
         foreach (var s in _view.Summary.Take(2))
         {
-            boxes.Add(new NumberBox("clock", s.PerMonth + " " + MoneyText.Sign(s.Currency), "contract.per_month"));
-            boxes.Add(new NumberBox("clock", s.PerYear + " " + MoneyText.Sign(s.Currency), "contract.per_year"));
+            boxes.Add(new NumberBox("clock", PlanText.Money(h, PlanText.Num(s.PerMonth), s.Currency), "contract.per_month"));
+            boxes.Add(new NumberBox("clock", PlanText.Money(h, PlanText.Num(s.PerYear), s.Currency), "contract.per_year"));
         }
         return new NumberStrip("contract.numbers", [.. boxes]);
     }
@@ -137,7 +137,7 @@ internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : ICo
 {
     public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
         new Piece((ref Html w) => PlanText.Mark(ref w, p.ContractName, p.ContractId, "clock")), new Link("/contracts/" + p.ContractId.ToString("D"), new Text(p.ContractName)),
-        new Piece((ref Html w) => w.T("contract.price_change", ("from", p.OldAmount + " " + MoneyText.Sign(p.Currency)), ("to", p.NewAmount + " " + MoneyText.Sign(p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)))),
+        new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)))),
         new Piece((ref Html w) =>
         {
             w.Open(Tag.Span); w.Class("row-end"u8);

@@ -1,0 +1,7 @@
+.tax-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-items: start; }
+@media (min-width: 900px) { .tax-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.tax-cols > * { min-width: 0; }
+.tax-reason { display: block; white-space: normal; color: var(--text-2); }
+.tax-actions { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); }
+.tax-note { margin: var(--s2) 0 0; }
+.tax-side { position: sticky; top: var(--s3); }

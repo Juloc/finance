@@ -33,7 +33,7 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
 public sealed class StartService(AccountStore accounts, ReportCurrency report, WealthService wealth, WealthSources wealthSources, ForecastService forecast, AnalysisService analysis, BudgetStore budgets, ExpectedStore expected,
     BookingStore bookings, CategoryStore categories, ContractStore contracts, HintService hints, TimeProvider time, ILogger<StartService> log)
 {
-    public const int ShownHints = 5, ShownBudgets = 3, ShownNext = 5, NextDays = 364;
+    public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364;
 
     public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct)
     {

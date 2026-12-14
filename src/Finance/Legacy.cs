@@ -16,14 +16,12 @@ using Finance.Depot;
 using Finance.Expected;
 using Finance.Export;
 using Finance.Forecast;
-using Finance.Hints;
 using Finance.Imports;
 using Finance.Jobs;
 using Finance.Loans;
 using Finance.Merchants;
 using Finance.Rates;
 using Finance.Shares;
-using Finance.Start;
 using Finance.Tax;
 using Finance.Transfers;
 using Finance.Wealth;
@@ -49,13 +47,7 @@ internal static class LegacyApi
     {
         app.UseMiddleware<LegacyGuard>();
         var api = app.MapGroup("").WithMetadata(new LegacyEndpoint());
-        api.MapAnalysis();
-        api.MapHints();
-        api.MapStart();
-        api.MapDepots();
-        api.MapShares();
         api.MapPictures();
-        api.MapTax();
     }
 
     /// <summary>The signed-in person of the guard (what <c>ctx.Person()</c> was in 0.x). Only behind the guard.</summary>

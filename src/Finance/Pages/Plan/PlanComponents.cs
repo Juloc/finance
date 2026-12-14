@@ -5,11 +5,11 @@ using Finance.Contracts;
 
 namespace Finance.Pages;
 
-/// <summary>Planung is one place with three pages: the capsule on top of each says which one this is (PAGES.md).</summary>
+/// <summary>Planung is one place with four pages: the capsule on top of each says which one this is (PAGES.md).</summary>
 public sealed class PlanCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>
-        new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
+        new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/goals", "plan.goals", current == "goals"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
 }
 
 /// <summary>The words and figures the pages of Planung share: a day as the lists write it, a rhythm in words, a mark that sits in the second line of a row.</summary>
@@ -38,10 +38,7 @@ public static class PlanText
     public static decimal Num(string text) => ImportNumber.Parse(text, ImportNumber.ThreeDigitTail.Decimal);
 
     public static bool TryNum(string? text, out decimal value)
-    {
-        try { var v = ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal); value = v ?? 0; return v is not null; }
-        catch (FormatException) { value = 0; return false; }
-    }
+        => ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal, out value);
 
     /// <summary>The amount of a payment with its sign: a payment that comes in with a plus.</summary>
     public static decimal Signed(string direction, string amount) => (direction == "income" ? 1m : -1m) * PlanText.Num(amount);
@@ -52,7 +49,10 @@ public static class PlanText
     public static string Money(in Html h, decimal amount, string currency) => amount.ToString("#,##0.00", h.Texts.Language == "de" ? German : English) + " " + MoneyText.Sign(currency);
 
     /// <summary>An amount in whole units ("142.350 €"): the headline of a net worth, rounded only here, at the display.</summary>
-    public static string Whole(in Html h, decimal amount, string currency) => decimal.Round(amount, 0, MidpointRounding.AwayFromZero).ToString("#,##0", h.Texts.Language == "de" ? German : English) + " " + MoneyText.Sign(currency);
+    public static string Whole(in Html h, decimal amount, string currency) => Whole(h.Texts.Language, amount, currency);
+
+    /// <summary>The same by the language alone, for a closure (a lambda cannot hold the <c>ref</c> writer).</summary>
+    public static string Whole(string language, decimal amount, string currency) => decimal.Round(amount, 0, MidpointRounding.AwayFromZero).ToString("#,##0", language == "de" ? German : English) + " " + MoneyText.Sign(currency);
 
     /// <summary>A period of a budget as a line says it: "01.12. – 31.12.2026".</summary>
     public static string Period(DateOnly from, DateOnly to) => from.ToString("dd.MM.", CultureInfo.InvariantCulture) + " – " + to.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);

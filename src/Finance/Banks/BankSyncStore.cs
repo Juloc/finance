@@ -16,14 +16,17 @@ namespace Finance.Banks;
 public sealed record SyncAccount(Guid Id, string Uid, string Identity, Guid AccountId, string AccountCurrency, DateOnly? LatestBookingDay);
 
 /// <summary>A connection as a sync needs it: where it stands and which of its bank accounts are read.</summary>
-public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders, bool HasRun,
+public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders,
     IReadOnlyList<SyncAccount> Accounts);
 
 /// <summary>What one applied page leaves for the rest of the read: every key it saw (a key and its alternative), its newest booked day, and how many keys were there before (a read with one is not complete).</summary>
 public sealed record PageApplied(IReadOnlyList<string> SeenKeys, DateOnly? NewestBooked, int Duplicates);
 
-/// <summary>How a run left its connection (ARCHITECTURE 6.3, 6.8).</summary>
-public sealed record ConnectionUpdate(string State, DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, bool Ok, DateTimeOffset? ValidUntil);
+/// <summary>
+/// How a run left its connection (ARCHITECTURE 6.3, 6.8). <paramref name="Keep"/> is a read of one bank account that went well: it says nothing about the other accounts, so the state, the schedule, the failures and
+/// the last success of the connection stay as they were (only the time of the attempt moves).
+/// </summary>
+public sealed record ConnectionUpdate(string State, DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, bool Ok, DateTimeOffset? ValidUntil, bool Keep = false);
 
 /// <summary>An attempt: so "why is it old" has an answer. The last 50 per connection are kept.</summary>
 public sealed record SyncRun(Guid Id, string Trigger, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Result, string? ErrorCode, string? ProviderCode, System.Text.Json.JsonElement Counts);
@@ -63,11 +66,10 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     {
         var head = await db.QueryAsync(
             """
-            select c.id, c.state, c.valid_until, c.rest_until, c.failures, c.error_code, c.required_psu_headers,
-              exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
+            select c.id, c.state, c.valid_until, c.rest_until, c.failures, c.error_code, c.required_psu_headers
             from bank_connections c where c.user_id = $1 and c.id = $2 and c.provider = $3
             """, r => (Id: r.GetGuid(0), State: r.GetString(1), ValidUntil: r.IsDBNull(2) ? (DateTimeOffset?)null : r.Time(2), RestUntil: r.IsDBNull(3) ? (DateTimeOffset?)null : r.Time(3),
-                Failures: r.GetInt32(4), Error: r.TextOrNull(5), Headers: r.GetFieldValue<string[]>(6), HasRun: r.GetBoolean(7)), ct, userId, connectionId, provider);
+                Failures: r.GetInt32(4), Error: r.TextOrNull(5), Headers: r.GetFieldValue<string[]>(6)), ct, userId, connectionId, provider);
         if (head.Count == 0) return null;
         var accounts = await db.QueryAsync(
             """
@@ -76,7 +78,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             where b.user_id = $1 and b.connection_id = $2 and b.sync order by b.display_name, b.id
             """, r => new SyncAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5)), ct, userId, connectionId);
         var h = head[0];
-        return new(h.Id, h.State, h.ValidUntil, h.RestUntil, h.Failures, h.Error, h.Headers, h.HasRun, accounts);
+        return new(h.Id, h.State, h.ValidUntil, h.RestUntil, h.Failures, h.Error, h.Headers, accounts);
     }
 
     /// <summary>
@@ -124,18 +126,6 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     {
         var rows = await db.QueryAsync("select connection_id, id from bank_accounts where user_id = $1 and account_id = $2 and sync", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId, accountId);
         return rows.Count == 1 ? rows[0] : null;
-    }
-
-    /// <summary>The last runs of a connection of the person, newest first; null when it is not theirs.</summary>
-    public async Task<List<SyncRun>?> RunsAsync(Guid userId, Guid connectionId, int limit, CancellationToken ct)
-    {
-        if (!await db.ScalarAsync<bool>("select exists (select 1 from bank_connections where user_id = $1 and id = $2 and state not in ('connecting', 'removed'))", ct, userId, connectionId)) return null;
-        return await db.QueryAsync(
-            """
-            select id, trigger, started_at, finished_at, result, error_code, provider_code, counts::text from bank_sync_runs
-            where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3
-            """, r => new SyncRun(r.GetGuid(0), r.GetString(1), r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.TextOrNull(4), r.TextOrNull(5), r.TextOrNull(6),
-                System.Text.Json.JsonDocument.Parse(r.GetString(7)).RootElement.Clone()), ct, userId, connectionId, limit);
     }
 
     // ---- one page
@@ -339,27 +329,31 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             await conn.ExecAsync(tx,
                 "delete from bank_sync_runs where user_id = $1 and connection_id = $2 and id not in (select id from bank_sync_runs where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3)", ct,
                 userId, connectionId, KeptRuns);
-            await conn.ExecAsync(tx,
-                """
-                update bank_connections set state = $3, next_run_at = $4, rest_until = $5, failures = $6, error_code = $7, last_attempt_at = $8,
-                  last_ok_at = case when $9 then $8 else last_ok_at end, valid_until = coalesce($10, valid_until), updated_at = $8
-                where user_id = $1 and id = $2 and state <> 'removed'
-                """, ct, userId, connectionId, update.State, update.NextRunAt, update.RestUntil, update.Failures, update.ErrorCode, now, update.Ok, update.ValidUntil);
+            if (update.Keep)
+                await conn.ExecAsync(tx, "update bank_connections set last_attempt_at = $3, valid_until = coalesce($4, valid_until), updated_at = $3 where user_id = $1 and id = $2 and state <> 'removed'", ct, userId, connectionId, now, update.ValidUntil);
+            else
+                await conn.ExecAsync(tx,
+                    """
+                    update bank_connections set state = $3, next_run_at = $4, rest_until = $5, failures = $6, error_code = $7, last_attempt_at = $8,
+                      last_ok_at = case when $9 then $8 else last_ok_at end, valid_until = coalesce($10, valid_until), updated_at = $8
+                    where user_id = $1 and id = $2 and state <> 'removed'
+                    """, ct, userId, connectionId, update.State, update.NextRunAt, update.RestUntil, update.Failures, update.ErrorCode, now, update.Ok, update.ValidUntil);
             if (result == "failed" && errorCode != before)
                 await audit.AddAsync(conn, tx, userId, "bank.sync_failed", connectionId, new Dictionary<string, string> { ["class"] = failureClass ?? "unknown", ["code"] = errorCode ?? "" }, ct);
         }, ct);
 
     /// <summary>
-    /// A run that threw something nobody planned for: only <i>this</i> connection fails and backs off (as any failed run does), so the runner's job goes on
-    /// for everybody else and does not back off as a whole (review of phase B). Nothing of the exception is stored: the code <c>bank.sync_failed</c> says it.
+    /// A run that threw something nobody planned for, or that could not begin (the application's key does not open, FinTS is switched off): only <i>this</i> connection fails and backs off (as any failed run does), so the runner's job goes on
+    /// for everybody else and does not back off as a whole (review of phase B), and the run is written down, so the page can say why the connection is old (BANKS-6). Nothing of an exception is stored: the code says it
+    /// (<c>bank.sync_failed</c> unless the caller knows better).
     /// </summary>
-    public async Task RecordCrashAsync(Guid userId, Guid connectionId, string trigger, DateTimeOffset started, TimeSpan interval, CancellationToken ct)
+    public async Task RecordCrashAsync(Guid userId, Guid connectionId, string trigger, DateTimeOffset started, TimeSpan interval, CancellationToken ct, string code = "bank.sync_failed")
     {
         var rows = await db.QueryAsync("select state, failures from bank_connections where user_id = $1 and id = $2 and state in ('active', 'failing')", r => (State: r.GetString(0), Failures: r.GetInt32(1)), ct, userId, connectionId);
         if (rows.Count == 0) return;
         var (state, failures) = (rows[0].State, rows[0].Failures + 1);
-        var update = new ConnectionUpdate(failures >= BankRunner.FailingFrom || state == "failing" ? "failing" : "active", time.GetUtcNow() + BankRunner.Backoff(interval, failures), null, failures, "bank.sync_failed", false, null);
-        await RecordRunAsync(userId, connectionId, trigger, started, "failed", "bank.sync_failed", null, "unknown", new SyncCounts(), update, ct);
+        var update = new ConnectionUpdate(failures >= BankRunner.FailingFrom || state == "failing" ? "failing" : "active", time.GetUtcNow() + BankRunner.Backoff(interval, failures), null, failures, code, false, null);
+        await RecordRunAsync(userId, connectionId, trigger, started, "failed", code, null, "unknown", new SyncCounts(), update, ct);
     }
 
     private static async Task<List<T>> QueryAsync<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Func<NpgsqlDataReader, T> map, params object?[] args)

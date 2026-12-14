@@ -16,12 +16,13 @@ public sealed record BankReadView(string State, Guid? ConnectionId, string? Step
 /// <see cref="JobRegistry"/> holds the step, <see cref="Region"/> of the live stream tells the page to ask again) and finds the outcome here when it has ended. The work is <see cref="BankSyncService.SyncAsync"/> and nothing else: the same
 /// lock, the same rest after a rate limit, the same runs in the database. In this process only, as the live hub is; an ended read is kept for ten minutes, so a page that was lost can still say how it ended.
 /// </summary>
-public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, TimeProvider time, ILogger<BankReads> log)
+public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, RateLimit limit, TimeProvider time, ILogger<BankReads> log)
 {
     /// <summary>The name of the page's live region that shows the read, and the topic of its stream.</summary>
     public const string Region = "read";
 
     private static readonly TimeSpan Kept = TimeSpan.FromMinutes(10), Longest = TimeSpan.FromMinutes(30);
+    private const int StartsPerMinute = 6;
 
     private sealed record Entry(Guid? ConnectionId, DateTimeOffset At, Result<SyncSummary>? Outcome);
 
@@ -43,6 +44,8 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncSt
             (connectionId, bankAccount) = (link.ConnectionId, link.BankAccountId);
         }
         if (connectionId is not { } connection || await store.ProviderOfAsync(userId, connection, ct) is null) return Error.NotFound();
+        // a few starts a minute for a person: each one holds an entry for ten minutes and starts a task, even when the connection is busy and ends it at once (BANKS-10)
+        if (!limit.Allow("bank.read", userId.ToString(), StartsPerMinute, out var wait)) return Error.TooMany(wait);
         Sweep();
         var job = Ids.New();
         var progress = jobs.Begin(userId, job);

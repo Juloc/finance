@@ -18,6 +18,14 @@ internal static class CategoryLook
             c.ArchivedAt is null ? null : new T("category.archived_mark"), null, c.ArchivedAt is not null, "categories.bookings", c.Bookings);
     }
 
+    /// <summary>The names from just under the root down to the category's parent ("Eltern › Kind"), for a row that is not a direct child.</summary>
+    public static IEnumerable<string> Path(Category c, IReadOnlyDictionary<Guid, Category> all, Category root)
+    {
+        var names = new List<string>();
+        for (var up = c.ParentId is { } p && all.TryGetValue(p, out var f) ? f : null; up is not null && up.Id != root.Id; up = up.ParentId is { } q && all.TryGetValue(q, out var g) ? g : null) names.Insert(0, up.Name);
+        return names;
+    }
+
     /// <summary>The categories to choose a parent among: "Hauptkategorie" first, then the tree with a child named under its parent.</summary>
     public static Choice[] Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except)
     {
@@ -80,14 +88,19 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         page.Add(new Chips("categories.more", new Chip(_archived ? "/categories" : "/categories?archived=1", _archived ? "categories.hide_archived" : "categories.show_archived", _archived)));
         // an archived root stays as the head of its card while an active child of it is shown, or the child could not be reached with the archived ones hidden
         var shownIds = shown.Select(x => x.Id).ToHashSet();
-        var heads = _all.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).Where(x => shownIds.Contains(x.Id) || shown.Any(k => k.ParentId == x.Id));
+        // the tree is up to four levels deep (ORDNEN-2): a card holds its root and every shown descendant, depth first, a deeper one with its path as the line under its name
+        List<Category> Below(Category parent) => [.. _all.Where(x => x.ParentId == parent.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).SelectMany(x => new[] { x }.Concat(Below(x)))];
+        var heads = _all.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).Where(x => shownIds.Contains(x.Id) || Below(x).Any(k => shownIds.Contains(k.Id)));
         foreach (var root in heads.OrderBy(x => x.Sort).ThenBy(x => x.Name))
         {
-            var children = shown.Where(x => x.ParentId == root.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
             // the head of the card is the root's name: its own row says what it is (the root itself), not the name again
             List<OrderRow> rows = [];
             if (shownIds.Contains(root.Id)) rows.Add(CategoryLook.Row(root, byId, _write) with { TitleBody = new T("category.root_itself") });
-            rows.AddRange(children.Select(x => CategoryLook.Row(x, byId, _write)));
+            foreach (var x in Below(root).Where(k => shownIds.Contains(k.Id)))
+            {
+                var row = CategoryLook.Row(x, byId, _write);
+                rows.Add(x.ParentId == root.Id ? row : row with { Sub = string.Join(" › ", CategoryLook.Path(x, byId, root)) });
+            }
             page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
         }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
@@ -106,7 +119,7 @@ internal static class CategoryForm
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
                 new Notice("", new T("category.color_hint"))) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
@@ -164,9 +177,9 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
     {
         IComponent[] more = _write ? [new Card(null,
                 new LinkRow("category.add_child", null, "/categories/new?parent=" + _category.Id), new LinkRow("category.merge", null, $"/categories/{_category.Id}/merge"),
-                new PostButton("/categories", "category.up") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/categories", "category.down") { Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
-                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
+                new PostButton("/categories", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
+                new PostButton("/categories", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
+                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { IconName = Ic.Inbox, Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
         page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write ? $"/categories/{_category.Id}/delete" : null, more));
     }
 }
@@ -237,7 +250,7 @@ public sealed class CategoryDeletePage(ReadCategories read, DeleteCategory delet
             return;
         }
         page.Title("category.delete_title").AddDialog(new DialogCard("category.delete_title", back,
-            [new Notice("", new Say("category.in_use", ("bookings", _inUse.GetValueOrDefault("bookings", "0")), ("rules", _inUse.GetValueOrDefault("rules", "0")), ("children", _inUse.GetValueOrDefault("children", "0"))))], [],
-            [new LinkButton(back, "common.close", ButtonKind.Quiet), new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Primary)]));
+            [new Notice("", new Say("category.in_use", ("bookings", _inUse.GetValueOrDefault("bookings", "0")), ("rules", _inUse.GetValueOrDefault("rules", "0")), ("children", _inUse.GetValueOrDefault("children", "0")), ("budgets", _inUse.GetValueOrDefault("budgets", "0"))))], [],
+            [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Primary) { IconName = Ic.List }]));
     }
 }

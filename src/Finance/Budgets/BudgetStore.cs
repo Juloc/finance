@@ -235,7 +235,7 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         var cycle = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays);
         // the current period is the one that holds the day, or the last one when the budget has ended
         var current = cycle.Current(f.EndsOn is { } end && at > end ? end : at);
-        var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle, at);
+        var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle);
         var prior = f.Carry == "off" ? [] : BudgetCarryOver.PriorPeriods(cycle, carryFrom, current);
         var history = new List<BudgetPeriod>();
         if (withHistory)
@@ -354,12 +354,12 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     }
 
     /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged), and beside them the budgets shared with the person. Two trips.</summary>
-    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default)
+    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default, Guid[]? hidden = null)
     {
         var day = at ?? Today;
         var batch = sql.Batch();
         var basics = AddBasics(batch, userId, null, false);
-        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId);
+        var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         await batch.RunAsync(ct);
         return new(Statuses(await SnapshotOfAsync(sql, userId, basics, day, day, ct)), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct));
     }
@@ -458,12 +458,25 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         foreach (var c in s.Collections.Distinct()) await db.ExecAsync("insert into budget_collections (user_id, budget_id, collection_id) values ($1, $2, $3)", ct, userId, id, c);
     }
 
+    /// <summary>
+    /// "From this period" is a day that is chosen once: the day of the save is stored in <c>carry_from</c>, as "from a date" stores its date, so the carry starts at that period for ever and not at the period of every later read (PW-2).
+    /// Saving again with the same start keeps the day it already has.
+    /// </summary>
+    private async Task<BudgetFields> WithCarryDayAsync(IWriteDb db, Guid userId, Guid? id, BudgetFields f, CancellationToken ct)
+    {
+        if (f.CarryStart != "this_period") return f;
+        if (id is { } own && (await db.QueryAsync("select carry_from from budgets where user_id = $1 and id = $2 and carry_start = 'this_period' and carry_from is not null", r => r.GetFieldValue<DateOnly>(0), ct, userId, own)).FirstOrDefault() is { } kept)
+            return f with { CarryFrom = kept };
+        return f with { CarryFrom = Today };
+    }
+
     /// <summary>Makes the budget in the call's transaction; the id of it, or "not found" for a scope that names a row of somebody else.</summary>
     public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct = default)
     {
         var id = Ids.New();
         try
         {
+            f = await WithCarryDayAsync(db, userId, null, f, ct);
             if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
             await PersonLock.TakeAsync(db, userId, ct);       // the cap is counted under the person's lock (ARCHITECTURE 13.11)
             if ((await db.QueryAsync("select count(*) from budgets where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxBudgets) return Error.Conflict("budget.too_many", "There are too many budgets.");
@@ -483,6 +496,7 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     {
         try
         {
+            f = await WithCarryDayAsync(db, userId, id, f, ct);
             if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
             var changed = await db.ExecAsync(
                 """

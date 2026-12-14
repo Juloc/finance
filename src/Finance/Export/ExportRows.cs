@@ -72,7 +72,7 @@ public static class ExportRows
     /// A line of a file as a row, or the reason it cannot be one (<c>line_invalid</c>): an object with exactly the columns of the kind, each of the type it has. Nothing is guessed: a day that is not a day, an
     /// amount that is not a number, an id that is not one is refused here and never reaches the database.
     /// </summary>
-    public static string?[]? Parse(Kind kind, ReadOnlySpan<byte> line)
+    public static string?[]? Parse(Kind kind, ReadOnlySpan<byte> line, bool[]? notNull = null)
     {
         try
         {
@@ -89,6 +89,8 @@ public static class ExportRows
                     (row[i], absent) = (missing, absent + 1);
                 }
                 else if (!Value(kind.Cols[i], e, out row[i])) return null;
+                // IMP-3: a column the table does not take empty (<paramref name="notNull"/>, from the schema) is a bad line, here, and not a null that the restore trips over later
+                if (row[i] is null && notNull is not null && notNull[i]) return null;
             }
             return doc.RootElement.EnumerateObject().Count() == row.Length - absent ? row : null;
         }
@@ -96,7 +98,6 @@ public static class ExportRows
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
     }
 
-    /// <summary>An amount of the file or of the database as a number: the digits with a decimal point, never a culture's grouping (the money rules: <see cref="ImportNumber"/> is the one reader); null when it is none.</summary>
     /// <summary>Text the database can hold as UTF-8: no lone surrogate (a half of a pair is no character, and the driver would refuse it halfway through a restore).</summary>
     private static bool WellFormed(string s)
     {
@@ -108,10 +109,15 @@ public static class ExportRows
         return true;
     }
 
+    /// <summary>The one shape of a number in the file (docs/EXPORT-FORMAT.md): an optional minus, digits, and a point with digits. No sign of a currency, no grouping, no decimal comma, no exponent, no trailing minus (IMP-4).</summary>
+    private static readonly System.Text.RegularExpressions.Regex Plain28 = new(@"^-?[0-9]+(\.[0-9]+)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>An amount of the file or of the database as a number: the digits with a decimal point and nothing else, never a culture's grouping or a sign of a currency; null when it is none.</summary>
     internal static decimal? Number(string? text)
     {
-        try { return ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal); }
-        catch (FormatException) { return null; }
+        if (text is null || text.Length > 80 || !Plain28.IsMatch(text)) return null;
+        // the shape is checked above; the one parser of the app reads it (and refuses more digits than a decimal keeps)
+        return ImportNumber.TryParse(text, ImportNumber.ThreeDigitTail.Decimal, out var n) ? n : null;
     }
 
     /// <summary>The longest text a column takes: what the stores take from a person (a counterparty 200, a purpose 500, a name 200, a key 200) and 2 000 for everything else.</summary>
@@ -198,7 +204,7 @@ public static class ExportRows
     }
 
     /// <summary>The rows of a batch as the JSON array the database turns into rows again (<c>jsonb_populate_recordset</c>): only the columns that are written at once, the deferred ones come later.</summary>
-    public static string Batch(Kind kind, IReadOnlyList<string?[]> rows, bool onlyDeferred = false)
+    public static string Batch(Kind kind, IReadOnlyList<string?[]> rows)
     {
         var buffer = new ArrayBufferWriter<byte>(rows.Count * 256);
         using (var w = new Utf8JsonWriter(buffer, Plain))
@@ -210,7 +216,7 @@ public static class ExportRows
                 for (var i = 0; i < row.Length; i++)
                 {
                     var c = kind.Cols[i];
-                    if (onlyDeferred ? !c.Deferred && !kind.Key.Contains(c.Name) : c.Deferred) continue;
+                    if (c.Deferred) continue;
                     if (row[i] is not { } v) { w.WriteNull(c.Name); continue; }
                     if (c.Type is ColType.Int or ColType.Bool or ColType.Json) { w.WritePropertyName(c.Name); w.WriteRawValue(v, skipInputValidation: true); }
                     else w.WriteString(c.Name, v);

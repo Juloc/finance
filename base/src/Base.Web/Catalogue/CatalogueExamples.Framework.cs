@@ -39,7 +39,7 @@ internal static partial class CatalogueExamples
                 },
                 Active = new TableSwitch("/base/catalog", true, "table.active", "/base/catalog"),
             },
-            new("old.example.net", [Plain[2]]) { Count = 1, Active = new TableSwitch("/base/catalog", false, "table.active", "/base/catalog") },
+            new("old.example.net", [Plain[2]]) { Head = new El(Tag.Span, new Text("old.example.net"), new El(Tag.Span, new T("catalog.p7d.table.mark")).Class("badge").Class("no")), Count = 1, Active = new TableSwitch("/base/catalog", false, "table.active", "/base/catalog") },
             new("a-very-long-name-of-a-domain.internal.subdomain.example.org", [Plain[1]])
             {
                 Count = 1,
@@ -166,7 +166,7 @@ internal static partial class CatalogueExamples
     private static IComponent AutoStartExample()
     {
         // show
-        return new AutoStart(new Form("/base/catalog", [new Button("catalog.btn.primary", ButtonKind.Primary)])) { Paused = true };
+        return new AutoStart(new Form(Here, [new Button("catalog.btn.primary", ButtonKind.Primary)])) { Paused = true };
         // end
     }
 
@@ -219,7 +219,7 @@ internal static partial class CatalogueExamples
         var notice = new Notice("warn", new T("catalog.p7d.dialog.notice"),
             new El(Tag.Div, new Button("catalog.p7d.dialog.take", ButtonKind.Tonal) { FormId = id }, new Button("catalog.p7d.dialog.keep", ButtonKind.Tonal) { FormId = id }).Class("cluster"));
         return new DialogCard("catalog.p7d.dialog.title", "/base/catalog",
-            [new Form("/base/catalog", notice, new FormControl("a", "catalog.p7d.dialog.name", FormState.Empty, start: "files.example")) { Id = id }],
+            [new Form(Here, notice, new FormControl("a", "catalog.p7d.dialog.name", FormState.Empty, start: "files.example")) { Id = id }],
             [new Button("catalog.p7d.dialog.pause", ButtonKind.Quiet) { FormId = id, IconName = Ic.Clock }, new LinkButton("/base/catalog", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/base/catalog", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save") { FormId = id, IconName = Ic.Check }],
             'l');
@@ -339,9 +339,24 @@ internal static partial class CatalogueExamples
         AppEntry[] apps = [new("todo", "Todo", "/icon.svg", "/base/catalog", Symbol: "check"), new("calendar", "Calendar", "/icon.svg", "/base/catalog", Symbol: "calendar"), new("files", "Files", "/icon.svg", "https://files.example/", Symbol: "folder")];
         var desk = DeskState.Empty with { Pinned = ["todo", "files"], Favourites = ["todo", "calendar"], Windows = [new DeskWindow("todo", "/base/catalog", 0.1, 0.1, 0.5, 0.5, "normal")] };
         return new El(Tag.Div,
-            new DeskDock(desk.Dock, [apps[0], apps[2]], "/base/catalog") { Inline = true },
+            new DeskDock([apps[0], apps[2]], "/base/catalog") { Inline = true },
             new DeskWin(apps[0], desk.Windows[0], new Text("The page of the app, with its own shell.")) { Focus = true },
             new Launcher(desk, apps, "/base/catalog") { Inline = true, Glance = new Text("Mon, 7 Dec, 2 tasks open") }).Class("stack");
+        // end
+    }
+
+    [Example("Frame", "Taskbar: windows of an app", "The list of an app's windows above its icon in the taskbar (decision 500, D1; Desk.js): an app with several windows shows their titles, hovering or a click on the icon opens the list, a click on a title brings that window to the front. An app in a window asks the desk for another window of its own with baseDesk.open(url, title) and sets its title with baseDesk.title(text) (Kit/dock.js, decision 501; BaseAppOptions.Dock); the desk takes the message only from that window's own frame and exact origin, only for an address of that origin, and draws the title as text. The markup here is what the script makes, written with the same classes; with no script the icon is the link of the app.", typeof(DeskDock))]
+    private static IComponent TaskbarWindowsExample()
+    {
+        // show
+        static IComponent Row(string title, bool current)
+        {
+            var b = new El(Tag.Button, new El(Tag.Span, new Text(title))).Set(Attr.Type, "button").Set(Attr.Role, "menuitem");
+            if (current) b.Set(Attr.AriaCurrent, "true");
+            return b;
+        }
+        return new El(Tag.Div,
+            new El(Tag.Div, Row("Session 1 · build", true), Row("Session 2 · logs", false), Row("Session 3 · a page with a very long title that is cut", false)).Class("d-wlist").Class("inline").Set(Attr.Role, "menu")).Class("stack");
         // end
     }
 
@@ -366,7 +381,7 @@ internal static partial class CatalogueExamples
         var menu = new Menu("desk.app_menu",
             MenuItem.Link("desk.open", app.Href, Ic.External),
             MenuItem.Separator(),
-            MenuItem.Post("desk.pin", "/base/catalog", Ic.Grid, false, ("kind", "pin"), ("value", "todo"), ("on", "1")));
+            MenuItem.Post("desk.pin", Here, Ic.Grid, false, ("kind", "pin"), ("value", "todo"), ("on", "1")));
         return new ContextMenu("app", menu, new AppTile(app)) { Class = "d-tile" };
         // end
     }

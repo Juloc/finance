@@ -26,13 +26,13 @@ public sealed record AheadQuery(DateOnly? From = null, Guid? AccountId = null, s
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and the budgets other people shared with them. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
+public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, ToolReach reach, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct);
+    protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>One budget with its figures and the spends of its last periods. Two trips; another person's budget is "not found".</summary>
@@ -170,7 +170,7 @@ public sealed class ReadBookingBudgets(BudgetStore budgets) : Service<ById, IRea
 /// <summary>Everything Verträge shows (the contracts, the fixed costs per currency, the proposals, the price changes, the contracts shared with the person), from one read. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared) : Service<ContractsQuery, ContractsView>
+public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared, ToolReach reach) : Service<ContractsQuery, ContractsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -181,7 +181,7 @@ public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared
         return v.Error;
     }
 
-    protected override async ValueTask<Result<ContractsView>> Run(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, c.In.State, c.Ct);
+    protected override async ValueTask<Result<ContractsView>> Run(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, c.In.State, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>One contract with its latest payments, the price change waiting and the contracts it could be merged with. One trip; another person's contract is "not found".</summary>

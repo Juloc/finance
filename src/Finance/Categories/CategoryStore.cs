@@ -28,14 +28,14 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
     /// categories, in the person's language (the base's setting, else German). A default the person deletes never comes back, and a key added to the set
     /// in a later version is not added to anyone's tree. Runs inside whatever transaction the caller has.
     /// </summary>
-    public async Task EnsureSeededAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct)
+    public async Task EnsureSeededAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
-        await using var language = conn.Cmd(tx, "select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", userId);
-        var de = !string.Equals(await language.ExecuteScalarAsync(ct) as string, "en", StringComparison.Ordinal);
+        var language = (await db.QueryAsync("select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", r => r.IsDBNull(0) ? null : r.GetString(0), ct, userId)).FirstOrDefault();
+        var de = !string.Equals(language, "en", StringComparison.Ordinal);
         var now = time.GetUtcNow();
-        if (await conn.ExecAsync(tx, "insert into category_seeds (user_id, seeded_at, language) values ($1, $2, $3) on conflict (user_id) do nothing", ct, userId, now, de ? "de" : "en") == 0) return;
+        if (await db.ExecAsync("insert into category_seeds (user_id, seeded_at, language) values ($1, $2, $3) on conflict (user_id) do nothing", ct, userId, now, de ? "de" : "en") == 0) return;
         var ids = CategoryDefaults.All.ToDictionary(e => e.Key, _ => Ids.New());
-        await conn.ExecAsync(tx,
+        await db.ExecAsync(
             """
             insert into categories (id, user_id, key, parent_id, name, color, icon, sort, is_default, created_at, updated_at)
             select t.id, $1, t.key, t.parent_id, t.name, t.color, t.icon, t.sort, true, $2, $2
@@ -44,6 +44,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
             CategoryDefaults.All.Select(e => e.ParentKey is null ? (Guid?)null : ids[e.ParentKey]).ToArray(), CategoryDefaults.All.Select(e => de ? e.De : e.En).ToArray(),
             CategoryDefaults.All.Select(e => (short?)e.Color).ToArray(), CategoryDefaults.All.Select(e => e.Icon).ToArray(), CategoryDefaults.All.Select(e => e.Sort).ToArray());
     }
+
+    /// <summary>The same on a connection and transaction a store opened itself.</summary>
+    public Task EnsureSeededAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => EnsureSeededAsync(new Finance.Logic.ConnDb(conn, tx), userId, ct);
 
     private async Task SeedAsync(Guid userId, CancellationToken ct) => await db.InTransactionAsync((conn, tx) => EnsureSeededAsync(conn, tx, userId, ct), ct);
 
@@ -74,38 +77,29 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
             select id from tree
             """, r => r.GetGuid(0), ct, userId);
 
-    public async Task<Category?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.FirstAsync(Counts + " and c.id = $2", Read, ct, userId, id);
-
     /// <summary>How many of the ids are categories of the person.</summary>
     public async Task<long> CountOwnedAsync(Guid userId, Guid[] ids, CancellationToken ct = default) =>
         await db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and id = any($2)", ct, userId, ids);
 
-    /// <summary>The ids of a category and all of its descendants, for a filter "with subcategories".</summary>
-    public static string WithChildren(string ids) =>
-        $"""
-         with recursive tree as (select id from categories where user_id = $1 and id = any({ids}) union select c.id from categories c join tree t on c.parent_id = t.id where c.user_id = $1)
-         select id from tree
-         """;
-
     /// <summary>A category of the person that is not archived, by key: the ones the catalogue and the writer resolve into.</summary>
-    public static async Task<Dictionary<string, Guid>> ActiveByKeyAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct)
+    public static async Task<Dictionary<string, Guid>> ActiveByKeyAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
         var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
-        await using var cmd = conn.Cmd(tx, "select key, id from categories where user_id = $1 and archived_at is null", userId);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) result[r.GetString(0)] = r.GetGuid(1);
+        foreach (var (key, id) in await db.QueryAsync("select key, id from categories where user_id = $1 and archived_at is null", r => (r.GetString(0), r.GetGuid(1)), ct, userId)) result[key] = id;
         return result;
     }
 
+    public static Task<Dictionary<string, Guid>> ActiveByKeyAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => ActiveByKeyAsync(new Finance.Logic.ConnDb(conn, tx), userId, ct);
+
     /// <summary>Whether every one of the ids is a category of the person that is not archived (a person who writes to the owner's data may pick only those).</summary>
-    public static async Task<bool> AllActiveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] ids, CancellationToken ct)
+    public static async Task<bool> AllActiveAsync(Finance.Logic.IWriteDb db, Guid userId, Guid[] ids, CancellationToken ct)
     {
         var distinct = ids.Distinct().ToArray();
         if (distinct.Length == 0) return true;
-        await using var cmd = conn.Cmd(tx, "select count(*) from categories where user_id = $1 and archived_at is null and id = any($2)", userId, distinct);
-        return (long)(await cmd.ExecuteScalarAsync(ct))! == distinct.Length;
+        return (await db.QueryAsync("select count(*) from categories where user_id = $1 and archived_at is null and id = any($2)", r => r.GetInt64(0), ct, userId, distinct))[0] == distinct.Length;
     }
+
+    public static Task<bool> AllActiveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] ids, CancellationToken ct) => AllActiveAsync(new Finance.Logic.ConnDb(conn, tx), userId, ids, ct);
 
     private static async Task<long> CountAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct) =>
         Convert.ToInt64(await conn.Cmd(tx, "select count(*) from categories where user_id = $1", userId).ExecuteScalarAsync(ct));

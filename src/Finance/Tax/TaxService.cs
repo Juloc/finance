@@ -161,21 +161,21 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
 
     // ---- the list
 
-    public async Task<Page<TaxCandidateDto>> ListAsync(Guid userId, TaxFilter f, string? cursor, int limit, CancellationToken ct)
+    public async Task<Page<TaxCandidateDto>> ListAsync(Guid userId, TaxFilter f, string? cursor, int limit, CancellationToken ct, bool withSimilar = true)
     {
         (DateOnly, Guid)? after = null;
         if (Cursor.TryDecode(cursor, 2, out var parts) && DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", out var day) && Guid.TryParseExact(parts[1], "N", out var id)) after = (day, id);
         var rows = await store.ListAsync(userId, f, after, limit + 1, ct);
         var page = Page<TaxCandidate>.From(rows, limit, c => Cursor.Encode((c.Day ?? DateOnly.MinValue).ToString("yyyy-MM-dd"), c.Id.ToString("N")));
-        var similar = await store.SimilarAsync(userId, [.. page.Items.Select(c => c.Id)], ct);
+        var similar = withSimilar ? await store.SimilarAsync(userId, [.. page.Items.Select(c => c.Id)], ct) : [];
         var book = await BookAsync(page.Items.ToList(), ct);
         var answers = page.Items.Count == 0 ? null : await receipts.HaveAsync(userId, [.. page.Items.Where(c => c.Status == "confirmed").Select(c => c.BookingId).Distinct()], ct);
         return new([.. page.Items.Select(c => Dto(c, book, similar.GetValueOrDefault(c.Id), answers))], page.Next);
     }
 
-    public async Task<TaxCandidateDto> DtoAsync(Guid userId, TaxCandidate c, CancellationToken ct)
+    public async Task<TaxCandidateDto> DtoAsync(Guid userId, TaxCandidate c, CancellationToken ct, bool withSimilar = true)
     {
-        var similar = await store.SimilarAsync(userId, [c.Id], ct);
+        var similar = withSimilar ? await store.SimilarAsync(userId, [c.Id], ct) : [];
         var answers = c.Status == "confirmed" ? await receipts.HaveAsync(userId, [c.BookingId], ct) : null;
         return Dto(c, await BookAsync([c], ct), similar.GetValueOrDefault(c.Id), answers);
     }

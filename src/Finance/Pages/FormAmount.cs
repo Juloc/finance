@@ -13,8 +13,10 @@ internal static class FormAmount
     public static decimal? Read(string? text, string currency, out bool wrong)
     {
         wrong = false;
-        try { return ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping); }
-        catch (FormatException) { wrong = true; return null; }
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping, out var amount)) return amount;
+        wrong = true;
+        return null;
     }
 
     /// <summary>The amount for a field: the digits of the currency, a comma, no grouping.</summary>
@@ -24,6 +26,13 @@ internal static class FormAmount
     private static readonly NumberFormatInfo Comma = new() { NumberDecimalSeparator = ",", NegativeSign = "-" };
 
     /// <summary>The error with the field named marked as not valid (the service saw "no amount", the page knows the text was no number).</summary>
+    public static Error Refused(string field)
+    {
+        var v = new Validator();
+        v.Fail(field, Validator.NotValid);
+        return v.Error!;
+    }
+
     public static Error Wrong(Error error, string field) =>
         error with { Fields = new Dictionary<string, string>(error.Fields ?? new Dictionary<string, string>()) { [field] = Validator.NotValid } };
 }

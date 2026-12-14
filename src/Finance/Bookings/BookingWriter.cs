@@ -34,14 +34,14 @@ public sealed class BookingWriter
     /// Inserts the rows in batches of 2 000 under the lock the caller already holds (<see cref="Accounts.AccountLock"/>), at the moment <paramref name="now"/>. The <paramref name="context"/> is
     /// needed for every row that is not <see cref="NewBooking.Restored"/>.
     /// </summary>
-    public async Task InsertAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct)
+    public async Task InsertAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct)
     {
         foreach (var batch in rows.Chunk(Batch))
         {
             var norm = batch.Select(b => Counterparty.Normalise(b.Counterparty)).ToArray();
             var assigned = batch.Select((b, i) => b.Restored is null ? context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null)) : default).ToArray();
             var contracts = batch.Select((b, i) => b.Restored is { } r ? r.ContractId : context!.MatchContract(b.Counterparty, b.Amount, b.Currency, b.BookingDay ?? b.ValueDay, b.FileTransfer || assigned[i].Transfer)).ToArray();
-            await conn.ExecAsync(tx,
+            await db.ExecAsync(
                 """
                 insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token,
                   counter_iban_last4, raw, category_id, category_source, merchant_id, is_transfer, transfer_source, contract_id, contract_source, note, is_ignored, transfer_id, ended_at,
@@ -68,4 +68,8 @@ public sealed class BookingWriter
                 batch.Select(b => b.Restored?.EndedAt).ToArray());
         }
     }
+
+    /// <summary>The same on a connection and transaction a store opened itself.</summary>
+    public Task InsertAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct) =>
+        InsertAsync(new Finance.Logic.ConnDb(conn, tx), userId, accountId, now, rows, context, ct);
 }

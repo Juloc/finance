@@ -135,7 +135,7 @@ public class BudgetTests
     private static decimal Carry(string start, DateOnly? from)
     {
         var current = Cycle.Current(Reference);
-        var activeFrom = BudgetCarryOver.ActiveFrom(start, from, D(2026, 5, 1), D(2026, 6, 20), Cycle, Reference);
+        var activeFrom = BudgetCarryOver.ActiveFrom(start, from, D(2026, 5, 1), D(2026, 6, 20), Cycle);
         return BudgetCarryOver.CarriedIn("full", 100m, [.. BudgetCarryOver.PriorPeriods(Cycle, activeFrom, current).Select(_ => 0m)]);
     }
 
@@ -143,12 +143,14 @@ public class BudgetTests
     public void The_three_starts_of_a_carry_count_from_the_budgets_start_from_this_period_or_from_a_date()
     {
         Assert.Equal(300m, Carry("first", null));                                          // May, June and July are closed
-        Assert.Equal(0m, Carry("this_period", null));                                      // older history does not matter
+        Assert.Equal(100m, Carry("this_period", D(2026, 7, 10)));                          // the choice was saved in July: July is the first period that carries, and every later one does too (PW-2)
+        Assert.Equal(0m, Carry("this_period", D(2026, 8, 3)));                             // saved in the current period: nothing is closed yet
+        Assert.Equal(200m, Carry("this_period", null));                                    // saved before the day was stored: the period the budget was made in (June)
         Assert.Equal(100m, Carry("from_date", D(2026, 7, 1)));
         Assert.Equal(100m, Carry("from_date", D(2026, 7, 14)));                            // a date inside a period takes the whole period, never half
         Assert.Equal(300m, Carry("from_date", null));                                      // "from a date" without a date is no start: the budget's own
         // no start day of its own: the period the budget was made in (June), so July is the only closed one after it... and June itself
-        Assert.Equal(D(2026, 6, 1), BudgetCarryOver.ActiveFrom("first", null, null, D(2026, 6, 20), Cycle, Reference));
+        Assert.Equal(D(2026, 6, 1), BudgetCarryOver.ActiveFrom("first", null, null, D(2026, 6, 20), Cycle));
     }
 
     [Fact]

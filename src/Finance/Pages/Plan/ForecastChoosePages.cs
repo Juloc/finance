@@ -25,7 +25,7 @@ public sealed class ForecastWhatIfPage : Page
         var q = Uri.EscapeDataString(_q);
         page.Title("forecast.what_if").AddDialog(new DialogCard("forecast.what_if", back,
             [new Notice("", new T("forecast.what_if_hint")), new LinkRow("forecast.skip_contract", null, "/forecast/choose/contracts?q=" + q), new LinkRow("forecast.once_payment", null, "/forecast/choose/once?q=" + q)], [],
-            [new LinkButton(back, "common.close", ButtonKind.Quiet)], 's'));
+            [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 's'));
     }
 }
 
@@ -60,7 +60,7 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read) : Page
         var back = _address.Href();
         page.Title("forecast.accounts").AddDialog(new DialogCard("forecast.accounts", back,
             [new Notice("", new T("forecast.accounts_hint")), new Form("/forecast/choose/accounts", new HiddenField("q", _address.Segment()), new CheckList("accounts", "forecast.accounts", Form, [.. _choices.Accounts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))])) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("plan.apply", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -97,7 +97,7 @@ public sealed class ForecastContractsPage(ReadForecastChoices read) : Page
             ? [new Notice("", new T("forecast.no_contracts"))]
             : [new Form("/forecast/choose/contracts", new HiddenField("q", _address.Segment()), new CheckList("skip", "forecast.skip_contract", Form, [.. _choices.Contracts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))])) { Id = id }];
         page.Title("forecast.skip_contract").AddDialog(new DialogCard("forecast.skip_contract", back, [.. body], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _choices.Contracts.Count == 0 ? Array.Empty<IComponent>() : [new Button("plan.apply", ButtonKind.Primary) { FormId = id }]], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _choices.Contracts.Count == 0 ? Array.Empty<IComponent>() : [new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]], 'm'));
     }
 }
 
@@ -109,13 +109,14 @@ public sealed class ForecastOncePage(TimeProvider time, ForecastService forecast
 
     public override ValueTask Load(PageContext c)
     {
-        _address = ForecastAddress.Read(c.Query("q"));
+        // after a wrong field the base runs Load on the page that Post filled, and the address of that POST has no query: what Post read from the form stays (PW-4)
+        if (c.Query("q") is { Length: > 0 } q) _address = ForecastAddress.Read(q);
         return ValueTask.CompletedTask;
     }
 
     public override ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var state = ForecastAddress.Read(form.Get("q"));
+        var state = _address = ForecastAddress.Read(form.Get("q"));
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var day = PlanText.ReadDay(form.Get("day"));
         var amount = FormAmount.Read(form.Get("amount"), "EUR", out var wrong);
@@ -139,6 +140,6 @@ public sealed class ForecastOncePage(TimeProvider time, ForecastService forecast
                 new FormControl("day", "forecast.day", Form, ControlKind.Date, start: today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), forecast.Cap.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormControl("amount", "forecast.amount", Form, ControlKind.Text, 30).Required().Hints("off", "decimal"),
                 new FormSwitch("incoming", "forecast.incoming", Form)) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("plan.apply", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }

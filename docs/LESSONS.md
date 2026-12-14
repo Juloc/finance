@@ -39,3 +39,13 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** targets 10, 11, 13 and 14 of `dev/measure.sh` failed because it still called JSON addresses that base 1.0 removed (`/api/accounts`, `/api/auth/step-up`); one branch printed an empty error when the server answered 500 in plain text.
 - **Why:** the script was not moved with the pages, and its failure branches printed no status.
 - **What prevents it now:** accounts are made through their form and the step-up is the page `/confirm`; every failure branch prints the HTTP status, the start of the body and the count of OutOfMemoryException in the app's log.
+
+## A core dump nearly went into the repository (2026-12-11)
+- **What happened:** a local app run crashed on a taken port and left a 220 MB core dump in `src/Finance/`; a later `git add -A` committed it. GitHub refused the push for its size, so it never left the machine; it was removed from the unpushed commits.
+- **Why:** `git add -A` takes every new file, and `.gitignore` had no rule for core dumps.
+- **What prevents it now:** `.gitignore` ignores `core` and `core.*`; look at `git status` before `git add -A`, and run a local app from a scratch folder, not from the project folder.
+
+## The shared base checkout was switched to a tag for a few seconds (2026-12-12)
+- **What happened:** to read base's newest tag, `git checkout --detach v2.0.0-dev.70` ran in the base repository's own folder, which the base chief chat works in; it was switched back to `dev` at once, with nothing changed.
+- **Why:** reading another version was done by checking it out instead of reading it.
+- **What prevents it now:** another repository's folder is only read, and another version only with `git show <tag>:<path>` or a worktree of one's own.

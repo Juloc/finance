@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices,
-    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time) : Page
+    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
     private enum State { Job, Gone, Columns, Accounts, Dry, Applied }
@@ -39,7 +39,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _show = c.Query("show") ?? "";
         // without a job in the address the upload's own id is asked: ReadJob answers the latest apply or map of that upload first, so no dry run is rebuilt while one writes and a finished one shows how it ended
         _jobId = c.QueryGuid("job") ?? _id;
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = PersonDay.Of(zones, time, c.Caller);
         if (await c.Run(readJob, new ById(_jobId)) is { Ok: true } found)
         {
             _job = found.Value;
@@ -151,7 +151,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var done = (ApplyResult)_job!.Result!;
                 if (done.NotApplied.Count > 0) page.Add(NotAppliedNotice(done));
                 page.Add(new Card("import.done_title", new El(Tag.P, new Say("import.done", ("n", (done.Counts.New + done.Counts.Enriched + done.Counts.Kept).ToString(CultureInfo.InvariantCulture)))),
-                    new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false)).Class("form-actions")));
+                    new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false) { IconName = Ic.Plus }).Class("form-actions")));
                 break;
             case State.Columns: Columns(page, here); break;
             case State.Accounts: Accounts(page, here); break;
@@ -182,10 +182,10 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var accountChoices = new List<Choice> { new("", "import.choose_account") };
         accountChoices.AddRange(_accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name + (a.Currency is { } cur ? " (" + cur + ")" : ""))));
         IComponent account = _accounts.Count == 0
-            ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false)).Class("stack")
+            ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false) { IconName = Ic.Plus }).Class("stack")
             : new FormSelect("account", "import.csv_account", Form, [.. accountChoices], Form.Value("account", c.AccountId?.ToString() ?? "")).Hint("import.csv_account_hint");
         page.Add(new Card("import.columns", new Form(here, [.. fields, account, new El(Tag.Div,
-            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false), new Button("import.see_dry") { IconName = Ic.Right, FormId = "columns" }).Class("form-actions")]) { Id = "columns" }));
+            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "columns" }).Class("form-actions")]) { Id = "columns" }));
     }
 
     private void Accounts(PageBody page, string here)
@@ -203,7 +203,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             rows.Add(new NamedSelect("map." + i, a.Name.Length > 0 ? a.Name : a.SourceKey, [.. options], a.AccountId?.ToString() ?? "", sub.Length > 0 ? sub : null));
         }
         page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
-            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false), new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
+            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
         page.Add(new Card("import.balances", new BalanceList(d.Accounts)));
     }
 

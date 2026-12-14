@@ -1,0 +1,44 @@
+# Plan: the start page "B · Banking" (owner's choice of 2026-12-11)
+
+The owner chose draft **B** of two drafts (A: the cards of PAGES.md "Start"; B: like a banking app). This plan is exact: build only what stands here. Where the code disagrees with a line here, stop and report instead of guessing. Money is exact: every figure on the page is the answer of the function that owns it, never a second sum made on the page.
+
+## What the page shows (phone first; 375 px, one column)
+
+1. **Hero card** (`card hero2`): label "Verfügbar" (`start.available`); the big figure `StartAnswer.Available.Now` with its currency; one line under it: "Bis Monatsende voraussichtlich {EndOfMonth} · Vermögen {Wealth.Today total}" (each half only when it exists; `start.until_month_end` and a new key `start.wealth_short` = "Vermögen {amount}"); then the base `Spark` of `Wealth.Spark` (90 days of net worth) with the aria label "Vermögen, 90 Tage" (`start.spark_label`). When `Available.Incomplete`: one muted line naming `Available.Missing` (reuse the forecast's existing missing text if there is one, else new key `start.available_missing` = "Ohne {names}"). The whole hero links to `/forecast`.
+   - `Available` null but `Wealth` present: the hero shows "Vermögen" and the wealth total instead and links to `/wealth`. Both null: no hero.
+2. **Hint chips**: when `Hints.Items` is not empty, a row of chips (`chips swipe`, base `Chips`/link chips) under the hero, at most 5 (`StartService.ShownHints`), in the order given. Text: the existing `hint.*` sentence with its args; a chip may wrap to two lines (CSS `max-width: 18rem; white-space: normal`), it is never cut. Icon by rank: `alert` for the ranks Bank and Over, `info` for all others. Each chip links to `Hint.Link`. `Hints.Incomplete`: one muted line `start.hints_incomplete`. No dismiss on this page (later).
+3. **Month card** (`card pad stack`), title "{Monat} bis heute" (new key `start.month_to_date` = "{month} bis heute", month name from the culture of the person): a split bar (spending share of income, purely visual, `min(100, spending/income)`; no bar when income is 0); then a `trio` of three figures from `ThisMonth.Figures`: Income ("rein", green), Spending ("raus"), SavingsRate ("Sparquote"; hidden when null). Do **not** compute income − spending. Under it one muted line from `ThisMonth.Change.Spending` with `start.same_days` wording (only when Change exists). Then the budgets of `StartAnswer.Budgets` (at most 3, near or over) as list rows with the base `Meter` (`warn` tone for near, `danger` for over), text "{Percent} % · noch {Left}"; when budgets exist but none is near or over: `start.budgets_fine`; when the person has no budget: nothing. `ThisMonth` null: no month card. Link "Analyse" → `/analysis`.
+4. **Next card** "Als Nächstes · 7 Tage" (new key `start.next_week`): the rows of `StartAnswer.Next` whose `Day <= today + 7`, at most 5, in the given order. Each row: a lead column with "Heute" / "Morgen" / the short weekday (Mo, Di ...), the source's mark (contract → its icon or `clock`, pending → `clock`, budget → `cart`), `Label`, a sub line (source word; `start.cancel_by` when `CancelBy`; `start.missing` when `Late`), the amount right-aligned (green when positive). Row links: contract → `/contracts/{RefId}`, budget → `/budgets/{RefId}`, pending → `/bookings/{RefId}`. None within 7 days: the muted line `start.next_none` = "In den nächsten 7 Tagen ist nichts geplant." Link "Ganze Zukunft" → the future of `/bookings` (the address the Bookings page already uses for its future; find it, do not invent one).
+5. **Last bookings card** "Letzte Buchungen" (new key `start.last`): the 5 newest **booked** bookings (no pending, nothing dated after today) through the 1.0 service `ReadBookings` with `BookingsQuery(NoFuture: true, Limit: 5)` (check that `Limit` caps the rows; if `WholeDays` makes it return more, set it so it returns exactly 5). Render each row with the **same row parts as the Bookings page** (`BookingRows.Lead` / `Title` and the amount markup), so the two pages look the same; sub line "{category} · {day}", day as "heute", "gestern", weekday within 7 days, else `dd.MM.`. Each row links to `/bookings/{id}`. Link "Alle Buchungen" → `/bookings`.
+6. **No accounts** (`HasAccounts` false): only the base `EmptyState` with `start.none.title` / `start.none.text` and two buttons: "Konto anlegen" → `/accounts/new`, "Datei einlesen" → `/settings/import` (with icons; check the real addresses).
+7. **Failed parts**: when `StartAnswer.Failed` is not empty, one muted line `start.parts_incomplete` at the end.
+8. Pill action: `+ Buchung` → `/bookings/new` (as the other pages declare their pill action).
+
+**Wide (≥ 900 px):** hero and chips span the width; below them two columns: month card | next card; last bookings span the width. Light and dark come from the base tokens only (no colour of our own except the green the app already uses for money coming in).
+
+## Files
+
+- `src/Finance/Pages/Start/StartPage.cs`: `[Page("/", FinanzenHost.Perm.Read)]`, `[Budget(...)]` (see Measure), constructor takes `ReadStart` and `ReadBookings`; `Load` runs both through `c.Run`, `Define` builds the cards above. Pattern: `src/Finance/Pages/Wealth/WealthPage.cs`.
+- `src/Finance/Pages/Start/StartParts.cs`: the components (`StartHero`, `StartHints`, `StartMonth`, `StartNext`, `StartLast`), base parts only (`Card`, `Spark`, `Meter`, `EmptyState`, chips, list rows). No script.
+- `src/Finance/Pages/Start/StartPage.css`: only the grid of the wide view and the chip wrap (pattern `.wealth-cols`).
+- `src/Finance/Service/StartServices.cs`: `[NoTool("feeds the start page; the figures are the owning services' own")] public sealed class ReadStart(StartService start) : StoreRead<None, StartAnswer>` (or the input type `StoreRead` needs), calling `StartService.AnswerAsync`. Pattern: `ReadWealth` in `WealthServices.cs:46`. Register it as the other services are registered.
+- `src/Finance/Pages/Moving/MovingPages.cs`: delete `StartMovingPage` (lines 20-21).
+- `src/Finance/Hints/HintService.cs`: every `Link` from a `#/...` hash route to the 1.0 path (`#/budgets/{id}` → `/budgets/{id}`, `#/settings/banks` → `/settings/banks`, `#/accounts/...` → the 1.0 account page, contracts, forecast, transfers, tax: look each up in the `[Page]` attributes; a target that has no 1.0 page yet links to the nearest existing page and gets a `// stopgap until <page> moves (docs/MOVE-1.0.md)` comment).
+- `src/Finance/Texts/de.txt` and `en.txt`: the new keys named above, both languages.
+- `scripts/walkthrough-seed.sql`: add made-up rows **relative to `current_date`** so every card shows: 6 to 8 booked bookings in the current month (one income of 2450.00 "Arbeitgeber Beispiel GmbH", the rest spending, enough on category "Lebensmittel" to bring the budget `…a01` to about 85 %), one pending booking in 2 days, keep the two contracts (their next payment falls inside 7 days or add a third contract that does). Invented names only (SEC-06).
+- `tests/Finance.Tests/StartPageTests.cs` (pattern: `PlanPagesTests.cs`):
+  1. A person without accounts sees the empty state with the two links and nothing else.
+  2. With accounts: the hero shows exactly `StartService.AnswerAsync(...).Available.Now` formatted as the page formats money; the next card lists only rows with `Day <= today + 7` (seed one at +3 and one at +10; only +3 shows); the last bookings card shows 5 rows, newest first, no pending row and no row dated after today.
+  3. No `href` on the page starts with `#`.
+- `tests/Finance.Tests/HintTests.cs`: one test that no hint `Link` starts with `#`.
+- `PageBudgetTests` walks `/` by itself; add nothing unless it asks.
+- Docs in the same commit: `docs/PAGES.md` section "Start": one paragraph on top "Chosen 2026-12-11: B · Banking (owner)" with the order above (the older text stays as history below it); `docs/DECISIONS.md` one line; `docs/MOVE-1.0.md` mark Start as moved; `CHANGELOG.md` Unreleased one line.
+
+## Measure
+
+Run the page against `budget-seed.sql` through `PageBudgetTests`; declare in `[Budget]` the calls (2), and the trips and ms it measures, with a comment `// stopgap: StartService opens its own connections (0.x stores); the reads move onto the request's connection in M7`, like WealthPage. Ms must stay at or under 150 on the test run; if it does not, report the figure, do not raise it past 200.
+
+## Done means
+
+- `dotnet build` green; `scripts/test.sh` all green (report the counts); `base/tools/walkthrough.sh` shows no new fault on `/` (button-icon faults of other pages are a later slice).
+- Builder reports: the commit(s) on branch `start-b`, the test counts, the walkthrough's folder of pictures. The chief (Opus) then reviews the diff and looks at `/` at 375 and 1440 px, light and dark, with the seed, before the merge into `dev`.

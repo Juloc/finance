@@ -7,6 +7,7 @@ using Finance.Expected;
 using Finance.Forecast;
 using Finance.Rates;
 using Microsoft.Extensions.DependencyInjection;
+using Finance.Start;
 
 namespace Finance.Tests;
 
@@ -278,8 +279,8 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
         for (var i = 1; i <= 7; i++)
             await p.OkAsync(p.Post("/api/contracts", new { direction = "expense", name = $"Vertrag {i} Beispiel", amount = 10m + i, currency = "EUR", cycle = "monthly", interval = 1, anchorOn = Day(i * 3), accountId = account }));
         var next = (await p.OkAsync(p.Get("/api/start"))).GetProperty("next").EnumerateArray().Select(r => (r.GetProperty("day").GetString(), r.GetProperty("label").GetString(), r.GetProperty("amount").GetString())).ToArray();
-        var list = (await p.OkAsync(p.Get("/api/bookings/ahead?limit=5"))).GetProperty("items").EnumerateArray().Select(r => (r.GetProperty("day").GetString(), r.GetProperty("label").GetString(), r.GetProperty("amount").GetString())).ToArray();
-        Assert.Equal(5, next.Length);
+        var list = (await p.OkAsync(p.Get("/api/bookings/ahead?limit=10"))).GetProperty("items").EnumerateArray().Select(r => (r.GetProperty("day").GetString(), r.GetProperty("label").GetString(), r.GetProperty("amount").GetString())).ToArray();
+        Assert.Equal(StartService.ShownNext, next.Length);
         Assert.Equal(list, next);
     }
 }

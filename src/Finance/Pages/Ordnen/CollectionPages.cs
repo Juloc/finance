@@ -15,8 +15,8 @@ internal sealed class SumsText(IReadOnlyList<CollectionSum> sums) : IComponent
     {
         foreach (var s in sums)
         {
-            var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
-            var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
+            var outgoing = (ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m);
+            var incoming = (ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m);
             h.Open(Tag.Span); MoneyText.Write(ref h, outgoing, s.Currency); h.Close(Tag.Span);
             if (incoming != 0) { h.Open(Tag.Span); MoneyText.Write(ref h, incoming, s.Currency, plusSign: true); h.Close(Tag.Span); }
         }
@@ -33,7 +33,6 @@ internal static class CollectionLook
         _ => "",
     };
 
-    public static int? Cat(CollectionRow c) => c.Color;
 }
 
 /// <summary>Sammlungen (PAGES.md): a trip, a project, a second way to gather bookings beside the category. A row is the collection with its dates, how many bookings and its sums per currency; the footer says why the sums never meet. One trip.</summary>
@@ -56,6 +55,7 @@ public sealed class CollectionsPage(ReadCollections read) : Page
     public override void Define(PageBody page)
     {
         page.Title("collections.title").Layout("stack");
+        page.Add(new AnalysisCapsule("collections"));
         page.Add(new Chips("collections.filter", [new Chip("/collections", "collections.all", _status.Length == 0), .. CollectionLimits.States.Select(s => new Chip("/collections?status=" + s, "collection.state." + s, _status == s))]));
         if (_rows.Count == 0)
         {
@@ -121,8 +121,8 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
             List<ValueLine> lines = [];
             foreach (var s in sums)
             {
-                var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
-                var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal) ?? 0m;
+                var outgoing = (ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m);
+                var incoming = (ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m);
                 lines.Add(Line("collection.out", outgoing, s.Currency));
                 lines.Add(Line("collection.in", incoming, s.Currency));
                 lines.Add(Line("collection.net", outgoing + incoming, s.Currency));
@@ -149,7 +149,7 @@ internal static class CollectionForm
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
                 new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static CollectionInput Read(FormData f) => new(f.Get("name"), f.Get("note"), int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"),
@@ -259,6 +259,6 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
         IComponent list = rows.Length == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new CheckList("ids", "collection.add_bookings", Form, rows)) { Id = id };
         page.Title("collection.add_bookings").AddDialog(new DialogCard("collection.add_bookings", back,
             [new Toolbar("collection.add_bookings", $"/collections/{_row.Id}/add") { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 }
