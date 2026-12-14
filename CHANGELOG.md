@@ -7,6 +7,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Settings › Bank connections: PayPal and other banks that Enable Banking signs in on its second page can be connected (1.0.2 refused the redirect).
 - Settings lists Bank connections and Taxes.
 - The account choice after connecting a bank names the bank in its title.
+- Connecting a bank through Enable Banking asks for the bank's own sign-in fields in Finanzen when the bank has them (with clear hints for C24: mobile number and PIN), as FullWorth did. They are sent to the bank once and kept nowhere.
+- The bank list filters while you type.
+- Connecting a bank no longer asks for your password again; storing a key or PIN still does.
+- FinTS: savings, loan and credit card accounts get their kind from the bank instead of all being current accounts (for newly connected accounts).
+- Accounts: "Bank verbinden" right on the accounts page; one fold control per group, the count next to the group name, names without underline, one refresh per bank, accounts with the same name show their last digits.
+- The account choice shows one row per account, without the repeated label.
 
 ## 1.0.2 (2026-12-14)
 
