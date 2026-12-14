@@ -25,6 +25,10 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     public Task<List<Trade>> AllAsync(Guid userId, Guid accountId, CancellationToken ct = default) =>
         db.QueryAsync($"select {Columns} from depot_trades where user_id = $1 and account_id = $2 order by day, created_at, id", Read, ct, userId, accountId);
 
+    /// <summary>Every trade of the account inside the caller's transaction (the import reads the ledger under the account's lock).</summary>
+    public ValueTask<List<Trade>> AllAsync(IWriteDb w, Guid userId, Guid accountId, CancellationToken ct = default) =>
+        w.QueryAsync($"select {Columns} from depot_trades where user_id = $1 and account_id = $2 order by day, created_at, id", Read, ct, userId, accountId);
+
     /// <summary>The trades of every depot of the person, for the value of all depots at once.</summary>
     public Task<List<Trade>> AllOfPersonAsync(Guid userId, CancellationToken ct = default) =>
         db.QueryAsync($"select {Columns} from depot_trades where user_id = $1 order by day, created_at, id", Read, ct, userId);

@@ -89,3 +89,16 @@ insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, d
 select ('00000000-0000-7000-8000-00000000060' || n)::uuid, u.id, ('00000000-0000-7000-8000-00000000050' || n)::uuid, 'walk-identity-' || n, 'walk-uid-' || n, 'Konto ' || n, 'EUR', '9012',
        ('00000000-0000-7000-8000-00000000020' || n)::uuid, now() - interval '2 hours', now() - interval '2 hours'
 from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+-- Depot aus Datei: a depot kept by a file (invented fund, invented trades, two prices), so Vermögen shows positions and a performance and the import page has a ledger to compare with
+insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000210', u.id, '00000000-0000-7000-8000-000000000101', 'depot', 'Depot Beispiel', 'Musterbroker', 'EUR', 'manual', now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into securities (id, user_id, isin, name, created_at)
+select '00000000-0000-7000-8000-000000000211', u.id, 'XS0000000017', 'Beispiel-ETF Welt', now() from (select id from users order by created_at limit 1) u;
+insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, fees, taxes, currency, source, note, created_at)
+select ('00000000-0000-7000-8000-0000000002' || (20 + n))::uuid, u.id, '00000000-0000-7000-8000-000000000210', '00000000-0000-7000-8000-000000000211', 'buy', current_date - (n * 45), 10 * n, 100 + n * 5, 1000 * n + 50 * n, 1, 0, 'EUR', 'file', '', now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+insert into security_prices (user_id, security_id, day, source, price, currency)
+select u.id, '00000000-0000-7000-8000-000000000211', d, 'manual', p, 'EUR'
+from (select id from users order by created_at limit 1) u, (values (current_date - 200, 98.00), (current_date - 100, 110.00), (current_date, 124.50)) v(d, p);

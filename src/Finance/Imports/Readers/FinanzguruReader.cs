@@ -48,7 +48,7 @@ public static class FinanzguruReader
     private static bool IsPart(string? splitType) => splitType is "Teilbuchung" or "Restbetrag";
 
     /// <summary>A row of the sheet: its number and its cells by column, each with whether it is a number cell.</summary>
-    private sealed record SheetRow(int Line, Dictionary<int, (string Text, bool Number)> Cells);
+    internal sealed record SheetRow(int Line, Dictionary<int, (string Text, bool Number)> Cells);
 
     /// <summary>
 /// A row that was read: the account it belongs to and what a candidate needs. <see cref="Raw"/> (its cells by header name) and <see cref="Text"/> (how a
@@ -212,7 +212,7 @@ public static class FinanzguruReader
     }
 
     /// <summary>A refusal found while the sheet is read row by row, where a <see cref="Result{T}"/> cannot be returned.</summary>
-    private sealed class SheetRefused(Error error) : Exception(error.Message)
+    internal sealed class SheetRefused(Error error) : Exception(error.Message)
     {
         public Error Error { get; } = error;
     }
@@ -221,7 +221,7 @@ public static class FinanzguruReader
     /// The ZIP, checked before anything in it is unpacked: its end record (the count of its entries, the size of its directory, where that stands),
     /// then never more than it declares, never more than 100 MB together, and no part the reader opens compressed more than 100:1. The caller disposes it.
     /// </summary>
-    private static Result<ZipArchive> Open(byte[] bytes)
+    internal static Result<ZipArchive> Open(byte[] bytes)
     {
         try
         {
@@ -252,7 +252,7 @@ public static class FinanzguruReader
     /// The first sheet's rows with their cells, the shared strings filled in, one row at a time and one cell at a time (no document is ever held). The
     /// columns of a row beyond the last one of the header row are dropped, since a row cannot say more than its header names.
     /// </summary>
-    private static IEnumerable<SheetRow> Rows(ZipArchive zip)
+    internal static IEnumerable<SheetRow> Rows(ZipArchive zip)
     {
         // the first sheet as FullWorth found it: the first worksheet part by name (sheet1.xml); an export has one
         var sheet = zip.Entries.Where(e => e.FullName.StartsWith("xl/worksheets/", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))

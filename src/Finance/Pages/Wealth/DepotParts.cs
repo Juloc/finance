@@ -36,6 +36,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         body.Add(new Trades(s.AccountId, card.Trades, cards.Names, write));
         if (write) body.Add(new ActionBar(null, null,
             new LinkButton("/wealth/prices", "depot.refresh", ButtonKind.Quiet) { IconName = Ic.Refresh },
+            new LinkButton($"/wealth/depots/{id}/import", "depot.import.entry", ButtonKind.Quiet) { IconName = Ic.Archive },
             new LinkButton($"/wealth/depots/{id}/trades/new", "trade.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         new FoldCard("wealth.group.depots", [.. body])
         {
