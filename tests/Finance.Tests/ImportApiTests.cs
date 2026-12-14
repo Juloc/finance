@@ -142,7 +142,8 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the audit has both steps with counts, never an amount (ARCHITECTURE 8)
         var details = await app.Db.QueryAsync("select action, detail::text from app_audit where user_id = $1 and subject = $2 order by at", r => (r.GetString(0), r.GetString(1)), None, anna.Id, run.Id);
         Assert.Equal(["import.applied", "import.rolled_back"], details.Select(d => d.Item1));
-        Assert.All(details, d => Assert.DoesNotContain("-20", d.Item2));
+        // ids are taken out first: a random id can hold "-20" (seen on GitHub, 2026-12-14)
+        Assert.All(details, d => Assert.DoesNotContain("-20", System.Text.RegularExpressions.Regex.Replace(d.Item2, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "")));
         var (status, body) = await anna.Post($"/api/imports/{run.Id}/rollback");
         Assert.Equal((HttpStatusCode.Conflict, "import.not_applied"), (status, body.GetProperty("error").GetString()));
     }
