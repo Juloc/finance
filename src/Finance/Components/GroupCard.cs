@@ -32,12 +32,17 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         Icon.Write(ref h, Ic.Down);
         h.Open(Tag.Span); h.Class("group-name"u8); if (titleKey is not null) h.T(titleKey); else if (name.Length > 0) h.Text(name); else h.T("group.default"); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("group-count"u8); h.Plural("accounts.count", info?.Count ?? accounts.Count); h.Close(Tag.Span);
-        // the tools of the group, quiet icons in the head after the count (a click on them does not fold): one refresh for each bank connection its accounts come from (a read is per connection), and the rename, both quiet icons
+        // the tools of the group, quiet icons in the head after the count (a click on them does not fold): ONE refresh for all the bank connections its accounts come from (a read is per connection, the post starts each), and the rename, both quiet icons
         var connections = accounts.Where(a => a.Bank is { } b && b.ConnectionId != Guid.Empty).Select(a => a.Bank!.ConnectionId).Distinct().ToList();
         if (write && (connections.Count > 0 || groupId is not null))
         {
             h.Open(Tag.Div); h.Class("group-tools"u8);
-            foreach (var cid in connections) PostButton.Write(ref h, "/settings/banks/", cid, "/refresh", "accounts.refresh", ButtonKind.Quiet, Ic.Refresh, true);
+            if (connections.Count > 0)
+            {
+                var fields = new List<(string, string)>(connections.Count + 1) { ("back", "/accounts") };
+                foreach (var cid in connections) fields.Add(("id", cid.ToString()));
+                PostButton.Write(ref h, "/settings/banks/refresh", "accounts.refresh_group", ButtonKind.Quiet, Ic.Refresh, true, fields.ToArray());
+            }
             if (groupId is { } gid) new LinkButton("/accounts/groups/" + gid, "group.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true }.Write(ref h);
             h.Close(Tag.Div);
         }
@@ -84,8 +89,8 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         {
             if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
             h.T("kind." + a.Kind);
-            if (a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
-            if (a.Bank?.LastOkAt is { } read) { h.Text(" · "); h.T("banks.updated", "ago", h.When(read)); }
+            // the last digits stand once: after the name when the group has twins, else here; when the bank was read is on Bankverbindungen (the line stays short on a phone)
+            if (!twin && a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
         });
         // what is wrong with the bank that fills the account is a line of its own: the line above wraps on a phone, and a warning must not be cut off
         var concern = new Piece((ref Html h) =>

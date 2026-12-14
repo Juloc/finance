@@ -1972,6 +1972,7 @@ merchant.merge_into = Alles von „{name}“ geht zu dem Händler, den du wähls
 account.kind_fixed = Die Art dieses Kontos kommt von der Bank und lässt sich nicht ändern.
 accounts.no_balance = Kein Stand
 accounts.refresh = Bei der Bank aktualisieren
+accounts.refresh_group = Alle Bankverbindungen dieser Gruppe aktualisieren
 accounts.shared = Mit mir geteilt
 accounts.shared_by = von {name}
 booking.changed_hint = Jemand hat diese Buchung gerade geändert. Sie ist neu geladen, deine Änderung ist nicht gespeichert.

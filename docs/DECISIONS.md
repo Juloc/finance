@@ -217,3 +217,11 @@ The connect page asks the server again while the person types (a small page scri
 ## Settings pages are settings areas of the base
 
 Bank connections, import, sharing, taxes and data are places with a settings group "Finanzen" (decision 422), so the side menu under /settings lists them and /settings is `SettingsAreas`; categories, rules and merchants stay under Buchungen.
+
+## One refresh per group on Konten: one read job per connection, one page for all
+
+"Alle aktualisieren" posts the group's connection ids to `/settings/banks/refresh`, which starts a read for each (the same `StartBankRead`, so the connection lock still keeps one bank from being read twice at once) and leads to `/settings/banks/reads`, one card per read; this was simpler than one sequential job, and the "back" address travels with it.
+
+## The sub line of an account has no "refreshed" time
+
+The row on Konten drops "aktualisiert vor ..." and shows the last digits only once, because the line wrapped on a phone; when a bank was read is on Einstellungen > Bankverbindungen.

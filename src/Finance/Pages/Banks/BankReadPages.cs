@@ -25,6 +25,68 @@ public sealed class BankRefreshPage(StartBankRead start) : Page
     public override void Define(PageBody page) { }
 }
 
+/// <summary>
+/// "Alle aktualisieren" of a group on Konten: starts the read of each bank connection posted (one <c>id</c> field each) beside the request, one job each, and leads to the page that shows them all (<see cref="BankReadsPage"/>); with one connection it
+/// is the page of that read. Each read is started the way <see cref="BankRefreshPage"/> starts it, so the lock of a connection still keeps the same bank from being read twice at once. The person comes back to <c>back</c> (Konten).
+/// </summary>
+[Page("/settings/banks/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
+public sealed class BankRefreshManyPage(StartBankRead start) : Page
+{
+    private const int Most = 12;
+
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var back = form.Get("back") is { Length: > 0 } given && RequestChecks.IsLocalPath(given) ? given : "/settings/banks";
+        var psu = PsuContext.Of(c.Request.HttpContext);
+        var jobs = new List<Guid>();
+        Error? first = null;
+        foreach (var id in form.GetAll("id").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().Take(Most))
+        {
+            var started = await c.Run(start, new BankReadStart(id, null, psu));
+            if (started.Ok) jobs.Add(started.Value.Job); else first ??= started.Error;
+        }
+        if (jobs.Count == 0) return first is null ? PageResult.Redirect(back) : PageResult.Fail(first);
+        var to = jobs.Count == 1 ? $"/settings/banks/read/{jobs[0]}" : "/settings/banks/reads?jobs=" + string.Join(',', jobs);
+        return PageResult.Redirect(to + (to.Contains('?') ? "&" : "?") + "back=" + Uri.EscapeDataString(back));
+    }
+
+    public override void Define(PageBody page) { }
+}
+
+/// <summary>The reads a group's refresh started, one card each with the bank's name, each following its own read live and leading back to where the person started.</summary>
+[Page("/settings/banks/reads", FinanzenHost.Perm.Read)]
+public sealed class BankReadsPage(ReadBankRead read, ReadBanks banks) : Page
+{
+    private readonly List<(Guid Job, string Bank, BankReadView View)> _reads = [];
+    private string _back = "/settings/banks";
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _back = BankPageParts.Back(c);
+        var jobs = (c.Query("jobs") ?? "").Split(',').Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().Take(12).ToList();
+        var names = await c.Run(banks, new None());
+        foreach (var job in jobs)
+        {
+            var result = await c.Run(read, new ById(job));
+            if (!result.Ok) continue;
+            var name = names.Ok ? names.Value.Connections.FirstOrDefault(x => x.Id == result.Value.ConnectionId)?.Institution ?? "" : "";
+            _reads.Add((job, name, result.Value));
+        }
+        if (_reads.Count == 0) c.Redirect(_back);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("banks.read.title").Back(_back).Layout("narrow stack");
+        foreach (var (job, bank, view) in _reads)
+            page.Add(new Card(null,
+                new Piece((ref Html h) => { h.Open(Tag.H2); h.Class("ct"u8); h.Text(bank); h.Close(Tag.H2); }),
+                new LiveRegion(BankReads.Region, $"/settings/banks/read/{job}/state?back={Uri.EscapeDataString(_back)}", $"/api/live/bank/read/{job}", new BankReadBody(view, job, _back))));
+    }
+}
+
 /// <summary>What a read says while it runs and when it has ended: the step it is on, the account it is at of how many, then how it ended in the person's words and where to go on. One component for the page and for the part that asks again.</summary>
 internal sealed class BankReadBody(BankReadView view, Guid job, string back) : IComponent
 {
