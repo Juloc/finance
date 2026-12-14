@@ -212,6 +212,7 @@ public static class FinanzenHost
         services.AddSingleton<InviteLimiter>();
         services.AddSingleton<ShareStore>();
         services.AddSingleton<SharedReadStore>();
+        services.AddSingleton<ToolReach>();
         services.AddSingleton<SharedWrites>();
         services.AddSingleton<SharedPlanning>();
         services.AddSingleton<SharedAnswers>();

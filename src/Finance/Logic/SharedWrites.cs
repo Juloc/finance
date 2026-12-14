@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Base.Service;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Bookings;
@@ -19,7 +20,7 @@ public sealed record Written<T>(Resolved Who, T Value);
 /// the owner leaves <c>booking.shared_changed</c> in the owner's history. Lock order: the share row, then what the store takes. The stores take the account lock and, where they take it, the owner's
 /// person lock; the guest's own person lock is never taken, because nothing of the guest's is written (decided in 17.9). Logic since M7 (docs/MOVE-1.0.md): no connection of its own, no second transaction.
 /// </summary>
-public sealed class SharedWrites(AppAuditStore audit, BookingStore bookings, SplitStore splits, BookingCategories categories, TimeProvider time)
+public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingStore bookings, SplitStore splits, BookingCategories categories, TimeProvider time)
 {
     /// <summary>
     /// What a change through a share leaves: in the owner's history <c>booking.shared_changed</c> (which booking, which field, by whom) and in the guest's own <c>shared.changed</c>
@@ -41,10 +42,11 @@ public sealed class SharedWrites(AppAuditStore audit, BookingStore bookings, Spl
     /// A booking by hand, and the booking as the person may see it (the owner's whole row, or the shared view's columns for a guest), all in ONE transaction: the answer is read where the row was written. For the owner the
     /// pairs that link by themselves (a transfer with another account) are linked in the same transaction, under the locks of all her accounts taken first in the order of their ids (before M7 this was a separate step after the commit).
     /// </summary>
-    public async ValueTask<Result<Written<BookingDto>>> BookAsync(SqlTx tx, Guid me, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct)
+    public async ValueTask<Result<Written<BookingDto>>> BookAsync(SqlTx tx, Caller caller, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct)
     {
         var db = new TxDb(tx);
-        var who = await Access.ForAccountAsync(db, me, accountId, SharedAction.Book, ct);
+        var me = caller.UserId;
+        var who = await Access.ForAccountAsync(db, me, accountId, SharedAction.Book, ct, await reach.HiddenOwnersAsync(caller, ct));
         if (!who.Ok) return who.Error!;
         if (who.Value.IsOwner) await AccountLock.TakeAllAsync(db, me, ct);
         var made = await bookings.AddManualInAsync(db, who.Value.OwnerId, accountId, day, money, counterparty, purpose, note, me, ct);
@@ -59,10 +61,11 @@ public sealed class SharedWrites(AppAuditStore audit, BookingStore bookings, Spl
         return seen.Count > 0 ? new Written<BookingDto>(who.Value, seen[0]) : Error.NotFound();
     }
 
-    public async ValueTask<Result<Resolved>> SplitAsync(SqlTx tx, Guid me, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct)
+    public async ValueTask<Result<Resolved>> SplitAsync(SqlTx tx, Caller caller, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct)
     {
         var db = new TxDb(tx);
-        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Split, ct);
+        var me = caller.UserId;
+        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Split, ct, await reach.HiddenOwnersAsync(caller, ct));
         if (!who.Ok) return who.Error!;
         if (NeedsVersion(who.Value, expected) is { } needed) return needed;
         var done = await Foreign(() => splits.SetInAsync(db, who.Value.OwnerId, bookingId, lines, expected, ct, activeOnly: !who.Value.IsOwner));
@@ -71,10 +74,11 @@ public sealed class SharedWrites(AppAuditStore audit, BookingStore bookings, Spl
         return who.Value;
     }
 
-    public async ValueTask<Result<Written<SetOutcome>>> CategoriseAsync(SqlTx tx, Guid me, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct)
+    public async ValueTask<Result<Written<SetOutcome>>> CategoriseAsync(SqlTx tx, Caller caller, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct)
     {
         var db = new TxDb(tx);
-        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Categorise, ct);
+        var me = caller.UserId;
+        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Categorise, ct, await reach.HiddenOwnersAsync(caller, ct));
         if (!who.Ok) return who.Error!;
         if (learn && !who.Value.IsOwner) return Access.NotAllowed;                           // "Immer so zuordnen" makes a rule, and a rule is the owner's
         if (NeedsVersion(who.Value, expected) is { } needed) return needed;
@@ -84,10 +88,11 @@ public sealed class SharedWrites(AppAuditStore audit, BookingStore bookings, Spl
         return new Written<SetOutcome>(who.Value, done.Value);
     }
 
-    public async ValueTask<Result<Resolved>> NoteAsync(SqlTx tx, Guid me, Guid bookingId, string note, DateTimeOffset? expected, CancellationToken ct)
+    public async ValueTask<Result<Resolved>> NoteAsync(SqlTx tx, Caller caller, Guid bookingId, string note, DateTimeOffset? expected, CancellationToken ct)
     {
         var db = new TxDb(tx);
-        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Note, ct);
+        var me = caller.UserId;
+        var who = await Access.ForBookingAsync(db, me, bookingId, SharedAction.Note, ct, await reach.HiddenOwnersAsync(caller, ct));
         if (!who.Ok) return who.Error!;
         if (NeedsVersion(who.Value, expected) is { } needed) return needed;
         var done = await bookings.SetNoteInAsync(db, who.Value.OwnerId, bookingId, note, expected, ct);

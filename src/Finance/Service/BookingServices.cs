@@ -32,14 +32,14 @@ public sealed record ContractName(Guid Id, string Name);
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, TimeProvider time) : Service<BookingsQuery, BookingsView>
+public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolReach reach, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
     protected override async ValueTask<Result<BookingsView>> Run(Call<BookingsQuery> c) =>
-        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
@@ -54,7 +54,7 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
     protected override async ValueTask<Result<BookingDto>> Run(Call<BookingRequest> c)
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
-        var made = await writes.BookAsync(c.Tx, c.UserId, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
+        var made = await writes.BookAsync(c.Tx, c.Caller, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
         return made.Ok ? made.Value.Value : made.Error!;
     }
 }
@@ -96,7 +96,7 @@ public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Serv
 /// </summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBooking : Service<ById, BookingView>
+public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -106,6 +106,7 @@ public sealed class ReadBooking : Service<ById, BookingView>
 
     protected override async ValueTask<Result<BookingView>> Run(Call<ById> c)
     {
+        var hidden = await reach.HiddenOwnersAsync(c.Caller, c.Ct);
         var batch = c.Sql.Batch();
         var own = batch.Add($"select {BookingStore.Columns} from bookings where user_id = $1 and id = $2", BookingStore.Read, c.UserId, c.In.Id);
         var lines = batch.Add("select id, amount, category_id, note from booking_lines where user_id = $1 and booking_id = $2 order by sort, id",
@@ -114,10 +115,10 @@ public sealed class ReadBooking : Service<ById, BookingView>
         var original = batch.Add(Linked + "id = (select refund_of_id from bookings where user_id = $1 and id = $2)", Link, c.UserId, c.In.Id);
         var refunds = batch.Add(Linked + "refund_of_id = $2 order by day, id", Link, c.UserId, c.In.Id);
         var contract = batch.Add("select k.id, k.name from contracts k where k.user_id = $1 and k.id = (select contract_id from bookings where user_id = $1 and id = $2)", r => new ContractName(r.GetGuid(0), r.GetString(1)), c.UserId, c.In.Id);
-        var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2", SharedReadStore.ReadBooking, c.UserId, c.In.Id);
+        var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", SharedReadStore.ReadBooking, c.UserId, c.In.Id, (object)hidden);
         var seenLines = batch.Add("select id, amount, category_id, note from shared_booking_lines where person_id = $1 and booking_id = $2 order by sort, id",
             r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
-        var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2)", r => r.GetString(0), c.UserId, c.In.Id);
+        var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])) and owner_id <> all($3::uuid[])", r => r.GetString(0), c.UserId, c.In.Id, (object)hidden);
         await batch.RunAsync(c.Ct);
         if (own.Items.Count == 0)
             return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
@@ -148,7 +149,7 @@ public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, 
     protected override async ValueTask<Result<None>> Run(Call<LinesChange> c)
     {
         Lines(c.In, out var lines);
-        var done = await writes.SplitAsync(c.Tx, c.UserId, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
+        var done = await writes.SplitAsync(c.Tx, c.Caller, c.In.Id, lines, c.In.UpdatedAt, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
@@ -164,7 +165,7 @@ public sealed class SetBookingNote(SharedWrites writes) : Service<NoteChange, Bo
 
     protected override async ValueTask<Result<BookingDto>> Run(Call<NoteChange> c)
     {
-        var done = await writes.NoteAsync(c.Tx, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
+        var done = await writes.NoteAsync(c.Tx, c.Caller, c.In.Id, c.In.Note?.Trim() ?? "", c.In.UpdatedAt, c.Ct);
         if (!done.Ok) return done.Error!;
         return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? booking : Error.NotFound();
     }
@@ -179,7 +180,7 @@ public sealed class SetBookingCategory(SharedWrites writes) : Service<CategoryCh
 
     protected override async ValueTask<Result<CategorySet>> Run(Call<CategoryChange> c)
     {
-        var set = await writes.CategoriseAsync(c.Tx, c.UserId, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
+        var set = await writes.CategoriseAsync(c.Tx, c.Caller, c.In.Id, c.In.CategoryId, c.In.Learn ?? false, c.In.UpdatedAt, c.Ct);
         if (!set.Ok) return set.Error!;
         return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) is { } booking ? new CategorySet(booking, set.Value.Value.Learned, set.Value.Value.Changed) : Error.NotFound();
     }

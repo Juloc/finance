@@ -18,7 +18,7 @@ public static class TransferCandidates
             min(b.account_id::text) over w <> max(b.account_id::text) over w as several,
             ($2::uuid[] is null or bool_or(b.account_id = any($2)) over w) as touched
           from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
-          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') <> 'rule' and ($3::date is null or b.day >= $3)
+          where b.user_id = $1 and b.status = 'booked' and b.transfer_id is null and not b.is_ignored and b.amount <> 0 and b.day is not null and coalesce(b.transfer_source, '') not in ('rule', 'none') and ($3::date is null or b.day >= $3)
           window w as (partition by b.currency, abs(b.amount))
         ) legs where outgoing and incoming and several and touched
         """;

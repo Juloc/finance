@@ -269,8 +269,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                         update bookings set updated_at = $3,
                           category_id = case when $4::uuid is not null and coalesce(category_source, '') not in ('manual', 'import') then $4 else category_id end,
                           category_source = case when $4::uuid is not null and coalesce(category_source, '') not in ('manual', 'import') then 'import' else category_source end,
-                          is_transfer = is_transfer or ($5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import')),
-                          transfer_source = case when $5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import') then 'import' else transfer_source end
+                          is_transfer = is_transfer or ($5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import', 'none')),
+                          transfer_source = case when $5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import', 'none') then 'import' else transfer_source end
                         where user_id = $1 and id = $2
                         """, ct, userId, id, now, Category(c.MainCategory, c.SubCategory), c.IsTransfer);
                 }

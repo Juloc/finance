@@ -76,7 +76,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     public static string Untouched(string a) =>
         $"""
          {a}.note = '' and not {a}.is_ignored and {a}.transfer_id is null and {a}.refund_of_id is null
-           and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import')
+           and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import', 'none')
            and coalesce({a}.contract_source, '') not in ('manual', 'none')
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)

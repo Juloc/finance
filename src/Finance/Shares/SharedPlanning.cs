@@ -23,8 +23,8 @@ public sealed class SharedPlanning
     /// <summary>Who may see what: the verdict of a view (<c>shared_budgets</c> or <c>shared_contracts</c>) about one budget or contract of somebody else.</summary>
     public sealed record Verdict(Guid Id, Guid Owner, string OwnerName, string Visibility);
 
-    /// <summary>The statement of the verdicts of a view for the person (<c>$1</c>): the first trip of a page that lists them.</summary>
-    public static string VerdictSql(string view) => $"select s.id, s.owner_id, u.name, s.visibility from {view} s join users u on u.id = s.owner_id where s.person_id = $1 order by u.name, s.id limit 500";
+    /// <summary>The statement of the verdicts of a view for the person (<c>$1</c>), without the owners the call may not see (<c>$2</c>, <see cref="ToolReach"/>): the first trip of a page that lists them.</summary>
+    public static string VerdictSql(string view) => $"select s.id, s.owner_id, u.name, s.visibility from {view} s join users u on u.id = s.owner_id where s.person_id = $1 and s.owner_id <> all($2::uuid[]) order by u.name, s.id limit 500";
 
     public static Verdict ReadVerdict(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3));
 
