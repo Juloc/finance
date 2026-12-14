@@ -274,32 +274,26 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_future_of_Buchungen_is_one_closed_fold_above_today_on_the_first_page_only_and_none_without_a_future()
+    public async Task The_future_of_Buchungen_is_day_cards_above_today_the_farthest_on_top_with_no_fold()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var account = await p.AccountAsync("Falte Seite");
         var yesterday = await p.BookingAsync(account, Ago(1), -5m, "Gestern Laden");
         await p.BookingAsync(account, Ago(0), -6m, "Heute Laden");
-        // no future yet: no fold
-        Assert.DoesNotContain("bk-future", (await GetAsync(p, "/bookings?noFuture=1")).Html);
         await ContractAsync(p, "Falte Zeitung", 25m, Ahead(2));
         // a booking by hand may not lie ahead (booking.future): one that is already known to lie ahead comes from a bank, so it is written as one
         await app.Db.ExecAsync("insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, first_seen_at, updated_at) values (gen_random_uuid(), $1, $2, 'ahead-1', 'booked', $3, -7, 'EUR', 'Falte Spaeter', 'FALTE SPAETER', now(), now())", None, p.Id, account, Today.AddDays(5));
         var (_, html) = await GetAsync(p, "/bookings");
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"bk-future\""));
-        Assert.DoesNotMatch("<details class=\"bk-future\"[^>]* open", html);                 // closed when the page comes
-        Assert.Contains("Kommt noch", html);
-        var fold = html[html.IndexOf("<details class=\"bk-future\"", StringComparison.Ordinal)..];
-        fold = fold[..fold.IndexOf("</details>", StringComparison.Ordinal)];
-        Assert.Contains("Falte Zeitung", fold);
-        Assert.Contains("Falte Spaeter", fold);
-        Assert.True(fold.IndexOf($"data-day=\"{Ahead(2)}\"", StringComparison.Ordinal) < fold.IndexOf($"data-day=\"{Ahead(5)}\"", StringComparison.Ordinal));   // the nearest day first
-        var rest = html[(html.IndexOf("</details>", html.IndexOf("<details class=\"bk-future\"", StringComparison.Ordinal), StringComparison.Ordinal))..];
-        Assert.Contains("id=\"today\"", rest);                                                  // today's head is in the list under the fold
-        Assert.DoesNotContain("data-day=\"" + Ahead(2) + "\"", rest);
-        Assert.True(rest.IndexOf("Heute Laden", StringComparison.Ordinal) < rest.IndexOf("Gestern Laden", StringComparison.Ordinal));
-        // behind a cursor there is no fold
-        Assert.DoesNotContain("bk-future", (await GetAsync(p, "/bookings?after=" + Uri.EscapeDataString(Finance.Bookings.BookingCursor.Of(Today.AddDays(-1), yesterday)))).Html);
+        Assert.DoesNotContain("bk-future", html);
+        var far = html.IndexOf($"data-day=\"{Ahead(5)}\"", StringComparison.Ordinal);
+        var near = html.IndexOf($"data-day=\"{Ahead(2)}\"", StringComparison.Ordinal);
+        var today = html.IndexOf("id=\"today\"", StringComparison.Ordinal);
+        Assert.True(far >= 0 && far < near && near < today);                                   // the farthest day on top, today's head under the future
+        Assert.Contains("Falte Spaeter", html);
+        Assert.Contains("Falte Zeitung", html);
+        Assert.True(html.IndexOf("Heute Laden", StringComparison.Ordinal) < html.IndexOf("Gestern Laden", StringComparison.Ordinal));
+        // behind a cursor there is no anchor
+        Assert.DoesNotContain("id=\"today\"", (await GetAsync(p, "/bookings?after=" + Uri.EscapeDataString(Finance.Bookings.BookingCursor.Of(Today.AddDays(-1), yesterday)))).Html);
     }
 }
