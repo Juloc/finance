@@ -228,6 +228,8 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         Assert.Equal(HttpStatusCode.OK, page.Status);
         Assert.Contains("href=\"/settings/import\"", page.Html);
         Assert.Contains("href=\"/settings/data\"", page.Html);
+        Assert.Contains("href=\"/settings/banks\"", page.Html);                             // 1.0.2 had no way to the bank connections from here
+        Assert.Contains("href=\"/settings/tax\"", page.Html);
         Assert.Contains("name=\"scheme\"", page.Html);                                       // the appearance card of the base
     }
 }

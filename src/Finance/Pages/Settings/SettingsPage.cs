@@ -23,8 +23,10 @@ public sealed class SettingsPage : Page
     {
         page.Title("settings.title").Layout("narrow stack");
         page.Add(new Card("settings.finance",
+            new LinkRow("settings.banks", null, "/settings/banks", "settings.banks_sub"),
             new LinkRow("settings.import", null, "/settings/import", "settings.import_sub"),
             new LinkRow("settings.sharing", null, "/settings/sharing", "settings.sharing_sub"),
+            new LinkRow("tax.settings.title", null, "/settings/tax", "settings.tax_sub"),
             new LinkRow("settings.data", null, "/settings/data", "settings.data_sub")));
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
         page.Add(new Card("settings.general", new LinkRow("account.title", null, "/account", "settings.account_sub")));
