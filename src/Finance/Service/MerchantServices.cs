@@ -157,7 +157,7 @@ public sealed class AnswerMerchantProposal(MerchantStore merchants) : StoreWrite
     }
 }
 
-/// <summary>The person's own picture of a merchant (up to 256 KB, a png, jpeg, gif or webp checked by its signature, size and dimensions, never decoded).</summary>
+/// <summary>The person's own picture of a merchant (up to 256 KB, a png, jpeg or webp checked by its signature, size and dimensions, never decoded).</summary>
 [NoTool("the person arranges merchants, their spellings and pictures on the page")]
 public sealed class SetMerchantPicture(TimeProvider time) : Service<PictureUpload, PictureFetched>
 {

@@ -77,19 +77,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
             select id from tree
             """, r => r.GetGuid(0), ct, userId);
 
-    public async Task<Category?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.FirstAsync(Counts + " and c.id = $2", Read, ct, userId, id);
-
     /// <summary>How many of the ids are categories of the person.</summary>
     public async Task<long> CountOwnedAsync(Guid userId, Guid[] ids, CancellationToken ct = default) =>
         await db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and id = any($2)", ct, userId, ids);
-
-    /// <summary>The ids of a category and all of its descendants, for a filter "with subcategories".</summary>
-    public static string WithChildren(string ids) =>
-        $"""
-         with recursive tree as (select id from categories where user_id = $1 and id = any({ids}) union select c.id from categories c join tree t on c.parent_id = t.id where c.user_id = $1)
-         select id from tree
-         """;
 
     /// <summary>A category of the person that is not archived, by key: the ones the catalogue and the writer resolve into.</summary>
     public static async Task<Dictionary<string, Guid>> ActiveByKeyAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)

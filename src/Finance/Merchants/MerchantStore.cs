@@ -44,7 +44,7 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
           rc.category_id, (select c.name from categories c where c.user_id = m.user_id and c.id = rc.category_id)
         from merchants m
         left join lateral (select r.category_id from category_rules r where r.user_id = m.user_id and r.merchant_id = m.id and r.origin = 'own' and r.match_field = 'merchant' and r.direction = 'any'
-             and r.pattern = '' and r.min_amount is null and r.max_amount is null and r.mcc is null order by r.created_at, r.id limit 1) rc on true
+             and r.pattern = '' and r.min_amount is null and r.max_amount is null and r.mcc is null and r.category_id is not null and not r.mark_transfer order by r.created_at, r.id limit 1) rc on true
         where m.user_id = $1
         """;
 
@@ -131,7 +131,7 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     /// <summary>The merchant's category is a rule the person can see on the rules page (an own rule on the merchant, any direction): set, changed or removed.</summary>
     private static async Task<Error?> SetCategoryAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid merchantId, Guid? categoryId, DateTimeOffset now, CancellationToken ct)
     {
-        const string Mine = "user_id = $1 and merchant_id = $2 and origin = 'own' and match_field = 'merchant' and direction = 'any' and pattern = '' and min_amount is null and max_amount is null and mcc is null";
+        const string Mine = "user_id = $1 and merchant_id = $2 and origin = 'own' and match_field = 'merchant' and direction = 'any' and pattern = '' and min_amount is null and max_amount is null and mcc is null and category_id is not null and not mark_transfer";
         if (categoryId is null) { await conn.ExecAsync(tx, $"delete from category_rules where {Mine}", ct, userId, merchantId); return null; }
         if (await conn.ExecAsync(tx, $"update category_rules set category_id = $3, mark_transfer = false, updated_at = $4 where id = (select id from category_rules where {Mine} order by created_at, id limit 1)", ct, userId, merchantId, categoryId, now) > 0) return null;
         // the merchant's category is one of the person's own rules, so it counts against the same cap
@@ -259,6 +259,8 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             await conn.ExecAsync(tx, "update merchant_pictures set merchant_id = $3 where user_id = $1 and merchant_id = $2 and not exists (select 1 from merchant_pictures where user_id = $1 and merchant_id = $3)", ct, userId, source, target);
             var context = await assigner.LoadAsync(conn, tx, userId, ct);
             await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(MerchantId: source), false, 0, ct);
+            // the target has the source's rules now: its own bookings are decided again too (ORDNEN-9)
+            await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(MerchantId: target), false, 0, ct);
             await conn.ExecAsync(tx, "delete from merchants where user_id = $1 and id = $2", ct, userId, source);
             await audit.AddAsync(conn, tx, userId, "merchant.merged", source, counts, ct);
             return Result.Success;
