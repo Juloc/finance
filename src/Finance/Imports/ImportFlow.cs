@@ -178,11 +178,11 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     }
 
     /// <summary>A new mapping of the accounts of the upload: every open run is planned again (a plan of 100 000 rows takes a while), and the lists of the dry run are made again.</summary>
-    public async Task<JobEnd> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, DateOnly today, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, IReadOnlySet<string> skips, DateOnly today, JobProgress job, CancellationToken ct)
     {
         job.Step("planning");
         lists.Forget(userId, uploadId);
-        var mapped = await imports.MapAsync(userId, uploadId, targets, ct, today);
+        var mapped = await imports.MapAsync(userId, uploadId, targets, ct, today, skips);
         if (!mapped.Ok) { log.LogWarning("Import: a new mapping failed: {Code}", mapped.Error!.Code); return JobEnd.Failed(mapped.Error!); }
         LogDryRun("new mapping", mapped.Value[0].Plan.Format, mapped.Value);
         var view = lists.Keep(userId, uploadId, DryRunView.Of(mapped.Value));
@@ -304,7 +304,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
             return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance, r.Source.MatchedBy,
-                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To);
+                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To, r.Source.Skipped);
         })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 }

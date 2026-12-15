@@ -161,7 +161,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// Another account for some of the file's accounts (by their source key; null: make the one the file names), and every open run of the upload
     /// planned again, since the accounts may have changed too. An account of somebody else is not found, through the composite key.
     /// </summary>
-    public async Task<Result<IReadOnlyList<PlannedRun>>> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, CancellationToken ct = default, DateOnly? today = null)
+    public async Task<Result<IReadOnlyList<PlannedRun>>> MapAsync(Guid userId, Guid uploadId, IReadOnlyDictionary<string, Guid?> targets, CancellationToken ct = default, DateOnly? today = null, IReadOnlySet<string>? skips = null)
     {
         await ExpireAsync(userId, ct);
         try
@@ -192,12 +192,14 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 foreach (var (id, accountId, opened, target, offer) in resolved)
                 {
                     var stored = targets.ContainsKey(opened.Source.Key) && opened.Source.MatchedBy is not null ? opened with { Source = opened.Source with { MatchedBy = null } } : opened;
+                    // "Nicht übernehmen" is the person's choice of this mapping; an account the mapping does not name keeps what it had
+                    if (skips is not null && targets.ContainsKey(stored.Source.Key)) stored = stored with { Source = stored.Source with { Skipped = skips.Contains(stored.Source.Key) } };
                     // what an account made from the source is at (the bank of the file's other accounts with the same bank code), or the bank of the bank account turned on
                     stored = stored with { Source = stored.Source with { TurnOn = offer?.BankAccountId, MadeInstitution = offer?.Institution ?? AccountMatching.InstitutionOf(stored.Source, siblings) } };
                     // an account still to be made keeps the id its plan was made for; one chosen to be made just now gets its id here
                     var planAccount = target ?? (accountId is null && stored.NewAccount ? stored.Plan.AccountId : Ids.New());
                     // an account the person chose (even the same one) is no longer "found" or "suggested"
-                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, stored.Source.Candidates, ct), today ?? Today);
+                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, Seen(stored.Source).Candidates, ct), today ?? Today);
                     var digest = Ingest.Digest(plan);
                     await conn.ExecAsync(tx, "update import_runs set account_id = $3, plan = $4, plan_digest = $5, counts = $6::jsonb where user_id = $1 and id = $2", ct,
                         userId, id, target, Seal(id, stored with { Plan = plan, NewAccount = target is null }), digest, JsonSerializer.Serialize(plan.Counts(), CountsJson));
@@ -208,6 +210,9 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
+
+    /// <summary>What the plan sees of an account's source: nothing of an account the person chose "Nicht übernehmen" for, else all of it.</summary>
+    private static SourceRows Seen(SourceRows source) => source.Skipped ? source with { Candidates = [], Refused = [], Opening = null } : source;
 
     /// <summary>The upload a run belongs to (null: it belongs to none, or is not the person's).</summary>
     public Task<Guid?> UploadOfAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
@@ -245,7 +250,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // the person's lock first (a file may add categories, which the cap counts), then the account's: the order every writer keeps
             await PersonLock.TakeAsync(conn, tx, userId, ct);
             await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-            var plan = Ingest.Plan(account, stored.Plan.Format, stored.Source, await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, stored.Source.Candidates, ct), today ?? Today);
+            var plan = Ingest.Plan(account, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, Seen(stored.Source).Candidates, ct), today ?? Today);
             var current = Ingest.Digest(plan);
             if (!current.AsSpan().SequenceEqual(digest))
             {
@@ -284,7 +289,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             var named = await categories.ResolveFileCategoriesAsync(conn, tx, userId, FileCategories(plan, stored.Source.Candidates, keep), ct);
             Guid? Category(string? main, string? sub) => named.TryGetValue((Clamp(main), Clamp(sub)), out var id) ? id : null;
             // a file that names its account's reference gives the account the token it is found by as the other leg of a transfer
-            if (!makeAccount && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
+            if (!makeAccount && !stored.Source.Skipped && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
             var fresh = new List<(Guid Id, int Row, string Key)>();
             var confirmed = new List<Guid>();
             foreach (var row in plan.Rows)
@@ -354,7 +359,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             await conn.ExecAsync(tx,
                 "update import_runs set state = 'applied', applied_at = $3, plan = null, plan_digest = null, counts = $4::jsonb, account_id = $5, made_account = $6 where user_id = $1 and id = $2",
                 ct, userId, runId, now, JsonSerializer.Serialize(counts, CountsJson), ended, makeAccount);
-            if (ended is { } remembered)
+            // a skipped account is not remembered: "Nicht übernehmen" is a choice for this file, not where the account goes
+            if (ended is { } remembered && !stored.Source.Skipped)
                 await conn.ExecAsync(tx,
                     """
                     insert into import_sources (user_id, format, source_key, account_id, layout) values ($1, $2, $3, $4, $5::jsonb)

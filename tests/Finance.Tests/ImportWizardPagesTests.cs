@@ -127,6 +127,46 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.DoesNotContain("Alle offenen sind dieselben", again);
     }
 
+    [Fact]
+    public async Task An_account_in_another_currency_is_proposed_as_not_imported_and_posting_it_takes_none_of_its_rows_in()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("skip" + Guid.NewGuid().ToString("N")[..8]);
+        var iban = AccountIds.GermanIban("60070080", "7171717171");
+        var account = await person.AccountAsync("Konto Rupiah");
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '7171', currency = 'IDR' where id = $1", None, account, Convert.FromHexString(app.Services.GetRequiredService<IbanToken>().Of(iban)));
+        var other = AccountIds.GermanIban("60070080", "8181818181");
+        var dry = await person.OkAsync(person.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(
+            FinanzguruWorkbook.Row("12.09.2026", -5m, "Laden Beispiel", "Einkauf", "Lebensmittel", "Supermarkt", "fg-x1", reference: iban, referenceName: "Euro aus der Datei"),
+            FinanzguruWorkbook.Row("12.09.2026", -6m, "Laden Beispiel", "Einkauf", "Lebensmittel", "Supermarkt", "fg-x2", reference: other, referenceName: "Tagesgeld"))));
+        var upload = "/settings/import/" + dry.GetProperty("id").GetGuid();
+
+        var page = (await GetAsync(person, upload + "?step=accounts&all=1")).Html;
+        Assert.Contains("<option value=\"skip\" selected", page);                          // proposed ...
+        Assert.Contains("Nicht übernehmen", page);
+        Assert.Contains("Vorschlag: nicht übernehmen.", page);
+
+        var posted = await PostAsync(person, upload + "?back=%2Fsettings&step=accounts", ("_form", "accounts"),
+            ("key.0", Field(page, "key.0")), ("was.0", Field(page, "was.0")), ("map.0", "skip"), ("key.1", Field(page, "key.1")), ("was.1", Field(page, "was.1")), ("map.1", ""));
+        Assert.Equal(HttpStatusCode.SeeOther, posted.Status);
+        var review = await EndedAsync(person, upload + "?back=%2Fsettings&step=dry");
+        Assert.Contains("wird nicht übernommen", review);
+        Assert.Contains("+0", review);
+        Assert.Contains("1 Buchungen kommen neu dazu.", review);                                      // the bar counts the other account only
+        Assert.Contains("1 übernehmen", review);
+
+        var again = (await GetAsync(person, upload + "?step=accounts&all=1")).Html;           // the choice is kept: still "Nicht übernehmen"
+        Assert.Contains("<option value=\"skip\" selected", again);
+
+        var apply = await PostAsync(person, upload + "?back=%2Fsettings&step=dry", ("_form", "apply"),
+            ("run.0", Field(review, "run.0")), ("digest.0", Field(review, "digest.0")), ("run.1", Field(review, "run.1")), ("digest.1", Field(review, "digest.1")));
+        if (apply.Status == HttpStatusCode.SeeOther) await EndedAsync(person, apply.Location!);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, person.Id));        // the Tagesgeld row only
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1", None, account));
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from import_sources where user_id = $1 and account_id = $2", None, person.Id, account));      // a skip is not remembered
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and name = 'Euro aus der Datei'", None, person.Id));       // no account is made for it
+    }
+
     private async Task<(Person Person, Guid Account, string Upload)> WithTheSampleAsync()
     {
         var person = await app.NewPersonAsync("pruef" + Guid.NewGuid().ToString("N")[..8]);
