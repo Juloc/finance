@@ -70,7 +70,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
         var made = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
         var connection = made.GetProperty("id").GetGuid();
-        var bank = made.GetProperty("accounts").EnumerateArray().ToDictionary(a => a.GetProperty("displayName").GetString()!, a => a.GetProperty("id").GetGuid());
+        var bank = made.GetProperty("accounts").EnumerateArray().GroupBy(a => a.GetProperty("displayName").GetString()!).ToDictionary(g => g.Key, g => g.First().GetProperty("id").GetGuid());
         if (choose)
             await person.OkAsync(person.Put($"/api/bank/connections/{connection}/accounts", new { accounts = bank.Values.Select(id => new { bankAccountId = id, choice = "new" }).ToArray() }));
         return (connection, bank);
@@ -159,6 +159,40 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Beispiel"));
         Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));       // a suggestion the person confirms
         Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
+    public async Task Two_C24_connections_with_pockets_send_each_PocketZINS_to_the_connection_of_its_Smartkonto_with_the_reason_shown()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (ibanHis, ibanHers) = (Iban("50060070", "1111111111"), Iban("50060070", "2222222222"));
+        var pockets = new[] { Iban("50060070", "1111111130"), Iban("50060070", "1111111132"), Iban("50060070", "1111111133") };
+        var (_, his) = await ConnectAsync(person, "c24-his2", true, ("C24 Smartkonto", ibanHis), ("C24 Pocket", pockets[0]), ("C24 Pocket", pockets[1]), ("C24 Pocket", pockets[2]), ("C24 PocketZINS Smart", null));
+        var (_, hers) = await ConnectAsync(person, "c24-hers2", true, ("C24 Smartkonto", ibanHers), ("C24 PocketZINS Smart", null));
+        var (zinsHis, zinsHers) = (await AccountOfAsync(his["C24 PocketZINS Smart"]), await AccountOfAsync(hers["C24 PocketZINS Smart"]));
+
+        await person.AccountAsync("C24 PocketZINS Smart");   // an account of that name without a bank connection (made by an earlier import or by hand) must not block the sibling rule
+        var dry = await DryRunAsync(person,
+            Row(ibanHis, "C24 Smartkonto", "fg-d1"), Row(ibanHers, "C24 Smartkonto Partner", "fg-d2"),
+            Row("50060070" + "0000003131", "C24 PocketZINS Smart", "fg-d3"), Row("50060070" + "0000009230", "C24 PocketZINS Smart Partner", "fg-d4"));
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Partner"));
+        Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));
+        Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
+    public async Task Same_named_accounts_of_two_connections_without_a_sibling_in_the_file_are_never_guessed()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        await ConnectAsync(person, "nos-1", true, ("C24 Smartkonto", Iban("50060070", "5555555551")), ("C24 PocketZINS Smart", null));
+        await ConnectAsync(person, "nos-2", true, ("C24 Smartkonto", Iban("50060070", "5555555552")), ("C24 PocketZINS Smart", null));
+        await person.AccountAsync("C24 PocketZINS Smart");
+
+        var dry = await DryRunAsync(person, Row("50060070" + "0000000007", "C24 PocketZINS Smart", "fg-e1"), Row("50060070" + "0000000008", "C24 PocketZINS Smart Partner", "fg-e2"));
+        foreach (var name in new[] { "C24 PocketZINS Smart", "C24 PocketZINS Smart Partner" })
+            Assert.False(Account(dry, name).TryGetProperty("accountId", out _));
     }
 
     [Fact]
