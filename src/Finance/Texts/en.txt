@@ -143,6 +143,7 @@ import.bank_unknown = bank unknown
 import.turn_on = is turned on
 import.made_title = New accounts
 import.new_account = Make a new account
+import.taken_by = already chosen for
 import.which = Account for {name}
 import.balances = Balances
 import.balance.none = The file gives no balance.

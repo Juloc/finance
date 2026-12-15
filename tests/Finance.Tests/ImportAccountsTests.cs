@@ -244,8 +244,28 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var page = await PageAsync(person, "/settings/import");
         Assert.DoesNotContain("Noch kein Import", page);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?"));   // two accounts, one upload, one row
+        // two accounts, one upload, one row: its file name links back (the only way on a phone, where row actions are not shown) and so does its action
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?").Count);
+        Assert.Contains("class=\"t-text\"><a href=\"/settings/import/" + upload + "?", page);
         Assert.DoesNotContain("rel=\"next\"", page);
+    }
+
+    [Fact]
+    public async Task Each_choice_list_marks_the_accounts_another_row_already_goes_to()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var (giroIban, savingsIban) = (Iban("60070080", "5555555551"), Iban("60070080", "5555555552"));
+        foreach (var (name, iban) in new[] { ("Girokonto", giroIban), ("Tagesgeld", savingsIban) })
+        {
+            var id = await person.AccountAsync(name);
+            await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = $3 where id = $1", None, id, Convert.FromHexString(tokens.Of(iban)), iban[^4..]);
+        }
+        var dry = await DryRunAsync(person, Row(giroIban, "Giro aus der Datei", "fg-k1"), Row(savingsIban, "Tagesgeld aus der Datei", "fg-k2"));
+        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());
+        Assert.Contains("schon zugeordnet zu „Tagesgeld aus der Datei“", page);    // in the list of the Giro row
+        Assert.Contains("schon zugeordnet zu „Giro aus der Datei“", page);         // in the list of the Tagesgeld row
     }
 
     [Fact]

@@ -189,7 +189,11 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
         var rows = await c.Sql.QueryAsync(
             """
             select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
-            from import_runs where user_id = $1 and ($2::uuid is null or id < $2) order by id desc limit $3
+            from import_runs r where user_id = $1 and ($2::uuid is null or id < $2)
+              -- an upload not applied yet is one entry, however many accounts its file has (its newest run stands for it); paging stays on these entries (seen live 15 Dec)
+              and (state in ('applied', 'rolled_back') or upload_id is null
+                   or id = (select o.id from import_runs o where o.user_id = r.user_id and o.upload_id = r.upload_id and o.state not in ('applied', 'rolled_back') order by o.id desc limit 1))
+            order by id desc limit $3
             """,
             ImportStore.RunRow, c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
         return Page<ImportRun>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
