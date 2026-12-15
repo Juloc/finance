@@ -87,6 +87,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text, today, tokens),
             ImportFile.Camt => CamtReader.Read(bytes, tokens),
+            ImportFile.Revolut => RevolutReader.Read(bytes, today),
             _ => FinanzguruReader.Read(bytes, today, tokens),
         };
         if (!read.Ok) { log.LogWarning("Import: a {Format} file was refused: {Code}", format, read.Error!.Code); return JobEnd.Failed(read.Error!); }
@@ -129,6 +130,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
                     else { turnOn[source.Key] = offer; targets[source.Key] = (null, AccountMatching.ByProvider); takenBank.Add(offer.BankAccountId); }
                 }
             var wanted = sources.ToDictionary(s => s.Key, s => turnOn.ContainsKey(s.Key) ? Guid.Empty : targets[s.Key].Account, StringComparer.Ordinal);
+            foreach (var (key, bank) in AccountMatching.ByBanks(sources, wanted, named)) { targets[key] = (bank, AccountMatching.ByBank); wanted[key] = bank; }
             foreach (var (key, suggested) in AccountMatching.ByNames(sources, wanted, named)) targets[key] = (suggested, AccountMatching.ByName);
         }
         // what an account made from a source is, and at which bank: the bank of the file's other accounts with the same bank code (the codes are public)
