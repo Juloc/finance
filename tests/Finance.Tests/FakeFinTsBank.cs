@@ -28,6 +28,9 @@ public sealed class FakeFinTsBank : IFinTsTransport
     /// <summary>The version of the account list (UPD): a client that names an older one gets the list again at the dialog start, as a real bank does.</summary>
     public int UpdVersion { get; set; } = 3;
     public bool Locked { get; set; }
+    /// <summary>The bank answers the login with the text ING sends when it wants one login on its website first (9942, the PIN is not what is wrong).</summary>
+    public bool RenewAtBank { get; set; }
+    public const string RenewText = "Bitte erneuern Sie ihre Authentifizierung. Einfach unter ING.de einloggen.";
     /// <summary>The first dialog of a login wants a TAN (an HKTAN for the identification), until one was given.</summary>
     public bool TanAtOpen { get; set; }
     /// <summary>The transactions need a TAN (HKTAN for HKKAZ), until one was given.</summary>
@@ -64,7 +67,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
         lock (_gate)
         {
             (CashKind, OmitKinds) = ("1", false);
-            (Pin, LoginName, Locked, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, Login, false, false, false, false, false, false, false, 1234.56m);
+            (Pin, LoginName, Locked, RenewAtBank, TanAtOpen, TanAtTransactions, Decoupled, Approved, Refused, ScaValid, Balance) = (FirstPin, Login, false, false, false, false, false, false, false, false, 1234.56m);
             Pages.Clear();
             FailNext = 0;
             Requests.Clear();
@@ -113,10 +116,11 @@ public sealed class FakeFinTsBank : IFinTsTransport
             var login = request.Find("HKIDN")?.GetText(2, 0) ?? Login;
             _askedBy[pin] = _askedBy.GetValueOrDefault(pin) + 1;
             if (Locked) codes.Add(Code("9931", "Zugang gesperrt."));
+            else if (RenewAtBank) codes.Add(Code("9942", RenewText));
             else if (pin != Pin || login != LoginName) codes.Add(Code("9942", "PIN falsch."));
             if (codes.Count > 0)
             {
-                if (!Locked) { WrongPins++; _wrongBy[pin] = _wrongBy.GetValueOrDefault(pin) + 1; }
+                if (!Locked && !RenewAtBank) { WrongPins++; _wrongBy[pin] = _wrongBy.GetValueOrDefault(pin) + 1; }
                 return Task.FromResult(Reply(dialog, [Code("9800", "Der Dialog wurde abgebrochen."), .. codes], []));
             }
 

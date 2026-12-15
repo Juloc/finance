@@ -43,6 +43,19 @@ public sealed class FinTsBankCodeTests
         Assert.Equal("PIN falsch.", error.BankMessage);
     }
 
+    [Fact]
+    public void A_9942_that_asks_to_log_in_at_the_bank_is_renew_at_bank_and_another_9942_stays_pin_wrong()
+    {
+        var ing = ResponseWith(("9800", "-", "Der Dialog wurde abgebrochen."), ("9942", "-", "Bitte erneuern Sie ihre Authentifizierung. Einfach unter ING.de einloggen."));
+        Assert.Equal("renew_at_bank", Assert.Throws<FinTsException>(() => ing.ThrowOnError()).Code);
+
+        var wrong = ResponseWith(("9800", "-", "Der Dialog wurde abgebrochen."), ("9942", "-", "Log-in fehlgeschlagen. 3 Fehlversuche führen zur Sperrung."));
+        Assert.Equal("pin_wrong", Assert.Throws<FinTsException>(() => wrong.ThrowOnError()).Code);
+
+        Assert.Equal("renew_at_bank", FinTsResponse.Classify("9340", "Bitte unter www.example.de anmelden"));
+        Assert.Equal("pin_wrong", FinTsResponse.Classify("9942", null));
+    }
+
     [Theory]
     [InlineData("9930", "access_locked")]
     [InlineData("9931", "access_locked")]

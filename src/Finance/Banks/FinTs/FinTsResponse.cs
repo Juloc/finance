@@ -43,7 +43,7 @@ internal sealed class FinTsResponse
         var errors = Codes.Where(x => x.IsError).ToList();
         if (errors.Count == 0) return;
 
-        var classified = errors.Select(x => (Error: x, Kind: Classify(x.Code)))
+        var classified = errors.Select(x => (Error: x, Kind: Classify(x.Code, x.Text)))
             .Where(x => x.Kind != "bank_error")
             .ToList();
         // Der Code, der die Einordnung traegt - sonst der erste. Die Meldung kommt von demselben.
@@ -94,8 +94,17 @@ internal sealed class FinTsResponse
     /// ALLE Codes mitgefuehrt und protokolliert werden. Wer eine echte Bankantwort mit einem dieser
     /// Codes hat, kann die Zeile hier belegt ergaenzen.
     /// </summary>
-    private static string Classify(string code) => code switch
+    private static bool AsksToRenew(string? text)
     {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var has = (string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
+        return (has("erneuern") && has("Authentifizierung")) || ((has("einloggen") || has("anmelden")) && has(".de"));
+    }
+
+    internal static string Classify(string code, string? text) => code switch
+    {
+        // ING: "9942 Bitte erneuern Sie ihre Authentifizierung. Einfach unter ING.de einloggen." - the PIN is fine, the bank wants one login on its website
+        "9340" or "9942" when AsksToRenew(text) => "renew_at_bank",
         "9340" or "9942" => "pin_wrong",       // Zugangsdaten falsch
         "9930" or "9931" => "access_locked",   // Zugang gesperrt
         _ => "bank_error"

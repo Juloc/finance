@@ -19,6 +19,7 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
     {
         "err.bank.fints_pin_wrong" => "accounts.bank.pin_wrong",
         "err.bank.fints_access_locked" => "accounts.bank.locked",
+        "err.bank.fints_renew_at_bank" => "accounts.bank.renew",
         "err.bank.tan_needed" => "accounts.bank.tan",
         "err.bank.consent_ended" => "accounts.bank.ended",
         "banks.state.unchosen" => Key,
@@ -37,7 +38,8 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
         if (state == "failing")
         {
             var pin = errorCode is "bank.fints_pin_wrong" or "bank.fints_access_locked";
-            return new("danger", errorCode is { } code ? "err." + code : "err.bank.sync_failed", pin ? "pin" : provider == "fints" ? "refresh" : "renew");
+            var action = errorCode is "bank.fints_renew_at_bank" ? "relogin" : pin ? "pin" : provider == "fints" ? "refresh" : "renew";
+            return new("danger", errorCode is { } code ? "err." + code : "err.bank.sync_failed", action);
         }
         if (unchosen) return new("warn", "banks.state.unchosen", "choose");
         if (validUntil is { } end && Math.Floor((end - now).TotalDays) is var left and <= WarnDays)
@@ -104,12 +106,14 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
                 case "renew": new LinkButton($"/settings/banks/{id}/renew", "banks.action.renew", ButtonKind.Tonal) { IconName = Ic.Key }.Write(ref h); break;
                 case "choose": new LinkButton($"/settings/banks/choose/{id}", "banks.action.choose", ButtonKind.Tonal) { IconName = Ic.List }.Write(ref h); break;
                 case "tan": new LinkButton($"/settings/banks/{id}/tan", "banks.action.tan", ButtonKind.Tonal) { IconName = Ic.Lock }.Write(ref h); break;
+                case "relogin": new LinkButton($"/settings/banks/{id}/relogin", "banks.action.relogin", ButtonKind.Tonal) { IconName = Ic.Lock }.Write(ref h); break;
                 case "pin": new LinkButton($"/settings/banks/{id}/pin", "banks.action.pin", ButtonKind.Tonal) { IconName = Ic.Lock }.Write(ref h); break;
             }
         }
         List<MenuItem> menu = [MenuItem.Post("banks.action.refresh", $"/settings/banks/{id}/refresh", Ic.Refresh)];
         if (BankConcern.Unlinked(c)) menu.Add(MenuItem.Link("banks.action.choose", $"/settings/banks/choose/{id}", Ic.List));
         if (c.State == "tan_needed") menu.Add(MenuItem.Link("banks.action.tan", $"/settings/banks/{id}/tan", Ic.Lock));
+        if (c.Provider == "fints") menu.Add(MenuItem.Link("banks.action.relogin", $"/settings/banks/{id}/relogin", Ic.Lock));
         menu.Add(c.Provider == "fints" ? MenuItem.Link("banks.action.pin", $"/settings/banks/{id}/pin", Ic.Lock) : MenuItem.Link("banks.action.renew", $"/settings/banks/{id}/renew", Ic.Key));
         menu.Add(MenuItem.Separator());
         menu.Add(MenuItem.Link("banks.action.remove", $"/settings/banks/{id}/remove", Ic.Trash, danger: true));

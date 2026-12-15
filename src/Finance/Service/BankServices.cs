@@ -304,6 +304,22 @@ public sealed class ChangeFinTsPin(FinTsService fints) : Service<BankPin, FinTsA
     }
 }
 
+/// <summary>A fresh login of a FinTS connection: the bank asks for a confirmation in its app, as at the first connect; the connection keeps its accounts.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class ReloginFinTs(FinTsService fints) : Service<BankPin, FinTsAnswer>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(BankPin input) => FinTsService.CheckPin(input.Pin);
+
+    protected override async ValueTask<Result<FinTsAnswer>> Run(Call<BankPin> c)
+    {
+        var answer = await fints.ReloginAsync(c.UserId, c.In.Id, c.In.Pin, c.Ct);
+        if (answer.Ok) c.Wrote();
+        return answer;
+    }
+}
+
 /// <summary>The tries a FinTS form has left, read before the person tries (nothing is used); with the word whether the bank refused the last PIN of the connection.</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadFinTsLimit(FinTsService fints, BankStore banks) : Service<FinTsLimitQuery, AttemptNote>
@@ -315,6 +331,6 @@ public sealed class ReadFinTsLimit(FinTsService fints, BankStore banks) : Servic
         var note = fints.Peek(c.In.Kind, c.UserId, c.In.Id);
         if (c.In.Id == Guid.Empty) return note;
         var connection = await banks.FindAsync(c.UserId, c.In.Id, c.Ct);
-        return note with { PinRefused = connection?.ErrorCode == FinTsFailure.PinWrong };
+        return note with { PinRefused = connection?.ErrorCode is FinTsFailure.PinWrong };
     }
 }

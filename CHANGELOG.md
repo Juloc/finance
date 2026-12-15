@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- FinTS: a bank that answers a login with "please renew your authentication, log in at the bank's website" (ING, 9942) is no longer reported as a wrong PIN: the connection says the bank wants a login on its website and is not read again by itself until the PIN is saved again. A new button "Neu anmelden (in der Bank-App bestätigen)" makes a fresh login of an existing connection like the first connect, with the confirmation in the bank's app; the accounts and their links stay.
 - Every message to a FinTS bank and every answer is in the log (the PIN, the TAN, the login and the system id are hidden), so a failed bank read says at once why.
 - The FinTS dialog start sends the account list version the bank gave again, as 1.0.3 did; 1.0.4 sent 0 while an account had no account kind, and ING refused every login from then on. A new account kind comes with the next list the bank sends.
 - Base 2.0.1-dev.26 (dev.25: a person signed in at the hub never sees the sign-in page of Finanzen; in the JulOS window Finanzen gets its own session with one tap. dev.26: a confirmation asks on the same page, without a round trip)

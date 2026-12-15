@@ -74,6 +74,11 @@ public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, ContentMac ma
             "update bank_connections set secret = $3, state = 'active', next_run_at = $4, failures = 0, error_code = null, updated_at = $5 where user_id = $1 and id = $2 and provider = 'fints' and state <> 'removed'", ct,
             userId, id, box.Seal("bank_connections", "secret", id, JsonSerializer.Serialize(secret, Json)), nextRunAt, time.GetUtcNow());
 
+    /// <summary>A fresh login of an existing connection waits for a TAN or an approval: the secret with the parked challenge, the state <c>tan_needed</c>, nothing due (the TAN page finishes it).</summary>
+    public Task<int> ParkAsync(Guid userId, Guid id, FinTsSecret secret, CancellationToken ct) =>
+        db.ExecAsync("update bank_connections set secret = $3, state = 'tan_needed', next_run_at = null, error_code = 'bank.tan_needed', updated_at = $4 where user_id = $1 and id = $2 and provider = 'fints' and state <> 'removed'", ct,
+            userId, id, box.Seal("bank_connections", "secret", id, JsonSerializer.Serialize(secret, Json)), time.GetUtcNow());
+
     /// <summary>The connection needs a person, and nothing is due: a wrong PIN, a locked access.</summary>
     public Task<int> SetFailingAsync(Guid userId, Guid id, string errorCode, CancellationToken ct) =>
         db.ExecAsync("update bank_connections set state = 'failing', next_run_at = null, error_code = $3, updated_at = $4 where user_id = $1 and id = $2 and provider = 'fints' and state <> 'removed'", ct,
