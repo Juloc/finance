@@ -34,7 +34,7 @@ internal static class ImportAddress
 /// (docs/MOVE-1.0.md, decision 6); a rollback's job shows here. Opened from Konten or an account (<c>?account=</c>), the file goes to that account; <c>?back=</c> is where the person returns to after "übernehmen" (a checked local address).
 /// </summary>
 [Page("/settings/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
-public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account) : Page
+public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account, ReadKeptFiles keptFiles) : Page
 {
     private const int Rows = 20;
     private string _back = "/settings";
@@ -42,12 +42,21 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
     private JobView? _job;
     private Page<ImportRun> _runs = new([], null);
     private string? _accountName;
+    private IReadOnlyList<Finance.Sources.KeptFile> _kept = [];
 
     private static readonly Column<ImportRun>[] Columns =
     [
         new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } }),
         new("import.col.when", static (ref Html h, ImportRun r) => h.On(r.AppliedAt ?? r.CreatedAt)) { PhoneHide = true },
         new("import.col.counts", static (ref Html h, ImportRun r) => h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
+    ];
+
+    private static readonly Column<Finance.Sources.KeptFile>[] KeptColumns =
+    [
+        new("import.col.file", static (ref Html h, Finance.Sources.KeptFile f) => h.Text(f.Name)),
+        new("import.col.when", static (ref Html h, Finance.Sources.KeptFile f) => h.On(f.ReceivedAt)) { PhoneHide = true },
+        new("import.col.size", static (ref Html h, Finance.Sources.KeptFile f) => h.Text(f.Size < 1024 * 1024 ? (f.Size / 1024 + 1).ToString(CultureInfo.InvariantCulture) + " KB" : (f.Size / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB")) { PhoneHide = true },
+        new("import.col.applied", static (ref Html h, Finance.Sources.KeptFile f) => h.T("import.kept_applied", ("n", f.RunsApplied.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -61,6 +70,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         var list = await c.Run(runs, new ImportRunsQuery(c.Query("after"), Rows));
         if (!list.Ok) { c.Fail(list.Error!); return; }
         _runs = list.Value;
+        if (await c.Run(keptFiles, new None()) is { Ok: true } files) _kept = files.Value;
         if (c.QueryGuid("account") is { } id && await c.Run(account, new AccountLookup(id)) is { Ok: true, Value.Account: { } found2 }) _accountName = found2.Name;
     }
 
@@ -98,11 +108,18 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                 Actions = (ref Html h, ImportRun r) =>
                 {
                     if (r.AccountId is not null) RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
+                    if (r.State is "applied" or "rolled_back") RowAction.Post(ref h, "/settings/import/replay/", r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
                 },
             }) { Flush = true });
             page.Add(new Pager(_runs.Next is { } next ? ImportAddress.To("/settings/import", _back, ("after", next)) : null));
         }
+        if (_kept.Count > 0)
+            page.Add(new Card("import.kept", new Table<Finance.Sources.KeptFile>(_kept, KeptColumns, "import.kept_empty")
+            {
+                LabelKey = "import.kept",
+                Actions = (ref Html h, Finance.Sources.KeptFile f) => RowAction.Post(ref h, "/settings/import/replay/", f.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back)),
+            }) { Flush = true });
     }
 }
 
@@ -131,4 +148,20 @@ public sealed class ImportRollbackPage(ReadImportRun read, StartImportRollback r
     public override void Define(PageBody page) =>
         page.Title("import.rollback_title").AddDialog(new Confirm("import.rollback_title", "import.rollback_text", "name", _run!.FileName, "import.rollback",
             ImportAddress.To("/settings/import/runs/" + _run.Id.ToString("D") + "/rollback", _back), ImportAddress.To("/settings/import", _back)));
+}
+
+/// <summary>"Neu einlesen" (Bisher): the kept original of an import (the id is a kept file's or a run's) is read again with today's reader and leads to the page of the new dry run, which is the upload's page.</summary>
+[Page("/settings/import/replay/{id:guid}", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
+public sealed class ImportReplayPage(StartImportReplay replay) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var back = ImportAddress.Back(c.Query("back"));
+        var started = await c.Run(replay, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + started.Value.ToString("D"), back)) : PageResult.Fail(started.Error!);
+    }
+
+    public override void Define(PageBody page) { }
 }

@@ -13,7 +13,7 @@ namespace Finance.Banks.FinTs;
 /// nobody yet. A TAN in the middle of a read parks the dialog and stops: the runner never asks for a TAN twice, because a connection in
 /// <c>tan_needed</c> has no time. A wrong PIN is never tried again by itself.
 /// </summary>
-public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, FinTsStore fints, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log)
+public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, FinTsStore fints, Finance.Sources.SourceStore dumps, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log)
 {
     /// <summary>At most this many pages of touchdowns an account and read: a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 50;
@@ -36,6 +36,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
         // looked at again inside the lock: another run may just have ended it
         if (await store.LoadTargetAsync(userId, connectionId, "fints", ct) is not { State: "active" or "failing" or "tan_needed" } target) return Error.NotFound();
         var started = time.GetUtcNow();
+        var runId = Ids.New();
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId)
         {
             // a failed run, not a silent refusal: the connection backs off and the page says why it is old (BANKS-6)
@@ -49,7 +50,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
 
         var counts = new SyncCounts();
         var outcome = stored.Secret is { } secret
-            ? await ReadAsync(userId, target, secret, productId, onlyBankAccount, counts, ct)
+            ? await ReadAsync(userId, target, secret, productId, onlyBankAccount, counts, runId, ct)
             : new Outcome(false, null, new("secret_missing", FinTsFailure.SecretMissing, null), null, default!);
 
         var (result, failure, update) = await ConcludeAsync(target, outcome, onlyBankAccount is not null, ct);
@@ -59,12 +60,12 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
         if (stored.Secret is { } kept && outcome.Failure?.Code != FinTsFailure.SecretMissing)
             await fints.SaveSecretAsync(userId, connectionId, kept with { Parameters = outcome.Parameters, Parked = outcome.Tan }, ct);
         await store.RecordRunAsync(userId, connectionId, trigger, started, result, failure?.Code ?? outcome.AccountFailure?.Code, failure?.BankCode ?? outcome.AccountFailure?.BankCode,
-            failure?.Kind ?? (outcome.Tan is not null ? "tan" : null), counts, update, ct);
+            failure?.Kind ?? (outcome.Tan is not null ? "tan" : null), counts, update, ct, runId);
         log.LogInformation("Bank: a {Trigger} read of a FinTS bank ended {Result}", trigger, result);
         return new SyncSummary(result, failure?.Code ?? outcome.AccountFailure?.Code, JsonDocument.Parse(counts.ToJson()).RootElement.Clone());
     }
 
-    private async Task<Outcome> ReadAsync(Guid userId, SyncTarget target, FinTsSecret secret, string productId, Guid? onlyBankAccount, SyncCounts counts, CancellationToken ct)
+    private async Task<Outcome> ReadAsync(Guid userId, SyncTarget target, FinTsSecret secret, string productId, Guid? onlyBankAccount, SyncCounts counts, Guid runId, CancellationToken ct)
     {
         var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(secret.Login, secret.Pin, productId));
         var parameters = secret.Parameters;
@@ -88,7 +89,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
                 await store.AdoptBankKindAsync(userId, account.Id, known.CashAccountType, ct);
                 // the account's other identifications (number with bank code, depot number), kept at every read: the list is in hand, the write is idempotent
                 await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromFinTs(known, tokens), ct);
-                var read = known.IsDepot ? await ReadDepotAsync(userId, client, bank, credentials, session, known, account, counts, ct) : await ReadCashAsync(userId, client, bank, credentials, session, known, account, counts, ct);
+                var read = known.IsDepot ? await ReadDepotAsync(userId, client, bank, credentials, session, known, account, counts, ct) : await ReadCashAsync(userId, client, bank, credentials, session, known, account, counts, target.Id, runId, ct);
                 session = read.Session;
                 complete &= read.Complete;
                 if (read.Tan is not null) return new(false, read.Tan, null, null, session.Parameters);
@@ -108,7 +109,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
     /// A cash account: the balance, then the transactions page by page (the bank's touchdown), each page applied at once. Pending rows are resolved only
     /// after a complete read, and only inside the window that was asked for: a row older than it was not asked about.
     /// </summary>
-    private async Task<AccountRead> ReadCashAsync(Guid userId, FinTsClient client, FinTsBankProfile bank, FinTsCredentials credentials, FinTsSessionState session, FinTsAccount known, SyncAccount account, SyncCounts counts, CancellationToken ct)
+    private async Task<AccountRead> ReadCashAsync(Guid userId, FinTsClient client, FinTsBankProfile bank, FinTsCredentials credentials, FinTsSessionState session, FinTsAccount known, SyncAccount account, SyncCounts counts, Guid connectionId, Guid runId, CancellationToken ct)
     {
         var today = Today;
         var from = today.AddDays(-await config.FintsHistoryDaysAsync(ct));
@@ -129,10 +130,12 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
             if (page.Kind is FinTsResultKind.TanRequired or FinTsResultKind.TanPending) return new(session, new(session, page.Challenge!), false);
             pages++;
             counts.Add("pages");
+            // the statements as the bank sent them stay (sealed, once per content): a better reader can read them again without a TAN
+            var dump = await dumps.KeepAsync(userId, Finance.Sources.SourceKinds.FinTsStatement, "fints", "", client.LastStatementRaw, account.AccountId, connectionId, account.Id, ct);
             var (rows, refused) = FinTsRows.Read(page.Value ?? [], account.AccountId.ToString(), tokens, read);
             foreach (var (reason, n) in refused) counts.Refuse(reason, n);
             if (refused.Count > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, rows, read, counts, ct);
+            var applied = await store.ApplyPageAsync(userId, account.AccountId, rows, read, counts, ct, new Finance.Sources.OriginStamp("bank", null, runId, dump));
             if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);
             if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;

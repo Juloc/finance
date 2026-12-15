@@ -43,6 +43,7 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
         var written = await db.ExecAsync("update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)",
             ct, userId, bookingId, categoryId, time.GetUtcNow(), expected);
         if (written == 0) return BookingStore.Changed;
+        await Finance.Sources.BookingOrigins.AddAsync(db, userId, [bookingId], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, time.GetUtcNow(), ct, ["category"]);
         if (!learn || categoryId is not { } category || await rules.LearnAsync(db, userId, merchant, norm, amount, category, ct) is null) return new SetOutcome(false, 0);
         var context = await assigner.LoadAsync(db, userId, ct);
         var scope = merchant is { } m ? new AssignScope(MerchantId: m, Income: amount > 0) : new AssignScope(CounterpartyNorm: norm, Income: amount > 0);

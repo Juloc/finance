@@ -193,6 +193,21 @@ public sealed class BankReadPart(ReadBankRead read) : Part
     public override IComponent Define() => new BankReadBody(_view, _job, _back);
 }
 
+/// <summary>"Aus gespeicherten Bankdaten neu einlesen" of one bank account of a connection (its id): the kept answers go through the row pipeline again, with no call to the bank; the page that follows is the read's page.</summary>
+[Page("/settings/banks/replay/{id:guid}", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
+public sealed class BankReplayPage(StartBankReplay start) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var started = await c.Run(start, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        return started.Ok ? PageResult.Redirect($"/settings/banks/read/{started.Value.Job}") : PageResult.Fail(started.Error!);
+    }
+
+    public override void Define(PageBody page) { }
+}
+
 /// <summary>The per-account "Jetzt aktualisieren" (Konten, the page of an account): the bank account that fills it is read now, and the page that follows shows it live and leads back to the account. An account no bank fills is told so.</summary>
 [Page("/accounts/{id:guid}/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
 public sealed class AccountRefreshPage(StartBankRead start) : Page

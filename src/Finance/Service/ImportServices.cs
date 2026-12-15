@@ -122,6 +122,35 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
     }
 }
 
+/// <summary>"Neu einlesen": the kept original of an earlier upload is read again with today's reader and planned as a new dry run, exactly like an upload (the same job, the same pages), without the file being sent again. The id is the kept file's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceStore kept, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ById, Guid>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<Guid>> Run(Call<ById> c)
+    {
+        var (userId, sourceId) = (c.UserId, c.In.Id);
+        // the id of a kept file, or of a run that was made from one
+        if (await kept.FileNameAsync(userId, sourceId, c.Ct) is null && await kept.SourceOfRunAsync(userId, c.In.Id, c.Ct) is { } ofRun) sourceId = ofRun;
+        if (await kept.FileNameAsync(userId, sourceId, c.Ct) is not { } name) return Error.NotFound();
+        if (await kept.OpenAsync(userId, sourceId, c.Ct) is not { } body) return Error.Conflict("import.kept_unreadable", "The kept file cannot be opened.");
+        var today = PersonDay.Of(zones, time, c.Caller);
+        var id = Ids.New();
+        var started = jobs.Start(userId, id, (job, ct) => flow.UploadAsync(userId, id, Convert.FromBase64String(body), name, null, null, today, job, ct, sourceId));
+        return started ? id : StartImportUpload.JobBusy;
+    }
+}
+
+/// <summary>The kept import files of the person: name, day, size and how many runs of each are applied.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadKeptFiles(Finance.Sources.SourceStore kept) : Service<None, IReadOnlyList<Finance.Sources.KeptFile>>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<IReadOnlyList<Finance.Sources.KeptFile>>> Run(Call<None> c) => await kept.FilesAsync(c.UserId, c.Ct);
+}
+
 /// <summary>Takes an applied run back, as a job (a run of 100 000 rows takes a while).</summary>
 [NoTool("import, export and restore are done on their own pages")]
 public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Service<ById, Guid>

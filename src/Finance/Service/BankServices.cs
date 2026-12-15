@@ -201,6 +201,19 @@ public sealed class StartBankRead(BankReads reads) : Service<BankReadStart, Bank
     }
 }
 
+/// <summary>"Aus gespeicherten Bankdaten neu einlesen": starts the replay of the kept answers of one bank account (its id), as a read's job; what is not the person's is not found.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class StartBankReplay(BankReads reads) : Service<ById, BankReadStarted>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<BankReadStarted>> Run(Call<ById> c)
+    {
+        var started = await reads.StartReplayAsync(c.UserId, c.In.Id, c.Ct);
+        return started.Ok ? new BankReadStarted(started.Value) : started.Error!;
+    }
+}
+
 /// <summary>Where a read stands (the step, the place in the list) or how it ended; memory only, so no database and no trip.</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadBankRead(BankReads reads) : Service<ById, BankReadView>

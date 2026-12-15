@@ -10,7 +10,7 @@ namespace Finance.Imports;
 /// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
-public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, ILogger<ImportFlow> log)
+public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, Finance.Sources.SourceStore keptFiles, ILogger<ImportFlow> log)
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     public const int MaxFile = 20 * 1024 * 1024;
@@ -48,7 +48,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// The upload job: reads the file (the format is told by its content), for a CSV without roles ends at the column step (the file waits in memory, <see cref="ImportPending"/>), else plans every account of the file, each as a run under
     /// the lock-free plan of its own, and keeps the lists of the dry run for the page that follows. The job's id is the upload's id.
     /// </summary>
-    public async Task<JobEnd> UploadAsync(Guid userId, Guid uploadId, byte[] bytes, string fileName, Guid? accountId, string? rolesText, DateOnly today, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> UploadAsync(Guid userId, Guid uploadId, byte[] bytes, string fileName, Guid? accountId, string? rolesText, DateOnly today, JobProgress job, CancellationToken ct, Guid? keptSource = null)
     {
         job.Step("reading");
         var sha = SHA256.HashData(bytes);
@@ -91,6 +91,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         };
         if (!read.Ok) { log.LogWarning("Import: a {Format} file was refused: {Code}", format, read.Error!.Code); return JobEnd.Failed(read.Error!); }
         var sources = read.Value;
+        // the original stays (once per content): the runs point at it, so an import can be read again with today's reader without uploading the file again
+        var sourceId = keptSource ?? await keptFiles.KeepAsync(userId, Finance.Sources.SourceKinds.ImportFile, format, FileName(fileName), Convert.ToBase64String(bytes), null, null, null, ct);
         log.LogInformation("Import: read a {Format} file: {Accounts} accounts, {Rows} rows read, {Skipped} rows skipped ({Reasons})", format, sources.Count,
             sources.Sum(s => s.Candidates.Count), sources.Sum(s => s.Refused.Count), Reasons(sources.SelectMany(s => s.Refused).GroupBy(r => r.Reason).Select(g => KeyValuePair.Create(g.Key, g.Count()))));
         if (format != ImportFile.Csv && accountId is not null && sources.Count > 1)
@@ -120,7 +122,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             foreach (var source in sources.Where(s => targets[s.Key].Account is null))
                 if (AccountMatching.ByNameOf(source.Name, named, taken) is { } suggested) { targets[source.Key] = (suggested, AccountMatching.ByName); taken.Add(suggested); }
         }
-        var upload = new ImportUpload(uploadId, format, FileName(fileName), sha, roles);
+        var upload = new ImportUpload(uploadId, format, FileName(fileName), sha, roles, sourceId);
         var runs = new List<PlannedRun>();
         foreach (var fromFile in sources)
         {

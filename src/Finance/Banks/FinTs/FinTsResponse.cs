@@ -249,6 +249,33 @@ internal static class FinTsResponseParser
         return items;
     }
 
+    /// <summary>The MT940 statements (booked and pending) of an answer as they arrived, as one JSON text for the sealed store of originals: only ever written to the database, never to a log.</summary>
+    public static string StatementsRaw(FinTsResponse response)
+    {
+        var (booked, pending) = (new List<string>(), new List<string>());
+        foreach (var segment in response.FindAll("HIKAZ"))
+        {
+            if (segment.GetBinary(1, 0) is { Length: > 0 } b) booked.Add(Encoding.Latin1.GetString(b));
+            if (segment.GetBinary(2, 0) is { Length: > 0 } p) pending.Add(Encoding.Latin1.GetString(p));
+        }
+        return System.Text.Json.JsonSerializer.Serialize(new { booked, pending });
+    }
+
+    /// <summary>The transactions of a kept statement (<see cref="StatementsRaw"/>), read by today's reader; an unreadable body gives none.</summary>
+    public static IReadOnlyList<FinTsTransaction> TransactionsOfRaw(string json)
+    {
+        var items = new List<FinTsTransaction>();
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            foreach (var (name, isPending) in new[] { ("booked", false), ("pending", true) })
+                if (doc.RootElement.TryGetProperty(name, out var list) && list.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    foreach (var text in list.EnumerateArray()) items.AddRange(ParseMt940(Encoding.Latin1.GetBytes(text.GetString() ?? ""), isPending));
+        }
+        catch (System.Text.Json.JsonException) { /* a body that does not read gives nothing */ }
+        return items;
+    }
+
     /// <summary>
     /// Der Depotbestand aus HIWPD: die Aufstellung ist ein MT535 in einem Binaerfeld und wird als solches gelesen. Ein Segment ohne erkennbares MT535
     /// liefert nichts - fruehere Fassungen rieten dort die erste Zahl als Stueckzahl, die zweite als Kurs, und das stimmt nur, solange die Bank genau

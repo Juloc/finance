@@ -19,7 +19,7 @@ public sealed record SyncSummary(string Result, string? ErrorCode, JsonElement C
 /// read), pending that a booking replaced paired, the balances written last. <b>An incomplete read resolves nothing</b>: a truncated history may simply
 /// not have reached the row. A page that was applied stays applied whatever happens later in the same read.
 /// </summary>
-public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, TimeProvider time, ILogger<BankSyncService> log)
+public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, Finance.Sources.SourceStore dumps, TimeProvider time, ILogger<BankSyncService> log)
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
@@ -46,6 +46,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         if (target.State == "consent_ended" || target.ValidUntil <= now) return Error.Conflict("bank.consent_ended", "The access to this bank has ended.");
         if (manual && target.RestUntil > now) return new Error(ErrorKind.TooMany, "bank.resting", "The bank asked to be left alone for a while.", RetryAfter: (int)Math.Max(1, (target.RestUntil.Value - now).TotalSeconds));
         var started = time.GetUtcNow();
+        var runId = Ids.New();
         if (await banks.LoadAppAsync(userId, ct) is not { } loaded)
         {
             // a key that does not open (the server key changed, the row was moved) is a failed run, not a silent refusal: the connection backs off and the page says why it is old (BANKS-6)
@@ -64,7 +65,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             foreach (var account in wanted)
             {
                 progress?.Step("accounts", wanted.IndexOf(account) + 1, wanted.Count);
-                var outcome = await SyncAccountAsync(userId, loaded.App, account, headers, counts, ct);
+                var outcome = await SyncAccountAsync(userId, loaded.App, account, headers, counts, target.Id, runId, ct);
                 complete &= outcome.Complete;
                 accountFailure ??= outcome.AccountFailure;
                 if ((connectionFailure = outcome.ConnectionFailure) is not null) break;
@@ -72,7 +73,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         }
 
         var (result, error, update) = await ConcludeAsync(target, connectionFailure, accountFailure, complete, session.ValidUntil, onlyBankAccount is not null, ct);
-        await store.RecordRunAsync(userId, connectionId, trigger, started, result, error?.Code ?? accountFailure?.Code, error?.ProviderCode ?? accountFailure?.ProviderCode, error?.Class.ToString().ToLowerInvariant(), counts, update, ct);
+        await store.RecordRunAsync(userId, connectionId, trigger, started, result, error?.Code ?? accountFailure?.Code, error?.ProviderCode ?? accountFailure?.ProviderCode, error?.Class.ToString().ToLowerInvariant(), counts, update, ct, runId);
         log.LogInformation("Bank: a {Trigger} read ended {Result}", trigger, result);
         return new SyncSummary(result, error?.Code ?? accountFailure?.Code, JsonDocument.Parse(counts.ToJson()).RootElement.Clone());
     }
@@ -89,11 +90,11 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
     }
 
     /// <summary>One account: see the type's summary. A failure that ends the whole run (a rate limit, a consent, the application, the person's presence) is returned as such.</summary>
-    private async Task<AccountOutcome> SyncAccountAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, CancellationToken ct)
+    private async Task<AccountOutcome> SyncAccountAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, Guid connectionId, Guid runId, CancellationToken ct)
     {
         // one line per account read, counts and codes only: no id, name, IBAN, amount or text (the counts are shared by the run, so what this account added is the difference)
         var (before, refusedBefore, flagsBefore) = (Snapshot(counts), counts.Refused.ToDictionary(p => p.Key, p => p.Value), counts.Flags.ToHashSet());
-        var outcome = await SyncAccountCoreAsync(userId, app, account, psu, counts, ct);
+        var outcome = await SyncAccountCoreAsync(userId, app, account, psu, counts, connectionId, runId, ct);
         var d = Snapshot(counts).ToDictionary(p => p.Key, p => p.Value - before[p.Key]);
         var refused = counts.Refused.Select(p => KeyValuePair.Create(p.Key, p.Value - refusedBefore.GetValueOrDefault(p.Key))).Where(p => p.Value > 0).ToList();
         var why = string.Join(", ", new[] { outcome.ConnectionFailure?.Code, outcome.AccountFailure?.Code }.Concat(counts.Flags.Where(f => !flagsBefore.Contains(f))).Where(x => x is not null).Distinct());
@@ -107,7 +108,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
 
     private static Dictionary<string, int> Snapshot(SyncCounts c) => new[] { "new", "updated", "upgraded", "skipped", "same", "duplicate", "pages" }.ToDictionary(n => n, n => c[n]);
 
-    private async Task<AccountOutcome> SyncAccountCoreAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, CancellationToken ct)
+    private async Task<AccountOutcome> SyncAccountCoreAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, Guid connectionId, Guid runId, CancellationToken ct)
     {
         var today = Today;
         await ReadIdsAsync(userId, app, account, psu, ct);
@@ -117,6 +118,8 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
 
         ParsedBalances? balances = null;
         var balanceReply = await client.GetBalancesAsync(userId, app, account.Uid, psu, ct);
+        // every answer of the bank is kept as it arrived (sealed, once per content), so a better reader can read it again without asking the bank
+        if (balanceReply.Ok) await dumps.KeepAsync(userId, Finance.Sources.SourceKinds.EbBalances, "enable_banking", "", balanceReply.Body.GetRawText(), account.AccountId, connectionId, account.Id, ct);
         if (balanceReply.Ok) balances = EbRows.ParseBalances(balanceReply.Body, account.AccountCurrency, today);
         else if (EndsTheRun(balanceReply.Failure!)) return new(false, balanceReply.Failure, null);
         if (balances is null || balances.Unreadable > 0) counts.Flag(SyncCounts.BalanceUnreadable);
@@ -140,6 +143,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             }
             pages++;
             counts.Add("pages");
+            var dump = await dumps.KeepAsync(userId, Finance.Sources.SourceKinds.EbTransactions, "enable_banking", "", reply.Body.GetRawText(), account.AccountId, connectionId, account.Id, ct);
             if (EbRows.ParsePage(reply.Body, account.Id.ToString(), account.AccountCurrency, tokens) is not { } page)
             {
                 (failure, complete) = (new EbFailure(EbClass.Unknown, "bank.provider_unreadable", null, 200, null), false);
@@ -149,7 +153,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             // a cancelled or rejected payment is no booking and no fault; a row that cannot be read leaves the read incomplete: its key is not among those seen
             foreach (var (reason, n) in page.Refused) counts.Refuse(reason, n);
             if (page.Refused.Keys.Any(r => r != EbRows.StatusRefused)) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, BankIngest.Keys(account.AccountId, page.Rows, read), read, counts, ct);
+            var applied = await store.ApplyPageAsync(userId, account.AccountId, BankIngest.Keys(account.AccountId, page.Rows, read), read, counts, ct, new Finance.Sources.OriginStamp("bank", null, runId, dump));
             // a key twice in one read (also across pages) is a bank that repeats itself: what it leaves out cannot be told from what is gone
             if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);

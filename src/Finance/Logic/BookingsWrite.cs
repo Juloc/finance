@@ -16,7 +16,9 @@ public static class BookingsWrite
     public static async ValueTask<Result<Booking>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string note, bool isIgnored, CancellationToken ct)
     {
         var booking = (await tx.QueryAsync($"update bookings set note = $3, is_ignored = $4, updated_at = $5 where user_id = $1 and id = $2 returning {BookingStore.Columns}", BookingStore.Read, ct, userId, id, note, isIgnored, time.GetUtcNow())).FirstOrDefault();
-        return booking is null ? Error.NotFound() : booking;
+        if (booking is null) return Error.NotFound();
+        await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, [id], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, time.GetUtcNow(), ct, ["note", "is_ignored"]);
+        return booking;
     }
 
     /// <summary>
@@ -52,6 +54,7 @@ public static class BookingsWrite
         var found = await tx.QueryAsync("select id, account_id from bookings where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Account: r.GetGuid(1)), ct, userId, ids);
         foreach (var account in found.Select(f => f.Account).Distinct().Order()) await tx.ExecAsync(AccountLock.Sql, ct, account);
         var changed = await tx.ExecAsync("update bookings set note = $3, updated_at = $4 where user_id = $1 and id = any($2) and note <> $3", ct, userId, found.Select(f => f.Id).ToArray(), note, time.GetUtcNow());
+        if (changed > 0) await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, [.. found.Select(f => f.Id)], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, time.GetUtcNow(), ct, ["note"]);
         return new BulkOutcome(changed, found.Count - changed, ids.Length - found.Count);
     }
 }

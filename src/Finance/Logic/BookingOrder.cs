@@ -25,6 +25,8 @@ public static class BookingOrder
             "ignore" => await tx.ExecAsync("update bookings set is_ignored = true, updated_at = $3 where user_id = $1 and id = any($2) and not is_ignored", ct, userId, owned, now),
             _ => await tx.ExecAsync("update bookings set is_ignored = false, updated_at = $3 where user_id = $1 and id = any($2) and is_ignored", ct, userId, owned, now),
         };
+        if (changed > 0)
+            await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, owned, Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, now, ct, action is "ignore" or "unignore" ? ["is_ignored"] : ["category"]);
         return new BulkOutcome(changed, owned.Length - changed, ids.Length - owned.Length);
     }
 }

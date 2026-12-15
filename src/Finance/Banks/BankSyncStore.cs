@@ -15,6 +15,9 @@ namespace Finance.Banks;
 /// <summary>A bank account the sync reads: the bank's id of it in this session and the account of the person it fills.</summary>
 public sealed record SyncAccount(Guid Id, string Uid, string Identity, Guid AccountId, string AccountCurrency, DateOnly? LatestBookingDay);
 
+/// <summary>Where a replay of a bank account writes: see <see cref="BankSyncStore.ReplayTargetAsync"/>.</summary>
+public sealed record ReplayTarget(Guid ConnectionId, Guid AccountId, string Currency, string Provider);
+
 /// <summary>A connection as a sync needs it: where it stands and which of its bank accounts are read.</summary>
 public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUntil, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, string[] RequiredHeaders,
     IReadOnlyList<SyncAccount> Accounts);
@@ -128,6 +131,18 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
         return rows.Count == 1 ? rows[0] : null;
     }
 
+    /// <summary>What a replay of a bank account needs: its connection, the account it fills, that account's currency and the provider; null when it is not the person's or fills no account.</summary>
+    public async Task<ReplayTarget?> ReplayTargetAsync(Guid userId, Guid bankAccountId, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(
+            """
+            select b.connection_id, b.account_id, a.currency, c.provider from bank_accounts b
+              join accounts a on a.user_id = b.user_id and a.id = b.account_id join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            where b.user_id = $1 and b.id = $2
+            """, r => new ReplayTarget(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3)), ct, userId, bankAccountId);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
     // ---- one page
 
     /// <summary>
@@ -135,7 +150,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// statement, a row whose bank fields differ is updated, a row with its old <c>fp:</c> key is re-keyed in place, a second copy of a payment is merged
     /// away, and a row nothing differs in is not written at all. One page is one transaction; a later failure of the same read does not undo it.
     /// </summary>
-    public async Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct)
+    public async Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct, Finance.Sources.OriginStamp? origin = null)
     {
         var page = await db.InTransactionAsync(async (conn, tx) =>
         {
@@ -154,8 +169,14 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             var plan = BankIngest.Plan(rows, stored, remembered, read);
             var fresh = new List<(Guid Id, KeyedRow Row)>();
             var reassess = new List<Guid>();
+            var (changedIds, sameIds) = (new List<Guid>(), new List<Guid>());
             foreach (var item in plan)
             {
+                if (item.Stored is { } known)
+                {
+                    if (item.Outcome is BankIngest.Update or BankIngest.Upgrade) changedIds.Add(known.Id);
+                    else if (item.Outcome is BankIngest.Same or BankIngest.Skip) sameIds.Add(known.Id);
+                }
                 var keyed = rows[item.Row];
                 var (c, bank) = (keyed.Row.Row, keyed.Row);
                 counts.Add(item.Outcome switch
@@ -182,8 +203,14 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                 await writer.InsertAsync(conn, tx, userId, accountId, now,
                     [.. fresh.Select(f => new NewBooking(f.Id, f.Row.Key, f.Row.Row.Row.Status, f.Row.Row.Row.BookingDay, f.Row.Row.Row.ValueDay, f.Row.Row.Row.Money.Amount, f.Row.Row.Row.Money.Currency,
                         f.Row.Row.Row.Counterparty, f.Row.Row.Row.Purpose, f.Row.Row.Mcc, f.Row.Row.CounterIbanToken, f.Row.Row.CounterIbanLast4, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))))],
-                    context, ct);
+                    context, ct, origin);
                 if (reassess.Count > 0) await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(Ids: [.. reassess]), false, 0, ct);
+            }
+            if (origin is not null)
+            {
+                var inDb = new Finance.Logic.ConnDb(conn, tx);
+                await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, changedIds, origin, Finance.Sources.BookingOrigins.Enriched, now, ct);
+                await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, sameIds, origin, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             }
             return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max(), plan.Count(i => i.Outcome == BankIngest.Duplicate));
         }, ct);
@@ -341,14 +368,14 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// by its class (the first of a streak, never an amount).
     /// </summary>
     public Task RecordRunAsync(Guid userId, Guid connectionId, string trigger, DateTimeOffset started, string result, string? errorCode, string? providerCode, string? failureClass,
-        SyncCounts counts, ConnectionUpdate update, CancellationToken ct) =>
+        SyncCounts counts, ConnectionUpdate update, CancellationToken ct, Guid? runId = null) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
             var now = time.GetUtcNow();
             var before = await conn.Cmd(tx, "select error_code from bank_connections where user_id = $1 and id = $2 for update", userId, connectionId).ExecuteScalarAsync(ct) as string;
             await conn.ExecAsync(tx,
                 "insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, provider_code, counts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)", ct,
-                Ids.New(), userId, connectionId, trigger, started, now, result, errorCode, providerCode, counts.ToJson());
+                runId ?? Ids.New(), userId, connectionId, trigger, started, now, result, errorCode, providerCode, counts.ToJson());
             await conn.ExecAsync(tx,
                 "delete from bank_sync_runs where user_id = $1 and connection_id = $2 and id not in (select id from bank_sync_runs where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3)", ct,
                 userId, connectionId, KeptRuns);
@@ -363,6 +390,18 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                     """, ct, userId, connectionId, update.State, update.NextRunAt, update.RestUntil, update.Failures, update.ErrorCode, now, update.Ok, update.ValidUntil);
             if (result == "failed" && errorCode != before)
                 await audit.AddAsync(conn, tx, userId, "bank.sync_failed", connectionId, new Dictionary<string, string> { ["class"] = failureClass ?? "unknown", ["code"] = errorCode ?? "" }, ct);
+        }, ct);
+
+    /// <summary>A replay of kept answers leaves a run (trigger <c>replay</c>) and nothing else: the connection's state, schedule and failures are the bank's business and no bank was asked.</summary>
+    public Task RecordReplayAsync(Guid userId, Guid connectionId, Guid runId, DateTimeOffset started, string result, string? errorCode, SyncCounts counts, CancellationToken ct) =>
+        db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx,
+                "insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, provider_code, counts) values ($1, $2, $3, 'replay', $4, $5, $6, $7, null, $8::jsonb)", ct,
+                runId, userId, connectionId, started, time.GetUtcNow(), result, errorCode, counts.ToJson());
+            await conn.ExecAsync(tx,
+                "delete from bank_sync_runs where user_id = $1 and connection_id = $2 and id not in (select id from bank_sync_runs where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3)", ct,
+                userId, connectionId, KeptRuns);
         }, ct);
 
     /// <summary>

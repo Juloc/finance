@@ -247,7 +247,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
         await db.ExecAsync(AccountLock.Sql, ct, accountId);
         var guest = madeBy is { } by && by != userId;
         var context = guest ? AssignmentContext.None : await assigner.LoadAsync(db, userId, ct);
-        await writer.InsertAsync(db, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct);
+        await writer.InsertAsync(db, userId, accountId, time.GetUtcNow(), [new NewBooking(id, ManualPrefix + id, "booked", day, null, money.Amount, money.Currency, counterparty, purpose, null, null, null, null)], context, ct, Finance.Sources.OriginStamp.Manual);
         // a guest's row is linked to no contract ('none', which the owner can still override by hand), so it is no evidence for the contract jobs either
         await db.ExecAsync("update bookings set note = $3, made_by = $4, contract_source = case when $4::uuid is null then contract_source else 'none' end where user_id = $1 and id = $2", ct, userId, id, note, guest ? madeBy : null);
         return (await db.QueryAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id))[0];
@@ -264,7 +264,11 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     public async Task<Result> SetNoteInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct)
     {
         var changed = await db.ExecAsync("update bookings set note = $3, updated_at = $4 where user_id = $1 and id = $2 and ($5::timestamptz is null or updated_at = $5)", ct, userId, id, note, time.GetUtcNow(), expected);
-        if (changed > 0) return Result.Success;
+        if (changed > 0)
+        {
+            await Finance.Sources.BookingOrigins.AddAsync(db, userId, [id], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, time.GetUtcNow(), ct, ["note"]);
+            return Result.Success;
+        }
         return (await db.QueryAsync("select exists (select 1 from bookings where user_id = $1 and id = $2)", r => r.GetBoolean(0), ct, userId, id))[0] ? Changed : Error.NotFound();
     }
 

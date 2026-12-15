@@ -16,7 +16,7 @@ public sealed record BankReadView(string State, Guid? ConnectionId, string? Step
 /// <see cref="JobRegistry"/> holds the step, <see cref="Region"/> of the live stream tells the page to ask again) and finds the outcome here when it has ended. The work is <see cref="BankSyncService.SyncAsync"/> and nothing else: the same
 /// lock, the same rest after a rate limit, the same runs in the database. In this process only, as the live hub is; an ended read is kept for ten minutes, so a page that was lost can still say how it ended.
 /// </summary>
-public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, RateLimit limit, TimeProvider time, ILogger<BankReads> log)
+public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplayService replay, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, RateLimit limit, TimeProvider time, ILogger<BankReads> log)
 {
     /// <summary>The name of the page's live region that shows the read, and the topic of its stream.</summary>
     public const string Region = "read";
@@ -64,6 +64,31 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankSyncSt
             _reads[(userId, job)] = new Entry(connection, time.GetUtcNow(), outcome);
             // a bank that wants a TAN: the person comes to the page of the TAN, and a bank that wants the approval in its app is asked by the server meanwhile
             if (outcome.Ok ? outcome.Value.ErrorCode is "bank.tan_needed" : outcome.Error!.Code is "bank.tan_pending") waits.Ensure(userId, connection, 10);
+        });
+        _ = Watch(userId, job, progress, work);
+        return job;
+    }
+
+    /// <summary>Starts the replay of the kept answers of one bank account (no call to the bank): the same job, page and limit as a read.</summary>
+    public async Task<Result<Guid>> StartReplayAsync(Guid userId, Guid bankAccountId, CancellationToken ct)
+    {
+        if (await store.ReplayTargetAsync(userId, bankAccountId, ct) is not { } target) return Error.NotFound();
+        if (!limit.Allow("bank.read", userId.ToString(), StartsPerMinute, out var wait)) return Error.TooMany(wait);
+        Sweep();
+        var job = Ids.New();
+        var progress = jobs.Begin(userId, job);
+        _reads[(userId, job)] = new Entry(target.ConnectionId, time.GetUtcNow(), null);
+        var work = Task.Run(async () =>
+        {
+            Result<SyncSummary> outcome;
+            try { outcome = await replay.ReplayAsync(userId, bankAccountId, CancellationToken.None); }
+            catch (Exception e)
+            {
+                log.LogWarning("A replay of kept bank data threw {Failure}", FailureLog.Describe(e));
+                outcome = Error.Conflict("bank.sync_failed", "The read failed.");
+            }
+            finally { progress.Dispose(); }
+            _reads[(userId, job)] = new Entry(target.ConnectionId, time.GetUtcNow(), outcome);
         });
         _ = Watch(userId, job, progress, work);
         return job;
