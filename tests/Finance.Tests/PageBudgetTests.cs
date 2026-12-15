@@ -87,6 +87,9 @@ public partial class PageBudgetTests
             "/wealth?pw=1m", "/wealth?pw=all", "/wealth/prices", "/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/new", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201/delete",
             "/bookings?direction=out&from=2026-01-01&counted=1", "/overview?direction=out&from=2026-01-01&counted=1", "/overview?contractId=00000000-0000-7000-8000-00000000c001", "/overview?budget=00000000-0000-7000-8000-00000000d001", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
+        // the planner's figures for the rows just written, as autovacuum makes them on a running app: without them it takes the tables for nearly empty and
+        // picks plans that pair every row with every row (the overview of a year's counted spending: 26 s on CI), a fault of the test, not of the page
+        await db.ExecAsync("analyze", CancellationToken.None);
         var asked = 0;
         // the depot is seeded after the fixed addresses were asked: the start page (M7) reads it with trips of its own, and its budget is not this slice's
         var depotSeeded = false;
