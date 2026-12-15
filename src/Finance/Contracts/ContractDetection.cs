@@ -19,6 +19,11 @@ public static class ContractDetection
     public const int LookbackDays = 450, MinPayments = 3, MinGaps = 2;
     public const decimal MaxVariation = 0.35m, MinConfidence = 0.68m, Sure = 0.85m;
 
+    /// <summary>Income that comes monthly (a salary) is read by the day of the month, not by the gap in days: its amount may differ by this much from the median, and its day may lie this many days from the usual day, across the end of a month.</summary>
+    public const decimal IncomeVariation = 0.15m;
+    public const int IncomeDayWindow = 5;
+    private const int MonthCircle = 31;
+
     /// <summary>The cycle and interval a median gap in days stands for, or null when it is none of the known rhythms.</summary>
     public static (string Cycle, int Interval)? CycleOf(int medianGap) => medianGap switch
     {
@@ -40,12 +45,15 @@ public static class ContractDetection
     }
 
     /// <param name="dismissed">What the person said "no" to: a provider, a currency and the size of the proposal (0: every size of that provider).</param>
-    /// <param name="existing">The contracts that already exist: a proposal of the same provider, currency and direction whose amount lies within 35 % of one of them is not made again; another size of the provider is.</param>
+    /// <param name="existing">The provider keys that contracts already cover (a contract's own and its aliases, with the contract's currency and direction): a proposal of such a provider is not made again, whatever its amount (the amount of a contract changes, and "Gehört zu" gives it another provider). The amount in the tuple is not read.</param>
     public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlyCollection<(string Key, string Currency, decimal Amount)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing)
     {
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
-        bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey) && Math.Abs(p.Amount - e.Amount) <= e.Amount * MaxVariation);
+        bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey));
+        // a second plan of a provider (one of two sizes paid side by side) is covered only by a contract of about its own size, so the other plan is still offered
+        bool CoveredSize(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey)
+            && Math.Abs(Math.Abs(p.Amount) - Math.Abs(e.Amount)) <= Math.Abs(e.Amount) * MaxVariation);
         bool Dismissed(ContractProposal p) => dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Abs(p.Amount - d.Amount) <= d.Amount * MaxVariation));
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
@@ -53,10 +61,12 @@ public static class ContractDetection
         {
             var all = group.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
             var whole = Evaluate(all, group.Key.Key, group.Key.Income);
+            // income that moves its day or has an odd payment between (a salary on the 25th, then on the 3rd; a bonus) is read by the day of the month
+            whole ??= group.Key.Income ? EvaluateIncome(all, group.Key.Key) : null;
             if (whole is not null) { if (!Covered(whole) && !Dismissed(whole)) found.Add(whole); continue; }
             // one provider with two payments of different size (two plans): each size is looked at for itself, and is covered by a contract of its own size
             foreach (var cluster in Cluster(all))
-                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !Covered(p) && !Dismissed(p)) found.Add(p);
+                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !CoveredSize(p) && !Dismissed(p)) found.Add(p);
         }
         // one per provider, currency, cycle, interval and amount: the one with the higher confidence, then more payments
         return [.. found.GroupBy(p => (p.ProviderKey, p.Currency, p.Direction, p.Cycle, p.Interval, p.Amount))
@@ -75,6 +85,47 @@ public static class ContractDetection
             else clusters.Add([row]);
         }
         return clusters.Where(c => c.Count >= MinPayments).Select(c => c.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList());
+    }
+
+    /// <summary>
+    /// Monthly income read by the day of the month (ARCHITECTURE 14.2, the salary rule): payments within <see cref="IncomeVariation"/> of the median amount (a bonus or an advance is left out), whose day of the month lies within
+    /// <see cref="IncomeDayWindow"/> days of one usual day, counted round the end of the month (the 25th and the 3rd are 5 days from the 29th). One payment per month at most (the nearest to the median), at least three, and the months
+    /// between the first and the last mostly there. Pure; null when it is no such income.
+    /// </summary>
+    private static ContractProposal? EvaluateIncome(List<DetectionRow> rows, string key)
+    {
+        if (rows.Count < MinPayments) return null;
+        var median = UpperMedian(rows.Select(r => Math.Abs(r.Amount)));
+        var near = rows.Where(r => Math.Abs(Math.Abs(r.Amount) - median) <= median * IncomeVariation).ToList();
+        if (near.Count < MinPayments) return null;
+
+        // the usual day: the one that keeps every payment closest (by the largest, then the mean distance), counted on a circle of 31 days
+        static int Distance(int a, int b) => Math.Min(Math.Abs(a - b), MonthCircle - Math.Abs(a - b));
+        var center = Enumerable.Range(1, MonthCircle).OrderBy(c => near.Max(r => Distance(r.Day.Day, c))).ThenBy(c => near.Average(r => Distance(r.Day.Day, c))).ThenBy(c => c).First();
+        int Offset(DateOnly d) { var delta = d.Day - center; return delta > MonthCircle / 2 ? delta - MonthCircle : delta < -(MonthCircle / 2) ? delta + MonthCircle : delta; }
+        var inWindow = near.Where(r => Math.Abs(Offset(r.Day)) <= IncomeDayWindow).ToList();
+
+        // one payment per month of pay (a payment on the 3rd belongs to the month before it, when the usual day is the 29th): the one nearest the median
+        // (a day far before the usual one in the month is paid after the month end: it belongs to the month before; a day far after it, paid early, to the month after)
+        int PayMonth(DateOnly d) { var raw = d.Day - center; return d.Year * 12 + d.Month + (raw < -(MonthCircle / 2) ? -1 : raw > MonthCircle / 2 ? 1 : 0); }
+        var perMonth = inWindow.GroupBy(r => PayMonth(r.Day))
+            .Select(g => (Month: g.Key, Row: g.OrderBy(r => Math.Abs(Math.Abs(r.Amount) - median)).ThenByDescending(r => r.Day).ThenBy(r => r.Id).First()))
+            .OrderBy(m => m.Month).ToList();
+        if (perMonth.Count < MinPayments) return null;
+        var span = perMonth[^1].Month - perMonth[0].Month + 1;
+        if (perMonth.Count < Math.Ceiling(span * 0.7)) return null;
+
+        var kept = perMonth.Select(m => m.Row).OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
+        var variation = kept.Max(r => Math.Abs(Math.Abs(r.Amount) - median)) / median;
+        var dayScore = Math.Max(0m, 1m - (decimal)kept.Average(r => Math.Abs(Offset(r.Day))) / (IncomeDayWindow + 1));
+        var confidence = Math.Round(0.45m * dayScore + 0.35m * Math.Max(0m, 1m - variation) + 0.20m * Math.Min(1m, kept.Count / 6m), 4, MidpointRounding.AwayFromZero);
+        if (confidence < MinConfidence) return null;
+
+        var last = kept[^1].Day;
+        var name = kept.GroupBy(r => r.Counterparty).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
+        Guid? Most(IEnumerable<Guid?> ids) => ids.Where(i => i is not null).GroupBy(i => i).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault();
+        return new ContractProposal(key, name, "income", kept[0].Currency, "monthly", 1, median, confidence, kept.Count, kept[0].Day, last, ContractCycle.Occurrence(last, "monthly", 1, 1),
+            Most(kept.Select(r => r.CategoryId)), Most(kept.Select(r => (Guid?)r.AccountId)));
     }
 
     private static ContractProposal? Evaluate(List<DetectionRow> rows, string key, bool income)

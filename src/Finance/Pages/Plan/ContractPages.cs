@@ -118,28 +118,40 @@ internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly to
 /// <summary>What detection found: a tile each with the name, the rhythm, the amount, the number of payments and a word for how sure it is (never a percentage), and "Anlegen" or "Nein".</summary>
 internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponent
 {
+    /// <summary>The fields that name a proposal in a request (the list posts them, the dialogs and the proposal's own page carry them in the address).</summary>
+    internal static (string, string)[] Fields(ProposalDto p) =>
+        [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
+
+    internal static string Query(ProposalDto p) => string.Join('&', Fields(p).Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
+
     public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
         new Piece((ref Html w) => PlanText.Mark(ref w, p.Name, Guid.Empty, "clock")), new Text(p.Name),
         new Piece((ref Html w) => { PlanText.Cycle(ref w, p.Cycle, p.Interval); w.Text(" · "); w.Plural("contract.proposal_payments", p.Payments); w.Text(" · "); w.T(p.Sure ? "contract.sure" : "contract.likely"); }),
         new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true)),
         new Piece((ref Html w) =>
         {
-            (string, string)[] fields = [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
+            var fields = Fields(p);
             w.Open(Tag.Span); w.Class("row-end"u8);
             PostButton.Write(ref w, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
             PostButton.Write(ref w, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
             // the less common answers sit behind the row's "⋮" at every width: four buttons would not fit a phone
-            var query = string.Join('&', fields.Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
+            var query = Query(p);
             new Menu("contract.proposal_more",
                 MenuItem.Link("contract.proposal_ended", "/contracts/proposal?do=ended&" + query, Ic.Pause, dialog: true),
                 MenuItem.Link("contract.proposal_same", "/contracts/proposal?do=same&" + query, Ic.List, dialog: true)).Write(ref w);
             w.Close(Tag.Span);
-        })))).Write(ref h);
+        })) { Href = "/contracts/proposal/view?" + Query(p) })).Write(ref h);
 }
 
 /// <summary>"Streaming Beispiel: 9,99 € → 11,99 € (+20 %)" with "Übernehmen" and "Ignorieren".</summary>
 internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : IComponent
 {
+    /// <summary>The fields that name a proposal in a request (the list posts them, the dialogs and the proposal's own page carry them in the address).</summary>
+    internal static (string, string)[] Fields(ProposalDto p) =>
+        [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
+
+    internal static string Query(ProposalDto p) => string.Join('&', Fields(p).Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
+
     public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
         new Piece((ref Html w) => PlanText.Mark(ref w, p.ContractName, p.ContractId, "clock")), new Link("/contracts/" + p.ContractId.ToString("D"), new Text(p.ContractName)),
         new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)))),

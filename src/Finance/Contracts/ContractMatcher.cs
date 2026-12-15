@@ -2,7 +2,7 @@ using Finance.Bookings;
 
 namespace Finance.Contracts;
 
-/// <summary>An active contract as the matcher needs it. <see cref="ProviderKey"/> is <see cref="Counterparty.ProviderKey"/> of its name.</summary>
+/// <summary>An active contract as the matcher needs it. <see cref="ProviderKey"/> is <see cref="Counterparty.ProviderKey"/> of its match text; a contract with aliases ("Gehört zu") has one ref per key.</summary>
 public sealed record ContractRef(Guid Id, string ProviderKey, string Direction, string Currency, decimal Amount, DateOnly? EndsOn);
 
 /// <summary>
@@ -29,7 +29,7 @@ public sealed class ContractIndex(IReadOnlyList<ContractRef> contracts)
         var (direction, magnitude, key) = (amount > 0 ? "income" : "expense", Math.Abs(amount), Counterparty.ProviderKey(counterparty));
         if (key.Length == 0) return null;
         var candidates = contracts.Where(c => c.Currency == currency && c.Direction == direction && (c.EndsOn is not { } end || day is null || end >= day)
-            && Counterparty.SameKey(c.ProviderKey, key) && Math.Abs(magnitude - c.Amount) <= c.Amount * ContractDetection.MaxVariation).ToList();
+            && Counterparty.SameKey(c.ProviderKey, key) && Math.Abs(magnitude - c.Amount) <= c.Amount * ContractDetection.MaxVariation).DistinctBy(c => c.Id).ToList();   // a contract with aliases is listed once per key
         if (candidates.Count <= 1) return candidates.Count == 1 ? candidates[0].Id : null;
         var exact = candidates.Where(c => c.Amount == magnitude).ToList();
         if (exact.Count == 1) return exact[0].Id;

@@ -2,6 +2,12 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-15: a covered provider is not proposed again; "Gehört zu" adds an alias; changes can be undone
+
+- A proposal is not made when any contract of the person (same currency and direction) has its provider key or an alias with it, whatever the amounts: the amount of a contract changes ("Geändert ab", "Gehört zu"), and a size that no longer lay within 35 % brought the proposal back. Another plan of one provider is therefore no longer proposed; the price change of its contract covers it. Exception: when one provider is paid in two sizes side by side (two plans), each size is a proposal of its own and is covered only by a contract of about its size (ReviewD4).
+- "Gehört zu" stores the proposal's provider key in `contract_aliases` (migration 040, unique per person and key); the matcher and the proposal check read it like the contract's own key. `contract_changes` keeps what each "Gehört zu" and "Geändert ab" changed (old amount, account, end, alias, the ids of the bookings it linked) for "Rückgängig"; only the newest change not yet undone can be undone, so an older one never restores what a later one changed. Both tables are in the export.
+- Monthly income (salary) is also read by the day of the month: payments within 15 % of the median amount, their day within 5 days of one usual day counted round the month end, one per month, at least three, 70 % of the months between present. The gap-in-days rule stays for everything else.
+- A proposal has a page of its own (`/contracts/proposal/view`) with its payments and the four answers.
 ## 2026-12-15: a skipped bank account can be turned on again
 
 - The choice page opens while any bank account has no account of its own (skipped ones included, they default to "skip"). When the bank states no currency the person picks it (EUR, USD, GBP, CHF, the currencies already in use); `ChoiceItem.Currency` is stored with `bank_accounts.currency` and used for "new", a 3-letter upper-case code only; never a guess. The read needs no change: it uses the linked account's currency, and each transaction carries its own.
