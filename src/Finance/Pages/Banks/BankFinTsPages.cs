@@ -24,7 +24,12 @@ internal static class AttemptNotes
         if (note is null) return [];
         if (note.PinRefused) parts.Add(new Notice("", new T("banks.fints.refused")));
         if (note.Again is { } again)
-            parts.Add(new Notice("", new Say("banks.fints.limit_none", ("time", TimeZoneInfo.ConvertTime(again, time.LocalTimeZone).ToString("H:mm", System.Globalization.CultureInfo.InvariantCulture)))));
+            // the time of day in the person's zone (the server runs in UTC: 11:35 here was 12:35 for the owner, 15 Dec)
+            parts.Add(new Notice("", new Piece((ref Html w) =>
+            {
+                Span<char> b = stackalloc char[8];
+                w.T("banks.fints.limit_none", ("time", new string(b[..Format.Clock(b, again, w.Context.Zone)])));
+            })));
         else if (note.Left > 0)
             parts.Add(new El(Tag.P, new T(note.Left == 1 ? "banks.fints.limit_one" : "banks.fints.limit_two")).Class("muted"));
         return [.. parts];
