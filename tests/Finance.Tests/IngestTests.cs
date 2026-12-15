@@ -9,8 +9,8 @@ public class IngestTests
 {
     private static readonly Guid Account = Guid.Parse("0190a000-0000-7000-8000-000000000001");
 
-    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false) =>
-        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines);
+    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false, string purpose = "") =>
+        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines, Ingest.PurposeNorm(purpose));
 
     private static IngestSnapshot Snapshot(params StoredBooking[] bookings) => new(bookings, []);
 
@@ -128,8 +128,8 @@ public class IngestTests
         var two = Stored("er:bank-2", "2026-11-03", -5m);
         CandidateLine[] lines = [new(-5m, "")];
 
-        var twoRows = Finanzguru(Snapshot(one), Row("2026-11-03", -5m, id: "1", lines: lines), Row("2026-11-03", -5m, id: "2", lines: lines));
-        var twoBookings = Finanzguru(Snapshot(one, two), Row("2026-11-03", -5m, id: "1", lines: lines));
+        var twoRows = Finanzguru(Snapshot(one), Row("2026-11-03", -5m, "Anderer Laden", id: "1", lines: lines), Row("2026-11-03", -5m, "Anderer Laden", id: "2", lines: lines));
+        var twoBookings = Finanzguru(Snapshot(one, two), Row("2026-11-03", -5m, "Anderer Laden", id: "1", lines: lines));
 
         Assert.Equal(["probably_same:ambiguous", "probably_same:ambiguous"], Outcomes(twoRows));
         Assert.All(twoRows.Rows, r => Assert.Equal([one.Id], r.Matches));
@@ -183,7 +183,7 @@ public class IngestTests
     {
         var bank = Stored("er:bank-1", "2026-11-10", -7.45m, "Muster Markt Musterstadt");
         CandidateLine[] lines = [new(-7.45m, "")];
-        var plan = Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1", lines: lines), Row("2026-11-08", -7.45m, "MUSTER MARKT", id: "2", lines: lines));
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-06", -7.45m, "Anderer Laden", id: "1", lines: lines), Row("2026-11-08", -7.45m, "Anderer Laden", id: "2", lines: lines));
 
         Assert.Equal(["probably_same:ambiguous", "probably_same:ambiguous"], Outcomes(plan));
         Assert.All(plan.Rows, r => Assert.Equal([bank.Id], r.Matches));
@@ -193,7 +193,7 @@ public class IngestTests
     public void One_row_with_two_bookings_in_its_window_is_probably_the_same_with_both()
     {
         var (a, b) = (Stored("er:bank-1", "2026-11-08", -7.45m, "Muster Markt"), Stored("er:bank-2", "2026-11-12", -7.45m, "Muster Markt"));
-        var plan = Finanzguru(Snapshot(a, b), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1"));
+        var plan = Finanzguru(Snapshot(a, b), Row("2026-11-06", -7.45m, "Anderer Laden", id: "1"));
 
         Assert.Equal(["probably_same:ambiguous"], Outcomes(plan));
         Assert.Equal([a.Id, b.Id], plan.Rows[0].Matches);
@@ -275,5 +275,69 @@ public class IngestTests
 
         Assert.Equal(before, Ingest.Digest(Csv(Snapshot(), file)));
         Assert.NotEqual(before, Ingest.Digest(Csv(Snapshot(Stored("manual:x", "2026-11-01", -3m)), file)));
+    }
+
+    [Fact]
+    public void A_purpose_equal_except_for_spacing_and_case_is_the_same()
+    {
+        var bank = Stored("er:bank-1", "2026-11-03", -12.30m, "Kartenzahlung Muster", purpose: "NR XXXX 1111 MUSTERSTADT DE   KAUFUMSATZ   16.09 ABC");
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-03", -12.30m, "Anderer Name", "Nr XXXX 1111 Musterstadt DEKAUFUMSATZ16.09 abc", id: "1"));
+
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([bank.Id], plan.Rows[0].Matches);
+    }
+
+    [Fact]
+    public void A_purpose_with_a_prefix_the_other_side_lacks_is_the_same()
+    {
+        var bank = Stored("er:bank-1", "2026-11-03", -8m, "Kartenzahlung Muster", purpose: "X-Y KAUFUMSATZ 16.09 ORT");
+        var plan = Finanzguru(Snapshot(bank), Row("2026-11-04", -8m, "Visa Muster", "VISA X-Y KAUFUMSATZ 16.09 ORT", id: "1"));
+
+        Assert.Equal(["same"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void Two_equal_amounts_of_one_day_are_paired_by_their_purposes()
+    {
+        var (a, b) = (Stored("er:bank-1", "2026-11-03", -5m, "Kartenzahlung", purpose: "Brötchen Filiale Nord Nummer 1"), Stored("er:bank-2", "2026-11-03", -5m, "Kartenzahlung", purpose: "Kuchen Filiale Süd Nummer 2"));
+        var plan = Finanzguru(Snapshot(a, b),
+            Row("2026-11-03", -5m, "Kartenzahlung", "Kuchen Filiale Süd Nummer 2", id: "1"), Row("2026-11-03", -5m, "Kartenzahlung", "Brötchen Filiale Nord Nummer 1", id: "2"));
+
+        Assert.Equal(["same", "same"], Outcomes(plan));
+        Assert.Equal([b.Id], plan.Rows[0].Matches);
+        Assert.Equal([a.Id], plan.Rows[1].Matches);
+    }
+
+    [Fact]
+    public void A_transfer_named_like_another_account_of_the_file_is_the_same_as_the_booking_a_day_later()
+    {
+        var bank = Stored("er:bank-1", "2026-11-04", -50m, "Erika Beispiel", purpose: "Echtzeitüberweisung");
+        var row = Row("2026-11-03", -50m, "Extra-Konto Möbel", "", id: "1");
+        var source = Source(row) with { FileAccountNames = ["Girokonto", "Extra-Konto Möbel"] };
+
+        var plan = Ingest.Plan(Account, Ingest.Finanzguru, source, Snapshot(bank), Today);
+
+        Assert.Equal(["same"], Outcomes(plan));
+        // from an account of the person in Finanzen the same
+        var byStored = Ingest.Plan(Account, Ingest.Finanzguru, Source(row), new([bank], [], ["Extra-Konto Möbel"]), Today);
+        Assert.Equal(["same"], Outcomes(byStored));
+    }
+
+    [Fact]
+    public void A_different_payment_of_the_same_amount_and_day_with_nothing_in_common_stays_probably_the_same()
+    {
+        var plan = Finanzguru(Snapshot(Stored("er:bank-1", "2026-11-03", -20m, "Tankstelle Beispiel", purpose: "Kraftstoff")), Row("2026-11-03", -20m, "Buchhandlung Muster", "Roman", id: "1"));
+
+        Assert.Equal(["probably_same:near_day"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void Of_two_strong_candidates_the_nearest_day_is_taken_one_to_one()
+    {
+        var (a, b) = (Stored("er:bank-1", "2026-11-08", -7.45m, "Muster Markt"), Stored("er:bank-2", "2026-11-12", -7.45m, "Muster Markt"));
+        var plan = Finanzguru(Snapshot(a, b), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "1"), Row("2026-11-06", -7.45m, "MUSTER MARKT", id: "2"));
+
+        Assert.Equal(["same", "same"], Outcomes(plan));
+        Assert.Equal([a.Id, b.Id], plan.Rows.SelectMany(r => r.Matches));
     }
 }

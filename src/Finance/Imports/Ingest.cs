@@ -6,14 +6,14 @@ using Finance.Bookings;
 
 namespace Finance.Imports;
 
-/// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty) and whether it is split.</summary>
-public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines);
+/// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty), whether it is split, and its purpose as <see cref="Ingest.PurposeNorm"/> writes it.</summary>
+public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "");
 
 /// <summary>A balance of the account that came from a file.</summary>
 public sealed record StoredBalance(decimal Amount, string Currency, DateOnly AsOf);
 
-/// <summary>What is stored on the account, as far as the plan of these candidates needs it: the bookings with one of their keys or on one of their days.</summary>
-public sealed record IngestSnapshot(IReadOnlyList<StoredBooking> Bookings, IReadOnlyList<StoredBalance> Balances);
+/// <summary>What is stored on the account, as far as the plan of these candidates needs it: the bookings with one of their keys or on one of their days, and the names of the person's accounts (a row naming one of them is a transfer between own accounts).</summary>
+public sealed record IngestSnapshot(IReadOnlyList<StoredBooking> Bookings, IReadOnlyList<StoredBalance> Balances, IReadOnlyList<string>? OwnAccountNames = null);
 
 /// <summary>What happens to one candidate. <see cref="Matches"/> names the stored bookings it is, enriches or probably is.</summary>
 public sealed record PlanRow(int Row, string? Key, string Outcome, string? Reason, IReadOnlyList<Guid> Matches);
@@ -112,16 +112,16 @@ public static class Ingest
     /// <list type="bullet">
     /// <item><b>refused</b>: a Finanzguru row without its id or with an id the file already had; split lines that do not add up.</item>
     /// <item><b>same</b>: the key is stored.</item>
-    /// <item>Finanzguru rows the keys did not recognise are compared by their meaning (day, amount, currency, counterparty) with the stored bookings no key
-    /// claimed. Only a one-to-one match counts (inv. data 2.7): it <b>enriches</b> the booking with its split lines, or is the <b>same</b> when there is
-    /// nothing to add. When two rows on either side could match, all of them are <b>probably the same</b> and nothing is enriched.</item>
-    /// <item>Then the Finanzguru rows that are still new are compared with the stored bookings that no key and no exact match took (and that did not come
-    /// from Finanzguru themselves): the same amount and currency, the stored day from <see cref="WindowBefore"/> days before to <see cref="WindowAfter"/>
-    /// days after the row's day (Finanzguru gives the purchase day, the bank the booking day; the names differ too: "PENNY" and "Penny Musterstadt").
-    /// A row that has exactly one such booking, which has no other row, and whose counterparty is similar (one contains the other, or the first words of
-    /// at least 3 letters are equal) is the <b>same</b> or <b>enriches</b> as above. Any other row with a booking in the window is <b>probably the same</b>
-    /// (<see cref="Ambiguous"/> when several rows or bookings meet, <see cref="NearDay"/> when the pair is alone but the names are not alike), so
-    /// nothing is imported twice unless the person keeps it. No booking in the window: <b>new</b>.</item>
+    /// <item>Finanzguru rows the keys did not recognise are paired with the stored bookings no key claimed (<see cref="Pair"/>), one-to-one: a pair is the
+    /// same amount and currency with an equal meaning (day, counterparty), or a booking that did not come from Finanzguru with its day from
+    /// <see cref="WindowBefore"/> days before to <see cref="WindowAfter"/> days after the row's day (Finanzguru gives the purchase day, the bank the booking
+    /// day; the names differ too: "PENNY" and "Penny Musterstadt"). A pair is <b>strong</b> when the meaning is equal, or the counterparties are alike (one
+    /// contains the other, or the first words of at least 3 letters are equal), or the purposes are equal or one holds the other (at least 12 characters)
+    /// once case, spaces and punctuation are ignored, or the row names one of the person's own accounts (a transfer between own accounts: the other
+    /// account of the file, or an account in Finanzen). Strong pairs are taken nearest day first, then the better purpose, then by id, each row and each
+    /// booking once; the row is then the <b>same</b>, or <b>enriches</b> the booking with its split lines. A row left with bookings in the window that
+    /// are not a strong pair is <b>probably the same</b> (<see cref="Ambiguous"/> when several rows or bookings meet, <see cref="NearDay"/> when the pair
+    /// is alone but the names are not alike), so nothing is imported twice unless the person keeps it. No booking left in the window: <b>new</b>.</item>
     /// <item>Other file rows on the file's first or last day are <b>probably the same</b> when a booking of the same meaning is stored: such a day may be
     /// cut off at the edge of the file, so its count <c>n</c> may not be the one of the file that had the whole day.</item>
     /// <item>Everything else is <b>new</b>.</item>
@@ -150,36 +150,26 @@ public static class Ingest
             }
         }
 
-        var unclaimed = stored.Bookings.Where(b => !claimed.Contains(b.Id)).ToLookup(b => new Meaning(b.Day, b.Amount, b.Currency, b.CounterpartyNorm));
+        var unclaimed = stored.Bookings.Where(b => !claimed.Contains(b.Id)).ToArray();
         var open = Enumerable.Range(0, candidates.Count).Where(i => rows[i] is null).ToArray();
-        if (format == Finanzguru && unclaimed.Count == 0)
+        if (format == Finanzguru && unclaimed.Length == 0)
         {
             // nothing stored is left to match: every row is new, which is the whole of a first import (and needs no group per row)
             foreach (var i in open) rows[i] = new(i, keys[i], New, null, []);
         }
         else if (format == Finanzguru)
         {
-            var taken = new HashSet<Guid>();
-            foreach (var group in open.GroupBy(i => MeaningOf(candidates[i])))
-            {
-                var matches = unclaimed[group.Key].ToArray();
-                foreach (var m in matches) taken.Add(m.Id);
-                var oneToOne = matches.Length == 1 && group.Count() == 1;
-                foreach (var i in group)
-                    rows[i] = matches.Length == 0 ? new(i, keys[i], New, null, [])
-                        : oneToOne ? new(i, keys[i], candidates[i].Lines is { Count: > 0 } && !matches[0].HasLines ? Enriches : Same, null, [matches[0].Id])
-                        : new(i, keys[i], ProbablySame, Ambiguous, [.. matches.Select(b => b.Id)]);
-            }
-            NearDays(candidates, keys, rows, open.Where(i => rows[i]!.Outcome == New).ToArray(),
-                stored.Bookings.Where(b => b.Day is not null && !claimed.Contains(b.Id) && !taken.Contains(b.Id) && !b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)));
+            var own = (source.FileAccountNames ?? []).Concat(stored.OwnAccountNames ?? []).Select(Counterparty.Normalise).Where(n => n.Length >= 3).ToHashSet(StringComparer.Ordinal);
+            Pair(candidates, keys, rows, open, unclaimed, own);
         }
         else
         {
             var days = candidates.Select(c => c.Day).OfType<DateOnly>().ToArray();
+            var byMeaning = unclaimed.ToLookup(b => new Meaning(b.Day, b.Amount, b.Currency, b.CounterpartyNorm));
             DateOnly[] edges = days.Length == 0 ? [] : [days.Min(), days.Max()];
             foreach (var i in open)
             {
-                var matches = candidates[i].Day is { } day && edges.Contains(day) ? unclaimed[MeaningOf(candidates[i])].Select(b => b.Id).ToArray() : [];
+                var matches = candidates[i].Day is { } day && edges.Contains(day) ? byMeaning[MeaningOf(candidates[i])].Select(b => b.Id).ToArray() : [];
                 rows[i] = matches.Length == 0 ? new(i, keys[i], New, null, []) : new(i, keys[i], ProbablySame, EdgeDay, matches);
             }
         }
@@ -187,38 +177,73 @@ public static class Ingest
         return new(accountId, format, planned, Balance(source, planned, stored, today), [.. source.Refused.Select(r => r.Reason)]);
     }
 
+    /// <summary>A purpose as the plan compares it: lower case, only letters and digits ("NR 1 KAUFUMSATZ" and "NR1  KAUF-UMSATZ" are one).</summary>
+    public static string PurposeNorm(string purpose)
+    {
+        var s = new StringBuilder(purpose.Length);
+        foreach (var c in purpose) if (char.IsLetterOrDigit(c)) s.Append(char.ToLowerInvariant(c));
+        return s.ToString();
+    }
+
+    /// <summary>How well two normalised purposes agree: 0 equal, 1 one holds the other (the shorter has at least 12 characters), 3 neither.</summary>
+    private static int PurposeRank(string a, string b)
+    {
+        if (a.Length == 0 || b.Length == 0) return 3;
+        if (a == b) return 0;
+        return Math.Min(a.Length, b.Length) >= 12 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal)) ? 1 : 3;
+    }
+
+    private readonly record struct Pair2(int Row, StoredBooking Booking, int Distance, int Rank, bool Strong);
+
     /// <summary>
-    /// The second pass of a Finanzguru file (see <see cref="Plan"/>): <paramref name="newRows"/> are the rows the exact pass left new, <paramref name="free"/>
-    /// the stored bookings nothing has claimed. The bookings are indexed by amount and currency, so the cost is the rows times the few bookings of the same
-    /// amount, not rows times bookings. A row and a booking are a pair only when each is the other's only candidate in the window.
+    /// The pass over the open rows of a Finanzguru file (see <see cref="Plan"/>): <paramref name="free"/> are the stored bookings nothing has claimed. They are
+    /// indexed by amount and currency, so the cost is the rows times the few bookings of the same amount. A pair is a row and a booking of the same amount
+    /// and currency whose meaning is equal, or (a booking that did not come from Finanzguru) whose day lies in the window. It is <b>strong</b> when the
+    /// meaning is equal, or the counterparties are <see cref="Similar"/>, or the purposes are alike (<see cref="PurposeRank"/>), or the row is a transfer
+    /// between own accounts (its counterparty is one of <paramref name="own"/>). Strong pairs are taken one-to-one: the nearest day first, then the better
+    /// purpose, then the id; each row and each booking once. The rows left keep their weak candidates among the bookings left.
     /// </summary>
-    private static void NearDays(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] newRows, IEnumerable<StoredBooking> free)
+    private static void Pair(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] open, IEnumerable<StoredBooking> free, HashSet<string> own)
     {
         var index = free.GroupBy(b => (b.Amount, b.Currency)).ToDictionary(g => g.Key, g => g.ToArray());
-        if (index.Count == 0) return;
-        var found = new Dictionary<int, StoredBooking[]>();
-        var rowsOf = new Dictionary<Guid, int>();
-        foreach (var i in newRows)
+        var pairs = new List<Pair2>();
+        foreach (var i in open)
         {
             var c = candidates[i];
-            if (c.Day is not { } day || !index.TryGetValue((c.Money.Amount, c.Money.Currency), out var same)) continue;
-            var near = same.Where(b => b.Day!.Value.DayNumber >= day.DayNumber - WindowBefore && b.Day!.Value.DayNumber <= day.DayNumber + WindowAfter)
-                .OrderBy(b => Math.Abs(b.Day!.Value.DayNumber - day.DayNumber)).ThenBy(b => b.Id).ToArray();
-            if (near.Length == 0) continue;
-            found[i] = near;
-            foreach (var b in near) rowsOf[b.Id] = rowsOf.GetValueOrDefault(b.Id) + 1;
-        }
-        foreach (var (i, near) in found)
-        {
-            if (near.Length == 1 && rowsOf[near[0].Id] == 1)
+            if (!index.TryGetValue((c.Money.Amount, c.Money.Currency), out var same)) continue;
+            var (cp, purpose) = (Counterparty.Normalise(c.Counterparty), PurposeNorm(c.Purpose));
+            var isOwn = own.Contains(cp);
+            foreach (var b in same)
             {
-                var b = near[0];
-                rows[i] = Similar(Counterparty.Normalise(candidates[i].Counterparty), b.CounterpartyNorm)
-                    ? new(i, keys[i], candidates[i].Lines is { Count: > 0 } && !b.HasLines ? Enriches : Same, null, [b.Id])
-                    : new(i, keys[i], ProbablySame, NearDay, [b.Id]);
+                var exact = b.Day == c.Day && b.CounterpartyNorm == cp;
+                var distance = 0;
+                if (!exact)
+                {
+                    if (c.Day is not { } day || b.Day is not { } bookDay || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
+                    if (bookDay.DayNumber < day.DayNumber - WindowBefore || bookDay.DayNumber > day.DayNumber + WindowAfter) continue;
+                    distance = Math.Abs(bookDay.DayNumber - day.DayNumber);
+                }
+                var rank = PurposeRank(purpose, b.PurposeNorm);
+                var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm);
+                pairs.Add(new(i, b, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
             }
-            else rows[i] = new(i, keys[i], ProbablySame, Ambiguous, [.. near.Select(b => b.Id)]);
         }
+        var used = new HashSet<Guid>();
+        var done = new HashSet<int>();
+        foreach (var p in pairs.Where(p => p.Strong).OrderBy(p => p.Distance).ThenBy(p => p.Rank).ThenBy(p => p.Booking.Id).ThenBy(p => p.Row))
+        {
+            if (done.Contains(p.Row) || used.Contains(p.Booking.Id)) continue;
+            done.Add(p.Row);
+            used.Add(p.Booking.Id);
+            rows[p.Row] = new(p.Row, keys[p.Row], candidates[p.Row].Lines is { Count: > 0 } && !p.Booking.HasLines ? Enriches : Same, null, [p.Booking.Id]);
+        }
+        var left = pairs.Where(p => !done.Contains(p.Row) && !used.Contains(p.Booking.Id)).GroupBy(p => p.Row)
+            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.Distance).ThenBy(p => p.Booking.Id).Select(p => p.Booking.Id).ToArray());
+        var rowsOf = left.Values.SelectMany(v => v).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var i in open.Where(i => rows[i] is null))
+            rows[i] = !left.TryGetValue(i, out var near) ? new(i, keys[i], New, null, [])
+                : near.Length == 1 && rowsOf[near[0]] == 1 ? new(i, keys[i], ProbablySame, NearDay, near)
+                : new(i, keys[i], ProbablySame, Ambiguous, near);
     }
 
     /// <summary>Two normalised counterparties are alike when one contains the other (at least 3 characters) or their first words of at least 3 letters are equal.</summary>

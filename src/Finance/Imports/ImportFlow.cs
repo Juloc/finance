@@ -144,7 +144,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             var (target, by) = targets[fromFile.Key];
             var made = fromFile with
             {
-                Matches = null, MatchedBy = by, MadeKind = AccountMatching.KindOf(fromFile.Name, IsEmail(fromFile)),
+                Matches = null, MatchedBy = by, FileAccountNames = format == Ingest.Finanzguru ? [.. sources.Select(s => s.Name)] : null, MadeKind = AccountMatching.KindOf(fromFile.Name, IsEmail(fromFile)),
                 ReferenceToken = fromFile.Matches?.FirstOrDefault(m => m.Via == AccountIds.Iban)?.Token,
                 TurnOn = turnOn.TryGetValue(fromFile.Key, out var offer) ? offer.BankAccountId : null,
             };

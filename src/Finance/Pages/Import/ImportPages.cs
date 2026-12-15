@@ -69,7 +69,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
     ];
 
     /// <summary>The kept original of the file a run came from (the same file name): its id is what "Neu einlesen" takes.</summary>
-    private Finance.Sources.KeptFile? KeptOf(ImportRun r) => _kept.FirstOrDefault(k => k.Name == r.FileName);
+    private Finance.Sources.KeptFile? KeptOf(ImportRun r) => _kept.Where(k => k.Name == r.FileName).OrderByDescending(k => k.RunsApplied).ThenByDescending(k => k.ReceivedAt).FirstOrDefault();   // the same name kept more than once: the copy that was applied
 
     public override async ValueTask Load(PageContext c)
     {

@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Finance.Accounts;
+using Finance.Bookings;
 using Finance.Imports;
 using Finance.Jobs;
 using Finance.Services;
@@ -469,7 +470,15 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         (file[2], file[3], file[4]) = (f.Counterparty, f.Purpose, target ?? (run is not null && run.Name.Length > 0 ? run.Name : run?.SourceKey ?? ""));
         if (pair.Existing is { } e)
             stored = [e.Day is { } d0 ? Days.Shown(ref h, d0) : "–", MoneyText.Signed(ref h, ImportNumber.Parse(e.Amount, ImportNumber.ThreeDigitTail.Decimal), e.Currency), e.Counterparty, e.Purpose, e.Account];
-        var differs = PairFields.Select(x => !string.Equals((file[x.Field] ?? "").Trim(), (stored[x.Field] ?? "").Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+        // the account is compared by identity (the shown text of the file's account and of the stored one differ), who and why by their text without case, spaces and punctuation
+        var sameAccount = run?.AccountId is { } runAccount && pair.Existing?.AccountId == runAccount;
+        var differs = PairFields.Select(x => x.Field switch
+        {
+            4 when sameAccount => false,
+            2 => Counterparty.Normalise(file[2] ?? "") != Counterparty.Normalise(stored[2] ?? ""),
+            3 => Ingest.PurposeNorm(file[3] ?? "") != Ingest.PurposeNorm(stored[3] ?? ""),
+            _ => !string.Equals((file[x.Field] ?? "").Trim(), (stored[x.Field] ?? "").Trim(), StringComparison.OrdinalIgnoreCase),
+        }).ToArray();
         var who = f.Counterparty.Length > 0 ? f.Counterparty : f.Purpose;
         h.Open(Tag.Li); h.Class("stack"u8); h.Set(Attr.Id, "pair-" + pair.Index.ToString(CultureInfo.InvariantCulture));
         h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);

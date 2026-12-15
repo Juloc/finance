@@ -105,8 +105,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     {
         if (ids.Length == 0) return [];
         var rows = await db.QueryAsync(
-            "select b.id, b.day, b.amount, b.currency, b.counterparty, b.purpose, a.name from bookings b join accounts a on a.id = b.account_id and a.user_id = b.user_id where b.user_id = $1 and b.id = any($2)",
-            r => new ExistingBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3).Trim(), r.GetString(4), r.GetString(5), r.GetString(6)), ct, userId, ids);
+            "select b.id, b.day, b.amount, b.currency, b.counterparty, b.purpose, a.name, b.account_id from bookings b join accounts a on a.id = b.account_id and a.user_id = b.user_id where b.user_id = $1 and b.id = any($2)",
+            r => new ExistingBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3).Trim(), r.GetString(4), r.GetString(5), r.GetString(6), r.GetGuid(7)), ct, userId, ids);
         return rows.ToDictionary(r => r.Id);
     }
 
@@ -464,16 +464,18 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         var (from, to) = format == Ingest.Finanzguru && days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
         var bookings = await QueryAsync(conn, tx,
             """
-            select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id)
+            select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose
             from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or ($5 and b.day is null) or b.day between $6 and $7)
             """,
-            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)),
+            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), Ingest.PurposeNorm(r.GetString(7))),
             ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null), from, to);
         var balances = await QueryAsync(conn, tx,
             "select amount, currency, as_of from balances where user_id = $1 and account_id = $2 and source = 'file' and as_of = any($3)",
             r => new StoredBalance(r.GetDecimal(0), r.GetString(1), r.GetFieldValue<DateOnly>(2)),
             ct, userId, accountId, candidates.Select(c => c.Balance?.AsOf).OfType<DateOnly>().Distinct().ToArray());
-        return new(bookings, balances);
+        // a Finanzguru row naming one of the person's accounts is a transfer between own accounts
+        var names = format == Ingest.Finanzguru ? await QueryAsync(conn, tx, "select name from accounts where user_id = $1", r => r.GetString(0), ct, userId) : [];
+        return new(bookings, balances, names);
     }
 
     /// <summary>The token of the reference a source names (its key is the token when the source is an account reference, not a layout), or null.</summary>
