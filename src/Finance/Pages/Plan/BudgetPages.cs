@@ -232,8 +232,11 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         {
             h.Open(Tag.Div); h.Class("budget-figures"u8);
             h.Open(Tag.Span); h.Class("muted"u8); h.Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)); h.Close(Tag.Span);
+            // a tap on what is spent opens the overview of the bookings it is made of
             h.Open(Tag.Strong); h.Class("budget-spent"u8);
+            h.Open(Tag.A); h.Set(Attr.Href, "/overview?budget=" + b.Id.ToString("D"));
             h.T("budget.of", ("spent", PlanText.Money(h, PlanText.Num(b.Spent), b.Currency)), ("effective", PlanText.Money(h, PlanText.Num(b.Effective), b.Currency)));
+            h.Close(Tag.A);
             h.Close(Tag.Strong);
             BudgetLine.Meter(ref h, b);
             h.Open(Tag.Span); h.Class("muted"u8); BudgetLine.Say(ref h, b); h.Close(Tag.Span);

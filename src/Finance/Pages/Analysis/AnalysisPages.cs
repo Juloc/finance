@@ -63,7 +63,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
             page.Add(new Card(null, new EmptyState(Ic.Search, "analysis.empty.title", "analysis.empty.text")));
             return;
         }
-        page.Add(new AnalysisFigures(answer));
+        page.Add(new AnalysisFigures(answer, _address));
         page.Add(new Columns(new AnalysisMonths(answer, _address), new AnalysisCategories(answer, _view, _address)));
         page.Add(new AnalysisMerchants(answer, _view, _address));
     }
@@ -113,8 +113,8 @@ public sealed class AnalysisAccountsPage(ReadAnalysisAccounts read) : Page
 /// <summary>The address of Buchungen that holds exactly the rows of a figure: the past, counted, in the period and the accounts and collection of the page (ARCHITECTURE 16.1: the list's own sum is the figure).</summary>
 internal static class AnalysisLinks
 {
-    public static string Bookings(AnalysisAnswer a, AnalysisAddress address, string direction, Guid[]? categories = null, Guid? merchant = null, bool uncategorised = false, DateOnly? from = null, DateOnly? to = null) =>
-        BookingsAddress.Href("/bookings", new BookingsQuery(null, null, direction, from ?? a.Period.From, to ?? a.Period.Through, categories, merchant, address.Collection, null, false, false, true, true, uncategorised, address.Accounts, false));
+    public static string Bookings(AnalysisAnswer a, AnalysisAddress address, string direction, Guid[]? categories = null, Guid? merchant = null, bool uncategorised = false, DateOnly? from = null, DateOnly? to = null, bool notSavings = false) =>
+        BookingsAddress.Href("/overview", new BookingsQuery(null, null, direction, from ?? a.Period.From, to ?? a.Period.Through, categories, merchant, address.Collection, null, false, false, true, true, uncategorised, address.Accounts, notSavings));
 
     public static string Money(in Html h, string text, string currency) => PlanText.Money(h, PlanText.Num(text), currency);
 
@@ -181,7 +181,7 @@ internal sealed class AnalysisControls(AnalysisAddress a, AnalysisView view, Dat
 }
 
 /// <summary>Einnahmen, Ausgaben, Zurückgelegt, Sparquote, each with its change against the time before (an arrow and the difference). What a figure leaves out is said under the strip, and then the change and the rate are absent.</summary>
-internal sealed class AnalysisFigures(AnalysisAnswer answer) : IComponent
+internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress address) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -201,8 +201,8 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer) : IComponent
         var rate = f.SavingsRate is { } r && PlanText.Num(r) >= -1m ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";      // below −100 % it says nothing (DECISIONS)
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
         new NumberStrip("analysis.numbers",
-            new NumberBox("down", Money(f.Income), "analysis.income") { Change = Diff(c?.Income, true) },
-            new NumberBox("up", Money(f.Spending), "analysis.spending") { Change = Diff(c?.Spending, false) },
+            new NumberBox("down", Money(f.Income), "analysis.income", AnalysisLinks.Bookings(answer, address, "in")) { Change = Diff(c?.Income, true) },
+            new NumberBox("up", Money(f.Spending), "analysis.spending", AnalysisLinks.Bookings(answer, address, "out", notSavings: true)) { Change = Diff(c?.Spending, false) },
             new NumberBox("piggy", f.Saved.Complete ? Money(f.Saved) : "–", "analysis.set_aside") { Change = f.Saved.Complete ? Diff(c?.Saved, true) : null },
             new NumberBox("chart", rate, "analysis.rate") { Change = Diff(c?.SavingsRate, true, true) }).Write(ref h);
         if (answer.Incomplete.Missing.Count > 0)
