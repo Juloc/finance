@@ -7,7 +7,7 @@ namespace Finance.Forecast;
 /// What a person asks of the forecast as the address says it: the horizon, the accounts and the contracts to leave out as lists of ids, the one-off payments as <c>day:amount</c> pairs (in the report currency), the step and the
 /// currency. <see cref="Read"/> checks every part and makes the <see cref="ForecastQuery"/>; the scenario is the address and nothing is saved.
 /// </summary>
-public sealed record ForecastAsk(DateOnly? To = null, string? Accounts = null, string? Skip = null, string? Extra = null, string? Step = null, string? Currency = null, DateOnly? Day = null)
+public sealed record ForecastAsk(DateOnly? To = null, string? Accounts = null, string? Skip = null, string? Extra = null, string? Step = null, string? Currency = null, DateOnly? Day = null, bool Behaviour = true)
 {
     /// <summary>The query, or the error that names every wrong field. A day or a horizon beyond the cap, an unknown step, a currency that is no code, ids that are none, a one-off payment that is past, zero, too large or too many, are wrong.</summary>
     public Error? Read(DateOnly today, DateOnly cap, out ForecastQuery? query)
@@ -35,7 +35,7 @@ public sealed record ForecastAsk(DateOnly? To = null, string? Accounts = null, s
             if (extras.Count > ForecastService.MaxExtra) v.Fail("extra", Validator.TooLong);
         }
         if (v.Error is { } error) return error;
-        query = new(To, accountIds, skipIds, extras, Step, Currency);
+        query = new(To, accountIds, skipIds, extras, Step, Currency, Behaviour);
         return null;
     }
 

@@ -1,3 +1,4 @@
+using Finance.Accounts;
 using System.Text.Json;
 using Base.Core;
 using Finance.Banks.EnableBanking;
@@ -12,7 +13,7 @@ namespace Finance.Banks.FinTs;
 /// nobody yet. A TAN in the middle of a read parks the dialog and stops: the runner never asks for a TAN twice, because a connection in
 /// <c>tan_needed</c> has no time. A wrong PIN is never tried again by itself.
 /// </summary>
-public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log)
+public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, FinTsStore fints, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log)
 {
     /// <summary>At most this many pages of touchdowns an account and read: a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 50;
@@ -85,6 +86,8 @@ public sealed class FinTsSyncService(BankSyncStore store, FinTsStore fints, Func
                     continue;
                 }
                 await store.AdoptBankKindAsync(userId, account.Id, known.CashAccountType, ct);
+                // the account's other identifications (number with bank code, depot number), kept at every read: the list is in hand, the write is idempotent
+                await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromFinTs(known, tokens), ct);
                 var read = known.IsDepot ? await ReadDepotAsync(userId, client, bank, credentials, session, known, account, counts, ct) : await ReadCashAsync(userId, client, bank, credentials, session, known, account, counts, ct);
                 session = read.Session;
                 complete &= read.Complete;

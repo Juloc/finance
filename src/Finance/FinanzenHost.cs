@@ -158,6 +158,7 @@ public static class FinanzenHost
         services.AddSingleton<AppAuditStore>();
         services.AddSingleton<AccountGroupStore>();
         services.AddSingleton<AccountStore>();
+        services.AddSingleton<AccountIdStore>();
         services.AddSingleton<BalanceStore>();
         services.AddSingleton<BookingStore>();
         // what a booking is assigned (ARCHITECTURE 13): the one writer, the categories and rules, the one place that decides again

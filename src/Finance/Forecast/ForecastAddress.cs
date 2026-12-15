@@ -6,9 +6,11 @@ namespace Finance.Forecast;
 /// The state of the forecast page as its address says it, in one path segment (<c>/forecast/h=365&amp;acc=…&amp;skip=…&amp;extra=2027-02-03:-800&amp;day=2026-12-31</c>, the way Auswertung does it): the horizon in days, the accounts, the contracts a scenario
 /// leaves out, its one-off payments and the day whose moves are listed. A reload, a link and the back button show the same forecast, and the scenario is the address: nothing of it is saved.
 /// </summary>
-public sealed record ForecastAddress(int Days = 90, Guid[]? Accounts = null, Guid[]? Skip = null, IReadOnlyList<(DateOnly Day, string Amount)>? Extra = null, DateOnly? Day = null)
+public sealed record ForecastAddress(int Days = ForecastAddress.DefaultDays, Guid[]? Accounts = null, Guid[]? Skip = null, IReadOnlyList<(DateOnly Day, string Amount)>? Extra = null, DateOnly? Day = null)
 {
     public const int MaxDays = ForecastSeries.MaxYears * 365;
+    /// <summary>The horizon the page opens with: six months (what a person asks first is "how much will I have in half a year").</summary>
+    public const int DefaultDays = 183;
 
     public static ForecastAddress Read(string? segment)
     {
@@ -37,7 +39,7 @@ public sealed record ForecastAddress(int Days = 90, Guid[]? Accounts = null, Gui
     public string Segment()
     {
         var parts = new List<string>();
-        if (Days != 90) parts.Add("h=" + Days.ToString(CultureInfo.InvariantCulture));
+        if (Days != DefaultDays) parts.Add("h=" + Days.ToString(CultureInfo.InvariantCulture));
         if (Accounts is { Length: > 0 }) parts.Add("acc=" + string.Join(',', Accounts));
         if (Skip is { Length: > 0 }) parts.Add("skip=" + string.Join(',', Skip));
         if (Extra is { Count: > 0 }) parts.Add("extra=" + string.Join(',', Extra.Select(x => x.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ":" + x.Amount)));

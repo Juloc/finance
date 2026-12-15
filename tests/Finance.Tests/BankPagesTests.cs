@@ -145,6 +145,34 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_skipped_account_without_a_currency_opens_the_choice_page_and_is_turned_on_as_a_new_account_in_the_picked_currency()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        app.Bank.SessionBody = Session(FakeBank.SessionId);
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var made = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var (id, bankAccount) = (made.GetProperty("id").GetGuid(), made.GetProperty("accounts")[0].GetProperty("id").GetGuid());
+        // the bank stated no currency and the person skipped it
+        await app.Db.ExecAsync("update bank_accounts set currency = null, sync = false, account_id = null where id = $1", None, bankAccount);
+
+        var (_, list) = await GetAsync(person, "/settings/banks");
+        Assert.Contains("Einschalten", list);
+        Assert.Contains($"href=\"/settings/banks/choose/{id}\"", list);
+        var (status, html) = await GetAsync(person, $"/settings/banks/choose/{id}");            // no redirect: only a skipped account is open
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"name=\"c.{bankAccount:N}\"", html);
+        Assert.Contains("value=\"new\"", html);
+
+        var refused = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"), ($"c.{bankAccount:N}", "eur"));
+        Assert.NotEqual(HttpStatusCode.SeeOther, refused.Status);                                  // not a 3-letter upper-case code
+        var chosen = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"), ($"c.{bankAccount:N}", "EUR"));
+        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (chosen.Status, chosen.Location));
+        var row = (await app.Db.QueryAsync("select b.sync, b.currency, a.currency, a.source from bank_accounts b join accounts a on a.id = b.account_id where b.id = $1", r => (r.GetBoolean(0), r.TextOrNull(1)?.Trim(), r.GetString(2).Trim(), r.GetString(3)), None, bankAccount)).Single();
+        Assert.Equal((true, "EUR", "EUR", "enable_banking"), row);
+    }
+
+    [Fact]
     public async Task Choosing_a_bank_leads_to_the_banks_own_page_and_asks_for_a_proof_first()
     {
         FinanceApp.SkipIfMissing();

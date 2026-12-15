@@ -11,7 +11,8 @@ public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label,
 /// <summary>The balance an account starts from: its booked one, or an available one (<see cref="Available"/>) when the bank gives no other, in the account's own currency.</summary>
 public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available);
 
-public sealed record SeriesPoint(DateOnly Day, decimal Plan, decimal Fixed);
+/// <summary><see cref="Low"/> and <see cref="High"/> are the band of the behaviour around <see cref="Plan"/> (equal to it when there is none).</summary>
+public sealed record SeriesPoint(DateOnly Day, decimal Plan, decimal Fixed, decimal Low, decimal High);
 public sealed record SeriesResult(decimal Start, IReadOnlyList<SeriesPoint> Points, SeriesPoint Lowest, SeriesPoint? FirstNegative, IReadOnlyCollection<string> Missing);
 
 /// <summary>
@@ -22,6 +23,7 @@ public sealed record SeriesResult(decimal Start, IReadOnlyList<SeriesPoint> Poin
 public static class ForecastSeries
 {
     public const int SolidDays = 90, MaxYears = 10;
+    public const string BehaviourSource = "behaviour";
 
     /// <summary>The days of the answer: every day up to a year, then the last day of each week, or of each month when asked for (the series itself is always daily).</summary>
     public static string StepFor(DateOnly from, DateOnly to, string? requested)
@@ -30,7 +32,7 @@ public static class ForecastSeries
         return requested is "month" || requested is "week" && finest == "day" ? requested : finest;
     }
 
-    public static SeriesResult Run(DateOnly today, DateOnly to, IReadOnlyList<StartFigure> starts, IReadOnlyList<Move> moves, RateBook book, string currency, string step)
+    public static SeriesResult Run(DateOnly today, DateOnly to, IReadOnlyList<StartFigure> starts, IReadOnlyList<Move> moves, RateBook book, string currency, string step, Behaviour? behaviour = null)
     {
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         var count = to.DayNumber - today.DayNumber + 1;
@@ -57,8 +59,14 @@ public static class ForecastSeries
         }
         var series = new List<SeriesPoint>(count);
         var (running, upper) = (start, start);
-        for (var i = 0; i < count; i++) { running += plan[i]; upper += fixedLine[i]; series.Add(new(today.AddDays(i), running, upper)); }
+        for (var i = 0; i < count; i++)
+        {
+            running += plan[i]; upper += fixedLine[i];
+            var (low, high) = behaviour is { Any: true } ? ForecastMath.Band(behaviour, i) : (0m, 0m);
+            series.Add(new(today.AddDays(i), running, upper, running + low, running + high));
+        }
         var lowest = series.MinBy(p => p.Plan)!;
+        if (start < lowest.Plan) lowest = new SeriesPoint(today, start, start, start, start);      // today's own figure counts: the lowest is never above it
         return new(start, [.. series.Where(p => p.Day == today || p.Day == to || step == "day" || step == "week" && p.Day.DayOfWeek == DayOfWeek.Sunday || step == "month" && p.Day.AddDays(1).Day == 1)], lowest, series.FirstOrDefault(p => p.Plan < 0), missing);
     }
 
@@ -69,6 +77,7 @@ public static class ForecastSeries
         foreach (var m in moves)
         {
             if (m.Day < today) continue;
+            if (m.Source == BehaviourSource) continue;      // an everyday share is on every day: it is no day that "has a move"
             var day = m.SpreadFrom is { } from && from > today ? from : m.SpreadFrom is not null ? today : m.Day;
             if (day <= to && (first is null || day < first)) first = day;
         }

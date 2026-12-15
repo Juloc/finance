@@ -88,7 +88,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             else if (_job.Result is RolledBack undone) page.Add(new Notice("ok", new Say("import.rolled_back_done_counts", ("deleted", undone.Deleted.ToString(CultureInfo.InvariantCulture)), ("restored", undone.Restored.ToString(CultureInfo.InvariantCulture)), ("kept", undone.Kept.Count.ToString(CultureInfo.InvariantCulture)))));
         }
         if (_accountName is not null) page.Add(new Notice("", new Say("import.for_account", ("name", _accountName))));
-        page.Add(new Card(null, new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.xml,.xlsx,.zip", TitleKey = "import.drop" }));
+        page.Add(new Card(null, new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
         var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back").ToArray();
         if (shown.Length > 0 || _runs.Next is not null)
         {

@@ -38,4 +38,7 @@ public sealed record RefusedRow(int Line, string Reason, string Text);
 /// </summary>
 /// <param name="Key">Who the account is in this format, remembered in <c>import_sources</c>: a SHA-256 of the file's reference (an IBAN never stands there in clear), or a CSV's header fingerprint.</param>
 /// <param name="Name">The name an account made from this source gets.</param>
-public sealed record SourceRows(string Key, string Name, string? Currency, string? IbanLast4, IReadOnlyList<Candidate> Candidates, ReportedBalance? Opening, IReadOnlyList<RefusedRow> Refused);
+/// <param name="Matches">The tokens the file's reference can be found by among the person's account ids (<see cref="Finance.Accounts.AccountIds.Candidates"/>), when the format names accounts by a reference.</param>
+/// <param name="MatchedBy">Why the account was chosen without the person: <c>iban</c>, <c>email</c>, <c>acct</c>, <c>depot</c>, <c>account</c>, <c>other</c>, or <c>name</c> (a suggestion the person confirms). Cleared when the person chooses.</param>
+public sealed record SourceRows(string Key, string Name, string? Currency, string? IbanLast4, IReadOnlyList<Candidate> Candidates, ReportedBalance? Opening, IReadOnlyList<RefusedRow> Refused,
+    IReadOnlyList<Finance.Accounts.MatchKey>? Matches = null, string? MatchedBy = null);

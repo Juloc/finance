@@ -1,11 +1,19 @@
 using System.Globalization;
+using System.Text;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Bookings;
 using Finance.Forecast;
 using Finance.Services;
 
 namespace Finance.Pages;
+
+/// <summary>A text of the page as a string, for a word that goes into another sentence.</summary>
+internal static class ForecastText
+{
+    public static string Text(in Html h, string key) => h.Texts.TryGet(key, out var bytes) ? Encoding.UTF8.GetString(bytes) : key;
+}
 
 /// <summary>A sentence with an amount in it ("Am 14.12. fällt der Kontostand voraussichtlich unter 0, um 120,00 €"): the amount is written in the language of the request, which the page's definition cannot know.</summary>
 internal sealed class SayMoney(string key, (string Name, string Value)[] words, string moneyName, decimal amount, string currency) : IComponent
@@ -55,7 +63,8 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
         }
         page.Add(new Controls(_address));
         page.Add(new ScenarioChips(_address, _view));
-        page.Add(new PlanChart(answer.Points, ForecastSeries.SolidDays, answer.From, _view.Day, answer.Currency, "forecast.title"));
+        page.Add(new Headline(answer, _address.Days));
+        page.Add(new PlanChart(answer.Points, ForecastSeries.SolidDays, answer.From, _view.Day, answer.Currency, "forecast.title", answer.Behaviour is { Basis: not "none" }));
         page.Add(new Notes(answer, _view, _address));
         var last = answer.Points.Count > 0 ? PlanText.Num(answer.Points[^1].Plan) : PlanText.Num(answer.StartTotal);
         // the figures are written in the language of the request, like every other figure of the page (PW-6)
@@ -72,6 +81,30 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
         page.Add(new ActionBar(null, null, new LinkButton("/forecast/choose/whatif?q=" + Uri.EscapeDataString(_address.Segment()), "forecast.what_if", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
 
+    /// <summary>
+    /// The answer in one sentence: today's figure, the figure at the end of the horizon with the band of typical months, and the lowest point with its day (the amounts are written in the language of the request).
+    /// </summary>
+    private sealed class Headline(ForecastAnswer answer, int days) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            if (answer.Points.Count == 0) return;
+            var end = answer.Points[^1];
+            var banded = answer.Behaviour is { Basis: not "none" } && (end.Low != end.Plan || end.High != end.Plan);
+            var key = "forecast.in." + days.ToString(CultureInfo.InvariantCulture);
+            var when = h.Texts.TryGet(key, out _) ? ForecastText.Text(h, key) : ForecastText.Text(h, "forecast.in.days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var words = new List<(string, string)> { ("start", PlanText.Money(h, PlanText.Num(answer.StartTotal), answer.Currency)), ("when", when), ("end", PlanText.Money(h, PlanText.Num(end.Plan), answer.Currency)), ("lowest", PlanText.Money(h, PlanText.Num(answer.Lowest.Plan), answer.Currency)), ("day", PlanText.Day(answer.Lowest.Day)) };
+            if (banded) { words.Add(("low", PlanText.Money(h, PlanText.Num(end.Low), answer.Currency))); words.Add(("high", PlanText.Money(h, PlanText.Num(end.High), answer.Currency))); }
+            // one calm sentence; the end figure stands out. The lowest point is named only when it lies below both today and the end.
+            h.Open(Tag.P); h.Class("plan-headline"u8);
+            h.T("forecast.lead_before", ("start", words[0].Item2), ("when", when)); h.Text(" ");
+            h.Open(Tag.B); h.Text(words[2].Item2); h.Close(Tag.B);
+            if (banded) { h.Text(" "); h.T("forecast.lead_band", ("low", words[5].Item2), ("high", words[6].Item2)); } else h.Text(".");
+            if (PlanText.Num(answer.Lowest.Plan) < PlanText.Num(answer.StartTotal) && PlanText.Num(answer.Lowest.Plan) < PlanText.Num(end.Plan)) { h.Text(" "); h.T("forecast.lead_low", ("lowest", words[3].Item2), ("day", words[4].Item2)); }
+            h.Close(Tag.P);
+        }
+    }
+
     /// <summary>A space between a sentence and its link inside a notice.</summary>
     private sealed class Gap : IComponent
     {
@@ -85,7 +118,7 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
         {
             string To(int days) => (a with { Days = days, Day = null }).Href();
             h.Open(Tag.Div); h.Class("plan-controls"u8);
-            new Chips("forecast.horizon", new Chip(To(30), "forecast.h30", a.Days == 30), new Chip(To(90), "forecast.h90", a.Days == 90), new Chip(To(365), "forecast.h365", a.Days == 365),
+            new Chips("forecast.horizon", new Chip(To(30), "forecast.h30", a.Days == 30), new Chip(To(90), "forecast.h90", a.Days == 90), new Chip(To(183), "forecast.h183", a.Days == 183), new Chip(To(365), "forecast.h365", a.Days == 365), new Chip(To(730), "forecast.h730", a.Days == 730),
                 new Chip("/forecast/choose/accounts?q=" + Uri.EscapeDataString(a.Segment()), "forecast.accounts", a.Accounts is not null, null, Ic.Sliders)).Write(ref h);
             if (a.Days >= 365 && a.Days < ForecastAddress.MaxDays) new LinkButton(To(Math.Min(ForecastAddress.MaxDays, a.Days + 365)), "forecast.plus_year", ButtonKind.Quiet) { IconName = Ic.Plus }.Write(ref h);
             h.Close(Tag.Div);
@@ -134,12 +167,21 @@ internal sealed class Notes(ForecastAnswer answer, ForecastView view, ForecastAd
     {
         h.Open(Tag.Div); h.Class("plan-notes"u8);
         h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.expected_note"); h.Close(Tag.P);
+        if (answer.Behaviour is { Basis: not "none" } b)
+        {
+            h.Open(Tag.P); h.Class("muted"u8);
+            h.T("forecast.behaviour_note", ("spend", PlanText.Money(h, PlanText.Num(b.SpendPerMonth), answer.Currency)), ("income", PlanText.Money(h, PlanText.Num(b.IncomePerMonth), answer.Currency)), ("basis", ForecastText.Text(h, "forecast.basis." + b.Basis)));
+            h.Close(Tag.P);
+        }
         if (address.Days > ForecastSeries.SolidDays) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.dashed", "days", ForecastSeries.SolidDays.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P); }
         if (answer.Missing.Count > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.missing", "what", string.Join(", ", answer.Missing)); h.Close(Tag.P); }
-        foreach (var a in answer.Assumptions)
+        string Name(AssumptionDto a) => a.Name ?? view.Accounts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? view.Contracts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? a.Ref ?? "";
+        // the accounts that know only an available balance are said once, in one line, each name once
+        var available = answer.Assumptions.Where(a => a.Code == "account_available_only").Select(Name).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (available.Count > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.available_only", "names", string.Join(", ", available)); h.Close(Tag.P); }
+        foreach (var a in answer.Assumptions.Where(a => a.Code != "account_available_only").DistinctBy(a => (a.Code, Name(a))))
         {
-            var name = a.Name ?? view.Accounts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? view.Contracts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? "";
-            h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.assume." + a.Code, "name", name); h.Close(Tag.P);
+            h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.assume." + a.Code, "name", Name(a)); h.Close(Tag.P);
         }
         h.Close(Tag.Div);
     }
@@ -156,12 +198,18 @@ internal sealed class Moves(ForecastView view, ForecastAddress address) : ICompo
         else
         {
             new RowList(view.Moves.Select(m => new ListRow(
-                new Piece((ref Html w) => PlanText.Mark(ref w, m.Label.Length > 0 ? m.Label : "+", m.RefId, m.Source == "budget" ? "chart" : "clock")),
-                new Piece((ref Html w) => { if (m.Label.Length > 0) w.Text(m.Label); else w.T("forecast.source.extra"); }),
+                new Piece((ref Html w) => PlanText.Mark(ref w, m.Label.Length > 0 ? CounterpartyName.Shown(null, m.Label) : "+", m.RefId, m.Source == "budget" ? "chart" : "clock")),
                 new Piece((ref Html w) =>
                 {
-                    w.T("forecast.source." + m.Source);
-                    if (m.Spread) { w.Text(" · "); w.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
+                    if (m.Source == ForecastSeries.BehaviourSource) w.T(PlanText.Num(m.Amount) < 0 ? "forecast.source.behaviour_spend" : "forecast.source.behaviour_income");
+                    else if (m.Label.Length > 0) w.Text(m.Label);
+                    else w.T("forecast.source.extra");
+                }),
+                new Piece((ref Html w) =>
+                {
+                    if (m.Source == ForecastSeries.BehaviourSource) w.T("forecast.behaviour_share", "amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency));
+                    else w.T("forecast.source." + m.Source);
+                    if (m.Spread && m.Source != ForecastSeries.BehaviourSource) { w.Text(" · "); w.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
                     if (m.Late) { w.Text(" · "); w.T("booking.late"); }
                     if (!m.InPlan) { w.Text(" · "); w.T("forecast.only_upper"); }
                 }),
