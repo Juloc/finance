@@ -84,6 +84,8 @@ public static class TransfersLogic
             await RememberAsync(tx, userId, b.Account, b.Norm, b.Amount, a.Account, now, ct);
             await AuditLog.AddAsync(tx, time, userId, "transfer.linked", transfer, null, ct);
         }
+        // a debit to PayPal is what the PayPal account's payment paid for (ARCHITECTURE 13.2): the bank booking gets its merchant
+        await ProviderMerchants.AssignAsync(new TxDb(tx), userId, transfer, ct);
         return Result.Success;
     }
 

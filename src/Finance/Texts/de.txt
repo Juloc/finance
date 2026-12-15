@@ -84,6 +84,7 @@ booking.bank_text = Text der Bank: {text}
 booking.bank_original = Bank: {text}
 booking.pending = vorgemerkt
 booking.card = Kartenzahlung
+booking.via_provider = über PayPal
 booking.booked = gebucht
 booking.by_hand = von Hand
 booking.from_file = aus Datei

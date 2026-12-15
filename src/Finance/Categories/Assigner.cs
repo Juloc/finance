@@ -1,6 +1,7 @@
 using Base.Data;
 using Finance.Contracts;
 using Finance.Merchants;
+using Finance.Transfers;
 using Npgsql;
 
 namespace Finance.Categories;
@@ -88,16 +89,18 @@ public sealed class Assigner(CategoryStore categories)
         while (true)
         {
             var rows = await db.QueryAsync(
-                """
+                $"""
                 select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
-                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source, b.merchant_source
+                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source, b.merchant_source,
+                  b.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = o.user_id and oa.id = o.account_id
+                    where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")}) as via_provider
                 from bookings b
                 where b.user_id = $1 and b.id > $2 and ($3::uuid is null or b.account_id = $3) and ($4::uuid[] is null or b.id = any($4))
                   and ($5::uuid is null or b.merchant_id = $5) and ($6::text is null or b.counterparty_norm = $6) and ($7::boolean is null or (b.amount > 0) = $7)
                 order by b.id limit $8
                 """,
                 r => new Row(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6), r.GetDecimal(7), r.GetString(8),
-                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.TextOrNull(18)),
+                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.TextOrNull(18), r.GetBoolean(19)),
                 ct, userId, after, scope.AccountId, scope.Ids, scope.MerchantId, scope.CounterpartyNorm, scope.Income, Chunk);
             if (rows.Count == 0) break;
             after = rows[^1].Id;
@@ -108,6 +111,8 @@ public sealed class Assigner(CategoryStore categories)
                 var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
                 // a merchant the person or a file's name chose is theirs, like a category set by hand: the spellings do not decide it again (while the merchant exists)
                 if (row.MerchantId is not null && row.MerchantSource is "import" or "manual" or "provider") a = a with { MerchantId = row.MerchantId };
+                // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins
+                if (a.MerchantId is null && row.ViaProvider) a = a with { MerchantId = row.MerchantId };
                 var (category, source) = (row.CategoryId, row.CategorySource);
                 if (Categorizer.IsProtected(source)) { if (a.CategoryId != category) blocked++; }
                 else (category, source) = (a.CategoryId, a.CategorySource);
@@ -147,5 +152,5 @@ public sealed class Assigner(CategoryStore categories)
         ReassignAsync(new Finance.Logic.ConnDb(conn, tx), userId, ctx, scope, dryRun, examples, ct);
 
     private sealed record Row(Guid Id, Guid AccountId, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency,
-        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, string? MerchantSource);
+        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, string? MerchantSource, bool ViaProvider);
 }

@@ -185,6 +185,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             new Piece((ref Html w) => { if (b.Counterparty.Length > 0) w.Text(BookingRows.Name(b)); else w.T("booking.no_name"); }),
             new Piece((ref Html w) =>
             {
+                if (b.Names?.ViaProvider == true) { w.T("booking.via_provider"); w.Text(" · "); }
                 if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
                 if (b.PurposeShown.Length > 0) { w.Text(b.PurposeShown); w.Text(" · "); }
                 if ((b.ShownDay ?? b.Day) is { } day) w.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else w.T("bookings.no_day");

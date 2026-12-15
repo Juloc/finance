@@ -342,7 +342,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 await ShowAsync(conn, tx, userId, target, candidate, pick, ct);
                 if (!pick.Wer) continue;
                 var made = await merchants.NameBookingAsync(conn, tx, userId, target, candidate.Counterparty, context.Merchants, now, ct);
-                if (pick.Alias && made.MerchantId is { } merchant && !made.OwnTransfer && !candidate.IsTransfer && made.BankText.Length > 0 && !PaymentProviders.Is(made.BankText)) spellings.Add((merchant, made.BankText));
+                if (pick.Alias && made.MerchantId is { } merchant && !made.OwnTransfer && !candidate.IsTransfer && made.BankText.Length > 0 && !Finance.Transfers.PaymentProviders.IsProviderText(made.BankText)) spellings.Add((merchant, made.BankText));
             }
             foreach (var chunk in confirmed.Chunk(BatchRows)) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, chunk, stamp, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)

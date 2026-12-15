@@ -547,7 +547,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 h.Close(Tag.Div);
                 if (k == 0 && fromFile)
                 {
-                    if (PaymentProviders.Is(bankWho)) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_provider", ("file", fileWho), ("provider", PaymentProviders.NameOf(bankWho))); h.Close(Tag.Span); }
+                    if (Finance.Transfers.PaymentProviders.IsProviderText(bankWho)) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_provider", ("file", fileWho), ("provider", Finance.Transfers.PaymentProviders.NameOf(bankWho))); h.Close(Tag.Span); }
                     else if (f.Transfer) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_own", ("file", fileWho)); h.Close(Tag.Span); }
                     else
                     {
