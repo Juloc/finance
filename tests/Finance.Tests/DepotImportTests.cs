@@ -217,6 +217,12 @@ public partial class DepotImportTests(FinanceApp app) : IClassFixture<FinanceApp
         var applied = await PostAsync(p, posted.Location!);
         Assert.Equal(HttpStatusCode.SeeOther, applied.Status);
         Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from depot_trades where user_id = $1 and source = 'file'", None, p.Id));
+        // the file, its preview and its write are each one line of counts, nothing of the file in them
+        var logged = app.Logs.Lines.Where(l => l.Contains("Depot import: ")).ToArray();
+        Assert.Contains(logged, l => l.Contains("read a csv file: 2 trades read, 0 rows skipped (none)"));
+        Assert.Contains(logged, l => l.Contains("preview: 2 new, 0 already there, 0 not taken (none)"));
+        Assert.Contains(logged, l => l.Contains("applied: 2 written, 0 already there"));
+        Assert.DoesNotContain(logged, l => l.Contains(Etf) || l.Contains("Beispiel") || l.Contains("1000") || l.Contains("Depot Datei"));
         // the same file again: everything is there already, and the yes writes nothing
         var again = await FileAsync(p, address, Encoding.UTF8.GetBytes(csv));
         Assert.Contains("0 neu, 2 schon da", await (await p.RawGetAsync(again.Location!, withCookie: true)).Content.ReadAsStringAsync(None));

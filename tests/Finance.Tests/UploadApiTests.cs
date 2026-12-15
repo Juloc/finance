@@ -194,6 +194,30 @@ public class UploadApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_file_is_logged_when_read_planned_and_applied_with_counts_only()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("l" + Guid.NewGuid().ToString("N")[..8]);
+        var rows = FinanzguruWorkbook.Sample.Select(r => new Dictionary<string, string?>(r)).Append(
+            FinanzguruWorkbook.Row("13.09.2026", 0m, "Kiosk Beispiel", "", "", "", "fg-0005")).ToArray();
+        rows[^1]["Betrag"] = "viel";
+        var before = app.Logs.Lines.Length;
+
+        var dryRun = await DryRunAsync(anna, "finanzguru.xlsx", FinanzguruWorkbook.Create(rows));
+        await ApplyAllAsync(anna, dryRun);
+
+        var lines = app.Logs.Lines.Skip(before).Where(l => l.Contains("Import: ")).ToArray();
+        Assert.Contains(lines, l => l.Contains("read a finanzguru file: 1 accounts, 4 rows read, 1 rows skipped (amount_unreadable=1)"));
+        Assert.Contains(lines, l => l.Contains("dry run of a finanzguru file: 1 accounts (0 matched to an existing one, 1 to be made, 0 suggested by name)") && l.Contains("refused (amount_unreadable=1)"));
+        Assert.Contains(lines, l => l.Contains("applied 1 accounts: new 4") && l.Contains("refused (amount_unreadable=1)"));
+        // nothing of the file: no payee, purpose, file name, account name or amount
+        var secrets = rows.SelectMany(r => r.Values).Where(v => v is { Length: > 4 } && v.Any(char.IsLetter)).Distinct().Append("finanzguru.xlsx").ToArray();
+        Assert.NotEmpty(secrets);
+        Assert.DoesNotContain(lines, l => secrets.Any(x => l.Contains(x!)));
+
+    }
+
+    [Fact]
     public async Task A_refused_row_shows_with_its_line_and_reason_and_the_lists_come_in_pages()
     {
         FinanceApp.SkipIfMissing();

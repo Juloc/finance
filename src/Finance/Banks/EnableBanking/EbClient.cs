@@ -60,7 +60,7 @@ public sealed class EbPace(TimeProvider time, TimeSpan? spacing = null)
 /// client is registered); the timeout is 90 seconds. A failure is a <see cref="EbFailure"/>, never an exception (CODE-04): the body of an answer is read
 /// for the provider's code and then forgotten. Everything marked [unconfirmed] in the design is proven against the sandbox in B3.
 /// </summary>
-public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, TimeProvider time)
+public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, TimeProvider time, ILogger<EbClient>? log = null)
 {
     /// <summary>408, 500, 502, 503 and 504 are tried again at most twice [unconfirmed]; 429 never is.</summary>
     public const int Retries = 2;
@@ -139,6 +139,8 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
             if (psuHeaders is not null) foreach (var (name, value) in psuHeaders) request.Headers.TryAddWithoutValidation(name, value);
             if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
 
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var shown = LogPath(path);
             string content;
             HttpResponseMessage response;
             try
@@ -146,24 +148,67 @@ public sealed class EbClient(HttpClient http, EbPace pace, BankConfig config, Ti
                 response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (await BoundedBody.ReadAsync(response.Content, BoundedBody.Max, ct) is not { } bytes)
                 {
+                    log?.LogWarning("Bank: {Method} {Path} -> {Status} in {Ms} ms: the answer is too large", method.Method, shown, (int)response.StatusCode, watch.ElapsedMilliseconds);
                     response.Dispose();
                     return new(default, new EbFailure(EbClass.Unknown, "bank.provider_unreadable", null, (int)response.StatusCode, null));
                 }
                 content = Encoding.UTF8.GetString(bytes);
             }
             // no answer at all (the network, the timeout): not tried again, and nothing of the exception leaves, whose text may hold the address
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException && !ct.IsCancellationRequested) { return new(default, EbFailure.NoAnswer()); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException && !ct.IsCancellationRequested) 
+            {
+                log?.LogWarning("Bank: {Method} {Path} -> no answer in {Ms} ms ({Type})", method.Method, shown, watch.ElapsedMilliseconds, e.GetType().Name);
+                return new(default, EbFailure.NoAnswer());
+            }
 
             using (response)
             {
                 var status = (int)response.StatusCode;
-                if (response.IsSuccessStatusCode) return Read(content);
+                if (response.IsSuccessStatusCode)
+                {
+                    log?.LogInformation("Bank: {Method} {Path} -> {Status} in {Ms} ms", method.Method, shown, status, watch.ElapsedMilliseconds);
+                    return Read(content);
+                }
+                log?.LogWarning("Bank: {Method} {Path} -> {Status} in {Ms} ms: {Detail}", method.Method, shown, status, watch.ElapsedMilliseconds, ErrorDetail(content, path));
                 var failure = EbFailure.From(status, content, RetryAt(response));
                 if (failure.Class == EbClass.RateLimit || !IsTransient(response.StatusCode) || attempt >= Retries) return new(default, failure);
                 var wait = failure.RetryAt is { } at ? at - time.GetUtcNow() : TimeSpan.FromSeconds(Math.Pow(2, attempt + 1) + Random.Shared.NextDouble());
                 await Task.Delay(wait < TimeSpan.Zero ? TimeSpan.Zero : wait > LongestWait ? LongestWait : wait, time, ct);
             }
         }
+    }
+
+    /// <summary>The path as a log shows it: every id a placeholder, and of the query only the fixed values (country, service, strategy); the other values are dropped.</summary>
+    internal static string LogPath(string path)
+    {
+        var (route, query) = path.Split('?', 2) is [var r, var q] ? (r, q) : (path, null);
+        var parts = route.Split('/');
+        for (var i = 1; i < parts.Length; i++)
+            if (parts[i - 1] == "accounts") parts[i] = "{uid}";
+            else if (parts[i - 1] == "sessions") parts[i] = "{id}";
+        var kept = (query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)[0] is var name && name is "country" or "service" or "strategy" ? p : name + "={}");
+        return string.Join('/', parts) + (query is null ? "" : "?" + string.Join('&', kept));
+    }
+
+    /// <summary>What an error answer says about itself, for a log: the provider's code and short message, each cut to 200 characters, with ids and IBAN-shaped text taken out. Never the rest of the body.</summary>
+    internal static string ErrorDetail(string body, string path)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return "no detail";
+            var ids = path.Split('?')[0].Split('/').Where((_, i) => i > 0).Where(p => p.Length > 8).Select(Uri.UnescapeDataString).ToArray();
+            var found = new List<string>();
+            foreach (var name in new[] { "error", "error_code", "code", "message", "detail" })
+                if (doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } text)
+                {
+                    foreach (var id in ids) text = text.Replace(id, "{id}");
+                    text = Finance.Secrets.IbanMask.Mask(new string(text.Where(c => !char.IsControl(c)).ToArray()));
+                    found.Add($"{name}={(text.Length > 200 ? text[..200] : text)}");
+                }
+            return found.Count == 0 ? "no detail" : string.Join(", ", found);
+        }
+        catch (JsonException) { return "no detail"; }
     }
 
     private static bool IsTransient(HttpStatusCode code) => code is HttpStatusCode.RequestTimeout or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway

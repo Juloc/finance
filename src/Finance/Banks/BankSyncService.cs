@@ -91,6 +91,24 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
     /// <summary>One account: see the type's summary. A failure that ends the whole run (a rate limit, a consent, the application, the person's presence) is returned as such.</summary>
     private async Task<AccountOutcome> SyncAccountAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, CancellationToken ct)
     {
+        // one line per account read, counts and codes only: no id, name, IBAN, amount or text (the counts are shared by the run, so what this account added is the difference)
+        var (before, refusedBefore, flagsBefore) = (Snapshot(counts), counts.Refused.ToDictionary(p => p.Key, p => p.Value), counts.Flags.ToHashSet());
+        var outcome = await SyncAccountCoreAsync(userId, app, account, psu, counts, ct);
+        var d = Snapshot(counts).ToDictionary(p => p.Key, p => p.Value - before[p.Key]);
+        var refused = counts.Refused.Select(p => KeyValuePair.Create(p.Key, p.Value - refusedBefore.GetValueOrDefault(p.Key))).Where(p => p.Value > 0).ToList();
+        var why = string.Join(", ", new[] { outcome.ConnectionFailure?.Code, outcome.AccountFailure?.Code }.Concat(counts.Flags.Where(f => !flagsBefore.Contains(f))).Where(x => x is not null).Distinct());
+        var rows = d["new"] + d["updated"] + d["upgraded"] + d["skipped"] + d["same"] + d["duplicate"];
+        var message = "Bank: an account read got {Rows} rows: {New} new, {Known} known, {Changed} changed, {Duplicates} repeated by the bank, refused ({Refused}), {Pages} pages, {State}";
+        var refusedText = refused.Count == 0 ? "none" : string.Join(", ", refused.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
+        if (outcome.Complete) log.LogInformation(message, rows, d["new"], d["same"] + d["skipped"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "complete");
+        else log.LogWarning(message + ": {Why}", rows, d["new"], d["same"] + d["skipped"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "incomplete", why.Length == 0 ? "no reason given" : why);
+        return outcome;
+    }
+
+    private static Dictionary<string, int> Snapshot(SyncCounts c) => new[] { "new", "updated", "upgraded", "skipped", "same", "duplicate", "pages" }.ToDictionary(n => n, n => c[n]);
+
+    private async Task<AccountOutcome> SyncAccountCoreAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, CancellationToken ct)
+    {
         var today = Today;
         await ReadIdsAsync(userId, app, account, psu, ct);
         var overlap = await config.OverlapDaysAsync(ct);

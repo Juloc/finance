@@ -10,7 +10,7 @@ namespace Finance.Imports;
 /// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
-public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids)
+public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, ILogger<ImportFlow> log)
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     public const int MaxFile = 20 * 1024 * 1024;
@@ -18,6 +18,10 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
 
     /// <summary>The plan changed since the person looked: nothing was written, the new dry run is shown and applied again with its digest (409).</summary>
     public static readonly Error Changed = Error.Conflict("import.changed", "The account changed since the dry run; look at the new plan.");
+
+    /// <summary>Counts per reason as a log shows them ("a=1, b=2"): the reasons are our own codes, never a text of the file.</summary>
+    private static string Reasons(IEnumerable<KeyValuePair<string, int>> counts) =>
+        counts.Where(p => p.Value > 0).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}") is var list && list.Any() ? string.Join(", ", list) : "none";
 
     /// <summary>One role per column, a known one, exactly one amount, at least one day, and every role but the purpose and "not used" once.</summary>
     public static void CheckRoles(Validator v, string[] roles, int columns)
@@ -52,13 +56,16 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         var format = ImportFile.Detect(bytes);
         // the old Excel format (an OLE2 file) is no text and no XLSX: it is refused with a plain way out instead of being read as a CSV of garbage
         if (bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]))
+        {
+            log.LogWarning("Import: a file was refused: {Code}", "import.old_excel");
             return JobEnd.Failed(Error.Invalid("import.old_excel", "The old Excel format (.xls) cannot be read: save the file as .xlsx or CSV."));
+        }
         string[]? roles = null;
         Result<IReadOnlyList<SourceRows>> read;
         if (format == ImportFile.Csv)
         {
             var table = CsvReader.Table(bytes);
-            if (!table.Ok) return JobEnd.Failed(table.Error!);
+            if (!table.Ok) { log.LogWarning("Import: a {Format} file was refused: {Code}", format, table.Error!.Code); return JobEnd.Failed(table.Error!); }
             var csv = table.Value;
             if (string.IsNullOrEmpty(rolesText))
             {
@@ -82,8 +89,10 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             ImportFile.Camt => CamtReader.Read(bytes, tokens),
             _ => FinanzguruReader.Read(bytes, today, tokens),
         };
-        if (!read.Ok) return JobEnd.Failed(read.Error!);
+        if (!read.Ok) { log.LogWarning("Import: a {Format} file was refused: {Code}", format, read.Error!.Code); return JobEnd.Failed(read.Error!); }
         var sources = read.Value;
+        log.LogInformation("Import: read a {Format} file: {Accounts} accounts, {Rows} rows read, {Skipped} rows skipped ({Reasons})", format, sources.Count,
+            sources.Sum(s => s.Candidates.Count), sources.Sum(s => s.Refused.Count), Reasons(sources.SelectMany(s => s.Refused).GroupBy(r => r.Reason).Select(g => KeyValuePair.Create(g.Key, g.Count()))));
         if (format != ImportFile.Csv && accountId is not null && sources.Count > 1)
         {
             v.Fail("accountId", "import.several_accounts");
@@ -119,12 +128,23 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             var (target, by) = targets[fromFile.Key];
             var source = by is null ? fromFile with { Matches = null } : fromFile with { Matches = null, MatchedBy = by };
             var planned = await imports.PlanAsync(userId, upload, source, target, ct, today);
-            if (!planned.Ok) return JobEnd.Failed(planned.Error!);
+            if (!planned.Ok) { log.LogWarning("Import: a {Format} file could not be planned: {Code}", format, planned.Error!.Code); return JobEnd.Failed(planned.Error!); }
             runs.Add(planned.Value);
         }
+        LogDryRun("dry run", format, runs);
         var view = lists.Keep(userId, uploadId, DryRunView.Of(runs));
         lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(format, [.. runs.Select(RunSummary.Of)], view)));
         return new JobEnd("dry");
+    }
+
+    /// <summary>One line for a dry run: the accounts (matched to one that exists, to be made, found by name) and the rows by outcome; counts only.</summary>
+    private void LogDryRun(string what, string format, IReadOnlyList<PlannedRun> runs)
+    {
+        var counts = runs.Select(r => r.Plan.Counts()).ToArray();
+        log.LogInformation("Import: {What} of a {Format} file: {Accounts} accounts ({Matched} matched to an existing one, {NewAccounts} to be made, {ByName} suggested by name), rows new {New}, enriched {Enriched}, same {Same}, probably same {Probably}, balances {Balances}, refused ({Refused}), {Named} rows name a category",
+            what, format, runs.Count, runs.Count(r => r.AccountId is not null), runs.Count(r => r.AccountId is null), runs.Count(r => r.Source.MatchedBy is not null),
+            counts.Sum(c => c.New), counts.Sum(c => c.Enriched), counts.Sum(c => c.Same), counts.Sum(c => c.ProbablySame), counts.Sum(c => c.Balances),
+            Reasons(counts.SelectMany(c => c.Refused).GroupBy(p => p.Key).Select(g => KeyValuePair.Create(g.Key, g.Sum(p => p.Value)))), runs.Sum(r => r.Source.Candidates.Count(c => c.MainCategory is not null)));
     }
 
     /// <summary>The column step answered: the waiting file is planned with the roles and the account the person chose, as a new upload (the job's id).</summary>
@@ -141,7 +161,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         job.Step("planning");
         lists.Forget(userId, uploadId);
         var mapped = await imports.MapAsync(userId, uploadId, targets, ct, today);
-        if (!mapped.Ok) return JobEnd.Failed(mapped.Error!);
+        if (!mapped.Ok) { log.LogWarning("Import: a new mapping failed: {Code}", mapped.Error!.Code); return JobEnd.Failed(mapped.Error!); }
+        LogDryRun("new mapping", mapped.Value[0].Plan.Format, mapped.Value);
         var view = lists.Keep(userId, uploadId, DryRunView.Of(mapped.Value));
         lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(mapped.Value[0].Plan.Format, [.. mapped.Value.Select(RunSummary.Of)], view)));
         return new JobEnd("dry");
@@ -163,9 +184,11 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             var run = runs[i];
             var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today);
             // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
+            if (!outcome.Ok) log.LogWarning("Import: applying run {Number} of {Runs} failed: {Code} ({Applied} applied before)", i + 1, runs.Count, outcome.Error!.Code, applied);
             if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));
             if (outcome.Value is Changed changed)
             {
+                log.LogInformation("Import: apply stopped, the plan changed since the dry run ({Applied} of {Runs} applied before)", applied, runs.Count);
                 var upload = await imports.ViewAsync(userId, changed.UploadId, ct);
                 if (!upload.Ok) return JobEnd.Failed(upload.Error!);
                 lists.Keep(userId, changed.UploadId, upload.Value.View);
@@ -176,6 +199,8 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
                 total.Refused.Concat(counts.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
             applied++;
         }
+        log.LogInformation("Import: applied {Runs} accounts: new {New}, enriched {Enriched}, same {Same}, probably same {Probably} (kept {Kept}), balances {Balances}, refused ({Refused})",
+            applied, total.New, total.Enriched, total.Same, total.ProbablySame, total.Kept, total.Balances, Reasons(total.Refused));
         return new JobEnd("applied", new ApplyResult(total, applied, []));
 
         List<Guid> Rest(int from) => [.. runs.Skip(from).Select(r => r.RunId)];
