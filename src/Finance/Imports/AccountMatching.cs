@@ -84,7 +84,7 @@ public static class AccountMatching
 
     /// <summary>
     /// The accounts by name for all the sources still without one, in one pass (pure): a name that fits exactly one account is suggested, as <see cref="ByNameOf"/>. When several accounts fit (two "C24 PocketZINS Smart" of two
-    /// connections), the sources that are already matched are looked at: the file's "C24 Smartkonto Jessica" is a sibling of "C24 PocketZINS Smart Jessica" when both leave the same suffix (" Jessica", or none) after their
+    /// connections), the sources that are already matched are looked at: the file's "C24 Smartkonto Beispiel" is a sibling of "C24 PocketZINS Smart Beispiel" when both leave the same suffix (" Beispiel", or none) after their
     /// account's name, and the fitting account in the bank connection the most siblings went to is taken, when that is one account alone. Each account is suggested once.
     /// </summary>
     public static Dictionary<string, Guid> ByNames(IReadOnlyList<SourceRows> sources, IReadOnlyDictionary<string, Guid?> targets, IReadOnlyList<NamedAccount> accounts)

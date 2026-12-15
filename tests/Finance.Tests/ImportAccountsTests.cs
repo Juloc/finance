@@ -36,7 +36,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     [Theory]
     [InlineData("Tagesgeld", "savings")]
-    [InlineData("C24 PocketZINS Smart Jessica", "savings")]
+    [InlineData("C24 PocketZINS Smart Beispiel", "savings")]
     [InlineData("Extra-Konto Urlaub", "savings")]
     [InlineData("Bargeld", "cash")]
     [InlineData("Visa Kreditkarte", "credit_card")]
@@ -153,10 +153,10 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotEqual(zinsHis, zinsHers);
 
         var dry = await DryRunAsync(person,
-            Row(ibanHis, "C24 Smartkonto", "fg-c1"), Row(ibanHers, "C24 Smartkonto Jessica", "fg-c2"),
-            Row("50060070" + "0000000001", "C24 PocketZINS Smart", "fg-c3"), Row("50060070" + "0000000002", "C24 PocketZINS Smart Jessica", "fg-c4"));
+            Row(ibanHis, "C24 Smartkonto", "fg-c1"), Row(ibanHers, "C24 Smartkonto Beispiel", "fg-c2"),
+            Row("50060070" + "0000000001", "C24 PocketZINS Smart", "fg-c3"), Row("50060070" + "0000000002", "C24 PocketZINS Smart Beispiel", "fg-c4"));
         Assert.Equal(await AccountOfAsync(his["C24 Smartkonto"]), Account(dry, "C24 Smartkonto").GetProperty("accountId").GetGuid());
-        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Jessica"));
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Beispiel"));
         Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));       // a suggestion the person confirms
         Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
     }
