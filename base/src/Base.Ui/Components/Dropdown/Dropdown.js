@@ -211,7 +211,9 @@ class BDropdown extends HTMLElement {
     this.classList.add('open');
     this.#button.setAttribute('aria-expanded', 'true');
     this.#place();
-    if (searchEl) { searchEl.focus(); if (first) searchEl.value = first; }
+    // on a phone the search field waits for a tap: focused at once, the keyboard opened over half the sheet and hid the list (seen live, 15 Dec 2026, decision 765);
+    // a key typed on the button (a hardware keyboard) still goes to the search
+    if (searchEl && (!phone || first)) { searchEl.focus(); if (first) searchEl.value = first; }
     this.#filter();
     if (first && !searchEl) this.#jump(first);
   }

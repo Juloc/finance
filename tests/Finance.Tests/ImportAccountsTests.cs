@@ -235,6 +235,41 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_history_lists_only_the_newest_of_open_uploads_of_one_file_and_keeps_another_file_name()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var rows = new[] { Row(Iban("70080090", "1212121212"), "Euro-Konto", "fg-s1") };
+        var first = (await DryRunAsync(person, rows)).GetProperty("id").GetGuid();
+        var second = (await DryRunAsync(person, rows)).GetProperty("id").GetGuid();          // the same file again: the first is replaced
+        var page = await PageAsync(person, "/settings/import");
+        Assert.DoesNotContain("href=\"/settings/import/" + first + "?", page);
+        Assert.Contains("href=\"/settings/import/" + second + "?", page);
+        Assert.DoesNotContain("rel=\"next\"", page);
+
+        var other = (await person.OkAsync(person.UploadAsync("anderes-konto.xlsx", FinanzguruWorkbook.Create(Row(Iban("70080090", "3434343434"), "Tagesgeld", "fg-s2"))))).GetProperty("id").GetGuid();
+        page = await PageAsync(person, "/settings/import");
+        Assert.Contains("href=\"/settings/import/" + second + "?", page);                    // another name and other content stays
+        Assert.Contains("href=\"/settings/import/" + other + "?", page);
+        Assert.DoesNotContain("href=\"/settings/import/" + first + "?", page);
+    }
+
+    [Fact]
+    public async Task The_accounts_step_says_the_balance_in_each_row_and_has_no_card_of_balances()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var dry = await DryRunAsync(person, Row(Iban("70080090", "5656565656"), "Euro-Konto", "fg-b1"));
+        var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
+        Assert.DoesNotContain("Kontostände", step);
+        Assert.DoesNotContain("Balances", step);
+        var field = System.Text.RegularExpressions.Regex.Match(step, "<p class=\"field-hint\"[^>]*>[^<]*</p>").Value;
+        Assert.Contains("…", field);
+        Assert.Matches("(Stand|Die Datei nennt keinen Kontostand|Der Stand wird nicht|balance|Balance)", field);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(step, "class=\"field-hint\""));       // one hint line per row
+    }
+
+    [Fact]
     public async Task The_history_lists_an_unapplied_upload_with_its_link_and_has_no_pager_without_more_items()
     {
         FinanceApp.SkipIfMissing();

@@ -209,11 +209,19 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             rows.Add(new HiddenField("was." + i, chosen));
             if (AccountMatching.IsSuggestion(a.MatchedBy)) rows.Add(new HiddenField("sug." + i, "1"));
             var why = chosen.Length > 0 && a.MatchedBy is { } by ? "import.by." + by : null;
-            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why) { Search = true }.Write(ref h)));
+            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why) { Search = true, HintPart = (ref Html h2) => BalanceHint(ref h2, a) }.Write(ref h)));
         }
         page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
             new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
-        page.Add(new Card("import.balances", new BalanceList(d.Accounts)));
+    }
+
+    /// <summary>What becomes of the balance of the file's account, as the end of the hint line of its row (the words of the former balance card).</summary>
+    private static void BalanceHint(ref Html h, DryAccountDto a)
+    {
+        if (a.Balance is not { } b) h.T("import.balance.none");
+        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
+        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)));
+        else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
     }
 
     /// <summary>
@@ -374,32 +382,6 @@ internal sealed class ComingRow(ImportRowDto row)
     {
         if (row.Counterparty.Length > 0 && row.Purpose.Length > 0) { h.Text(row.Purpose); h.Text(" · "); }
         h.T(row.Outcome == Ingest.Enriches ? "import.count.enriched" : "import.count.new");
-    }
-}
-
-/// <summary>Per account of the file whether its balance recomputes (a tick and the amount) or not (a warning), as the step of the accounts says it.</summary>
-internal sealed class BalanceList(IReadOnlyList<DryAccountDto> accounts) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("list"u8);
-        foreach (var a in accounts)
-        {
-            h.Open(Tag.Li); h.Class("row"u8);
-            var refused = a.Balance is { Outcome: "refused" };
-            Icon.Write(ref h, a.Balance is null ? Ic.Info : refused ? Ic.Alert : Ic.CheckCircle);
-            h.Open(Tag.Span); h.Class("row-main"u8);
-            h.Open(Tag.Strong); h.Text(a.Name.Length > 0 ? a.Name : a.SourceKey); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · ");
-            if (a.Balance is not { } b) h.T("import.balance.none");
-            else if (b.Outcome == "new") h.T("import.balance.new", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)), ("day", b.AsOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-            else if (b.Outcome == "same") h.T("import.balance.same", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)));
-            else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
     }
 }
 

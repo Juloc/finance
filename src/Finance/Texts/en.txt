@@ -148,7 +148,6 @@ import.group_free = Still free
 import.group_taken = Already chosen
 import.badge_taken = taken
 import.which = Account for {name}
-import.balances = Balances
 import.balance.none = The file gives no balance.
 import.balance.new = The balance {amount} on {day} is taken over.
 import.balance.same = The balance {amount} is already there.
