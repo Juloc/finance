@@ -161,6 +161,7 @@ catalog.sayat.sample = {name} war zuletzt um {when} hier.
 catalog.dd.month = Month
 catalog.dd.hint = Type to search the list.
 catalog.dd.view = View
+catalog.dd.plan = Plan
 catalog.month.1 = January
 catalog.month.2 = February
 catalog.month.3 = March

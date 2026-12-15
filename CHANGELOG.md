@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Base 2.0.1-dev.28. Import: each account in the choice is its name with bank, kind, …1234 and balance on a second line, in the groups "Noch frei" and "Schon zugeordnet" (the latter with a badge).
 - Import: the account choice is the base's list with search (a sheet on a phone), free accounts first and those already taken last.
 - Import: "Bisher" lists an open upload once with its time, and its file name leads back to it (on a phone the row buttons were not shown); each choice list marks the accounts another row already goes to.
 - Import: same-named accounts match their sibling in any word order ("C24 Partner PocketZINS Smart" at the bank, "C24 PocketZINS Smart Partner" in the file).
