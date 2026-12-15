@@ -33,10 +33,14 @@ public sealed record PlannedRun(Guid Id, Guid? AccountId, Plan Plan, SourceRows 
 /// What a dry run shows of one of its accounts, apart from its rows: the run, the account it goes to, the digest an apply names, what the reader read of the
 /// account (without its rows), the counts, and the figure of the file that the balance check judged (null: the file has none).
 /// </summary>
-public sealed record RunSummary(Guid Id, Guid? AccountId, string Digest, SourceRows Source, ImportCounts Counts, PlanBalance? Balance, ReportedBalance? Figure)
+public sealed record RunSummary(Guid Id, Guid? AccountId, string Digest, SourceRows Source, ImportCounts Counts, PlanBalance? Balance, ReportedBalance? Figure, DateOnly? From = null, DateOnly? To = null)
 {
-    public static RunSummary Of(PlannedRun run) =>
-        new(run.Id, run.AccountId, run.Digest, run.Source, run.Plan.Counts(), run.Plan.Balance, run.Plan.Balance is { } b ? run.Source.Candidates[b.Row].Balance : null);
+    public static RunSummary Of(PlannedRun run)
+    {
+        var days = run.Source.Candidates.Select(c => c.Day).OfType<DateOnly>().ToArray();
+        return new(run.Id, run.AccountId, run.Digest, run.Source, run.Plan.Counts(), run.Plan.Balance, run.Plan.Balance is { } b ? run.Source.Candidates[b.Row].Balance : null,
+            days.Length == 0 ? null : days.Min(), days.Length == 0 ? null : days.Max());
+    }
 }
 
 /// <summary>The dry run of an upload as a page shows it: its format, its accounts and the lists of its rows.</summary>
@@ -606,6 +610,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         {
             StoredPlan? head = null;
             ReportedBalance? figure = null;
+            DateOnly? from = null, to = null;
             var candidates = new List<Candidate>();
             try
             {
@@ -618,6 +623,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                             break;
                         case 'c':
                             candidates = Unpack<List<Candidate>>(json);
+                            foreach (var day in candidates.Select(c => c.Day).OfType<DateOnly>())
+                            {
+                                if (from is null || day < from) from = day;
+                                if (to is null || day > to) to = day;
+                            }
                             if (head!.Plan.Balance is { } b && b.Row / PlanChunkRows == index) figure = candidates[b.Row % PlanChunkRows].Balance;
                             break;
                         default:   // 'r'
@@ -629,7 +639,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // a plan that does not open is no open run (an apply says so: not open)
             if (head is null) continue;
             format = head.Plan.Format;
-            summaries.Add(new(run.Id, run.AccountId, run.Digest!, head.Source, run.Counts, head.Plan.Balance, figure));
+            summaries.Add(new(run.Id, run.AccountId, run.Digest!, head.Source, run.Counts, head.Plan.Balance, figure, from, to));
         }
         return new UploadView(format, summaries, builder.Build());
     }

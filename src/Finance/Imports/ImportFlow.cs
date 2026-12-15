@@ -282,7 +282,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
             return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance, r.Source.MatchedBy,
-                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn);
+                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To);
         })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 }

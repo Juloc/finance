@@ -97,7 +97,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("provider", account.GetProperty("matchedBy").GetString());          // a suggestion, marked
         Assert.Equal("wallet", account.GetProperty("newKind").GetString());
         Assert.Null(await app.Db.ScalarAsync<Guid?>("select account_id from bank_accounts where id = $1", None, bank["PayPal"]));   // nothing turned on by looking
-        var accountsStep = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
+        var accountsStep = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts&all=1");
         Assert.Contains("data-sub=\"wird beim Übernehmen eingeschaltet\"", accountsStep);
         Assert.DoesNotContain("noch nicht eingeschaltet", accountsStep);
 
@@ -229,7 +229,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = Account(dry, "Euro-Konto");
         Assert.False(account.TryGetProperty("newInstitution", out _));
         var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
-        Assert.Contains("data-sub=\"wird angelegt als Girokonto · Bank unbekannt\">Neues Konto anlegen: Euro-Konto (EUR)", step);
+        Assert.Contains("data-sub=\"wird angelegt als Girokonto · Bank unbekannt\" data-badge=\"Vorschlag\">Neues Konto anlegen: Euro-Konto (EUR)", step);
         await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
         Assert.Equal("", await app.Db.ScalarAsync<string>("select institution from accounts where user_id = $1 and name = 'Euro-Konto'", None, person.Id));
     }
@@ -256,33 +256,6 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + other + "\\?"));          // another name and other content is the newest now
         Assert.Contains("href=\"/settings/import/" + second + "?", page);                 // the one before it is listed as open, not replaced
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, ">ersetzt<"));
-    }
-
-    [Fact]
-    public async Task The_accounts_step_says_the_balance_in_each_row_and_has_no_card_of_balances()
-    {
-        FinanceApp.SkipIfMissing();
-        var person = await PersonWithProfileAsync(app);
-        var dry = await DryRunAsync(person, Row(Iban("70080090", "5656565656"), "Euro-Konto", "fg-b1"));
-        var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
-        Assert.DoesNotContain("Kontostände", step);
-        Assert.DoesNotContain("Balances", step);
-        var field = System.Text.RegularExpressions.Regex.Match(step, "<p class=\"field-hint\"[^>]*>[^<]*</p>").Value;
-        Assert.Contains("…", field);
-        Assert.Matches("(Stand|Die Datei nennt keinen Kontostand|Der Stand wird nicht|balance|Balance)", field);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(step, "class=\"field-hint\""));       // one hint line per row
-    }
-
-    [Fact]
-    public async Task A_balance_of_the_file_is_said_in_the_number_format_of_the_person_and_without_a_leftover_placeholder()
-    {
-        FinanceApp.SkipIfMissing();
-        var person = await PersonWithProfileAsync(app);
-        var dry = await person.OkAsync(person.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
-        var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
-        Assert.Matches(@"Stand \d{1,3}(\.\d{3})*,\d\d €", step);
-        Assert.DoesNotMatch(@"\d\.\d\d €", step);
-        Assert.DoesNotContain("{reason}", step);
     }
 
     [Fact]
@@ -354,6 +327,57 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Matches("class=\"flow-step now\"[^>]*aria-current=\"step\"><span class=\"step-in\"><span class=\"step-mark\" aria-hidden=\"true\">2<", steps);
     }
 
+    private async Task<(Guid Giro, string Iban)> AccountWithIbanAsync(Person person, string name, string bankCode, string number, string? currency = null)
+    {
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var iban = Iban(bankCode, number);
+        var id = await person.AccountAsync(name);
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = $3 where id = $1", None, id, Convert.FromHexString(tokens.Of(iban)), iban[^4..]);
+        if (currency is not null) await app.Db.ExecAsync("update accounts set currency = $2 where id = $1", None, id, currency);
+        return (id, iban);
+    }
+
+    [Fact]
+    public async Task Zuordnen_asks_only_the_accounts_that_are_not_found_for_sure_and_posts_the_found_ones_in_hidden_fields()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var (giro, giroIban) = await AccountWithIbanAsync(person, "Girokonto", "60070080", "1818181818");
+        var dry = await DryRunAsync(person, Row(giroIban, "Girokonto", "fg-z1"), Row(Iban("60070080", "2929292929"), "Tagesgeld", "fg-z2"));
+        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());                         // opens at Zuordnen: one account is asked
+        Assert.Contains("1 von 2 Konten hat Finanzen selbst erkannt.", page);
+        Assert.Contains("Die erkannten siehst du bei „Prüfen“.", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "<select"));                                          // only the asked one is a question
+        Assert.Contains("name=\"map.1\"", page);
+        Assert.DoesNotContain("<select class=\"select\" id=\"f-map.0\"", page);
+        Assert.Matches("name=\"map.0\" value=\"" + giro + "\"", page);                                                       // the found one still posts its choice
+        Assert.Contains("Tagesgeld", page);
+        Assert.Contains("1 Buchungen · 12.09.2026", page);                                                                   // the bookings and the period, in German dates
+        Assert.Contains("data-badge=\"Vorschlag\"", page);                                                                  // the proposal is chosen and badged
+        Assert.Contains("kennt Finanzen kein Konto", page);                                                                   // and says why in one line
+        Assert.DoesNotContain("Girokonto …", page.Split("Bitte zuordnen")[1]);                                                // the found account is not listed as a question
+        Assert.DoesNotContain("Nächster", page);
+
+        // all=1 shows the found one too, as a question that says how it was recognised
+        var all = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts&all=1");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(all, "<select").Count);
+        Assert.Contains("Erkannt per IBAN.", all);
+    }
+
+    [Fact]
+    public async Task An_account_with_another_currency_is_never_matched_without_asking_and_says_so_in_a_warning()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var (_, iban) = await AccountWithIbanAsync(person, "Konto Rupiah", "60070080", "3030303030", currency: "IDR");
+        var dry = await DryRunAsync(person, Row(iban, "Euro-Konto aus der Datei", "fg-c1"));
+        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());                           // found by its IBAN, but the currency is another: asked
+        Assert.Contains("0 von 1 Konten hat Finanzen selbst erkannt.", page);
+        Assert.Contains("Die Buchungen sind in EUR, dieses Konto führt IDR.", page);
+        Assert.Contains("class=\"notice warn\"", page);
+        Assert.Contains("Währung IDR", page);                                                                               // the list says it, too, for the account that is not chosen
+    }
+
     [Fact]
     public async Task A_Tagesgeld_made_from_a_file_is_savings_at_the_bank_of_the_account_with_the_same_bank_code()
     {
@@ -368,7 +392,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var saving = Account(dry, "Tagesgeld");
         Assert.False(saving.TryGetProperty("accountId", out _));
         Assert.Equal(("savings", "Beispielbank"), (saving.GetProperty("newKind").GetString(), saving.GetProperty("newInstitution").GetString()));
-        Assert.Contains("data-sub=\"wird angelegt als Sparkonto bei Beispielbank\">Neues Konto anlegen: Tagesgeld (EUR)", await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts"));
+        Assert.Contains("data-sub=\"wird angelegt als Sparkonto bei Beispielbank\" data-badge=\"Vorschlag\">Neues Konto anlegen: Tagesgeld (EUR)", await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts"));
         await person.OkAsync(person.Post($"/api/imports/{saving.GetProperty("runId").GetGuid()}/apply", new { digest = saving.GetProperty("digest").GetString() }));
         var made = (await app.Db.QueryAsync("select kind, institution, iban_last4 from accounts where user_id = $1 and name = 'Tagesgeld'", r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), None, person.Id)).Single();
         Assert.Equal(("savings", "Beispielbank", "4444"), made);

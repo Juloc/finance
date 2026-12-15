@@ -34,6 +34,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private IReadOnlyList<Finance.Banks.BankAccountOffer> _offAccounts = [];
     private DateOnly _today;
     private IReadOnlyList<DryAccountDto> _asked = [];
+    private bool _all;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -41,6 +42,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _back = ImportAddress.Back(c.Query("back"));
         _step = c.Query("step") ?? "";
         _show = c.Query("show") ?? "";
+        _all = c.Query("all") == "1";
         // without a job in the address the upload's own id is asked: ReadJob answers the latest apply or map of that upload first, so no dry run is rebuilt while one writes and a finished one shows how it ended
         _jobId = c.QueryGuid("job") ?? _id;
         _today = PersonDay.Of(zones, time, c.Caller);
@@ -214,43 +216,76 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "columns" }).Class("form-actions")]) { Id = "columns" }));
     }
 
+    /// <summary>
+    /// Zuordnen: only the accounts of the file that Finanzen did not find for sure are asked (<see cref="ImportWizard.IsSure"/>); the found ones post their choice in hidden fields, so the next plan knows them. With <c>all=1</c> every account is a
+    /// question (to change one that was found). Each question is a row (the file's name, how many bookings in which period), the base's choice list with the proposal chosen and badged, and one line of why.
+    /// </summary>
     private void Accounts(PageBody page, string here)
     {
         var d = _dry!;
-        List<IComponent> rows = [];
+        List<IComponent> hidden = [], questions = [];
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             var (a, i0) = (d.Accounts[i], i);
-            var sub = string.Join(" · ", new[] { a.IbanLast4 is { } last ? "…" + last : null, a.Currency }.Where(x => x is not null));
-            rows.Add(new HiddenField("key." + i, a.SourceKey));
             var chosen = (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
-            rows.Add(new HiddenField("was." + i, chosen));
-            if (AccountMatching.IsSuggestion(a.MatchedBy)) rows.Add(new HiddenField("sug." + i, "1"));
-            var why = chosen.Length > 0 && a.MatchedBy is { } by ? "import.by." + by : null;
-            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why) { Search = true, HintPart = (ref Html h2) => BalanceHint(ref h2, a) }.Write(ref h)));
+            hidden.Add(new HiddenField("key." + i, a.SourceKey));
+            hidden.Add(new HiddenField("was." + i, chosen));
+            if (AccountMatching.IsSuggestion(a.MatchedBy)) hidden.Add(new HiddenField("sug." + i, "1"));
+            if (!_all && !_asked.Any(x => ReferenceEquals(x, a))) hidden.Add(new HiddenField("map." + i, chosen));
+            else questions.Add(new Piece((ref Html h) => WriteAsk(ref h, a, i0, chosen)));
         }
-        page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
-            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
+        var found = d.Accounts.Count - _asked.Count;
+        List<IComponent> body = [new Notice("accent", new Piece((ref Html h) =>
+        {
+            h.Open(Tag.B);
+            if (_asked.Count == 0) h.T("import.found_all", ("total", Fmt.Number(ref h, d.Accounts.Count, 0)));
+            else h.T("import.found_some", ("n", Fmt.Number(ref h, found, 0)), ("total", Fmt.Number(ref h, d.Accounts.Count, 0)));
+            h.Close(Tag.B); h.Text(" ");
+            if (_asked.Count == 0) h.T("import.found_all_text");
+            else { h.T("import.found_asked", ("asked", Fmt.Number(ref h, _asked.Count, 0))); h.Text(" "); h.T("import.found_rest"); }
+        }))];
+        if (questions.Count > 0) body.Add(new Card("import.ask_title", new El(Tag.Ul, [.. questions]).Class("list")));
+        if (!_all && found > 0) body.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")), "import.show_all", ButtonKind.Quiet)).Class("form-actions"));
+        page.Add(new Form(here, [.. hidden, new El(Tag.Div, [.. body]).Class("stack"), new El(Tag.Div,
+            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" });
     }
 
-    /// <summary>What becomes of the balance of the file's account, as the end of the hint line of its row (the words of the former balance card).</summary>
-    private static void BalanceHint(ref Html h, DryAccountDto a)
+    /// <summary>One question of Zuordnen: the file's account (name, "N Buchungen · period"), the choice list with the proposal chosen and badged "Vorschlag", why in one line, and a warning when the account chosen has another currency.</summary>
+    private void WriteAsk(ref Html h, DryAccountDto a, int i, string chosen)
     {
-        if (a.Balance is not { } b) h.T("import.balance.none");
-        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", MoneyText.Shown(ref h, ImportNumber.Parse(b.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
-        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", MoneyText.Shown(ref h, ImportNumber.Parse(b.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)));
-        else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
+        var target = Guid.TryParse(chosen, out var id) ? _accounts.FirstOrDefault(x => x.Id == id)?.Currency : null;
+        var differs = ImportWizard.CurrencyDiffers(a.Currency, target);
+        var rows = ImportWizard.Rows(a.Counts);
+        h.Open(Tag.Li); h.Class("stack"u8);
+        h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
+        new Lead(Ic.Help).Write(ref h);
+        h.Open(Tag.Div); h.Class("g"u8);
+        h.Open(Tag.Span); h.Class("rn"u8); h.Text(a.Name.Length > 0 ? a.Name : a.SourceKey); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8);
+        h.T("import.ask_meta", ("n", Fmt.Number(ref h, rows, 0)));
+        if (a.From is { } from && a.To is { } to) { h.Text(" · "); h.Text(Days.Shown(ref h, from)); if (to != from) { h.Text(" – "); h.Text(Days.Shown(ref h, to)); } }
+        h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        var reason = differs ? h.Plain("import.why.currency")
+            : chosen.Length == 0 ? (a.IbanLast4 is { } last ? h.Plain("import.why.new_iban").Replace("{last4}", last, StringComparison.Ordinal) : h.Plain("import.why.new"))
+            : a.MatchedBy == AccountMatching.ByName ? h.Plain("import.why.name")
+            : a.MatchedBy is { } by && h.Plain("import.by." + by) is { Length: > 0 } how ? h.Plain("import.why.found").Replace("{how}", how, StringComparison.Ordinal) : null;
+        new NamedSelect("map." + i, h.Plain("import.belongs_to"), Options(ref h, a, chosen), chosen, reason) { Search = true }.Write(ref h);
+        if (differs) new Notice("warn", new Piece((ref Html w) => w.T("import.currency_differs", ("file", a.Currency ?? ""), ("account", target ?? "")))).Write(ref h);
+        h.Close(Tag.Li);
     }
 
     /// <summary>
     /// What a file's account can go to: a new account (named as it would be made), or one of the person's, each as "Name · Bank · …1234 · balance", a part that is missing left out.
     /// </summary>
-    private Choice[] Options(ref Html h, DryAccountDto file)
+    private Choice[] Options(ref Html h, DryAccountDto file, string chosen)
     {
         // the name is the line, what it is (bank, kind, …1234, balance) the second line below it; free accounts first, those another row already goes to last with a badge (decision 764, the owner's wish 15 Dec)
         var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "");
         var madeAs = MadeAs(ref h, file.NewKind, file.NewInstitution);
-        var options = new List<Choice> { new("", "", Text: made, Sub: madeAs.Length > 3 ? madeAs[3..] : null) };
+        var proposal = h.Plain("import.badge_proposal");
+        var options = new List<Choice> { new("", "", Text: made, Sub: madeAs.Length > 3 ? madeAs[3..] : null, Badge: chosen.Length == 0 ? proposal : null) };
         var takenBy = new Dictionary<Guid, string>();
         foreach (var other in _dry!.Accounts)
             if (!ReferenceEquals(other, file) && (other.AccountId ?? other.BankAccountId) is { } id) takenBy.TryAdd(id, other.Name.Length > 0 ? other.Name : other.SourceKey);
@@ -264,12 +299,14 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 parts.Add(h.Plain("import.taken_by") + " „" + by + "“");
                 gone.Add(new Choice(id.ToString(), "", Text: name, Sub: string.Join(" · ", parts), Badge: badge, Group: taken));
             }
-            else open.Add(new Choice(id.ToString(), "", Text: name, Sub: parts.Count > 0 ? string.Join(" · ", parts) : null, Group: free));
+            else open.Add(new Choice(id.ToString(), "", Text: name, Sub: parts.Count > 0 ? string.Join(" · ", parts) : null, Group: free, Badge: id.ToString() == chosen ? proposal : null));
         }
         foreach (var x in _accounts)
         {
             var known = _accountList.FirstOrDefault(a => a.Id == x.Id);
             List<string> parts = [];
+            // the list says where the account's currency is not the file's (no script is needed to see it)
+            if (ImportWizard.CurrencyDiffers(file.Currency, x.Currency)) parts.Add(h.Plain("import.currency") + " " + x.Currency);
             if (known is not null)
             {
                 if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);

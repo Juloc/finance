@@ -27,3 +27,13 @@ public static class MoneyText
     /// <summary>The sign of a currency a person knows; the code for every other.</summary>
     public static string Sign(string currency) => currency switch { "EUR" => "€", "USD" => "$", "GBP" => "£", "JPY" => "¥", _ => currency };
 }
+
+/// <summary>A calendar day as words in a line of text, in the person's date format ("15.12.2026"): never the ISO form.</summary>
+public static class Days
+{
+    public static string Shown(ref Html h, DateOnly day)
+    {
+        Span<char> buffer = stackalloc char[Format.BufferSize];
+        return new string(buffer[..Format.Date(buffer, new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), TimeZoneInfo.Utc, h.Texts.Format)]);
+    }
+}
