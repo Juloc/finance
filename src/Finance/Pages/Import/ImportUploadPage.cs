@@ -227,7 +227,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             if (known is not null)
             {
                 if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);
-                if (known.IbanLast4 is { } last) parts.Add("…" + last);
+                if (known.IbanLast4 is { } last && !x.Name.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);      // the name may carry it already (two accounts of one name)
                 if (known.Balance is { } b)
                 {
                     parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
