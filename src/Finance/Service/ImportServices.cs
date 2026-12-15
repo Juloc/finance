@@ -188,13 +188,13 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
         Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
         var rows = await c.Sql.QueryAsync(
             """
-            select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at
+            select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at,
+              -- an open upload is replaced when a newer upload of the person (any state) has the same file name or the same content: the start page marks it "ersetzt" and offers only the newest to go on with
+              (state not in ('applied', 'rolled_back') and exists (select 1 from import_runs n where n.user_id = r.user_id and n.id > r.id and n.upload_id is distinct from r.upload_id and (n.file_name = r.file_name or n.file_sha256 = r.file_sha256)))
             from import_runs r where user_id = $1 and ($2::uuid is null or id < $2)
               -- an upload not applied yet is one entry, however many accounts its file has (its newest run stands for it); paging stays on these entries (seen live 15 Dec)
               and (state in ('applied', 'rolled_back') or upload_id is null
-                   or (id = (select o.id from import_runs o where o.user_id = r.user_id and o.upload_id = r.upload_id and o.state not in ('applied', 'rolled_back') order by o.id desc limit 1)
-                   -- an open upload is hidden when a newer upload of the person (any state) has the same file name or the same content: only the newest of them is listed
-                   and not exists (select 1 from import_runs n where n.user_id = r.user_id and n.id > r.id and n.upload_id is distinct from r.upload_id and (n.file_name = r.file_name or n.file_sha256 = r.file_sha256))))
+                   or id = (select o.id from import_runs o where o.user_id = r.user_id and o.upload_id = r.upload_id and o.state not in ('applied', 'rolled_back') order by o.id desc limit 1))
             order by id desc limit $3
             """,
             ImportStore.RunRow, c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
@@ -244,6 +244,46 @@ public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, P
 
     protected override async ValueTask<Result<Page<ImportRowDto>>> Run(Call<ImportRowsQuery> c) =>
         await flow.RowsAsync(c.UserId, c.In.Upload, c.In.Show ?? DryRunView.Coming, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
+}
+
+/// <summary>The rows probably there already, by position (<c>Skip</c>, <c>Take</c>): with <c>Details</c> each with the stored booking it matches (the step Doppelte), without the rows alone (the apply).</summary>
+public sealed record ImportPairsQuery(Guid Upload, int Skip, int Take, bool Details);
+
+/// <summary>The rows of an upload that are probably there already, each next to the booking it is probably the same as. Not found for an upload that is not the person's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery, ImportPairs>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ImportPairsQuery input)
+    {
+        var v = new Validator();
+        if (input.Skip < 0) v.Fail("skip", Validator.NotValid);
+        if (input.Take < 1) v.Fail("take", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<ImportPairs>> Run(Call<ImportPairsQuery> c) => await flow.PairsAsync(c.UserId, c.In.Upload, c.In.Skip, c.In.Take, c.In.Details, c.Ct);
+}
+
+/// <summary>The new bookings of one account of an upload's file, by position (<c>Skip</c>, <c>Take</c>).</summary>
+public sealed record ImportRunRowsQuery(Guid Upload, Guid Run, int Skip, int Take);
+
+/// <summary>The bookings that come in for one account of a file (the review opens an account to show them). Not found for an upload that is not the person's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQuery, ImportPairs>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ImportRunRowsQuery input)
+    {
+        var v = new Validator();
+        if (input.Skip < 0) v.Fail("skip", Validator.NotValid);
+        if (input.Take is < 1 or > 500) v.Fail("take", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<ImportPairs>> Run(Call<ImportRunRowsQuery> c) => await flow.RunRowsAsync(c.UserId, c.In.Upload, c.In.Run, c.In.Skip, c.In.Take, c.Ct);
 }
 
 /// <summary>One run of the person (the question before it is taken back names its file).</summary>

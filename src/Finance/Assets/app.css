@@ -115,3 +115,14 @@ form.asking .bank-asking { visibility: visible; }
 .pc-sw-band { --ch-c: color-mix(in oklab, var(--text) 18%, transparent); }
 .pc-faint { opacity: 0.45; }
 .pc-sw-faint { --ch-c: color-mix(in oklab, var(--text) 45%, transparent); }
+
+/* Doppelte (the import wizard): a row of the file and the booking it is probably the same as, side by side; what differs is tinted. Tokens only (COLOR-01). */
+.pair { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); font-size: var(--text-s); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+.pair > * { padding: var(--s2) var(--s3); min-width: 0; overflow-wrap: anywhere; border-top: 1px solid var(--line); }
+.pair > :nth-child(-n + 3) { border-top: 0; }
+.pair-head { font-weight: 600; }
+.pair-key { color: var(--text-2); }
+.pair-diff { background: var(--warn-soft); color: var(--on-warn-soft); font-weight: 600; }
+.pair-choice { display: flex; gap: var(--s2); }
+.pair-choice .btn { flex: 1; }
+

@@ -7,10 +7,10 @@ public sealed record SourceMapping(string? SourceKey, Guid? AccountId);
 /// <summary>The figure of the file for an account and whether it recomputes (ARCHITECTURE 4): <c>new</c> or <c>same</c> anchors, <c>refused</c> says why not.</summary>
 public sealed record BalanceCheckDto(string Outcome, string? Reason, string Amount, string Currency, DateOnly AsOf);
 
-/// <summary>An account of the file in the dry run (<c>MatchedBy</c>: why it was chosen without the person, see <see cref="SourceRows"/>): how the file names it, the account it goes to (null: made on apply from the name and currency here, as <c>NewKind</c> at <c>NewInstitution</c>, or by turning on the bank account <c>BankAccountId</c>), its run and counts.</summary>
+/// <summary>An account of the file in the dry run (<c>MatchedBy</c>: why it was chosen without the person, see <see cref="SourceRows"/>; <c>From</c> and <c>To</c> the first and last day of its rows): how the file names it, the account it goes to (null: made on apply from the name and currency here, as <c>NewKind</c> at <c>NewInstitution</c>, or by turning on the bank account <c>BankAccountId</c>), its run and counts.</summary>
 public sealed record DryAccountDto(
     Guid RunId, string Digest, string SourceKey, string Name, string? Currency, string? IbanLast4, Guid? AccountId, ImportCounts Counts, BalanceCheckDto? Balance, string? MatchedBy = null,
-    string? NewKind = null, string? NewInstitution = null, Guid? BankAccountId = null);
+    string? NewKind = null, string? NewInstitution = null, Guid? BankAccountId = null, DateOnly? From = null, DateOnly? To = null);
 
 /// <summary>
 /// The dry run of a file (PAGES, Import): the counts, per account the mapping and the balance check, and the first page of each list the page shows
@@ -33,3 +33,12 @@ public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyLis
 
 /// <summary>The run of an account to apply: its id, the digest the person saw, and the probably-same rows (by row number) taken in anyway.</summary>
 public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);
+
+/// <summary>The stored booking a row of the file is probably the same as, as the step Doppelte shows it next to the row (<c>Amount</c> as the API writes it).</summary>
+public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account);
+
+/// <summary>One row that is probably there already: its place in the list (<c>Index</c>, what the decisions are kept by), the row of the file, the booking it matches (the first of <c>Matches</c>; null when only the keys were asked for) and how many more bookings come into question.</summary>
+public sealed record ImportPair(int Index, ImportRowDto File, ExistingBooking? Existing, int More);
+
+/// <summary>A piece of the list of probably-same rows with the length of the whole list.</summary>
+public sealed record ImportPairs(int Total, IReadOnlyList<ImportPair> Items);

@@ -265,6 +265,28 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         return dto;
     }
 
+    /// <summary>
+    /// The rows that are probably there already, from the place <paramref name="skip"/> on, each with the stored booking it matches when <paramref name="details"/> (the first of its matches; the dry run keeps only their ids). Without details the
+    /// rows alone, however many (the apply needs every one of them to say which the person took as new).
+    /// </summary>
+    public async Task<Result<ImportPairs>> PairsAsync(Guid userId, Guid uploadId, int skip, int take, bool details, CancellationToken ct)
+    {
+        var view = await ViewAsync(userId, uploadId, ct);
+        if (!view.Ok) return view.Error!;
+        var (total, rows) = view.Value.Slice(DryRunView.ProbablySame, skip, take);
+        var existing = details ? await imports.ExistingAsync(userId, [.. rows.Select(r => r.Matches.FirstOrDefault()).Where(m => m != Guid.Empty).Distinct()], ct) : [];
+        return new ImportPairs(total, [.. rows.Select((r, i) => new ImportPair(skip + i, r, r.Matches.Count > 0 ? existing.GetValueOrDefault(r.Matches[0]) : null, Math.Max(0, r.Matches.Count - 1)))]);
+    }
+
+    /// <summary>The bookings that come in new (or enriched) for one account of the file, a piece of them by position: what the review shows when a row of an account is opened.</summary>
+    public async Task<Result<ImportPairs>> RunRowsAsync(Guid userId, Guid uploadId, Guid runId, int skip, int take, CancellationToken ct)
+    {
+        var view = await ViewAsync(userId, uploadId, ct);
+        if (!view.Ok) return view.Error!;
+        var (total, rows) = view.Value.SliceOfRun(DryRunView.Coming, runId, skip, take);
+        return new ImportPairs(total, [.. rows.Select((r, i) => new ImportPair(skip + i, r, null, 0))]);
+    }
+
     public async Task<Result<Page<ImportRowDto>>> RowsAsync(Guid userId, Guid uploadId, string list, PageRequest page, CancellationToken ct)
     {
         var view = await ViewAsync(userId, uploadId, ct);
@@ -282,7 +304,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
             return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance, r.Source.MatchedBy,
-                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn);
+                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To);
         })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 }

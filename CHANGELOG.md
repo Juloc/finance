@@ -4,6 +4,14 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Base 2.0.1-dev.31: the step bar fits one line on a phone; the import wizard's bar is the base's FootBar.
+- Import, start page: "Gespeicherte Dateien" is folded into "Frühere Dateien": one row per file, with "N Mal übernommen" as its second line and "Neu einlesen" among its row actions; the second list is gone.
+- Import, Prüfen: the review says "N Buchungen kommen neu dazu, M sind schon da, noch nichts gespeichert" and has one row per account (the account of Finanzen in bold, "aus „Datei“ · von T, M schon da · erkannt per IBAN", the balance only when it would change the account, "+N"); a tap shows that account's new bookings. The long list of days and the table at the foot are gone. Every step has a bar at the foot (Zurück and Weiter, or "N übernehmen") that stays in view on a phone.
+- Import, Doppelte: one entry per row that is probably there already, the row of the file and the stored booking side by side (day, amount, who, purpose, account; what differs is tinted), a line "Gleich: … Anders: …" and the answers "= Dieselbe" (skip) and "+ Neu" (take in); the answer shows as the sign on the row's dot, "Alle offenen sind dieselben" answers the rest, and it all works without script. What was decided as new goes into the apply; the old tick list on the review page is gone. Dates are German there, not ISO.
+- Import, Zuordnen: only the accounts of the file that Finanzen did not find for sure are asked (found by IBAN, another id, e-mail or provider, or by name with the same currency); each question shows the file's name, "N Buchungen · period", the choice list with the proposal chosen and badged "Vorschlag" and one line of why. A file account whose currency is not the chosen account's is never matched by itself and shows a warning. The found accounts still post their choice, and "Auch die erkannten Konten zeigen" lists them too.
+- Import: four steps, Datei, Zuordnen, Doppelte, Prüfen; a step with nothing to ask (all accounts found, no probable doubles) is skipped and marked done.
+- Import, the start page: "Weitermachen" goes on with the newest open file (its rows, accounts and next step, then "Weiter"), "Neue Datei" takes the next one, and "Frühere Dateien" lists the earlier ones; an open upload that a newer one of the same file replaced stays in the list with the badge "ersetzt" (it was hidden before).
+- Import: a balance of the file is said in your number format ("209,96 €"), not as "209.96 €".
 - Base 2.0.1-dev.29: on a phone the account choice opens without the keyboard covering it.
 - Base 2.0.1-dev.28. Import: each account in the choice is its name with bank, kind, …1234 and balance on a second line, in the groups "Noch frei" and "Schon zugeordnet" (the latter with a badge).
 - Import: the account choice is the base's list with search (a sheet on a phone), free accounts first and those already taken last.

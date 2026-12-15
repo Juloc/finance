@@ -312,6 +312,7 @@ drop.choose = Datei wählen
 drop.choose_many = Dateien wählen
 drop.choose_folder = Ordner wählen
 drop.title_folder = Einen Ordner zum Hochladen wählen
+drop.title_both = Dateien oder Ordner hierher ziehen
 drop.refused = {name}: Diese Art von Datei passt hier nicht.
 drop.remove = {name} entfernen
 drop.upload = Hochladen

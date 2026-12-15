@@ -18,7 +18,7 @@ using Npgsql;
 namespace Finance.Imports;
 
 /// <summary>A run as the person's list shows it, with the upload it came from. The plan and its digest never leave the server this way.</summary>
-public sealed record ImportRun(Guid Id, Guid? UploadId, Guid? AccountId, string Format, string FileName, string State, ImportCounts Counts, DateTimeOffset CreatedAt, DateTimeOffset? AppliedAt);
+public sealed record ImportRun(Guid Id, Guid? UploadId, Guid? AccountId, string Format, string FileName, string State, ImportCounts Counts, DateTimeOffset CreatedAt, DateTimeOffset? AppliedAt, bool Superseded = false);
 
 /// <summary>The file the runs of an upload come from: the id they share, its format, name and hash, and for a CSV the column roles the person chose.</summary>
 public sealed record ImportUpload(Guid Id, string Format, string FileName, byte[] Sha256, IReadOnlyList<string>? Roles, Guid? SourceId = null);
@@ -33,10 +33,14 @@ public sealed record PlannedRun(Guid Id, Guid? AccountId, Plan Plan, SourceRows 
 /// What a dry run shows of one of its accounts, apart from its rows: the run, the account it goes to, the digest an apply names, what the reader read of the
 /// account (without its rows), the counts, and the figure of the file that the balance check judged (null: the file has none).
 /// </summary>
-public sealed record RunSummary(Guid Id, Guid? AccountId, string Digest, SourceRows Source, ImportCounts Counts, PlanBalance? Balance, ReportedBalance? Figure)
+public sealed record RunSummary(Guid Id, Guid? AccountId, string Digest, SourceRows Source, ImportCounts Counts, PlanBalance? Balance, ReportedBalance? Figure, DateOnly? From = null, DateOnly? To = null)
 {
-    public static RunSummary Of(PlannedRun run) =>
-        new(run.Id, run.AccountId, run.Digest, run.Source, run.Plan.Counts(), run.Plan.Balance, run.Plan.Balance is { } b ? run.Source.Candidates[b.Row].Balance : null);
+    public static RunSummary Of(PlannedRun run)
+    {
+        var days = run.Source.Candidates.Select(c => c.Day).OfType<DateOnly>().ToArray();
+        return new(run.Id, run.AccountId, run.Digest, run.Source, run.Plan.Counts(), run.Plan.Balance, run.Plan.Balance is { } b ? run.Source.Candidates[b.Row].Balance : null,
+            days.Length == 0 ? null : days.Min(), days.Length == 0 ? null : days.Max());
+    }
 }
 
 /// <summary>The dry run of an upload as a page shows it: its format, its accounts and the lists of its rows.</summary>
@@ -91,10 +95,20 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     public Task<List<Guid>> PeopleWithExpiredPlansAsync(CancellationToken ct = default) =>
         db.QueryAsync("select distinct user_id from import_runs where state = 'previewed' and created_at < $1", r => r.GetGuid(0), ct, time.GetUtcNow() - PlanLifetime);
 
-    /// <summary>A run as the services read it (<c>id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at</c>): the one mapping of the services that list and show runs.</summary>
+    /// <summary>A run as the services read it (<c>id, upload_id, account_id, format, file_name, state, counts, created_at, applied_at</c>, and as a tenth column whether a newer upload replaced it): the one mapping of the services that list and show runs.</summary>
     internal static ImportRun RunRow(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
-            JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8));
+            JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.FieldCount > 9 && r.GetBoolean(9));
+
+    /// <summary>The stored bookings with their account's name, by id (the bookings a row of the file is probably the same as); another person's id is not found.</summary>
+    public async Task<Dictionary<Guid, ExistingBooking>> ExistingAsync(Guid userId, Guid[] ids, CancellationToken ct = default)
+    {
+        if (ids.Length == 0) return [];
+        var rows = await db.QueryAsync(
+            "select b.id, b.day, b.amount, b.currency, b.counterparty, b.purpose, a.name from bookings b join accounts a on a.id = b.account_id and a.user_id = b.user_id where b.user_id = $1 and b.id = any($2)",
+            r => new ExistingBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3).Trim(), r.GetString(4), r.GetString(5), r.GetString(6)), ct, userId, ids);
+        return rows.ToDictionary(r => r.Id);
+    }
 
     /// <summary>The accounts the person chose before for these sources of a format (<c>import_sources</c>).</summary>
     public async Task<Dictionary<string, RememberedSource>> RememberedAsync(Guid userId, string format, string[] keys, CancellationToken ct = default) =>
@@ -606,6 +620,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         {
             StoredPlan? head = null;
             ReportedBalance? figure = null;
+            DateOnly? from = null, to = null;
             var candidates = new List<Candidate>();
             try
             {
@@ -618,6 +633,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                             break;
                         case 'c':
                             candidates = Unpack<List<Candidate>>(json);
+                            foreach (var day in candidates.Select(c => c.Day).OfType<DateOnly>())
+                            {
+                                if (from is null || day < from) from = day;
+                                if (to is null || day > to) to = day;
+                            }
                             if (head!.Plan.Balance is { } b && b.Row / PlanChunkRows == index) figure = candidates[b.Row % PlanChunkRows].Balance;
                             break;
                         default:   // 'r'
@@ -629,7 +649,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // a plan that does not open is no open run (an apply says so: not open)
             if (head is null) continue;
             format = head.Plan.Format;
-            summaries.Add(new(run.Id, run.AccountId, run.Digest!, head.Source, run.Counts, head.Plan.Balance, figure));
+            summaries.Add(new(run.Id, run.AccountId, run.Digest!, head.Source, run.Counts, head.Plan.Balance, figure, from, to));
         }
         return new UploadView(format, summaries, builder.Build());
     }
