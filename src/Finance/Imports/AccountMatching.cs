@@ -10,10 +10,10 @@ namespace Finance.Imports;
 /// </summary>
 public static class AccountMatching
 {
-    public const string ByName = "name", ByProvider = "provider";
+    public const string ByName = "name", ByProvider = "provider", ByBank = "bank";
 
     /// <summary>Whether a source's match was only a suggestion the person has to confirm (by name, or by the provider of an e-mail).</summary>
-    public static bool IsSuggestion(string? matchedBy) => matchedBy is ByName or ByProvider;
+    public static bool IsSuggestion(string? matchedBy) => matchedBy is ByName or ByProvider or ByBank;
 
     /// <summary>The kind of account made from a file's account, by its name (or because its reference is an e-mail, a PayPal-like wallet).</summary>
     public static string KindOf(string name, bool isEmail)
@@ -32,6 +32,7 @@ public static class AccountMatching
     /// </summary>
     public static string InstitutionOf(SourceRows source, IEnumerable<(string? BankCode, string? Institution)> others)
     {
+        if (RevolutReader.IsRevolut(source)) return RevolutReader.Institution;
         if (source.BankCode is null) return "";
         var names = others.Where(o => o.BankCode == source.BankCode && !string.IsNullOrWhiteSpace(o.Institution)).Select(o => o.Institution!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return names.Count == 1 ? names[0] : "";
@@ -46,6 +47,23 @@ public static class AccountMatching
         var fits = offers.Where(o => (o.Provider + " " + o.Institution).Contains("paypal", StringComparison.OrdinalIgnoreCase)
             && !takenBank.Contains(o.BankAccountId) && (o.AccountId is not { } a || !takenAccounts.Contains(a))).ToList();
         return fits.Count == 1 ? fits[0] : null;
+    }
+
+    /// <summary>
+    /// The accounts for the sources of a bank the file names without a reference (a Revolut statement): the one account of the person at that bank (its institution says it) that keeps the source's currency.
+    /// Only a unique one is taken, and each account once; a source whose bank or currency is not named is left alone.
+    /// </summary>
+    public static Dictionary<string, Guid> ByBanks(IReadOnlyList<SourceRows> sources, IReadOnlyDictionary<string, Guid?> targets, IReadOnlyList<NamedAccount> accounts)
+    {
+        var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var taken = targets.Values.Where(t => t is not null).Select(t => t!.Value).ToHashSet();
+        foreach (var s in sources.Where(s => targets[s.Key] is null && RevolutReader.IsRevolut(s) && s.Currency is not null))
+        {
+            var fits = accounts.Where(a => !taken.Contains(a.Id) && string.Equals(a.Currency, s.Currency, StringComparison.OrdinalIgnoreCase)
+                && a.Institution.Contains(RevolutReader.Institution, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (fits.Count == 1) { result[s.Key] = fits[0].Id; taken.Add(fits[0].Id); }
+        }
+        return result;
     }
 
     /// <summary>The unique account for each source key; <c>Via</c> is the kind of id that matched (<c>iban</c>, <c>email</c>, <c>acct</c>, <c>depot</c>, <c>account</c>, <c>other</c>).</summary>

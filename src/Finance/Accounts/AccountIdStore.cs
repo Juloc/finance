@@ -7,7 +7,7 @@ namespace Finance.Accounts;
 public sealed record AccountMatch(Guid AccountId, string Via);
 
 /// <summary>An active account as the name suggestion sees it (<c>Connection</c>: the bank connection that fills it, when one does).</summary>
-public sealed record NamedAccount(Guid Id, string Name, string Institution, Guid? Connection = null);
+public sealed record NamedAccount(Guid Id, string Name, string Institution, Guid? Connection = null, string? Currency = null);
 
 /// <summary>
 /// The identifications of the person's accounts (<c>account_ids</c>, migration 041): written by the bank sync, read by the import. Every statement names the owner (DATA-03).
@@ -48,7 +48,7 @@ public sealed class AccountIdStore(NpgsqlDataSource db, TimeProvider time)
     /// <summary>The active accounts with their names, for the suggestion by name.</summary>
     public Task<List<NamedAccount>> NamedAsync(Guid userId, CancellationToken ct = default) =>
         db.QueryAsync("""
-            select a.id, a.name, a.institution, (select b.connection_id from bank_accounts b where b.user_id = a.user_id and b.account_id = a.id limit 1)
+            select a.id, a.name, a.institution, (select b.connection_id from bank_accounts b where b.user_id = a.user_id and b.account_id = a.id limit 1), a.currency
             from accounts a where a.user_id = $1 and a.is_active order by a.id
-            """, r => new NamedAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3)), ct, userId);
+            """, r => new NamedAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4).Trim()), ct, userId);
 }
