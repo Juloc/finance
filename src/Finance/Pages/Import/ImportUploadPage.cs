@@ -290,9 +290,12 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             var (a, i0) = (d.Accounts[i], i);
-            var chosen = (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
+            var stored = (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
+            var chosen = stored;
+            // a match whose account keeps another currency is never proposed: the amounts would be wrong (seen live, 15 Dec 2026: a EUR file account matched by its identifier to an IDR account); a new account is the proposal then
+            if (Guid.TryParse(chosen, out var proposed) && ImportWizard.CurrencyDiffers(a.Currency, _accounts.FirstOrDefault(x => x.Id == proposed)?.Currency)) chosen = "";
             hidden.Add(new HiddenField("key." + i, a.SourceKey));
-            hidden.Add(new HiddenField("was." + i, chosen));
+            hidden.Add(new HiddenField("was." + i, stored));
             if (AccountMatching.IsSuggestion(a.MatchedBy)) hidden.Add(new HiddenField("sug." + i, "1"));
             if (!_all && !_asked.Any(x => ReferenceEquals(x, a))) hidden.Add(new HiddenField("map." + i, chosen));
             else questions.Add(new Piece((ref Html h) => WriteAsk(ref h, a, i0, chosen)));
@@ -330,7 +333,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         h.Close(Tag.Span);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+        var found = (a.AccountId ?? a.BankAccountId) is { } fid ? _accounts.FirstOrDefault(x => x.Id == fid)?.Currency : null;
         var reason = differs ? h.Plain("import.why.currency")
+            : chosen.Length == 0 && ImportWizard.CurrencyDiffers(a.Currency, found) ? h.Plain("import.why.currency_new").Replace("{account}", found, StringComparison.Ordinal)
             : chosen.Length == 0 ? (a.IbanLast4 is { } last ? h.Plain("import.why.new_iban").Replace("{last4}", last, StringComparison.Ordinal) : h.Plain("import.why.new"))
             : a.MatchedBy == AccountMatching.ByName ? h.Plain("import.why.name")
             : a.MatchedBy is { } by && h.Plain("import.by." + by) is { Length: > 0 } how ? h.Plain("import.why.found").Replace("{how}", how, StringComparison.Ordinal) : null;
