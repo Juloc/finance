@@ -19,11 +19,17 @@ public static class BookingsRead
     /// <summary>The real rows of the future the first trip reads (the pending ones and those dated after today): more than are shown, so the balance of a day that is shown counts every row before it.</summary>
     private const int AheadRead = 400;
 
-    internal const string Joined =
-        """
+    internal static readonly string Joined =
+        $"""
         select p.*, a.name, c.name, coalesce(c.color, pc.color), coalesce(c.icon, pc.icon), m.name, m.color, m.icon,
           (select encode(substring(pic.sha256 from 1 for 4), 'hex') from merchant_pictures pic where pic.user_id = $1 and pic.merchant_id = p.merchant_id),
-          k.name, coalesce(k.direction = 'income', false)
+          k.name, coalesce(k.direction = 'income', false),
+          p.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}),
+          case when p.merchant_id is null and p.transfer_id is not null then (select case when count(*) = 1 then max(pp.counterparty) end
+            from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
+            join bookings pp on pp.user_id = $1 and pp.account_id = o.account_id and pp.status = 'booked' and not pp.is_transfer and pp.amount = -o.amount and pp.day between o.day - {Finance.Transfers.PaymentProviders.PaymentDays} and o.day + {Finance.Transfers.PaymentProviders.PaymentDays}
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) end
         from page p
           left join accounts a on a.user_id = $1 and a.id = p.account_id
           left join categories c on c.user_id = $1 and c.id = p.category_id
@@ -43,7 +49,7 @@ public static class BookingsRead
         var b = BookingStore.Read(r);
         return BookingDto.Of(b) with
         {
-            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9)),
+            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9), r.GetBoolean(at + 10), r.TextOrNull(at + 11)),
         };
     }
 
