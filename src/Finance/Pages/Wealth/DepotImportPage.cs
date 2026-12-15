@@ -9,7 +9,7 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Vermögen › Depot › "Depot aus Datei" (docs/DECISIONS.md, "Depot aus Datei"): the trades of a broker's CSV or workbook. Two steps on one page: the file (a form post that reads it and answers with a redirect to the preview) and the preview
+/// Vermögen › Depot › "Depot aus Datei" (docs/DECISIONS.md, "Depot aus Datei"): the trades of a broker's CSV, workbook or PDF statement (one PDF per upload). Two steps on one page: the file (a form post that reads it and answers with a redirect to the preview) and the preview
 /// ("neu" and "schon da" per trade, what could not be read, and a yes that writes only the new ones). A file is never stored; what it said waits in memory for fifteen minutes. Nothing here focuses a field.
 /// </summary>
 [Page("/wealth/depots/{id:guid}/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
@@ -57,8 +57,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
         var here = $"/wealth/depots/{_account:D}/import";
         if (_view is not { } view)
         {
-            page.Add(new Card(null, new FileDrop(here, "file") { HintKey = "depot.import.formats", Accept = ".csv,.xlsx", TitleKey = "import.drop" }));
-            page.Add(new Notice("", new T("depot.import.pdf_hint")));
+            page.Add(new Card(null, new FileDrop(here, "file") { HintKey = "depot.import.formats", Accept = ".csv,.xlsx,.pdf", TitleKey = "import.drop" }));
             return;
         }
         var plan = view.Plan;
