@@ -15,6 +15,7 @@ namespace Finance.Pages;
 /// Which groups are folded is a setting of the person, so it is the same on every device; with script a fold is remembered at once, without it the page shows the groups as they were last saved.
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
+[Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
 public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save, ReadBanks banks, ReadDepots depots) : Page
 {
     private AccountsView _view = new([], [], [], []);
