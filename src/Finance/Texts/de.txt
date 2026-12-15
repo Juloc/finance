@@ -2342,6 +2342,5 @@ contract.loan_line_end = Kredit: Restschuld {amount}, abbezahlt am {day}
 contract.loan_line_none = Kredit: noch keine Restschuld
 contract.is_loan = Ist ein Kredit
 contract.is_loan_hint = Restschuld und Plan
-contract.row_more = Mehr
 err.loan.contract_income = Nur eine Zahlung, die rausgeht, kann ein Kredit sein.
 err.loan.contract_used = Dieser Vertrag gehört schon zu einem Kredit.

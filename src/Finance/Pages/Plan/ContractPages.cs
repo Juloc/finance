@@ -71,7 +71,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         var items = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
         if (items.Count == 0 && _view.Shared.Count == 0)
             page.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
-        else page.Add(new ContractList(items, _today, _write));
+        else page.Add(new ContractList(items, _today));
         if (_view.Shared.Count > 0) page.Add(new SharedContracts(_view.Shared));
         if (_write)
             page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
@@ -91,7 +91,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
 }
 
 /// <summary>The contracts as rows of one card: the round mark, the name, the rhythm and the next payment with the marks that need a look, and the amount of one payment (a payment that comes in with a plus).</summary>
-internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly today, bool write = false) : IComponent
+internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly today) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -112,9 +112,7 @@ internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly to
             if (!c.CountsAsFixedCost) { PlanText.Dot(ref h, ref first); h.T("contract.not_fixed"); }
             if (c.Ended) { PlanText.Dot(ref h, ref first); h.T("contract.ended"); }
         }),
-        [new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true)),
-        // "Ist ein Kredit" in the row's menu: the loan form opens prefilled from the contract (a payment out only)
-        .. write && c.Direction == "expense" ? new IComponent[] { new Menu("contract.row_more", MenuItem.Link("contract.is_loan", "/wealth/loans/new?contract=" + c.Id.ToString("D"), Ic.Coin, dialog: true)) } : []]) { Href = "/contracts/" + c.Id.ToString("D") };
+        [new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true))]) { Href = "/contracts/" + c.Id.ToString("D") };      // "Ist ein Kredit" sits on the contract's page: a menu inside the row's link would be split by the browser
 }
 
 /// <summary>What detection found: a tile each with the name, the rhythm, the amount, the number of payments and a word for how sure it is (never a percentage), and "Anlegen" or "Nein".</summary>

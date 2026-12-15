@@ -2342,6 +2342,5 @@ contract.loan_line_end = Loan: remaining debt {amount}, paid off on {day}
 contract.loan_line_none = Loan: no remaining debt yet
 contract.is_loan = Is a loan
 contract.is_loan_hint = Remaining debt and plan
-contract.row_more = More
 err.loan.contract_income = Only a payment out can be a loan.
 err.loan.contract_used = This contract already belongs to a loan.
