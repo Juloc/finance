@@ -17,6 +17,13 @@ public static class MoneyText
         h.Close(Tag.Span);
     }
 
+    /// <summary>An amount as words in a line of text ("1.234,50 €"): the person's number format, never the invariant "1234.50".</summary>
+    public static string Shown(ref Html h, decimal amount, string currency)
+    {
+        Span<char> buffer = stackalloc char[Format.BufferSize];
+        return new string(buffer[..Format.Number(buffer, (double)amount, 2, h.Texts.Format)]) + " " + Sign(currency);
+    }
+
     /// <summary>The sign of a currency a person knows; the code for every other.</summary>
     public static string Sign(string currency) => currency switch { "EUR" => "€", "USD" => "$", "GBP" => "£", "JPY" => "¥", _ => currency };
 }

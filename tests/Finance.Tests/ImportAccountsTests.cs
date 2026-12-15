@@ -270,6 +270,18 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_balance_of_the_file_is_said_in_the_number_format_of_the_person_and_without_a_leftover_placeholder()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var dry = await person.OkAsync(person.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
+        var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
+        Assert.Matches(@"Stand \d{1,3}(\.\d{3})*,\d\d €", step);
+        Assert.DoesNotMatch(@"\d\.\d\d €", step);
+        Assert.DoesNotContain("{reason}", step);
+    }
+
+    [Fact]
     public async Task The_history_lists_an_unapplied_upload_with_its_link_and_has_no_pager_without_more_items()
     {
         FinanceApp.SkipIfMissing();

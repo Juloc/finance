@@ -219,8 +219,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private static void BalanceHint(ref Html h, DryAccountDto a)
     {
         if (a.Balance is not { } b) h.T("import.balance.none");
-        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
-        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)));
+        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", MoneyText.Shown(ref h, decimal.Parse(b.Amount, CultureInfo.InvariantCulture), b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
+        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", MoneyText.Shown(ref h, decimal.Parse(b.Amount, CultureInfo.InvariantCulture), b.Currency)));
         else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
     }
 
@@ -239,7 +239,6 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var (free, taken) = (h.Plain("import.group_free"), h.Plain("import.group_taken"));
         var badge = h.Plain("import.badge_taken");
         List<Choice> open = [], gone = [];
-        Span<char> buffer = stackalloc char[Format.BufferSize];
         void Add(ref Html h, Guid id, string name, List<string> parts)
         {
             if (takenBy.TryGetValue(id, out var by))
@@ -258,7 +257,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);
                 parts.Add(h.Plain("kind." + known.Kind));
                 if (known.IbanLast4 is { } last && !x.Name.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);      // the name may carry it already (two accounts of one name)
-                if (known.Balance is { } b) parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
+                if (known.Balance is { } b) parts.Add(MoneyText.Shown(ref h, b.Value, b.Currency));
             }
             Add(ref h, x.Id, x.Name, parts);
         }
