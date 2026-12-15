@@ -72,7 +72,7 @@ public partial class PageBudgetTests
             "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=suggested", $"/tax/{taxYear}/print", $"/tax/{taxYear}/bulk", $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
             $"/tax/case/{taxCase}", $"/tax/{taxYear}/check/{Guid.NewGuid()}", $"/tax/{taxYear}/export/{Guid.NewGuid()}",
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts/more?after={cursor}", $"/accounts?after={cursor}",
-            $"/bookings/{booking}", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
+            $"/bookings/{booking}", $"/bookings/{booking}?all=1", $"/bookings/{booking}/edit", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
             // the import (M2): its runs, the page of an upload that is no longer open (a plan that is gone), the question before a rollback, a job that is gone (its panel as a part and as the page of an export)
             "/settings/import", $"/settings/import/{upload}", $"/settings/import/runs/{run}/rollback", $"/jobs/panel?job={Guid.NewGuid()}", $"/settings/data/export/{Guid.NewGuid()}",
             $"/collections/{collection}", $"/collections/{collection}/edit", $"/collections/{collection}/delete", $"/collections/{collection}/add", $"/collections/{collection}/add?q=Einkauf",
@@ -85,7 +85,7 @@ public partial class PageBudgetTests
             "/wealth/loans/new", "/wealth/loans/00000000-0000-7000-8000-00000000b001", "/wealth/loans/00000000-0000-7000-8000-00000000b001/figure", "/wealth/loans/00000000-0000-7000-8000-00000000b001/schedule",
             "/wealth/loans/00000000-0000-7000-8000-00000000b001/contract", "/wealth/loans/00000000-0000-7000-8000-00000000b001/delete",
             "/wealth?pw=1m", "/wealth?pw=all", "/wealth/prices", "/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/new", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201", $"/wealth/depots/00000000-0000-7000-8000-00000000e001/trades/00000000-0000-7000-8000-00000000e201/delete",
-            "/bookings?direction=out&from=2026-01-01&counted=1", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
+            "/bookings?direction=out&from=2026-01-01&counted=1", "/overview?direction=out&from=2026-01-01&counted=1", "/overview?contractId=00000000-0000-7000-8000-00000000c001", "/overview?budget=00000000-0000-7000-8000-00000000d001", $"/bookings?accountId={account}&q=Einkauf&direction=out", $"/bookings/filter?accountId={account}&q=Einkauf&at=%2Faccounts%2F{account}",
         ];
         var asked = 0;
         // the depot is seeded after the fixed addresses were asked: the start page (M7) reads it with trips of its own, and its budget is not this slice's

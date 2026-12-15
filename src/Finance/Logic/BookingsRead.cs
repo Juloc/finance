@@ -19,7 +19,7 @@ public static class BookingsRead
     /// <summary>The real rows of the future the first trip reads (the pending ones and those dated after today): more than are shown, so the balance of a day that is shown counts every row before it.</summary>
     private const int AheadRead = 400;
 
-    private const string Joined =
+    internal const string Joined =
         """
         select p.*, a.name, c.name, coalesce(c.color, pc.color), coalesce(c.icon, pc.icon), m.name, m.color, m.icon,
           (select encode(substring(pic.sha256 from 1 for 4), 'hex') from merchant_pictures pic where pic.user_id = $1 and pic.merchant_id = p.merchant_id),
@@ -32,15 +32,18 @@ public static class BookingsRead
           left join contracts k on k.user_id = $1 and k.id = p.contract_id
         """;
 
-    private const string CursorOlder = "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))";
+    internal const string CursorOlder = "($3::uuid is null or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null)) or ($4::date is null and day is null and id < $3))";
     private const string CursorNewer = "($3::uuid is not null and (($4::date is not null and (day > $4 or (day = $4 and id > $3))) or ($4::date is null and (day is not null or id > $3))))";
 
-    private static BookingDto ReadRow(Npgsql.NpgsqlDataReader r)
+    private static BookingDto ReadRow(Npgsql.NpgsqlDataReader r) => ReadRowAt(r, 26);
+
+    /// <summary>A row of <see cref="Joined"/> whose names start at column <paramref name="at"/> (a statement that adds a column of its own to the page puts them one further).</summary>
+    internal static BookingDto ReadRowAt(Npgsql.NpgsqlDataReader r, int at)
     {
         var b = BookingStore.Read(r);
         return BookingDto.Of(b) with
         {
-            Names = new BookingNames(r.TextOrNull(26), r.TextOrNull(27), r.IsDBNull(28) ? null : r.GetInt16(28), r.TextOrNull(29), r.TextOrNull(30), r.IsDBNull(31) ? null : r.GetInt16(31), r.TextOrNull(32), r.TextOrNull(33), r.TextOrNull(34), r.GetBoolean(35)),
+            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9)),
         };
     }
 
