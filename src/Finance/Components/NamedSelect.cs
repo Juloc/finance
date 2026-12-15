@@ -8,11 +8,24 @@ namespace Finance.Pages;
 /// </summary>
 public sealed class NamedSelect(string name, string label, Choice[] choices, string chosen, string? hint = null, string? whyKey = null) : IComponent
 {
+    private static readonly Attr DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"), DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing");
+
+    /// <summary>The base's own list with a search field (<c>&lt;b-dropdown data-search&gt;</c>, as <c>FormSelect.Search</c> writes it): a sheet from below on a phone instead of the browser's list, for a long list.</summary>
+    public bool Search { get; init; }
+
     public void Write(ref Html h)
     {
         var id = "f-" + name;
         h.Open(Tag.Div); h.Class("field"u8);
         h.Open(Tag.Label); h.Set(Attr.For, id); h.Text(label); h.Close(Tag.Label);
+        if (Search)
+        {
+            h.Use("c/Dropdown.js");
+            h.Open(Tag.BDropdown); h.Class("dd"u8); h.Set(DataIcons, h.Icons.File);
+            if (h.Icons.Filled) h.Set(DataPack, "filled");
+            h.Flag(DataSearch);
+            h.AttrT(DataSearchLabel, "dropdown.search"); h.AttrT(DataNothing, "dropdown.nothing");
+        }
         h.Open(Tag.Select); h.Class("select"u8); h.Set(Attr.Id, id); h.Set(Attr.NameOf, name);
         if (hint is not null || whyKey is not null) h.Set(Attr.AriaDescribedBy, id + "-hint");
         foreach (var c in choices)
@@ -22,6 +35,7 @@ public sealed class NamedSelect(string name, string label, Choice[] choices, str
             h.Close(Tag.Option);
         }
         h.Close(Tag.Select);
+        if (Search) h.Close(Tag.BDropdown);
         if (hint is not null || whyKey is not null)
         {
             h.Open(Tag.P); h.Class("field-hint"u8); h.Set(Attr.Id, id + "-hint");
