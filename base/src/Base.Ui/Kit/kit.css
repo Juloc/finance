@@ -697,6 +697,10 @@ body:has(.action-bar, .float-bar, .selection-bar) .toasts { bottom: calc(var(--p
 .selection-bar .btn:focus-visible { outline-color: var(--bg); }
 body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { display: none; }
 @media (min-width: 900px) { .action-bar, .float-bar, .selection-bar { bottom: var(--s5); left: calc(var(--side-w) + var(--s3)); } }
+/* the foot bar of a step flow (FootBar): the first action left, the text between, the main action right; the spacer keeps the page's last line clear of it */
+.foot-bar { width: 100%; justify-content: space-between; }
+.foot-bar .action-bar-text { text-align: center; }
+.foot-bar-space { height: calc(var(--s7) + var(--s5)); }
 
 /* ---------- pieces of pages (0.4, steps 4 and 5; ui/parts.js) ---------- */
 /* a white panel: table, chart, feed, folding card */
@@ -1158,6 +1162,15 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .flow-steps button.step-in { cursor: pointer; }
 .flow-steps button.step-in:hover { background: var(--surface-1); }
 .flow-steps button.step-in:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+@media (max-width: 599px) {      /* phone: one line, no scrolling; marks only, the current step keeps its name (decision 767) */
+  .flow-steps { overflow-x: visible; gap: var(--s1); }
+  .flow-step { flex: 0 1 auto; min-width: 0; }
+  .flow-step.now { flex: 1 1 auto; }
+  .flow-step:not(.now) .step-in { padding: 0 var(--s1); }
+  .flow-step.now .step-in { display: flex; width: 100%; }
+  .flow-step.now .step-label { overflow: hidden; text-overflow: ellipsis; }
+  .flow-step:not(.now) .step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* ---------- file drop field (0.4.8, finance) ---------- */
 .drop { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border: 2px dashed var(--line); border-radius: var(--r-l); text-align: center; transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
@@ -1779,6 +1792,8 @@ b-drop { position: relative; }
 .drop-input { max-width: 100%; }
 .drop-pick { display: none; }
 .drop-send { margin-top: var(--s2); }
+.drop.auto-send .drop-send { display: none; }     /* data-auto (SendOnChoose): with script the form goes by itself; without script the button stays (the class is set by the script) */
+.drop-pick + .drop-input + .drop-pick { margin-inline-start: var(--s2); }
 .drop-error { margin: var(--s2) 0 0; color: var(--danger); font: 500 var(--text-s)/1.4 var(--font); }
 .drop-error[hidden] { display: none; }
 .drop-files[hidden] { display: none; }

@@ -312,6 +312,7 @@ drop.choose = Choose a file
 drop.choose_many = Choose files
 drop.choose_folder = Choose a folder
 drop.title_folder = Choose a folder to upload
+drop.title_both = Drop files or folders here
 drop.refused = {name}: this kind of file does not fit here.
 drop.remove = Remove {name}
 drop.upload = Upload

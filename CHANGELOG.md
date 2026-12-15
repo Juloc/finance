@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Base 2.0.1-dev.31: the step bar fits one line on a phone; the import wizard's bar is the base's FootBar.
 - Import, start page: "Gespeicherte Dateien" is folded into "Frühere Dateien": one row per file, with "N Mal übernommen" as its second line and "Neu einlesen" among its row actions; the second list is gone.
 - Import, Prüfen: the review says "N Buchungen kommen neu dazu, M sind schon da, noch nichts gespeichert" and has one row per account (the account of Finanzen in bold, "aus „Datei“ · von T, M schon da · erkannt per IBAN", the balance only when it would change the account, "+N"); a tap shows that account's new bookings. The long list of days and the table at the foot are gone. Every step has a bar at the foot (Zurück and Weiter, or "N übernehmen") that stays in view on a phone.
 - Import, Doppelte: one entry per row that is probably there already, the row of the file and the stored booking side by side (day, amount, who, purpose, account; what differs is tinted), a line "Gleich: … Anders: …" and the answers "= Dieselbe" (skip) and "+ Neu" (take in); the answer shows as the sign on the row's dot, "Alle offenen sind dieselben" answers the rest, and it all works without script. What was decided as new goes into the apply; the old tick list on the review page is gone. Dates are German there, not ISO.

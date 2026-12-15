@@ -149,14 +149,14 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.Matches(@"class=""money in"">\+\d+</span>", page);                              // "+N" at the end
         Assert.DoesNotContain("class=\"day-list", page);                                      // the long day list is gone ...
         Assert.DoesNotContain("<table", page);                                                // ... and so is any table
-        var bar = page.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal);
+        var bar = page.IndexOf("class=\"action-bar float-bar foot-bar\"", StringComparison.Ordinal);
         Assert.True(bar > 0, "the bar is on the page");
         Assert.DoesNotContain("<table", page[bar..]);
         Assert.DoesNotContain("class=\"card", page[bar..]);                                   // nothing but the bar comes after it
         var barHtml = page[bar..];
         Assert.Contains("Zurück", barHtml);
         Assert.Matches(@"\d+ übernehmen", barHtml);
-        Assert.Single(Regex.Matches(page, "class=\"action-bar float-bar\""));
+        Assert.Single(Regex.Matches(page, "class=\"action-bar float-bar foot-bar\""));
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         var sub = (await GetAsync(person, link)).Html;
         Assert.Contains("Wochenmarkt Beispielstadt", sub);
         Assert.Contains("class=\"day-list", sub);
-        Assert.Contains("class=\"action-bar float-bar\"", sub);
+        Assert.Contains("class=\"action-bar float-bar foot-bar\"", sub);
     }
 
     [Fact]
@@ -198,12 +198,12 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         FinanceApp.SkipIfMissing();
         var (person, _, upload) = await WithADoubleAsync();
         var doubles = (await GetAsync(person, upload)).Html;
-        Assert.Single(Regex.Matches(doubles, "class=\"action-bar float-bar\""));
-        Assert.Contains("Zurück", doubles[doubles.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
-        Assert.Contains("Weiter", doubles[doubles.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
+        Assert.Single(Regex.Matches(doubles, "class=\"action-bar float-bar foot-bar\""));
+        Assert.Contains("Zurück", doubles[doubles.IndexOf("class=\"action-bar float-bar foot-bar\"", StringComparison.Ordinal)..]);
+        Assert.Contains("Weiter", doubles[doubles.IndexOf("class=\"action-bar float-bar foot-bar\"", StringComparison.Ordinal)..]);
         var asked = await person.OkAsync(person.UploadAsync("zwei.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Row("12.09.2026", -1m, "Laden", "Kauf", "Lebensmittel", "Supermarkt", "fg-b1", reference: AccountIds.GermanIban("70080090", "5151515151"), referenceName: "Tagesgeld"))));
         var assign = (await GetAsync(person, "/settings/import/" + asked.GetProperty("id").GetGuid())).Html;
-        Assert.Single(Regex.Matches(assign, "class=\"action-bar float-bar\""));
-        Assert.Contains("Weiter", assign[assign.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
+        Assert.Single(Regex.Matches(assign, "class=\"action-bar float-bar foot-bar\""));
+        Assert.Contains("Weiter", assign[assign.IndexOf("class=\"action-bar float-bar foot-bar\"", StringComparison.Ordinal)..]);
     }
 }

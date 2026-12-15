@@ -126,5 +126,3 @@ form.asking .bank-asking { visibility: visible; }
 .pair-choice { display: flex; gap: var(--s2); }
 .pair-choice .btn { flex: 1; }
 
-/* The room under the wizard's fixed bar (WizardBar), so the last line of a step can be scrolled clear of it. */
-.bar-space { height: 96px; }

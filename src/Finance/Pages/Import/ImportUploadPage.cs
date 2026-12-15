@@ -276,7 +276,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false) { IconName = Ic.Plus }).Class("stack")
             : new FormSelect("account", "import.csv_account", Form, [.. accountChoices], Form.Value("account", c.AccountId?.ToString() ?? "")).Hint("import.csv_account_hint");
         page.Add(new Card("import.columns", new Form(here, [.. fields, account]) { Id = "columns" }));
-        page.Add(new WizardBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "columns" }));
+        page.Add(new FootBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "columns" }));
     }
 
     /// <summary>
@@ -310,7 +310,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         if (questions.Count > 0) body.Add(new Card("import.ask_title", new El(Tag.Ul, [.. questions]).Class("list")));
         if (!_all && found > 0) body.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")), "import.show_all", ButtonKind.Quiet)).Class("form-actions"));
         page.Add(new Form(here, [.. hidden, new El(Tag.Div, [.. body]).Class("stack")]) { Id = "accounts" });
-        page.Add(new WizardBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }));
+        page.Add(new FootBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }));
     }
 
     /// <summary>One question of Zuordnen: the file's account (name, "N Buchungen · period"), the choice list with the proposal chosen and badged "Vorschlag", why in one line, and a warning when the account chosen has another currency.</summary>
@@ -441,7 +441,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
         page.Add(new Form(here, [new HiddenField("digest", _digest), new HiddenField("n", total.ToString(CultureInfo.InvariantCulture)), new HiddenField("from", _from.ToString(CultureInfo.InvariantCulture)),
             new HiddenField("dec", DupDecisions.Encode(_digest, _decisions)), new El(Tag.Div, [.. body]).Class("stack")]) { Id = "dups" });
-        page.Add(new WizardBar(new Piece((ref Html h) => { if (open > 0) h.T("import.dups_open_short", ("open", Fmt.Number(ref h, open, 0))); }),
+        page.Add(new FootBar(new Piece((ref Html h) => { if (open > 0) h.T("import.dups_open_short", ("open", Fmt.Number(ref h, open, 0))); }),
             new LinkButton(_dry!.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back) : undo, "common.back", false) { IconName = Ic.Left }, next));
     }
 
@@ -539,8 +539,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         page.Add(new Form(here, [.. apply]) { Id = "apply" });
         var back = new LinkButton(_runRows is not null || _list is not null ? overview : BackAddress(), "common.back", false) { IconName = Ic.Left };
         page.Add(n > 0
-            ? new WizardBar(null, back, new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] })
-            : new WizardBar(new T("import.none_coming.title"), back));
+            ? new FootBar(null, back, new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] })
+            : new FootBar(new T("import.none_coming.title"), back));
     }
 
     private void Overview(PageBody page, int n, string overview)
