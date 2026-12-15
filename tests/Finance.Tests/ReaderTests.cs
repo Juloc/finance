@@ -204,6 +204,18 @@ public class ReaderTests
     }
 
     [Fact]
+    public void A_finanzguru_reference_that_is_its_own_id_is_no_iban_and_has_no_last_four()
+    {
+        var source = Single(FinanzguruReader.Read(FinanzguruWorkbook.Create(
+            FinanzguruWorkbook.Row("03.10.2026", -1m, "Laden Beispiel", "Gut", "Lifestyle", "Shopping", "fg-21", reference: "0b9f3c1e-5a7d-4c2e-8f10-3a6d9e24db68", referenceName: "Tasche EUR")), Today, Tokens));
+
+        Assert.Null(source.IbanLast4);
+        Assert.Equal("Tasche EUR", source.Name);
+        Assert.Null(FinanzguruReader.RefLast4("0B9F3C1E-5A7D-4C2E-8F10-3A6D9E24DB68"));
+        Assert.Equal("3000", FinanzguruReader.RefLast4(FinanzguruWorkbook.SampleIban));
+    }
+
+    [Fact]
     public void A_finanzguru_split_that_does_not_add_up_is_refused_with_its_reason()
     {
         var rows = FinanzguruWorkbook.Sample.Select(r => new Dictionary<string, string?>(r)).ToArray();

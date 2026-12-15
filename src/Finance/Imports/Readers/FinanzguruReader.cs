@@ -128,7 +128,7 @@ public static class FinanzguruReader
                 var split = Get("Split-Typ");
                 if (split is not null && split != Original && !IsPart(split)) throw new ImportFile.Refusal(ImportFile.SplitTypeUnknown);
                 if (IsPart(split) && Get("Referenz-Original-ID") is null) throw new ImportFile.Refusal(ImportFile.SplitNoOriginal);
-                bookings.Add(new(row.Line, key, name ?? (ImportFile.Last4(reference!) is { } l ? "…" + l : "Finanzguru"), reference is null ? null : ImportFile.Last4(reference),
+                bookings.Add(new(row.Line, key, name ?? (RefLast4(reference) is { } l ? "…" + l : "Finanzguru"), RefLast4(reference),
                     Get("Buchungs-ID"), day, money, Get("Beguenstigter/Auftraggeber") ?? "", Get("Verwendungszweck") ?? "",
                     Pooled(string.Join(" / ", new[] { Get("Analyse-Hauptkategorie"), Get("Analyse-Unterkategorie") }.OfType<string>()))!,
                     split, Get("Referenz-Original-ID"), day <= today ? Balance(Get("Kontostand"), IsNumber("Kontostand"), money.Currency, day) : null,
@@ -155,6 +155,9 @@ public static class FinanzguruReader
                 refusedOf.GetValueOrDefault(key) ?? [], matchOf.GetValueOrDefault(key), BankCode: bankCodeOf.GetValueOrDefault(key));
         }).ToArray();
     }
+
+    /// <summary>The last four characters of the reference when it is an IBAN or an account number; null for a reference that is Finanzguru's own id (a GUID, as for a Revolut currency pocket), which is no IBAN and must never be shown as one.</summary>
+    internal static string? RefLast4(string? reference) => reference is null || Guid.TryParse(reference.Trim(), out _) ? null : ImportFile.Last4(reference);
 
     /// <summary>
     /// The split rules (inv. data 2.7): the parts (<c>Teilbuchung</c>, <c>Restbetrag</c>) of an <c>Original</c> become its split lines, never
