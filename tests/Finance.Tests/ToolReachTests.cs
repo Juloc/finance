@@ -16,7 +16,7 @@ public class ToolReachTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using var scopeOfRequest = app.Services.CreateAsyncScope();
         var sp = scopeOfRequest.ServiceProvider;
         var scope = sp.GetRequiredService<RequestScope>();
-        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], None);
+        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], false, None);
         var caller = read.Caller! with { Via = via };
         if (via == Via.Token)
         {

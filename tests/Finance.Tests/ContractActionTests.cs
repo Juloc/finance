@@ -26,7 +26,7 @@ public class ContractActionTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using var request = app.Services.CreateAsyncScope();
         var sp = request.ServiceProvider;
         var scope = sp.GetRequiredService<RequestScope>();
-        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], None);
+        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], false, None);
         scope.UseCaller(read.Caller!);
         return await scope.Run(sp.GetRequiredService<TService>(), input, None);
     }
