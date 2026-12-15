@@ -24,6 +24,7 @@ public static class OverviewRead
         """
         cr as materialized (select cr.booking_id, sum(cr.amount) as amt from counted_rows cr
                             where $19 and cr.user_id = $1 and cr.status = 'booked'
+                              and ($8::date is null or cr.day >= $8) and ($9::date is null or cr.day <= $9)   -- the period first: the view is costly over all the years
                               and ($10::uuid[] is null or cr.category_id in (select id from wanted))
                               and (not $20 or cr.category_id is null)
                               and (not $22 or cr.category_id is null or cr.category_id not in (select id from savings))

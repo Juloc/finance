@@ -127,6 +127,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
                     or ($17 = 'ahead' and day >= $18 and (status = 'pending' or day > $18)))
                and (not $19 or id in (select cr.booking_id from counted_rows cr
                                       where cr.user_id = $1 and cr.status = 'booked'
+                                        and ($8::date is null or cr.day >= $8) and ($9::date is null or cr.day <= $9)
                                         and ($10::uuid[] is null or cr.category_id in (select id from wanted))
                                         and (not $20 or cr.category_id is null)
                                         and (not $22 or cr.category_id is null or cr.category_id not in (select id from savings))
