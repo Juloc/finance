@@ -40,10 +40,11 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private bool _all;
     private const int PairsOfAPage = 10;
     private ImportPairs _pairs = new(0, []);
-    private DupState[] _decisions = [];
+    private DupPick[] _decisions = [];
     private string _digest = "";
     private int _from;
     private IReadOnlyList<ImportPair> _taken = [];
+    private IReadOnlyList<(ImportPair Pair, bool Alias)> _named = [];     // "Dieselbe" with the file's name as who: the booking gets that merchant
     private Guid? _runId;
     private ImportPairs? _runRows;
     private const int RunRowsOfAPage = 50;
@@ -88,14 +89,17 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var pairs = await c.Run(readPairs, new ImportPairsQuery(_id, _from, PairsOfAPage, true));
                 if (!pairs.Ok) { c.Fail(pairs.Error!); return; }
                 _pairs = pairs.Value;
-                if (_decisions.Length != _pairs.Total) _decisions = new DupState[_pairs.Total];
+                if (_decisions.Length != _pairs.Total) _decisions = new DupPick[_pairs.Total];
             }
             else if (_step != ImportWizard.Accounts)
             {
                 _state = State.Dry;
                 // the rows the person decided are new: they go into the apply
-                if (_decisions.Any(x => x == DupState.New) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
-                    _taken = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] == DupState.New)];
+                if (_decisions.Any(x => x.State == DupState.New || x.State == DupState.Same && x.WerFile) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
+                {
+                    _taken = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index].State == DupState.New)];
+                    _named = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] is { State: DupState.Same, WerFile: true } && x.File.Counterparty.Length > 0).Select(x => (x, _decisions[x.Index].Alias))];
+                }
                 if (_show == DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
                 {
                     var more = await c.Run(readRows, new ImportRowsQuery(_id, _show, cursor, RowsOfAList));
@@ -179,40 +183,58 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var digest = form.Get("digest") ?? "";
                 var count = int.TryParse(form.Get("n"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 1_000_000 ? n : 0;
                 var from = int.TryParse(form.Get("from"), NumberStyles.None, CultureInfo.InvariantCulture, out var f) ? f : 0;
-                var states = DupDecisions.Decode(form.Get("dec"), digest, count);
+                var picks = DupDecisions.Decode(form.Get("dec"), digest, count);
+                // what the cards of this page say: the two tiles of each pair and, for "Dieselbe", what is shown (a pair that has none of these in the post keeps its answer)
+                for (var i = from; i < Math.Min(count, from + PairsOfAPage); i++)
+                    picks[i] = Answer(form, i, picks[i]);
                 var pick = form.Get("pick") ?? "";
-                string Dups(int at) => ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups), ("from", at.ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(digest, states)));
+                string Dups(int at) => ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups), ("from", at.ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(digest, picks)));
                 if (pick == "all:same")
                 {
-                    for (var i = 0; i < states.Length; i++) if (states[i] == DupState.Open) states[i] = DupState.Same;
+                    for (var i = 0; i < picks.Length; i++) if (picks[i].State == DupState.Open) picks[i] = DupPick.Same;
                     return PageResult.Redirect(Dups(from));
                 }
                 if (pick == "next")
                 {
                     // the next page of rows; after the last, Prüfen, but only when every row is decided
                     if (from + PairsOfAPage < count) return PageResult.Redirect(Dups(from + PairsOfAPage));
-                    return DupDecisions.Open(states) > 0 ? PageResult.Again(Error.Invalid("import.dups_open", "Decide every row first.")) : PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Review), ("dec", DupDecisions.Encode(digest, states))));
+                    return DupDecisions.Open(picks) > 0 ? PageResult.Again(Error.Invalid("import.dups_open", "Decide every row first.")) : PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Review), ("dec", DupDecisions.Encode(digest, picks))));
                 }
-                var parts = pick.Split(':');
-                var index = -1;
-                if (parts.Length == 2 && parts[1] is "same" or "new" && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var at) && at < states.Length)
-                {
-                    index = at;
-                    states[index] = parts[1] == "same" ? DupState.Same : DupState.New;
-                }
-                return PageResult.Redirect(Dups(from) + (index >= 0 ? "#pair-" + index.ToString(CultureInfo.InvariantCulture) : ""));
+                return PageResult.Redirect(Dups(from));
             }
             case "apply":
             {
                 var keeps = form.GetAll("keep").Select(k => k.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _)).Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture))).ToArray();
+                // "run:row:1" (the bank's text is also remembered as a spelling) or "run:row:0": the rows called "Dieselbe" with the file's name as who
+                var sames = form.GetAll("same").Select(k => k.Split(':')).Where(p => p.Length == 3 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _) && p[2] is "0" or "1").Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture), Alias: p[2] == "1")).ToArray();
                 var runs = new List<ApplyRun>();
-                for (var i = 0; Guid.TryParse(form.Get("run." + i), out var run); i++) runs.Add(new ApplyRun(run, form.Get("digest." + i), [.. keeps.Where(k => k.Run == run).Select(k => k.Row)]));
+                for (var i = 0; Guid.TryParse(form.Get("run." + i), out var run); i++) runs.Add(new ApplyRun(run, form.Get("digest." + i), [.. keeps.Where(k => k.Run == run).Select(k => k.Row)], [.. sames.Where(k => k.Run == run).Select(k => new SamePick(k.Row, k.Alias))]));
                 var started = await c.Run(apply, new ImportApplyIn(id, [.. runs]));
                 return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry"), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
             }
             default:
                 return PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back));
         }
+    }
+
+    /// <summary>
+    /// The answer of pair <paramref name="i"/> from the form: <c>d{i}</c> is the tile (same or new), <c>wer{i}</c>, <c>datum{i}</c>, <c>zweck{i}</c> what is shown ("f" the file's, "b" the bank's) and <c>a{i}</c> the alias box, which is only read when
+    /// <c>fa{i}</c> says the card had it (an unchecked box posts nothing). A pair that just became "Dieselbe" has the defaults.
+    /// </summary>
+    private static DupPick Answer(FormData form, int i, DupPick before)
+    {
+        var at = i.ToString(CultureInfo.InvariantCulture);
+        var state = form.Get("d" + at) switch { "same" => DupState.Same, "new" => DupState.New, _ => before.State };
+        if (state != DupState.Same) return state == DupState.New ? DupPick.New : DupPick.Open;
+        var pick = before.State == DupState.Same ? before : DupPick.Same;
+        if (form.Get("f" + at) != "1") return pick;
+        return pick with
+        {
+            WerFile = form.Get("wer" + at) is { } w ? w == "f" : pick.WerFile,
+            DatumFile = form.Get("datum" + at) is { } d ? d == "f" : pick.DatumFile,
+            Zweck = form.Get("zweck" + at) switch { "f" => PurposePick.File, "b" => PurposePick.Bank, _ => pick.Zweck },
+            Alias = form.Get("fa" + at) == "1" ? form.Get("a" + at) == "1" : pick.Alias,
+        };
     }
 
     /// <summary>An error with a field is told in words at the top (the forms of this page have no field of their own for it): the field's own code names the text.</summary>
@@ -416,18 +438,19 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         : ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
 
     /// <summary>
-    /// Doppelte: one entry per row of the file that is probably there already, the row and the stored booking side by side (day, amount, who, purpose, account; what differs is tinted), a line that says what is equal and what is not, and the two answers
-    /// "= Dieselbe" (skip it) and "+ Neu" (take it in). The answers are submit buttons, so it works without script; each leaves the decisions in the address (<see cref="DupDecisions"/>), and the chosen sign is on the row's dot.
+    /// Doppelte: one card per row of the file that is probably there already: the account with its dot, the day under it and the amount at the right; two tiles "Dieselbe" (not made twice) and "Neu" (taken in as well). Open, the card lists what differs
+    /// (the file's text in bold, the bank's behind it) and what is equal. "Dieselbe" asks per differing field what Finanzen shows (who, day, purpose: the file's or the bank's; the bank's data stay whatever is picked). The tiles are radio buttons of one
+    /// form, so it works without script: "Auswahl übernehmen" and "Weiter" post them and leave the answers in the address (<see cref="DupDecisions"/>).
     /// </summary>
     private void Doubles(PageBody page, string here)
     {
         var open = DupDecisions.Open(_decisions);
         var total = _pairs.Total;
-        List<IComponent> rows = [];
+        List<IComponent> cards = [];
         foreach (var pair in _pairs.Items)
         {
-            var (p, state) = (pair, pair.Index < _decisions.Length ? _decisions[pair.Index] : DupState.Open);
-            rows.Add(new Piece((ref Html h) => WritePair(ref h, p, state)));
+            var (p, pick) = (pair, pair.Index < _decisions.Length ? _decisions[pair.Index] : DupPick.Open);
+            cards.Add(new Piece((ref Html h) => WritePair(ref h, p, pick)));
         }
         var up = _from > 0 ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Dups), ("from", Math.Max(0, _from - PairsOfAPage).ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(_digest, _decisions))) : null;
         var down = _from + PairsOfAPage < total ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Dups), ("from", (_from + PairsOfAPage).ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(_digest, _decisions))) : null;
@@ -442,10 +465,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 h.Close(Tag.B); h.Text(" ");
                 h.T(open > 0 ? "import.dups_compare" : "import.dups_go_on");
             })),
-            new Card("import.dups_title",
-                new El(Tag.P, new T("import.dups_hint")).Class("muted"),
-                new El(Tag.Ul, [.. rows]).Class("list"),
-                new El(Tag.Div, open > 0 ? new Button("import.dups_all_same", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "all:same" } : new Piece((ref Html h) => { })).Class("form-actions")),
+            new El(Tag.Div, new El(Tag.Span, new T("import.dups_hint")).Class("muted"), open > 0 ? new Button("import.dups_all_same", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "all:same", IconName = Ic.Check } : new Piece((ref Html h) => { })).Class("row wrap between"),
+            new El(Tag.Div, [.. cards]).Class("stack"),
+            new El(Tag.Div, new Button("import.dups_save", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "save" }).Class("form-actions"),
         ];
         if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("form-actions"));
         var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
@@ -455,73 +477,117 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             new LinkButton(_dry!.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back) : undo, "common.back", false) { IconName = Ic.Left }, next));
     }
 
-    private static readonly (string Key, int Field)[] PairFields = [("import.pair.day", 0), ("import.pair.amount", 1), ("import.pair.who", 2), ("import.pair.purpose", 3), ("import.pair.account", 4)];
+    private static string Short(string text) => text.Length > 46 ? text[..46] + "…" : text;
 
-    private void WritePair(ref Html h, ImportPair pair, DupState state)
+    /// <summary>A tile of a pair: a real radio button of the kit's <c>.choices</c> (<see cref="ChoiceTiles"/> has no icon, no label-less form and no plain text for a value, so the markup of its tiles is written here with the kit's classes).</summary>
+    private static void Tile(ref Html h, string name, string value, bool chosen, string? icon, string? titleKey, string? text, string? lineKey)
+    {
+        h.Open(Tag.Label); h.Class("choice"u8);
+        h.Open(Tag.Input); h.Set(Attr.Type, "radio"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); if (chosen) h.Flag(Attr.Checked);
+        if (titleKey is not null) { h.Open(Tag.Span); h.Class("choice-title"u8); if (icon is not null) Icon.Write(ref h, icon); h.T(titleKey); h.Close(Tag.Span); }
+        if (text is not null) { h.Open(Tag.Span); h.Class("choice-line"u8); h.Class("val"u8); h.Text(text.Length > 0 ? text : "–"); h.Close(Tag.Span); }
+        if (lineKey is not null) { h.Open(Tag.Span); h.Class(text is null ? "choice-line"u8 : "src"u8); h.T(lineKey); h.Close(Tag.Span); }
+        h.Close(Tag.Label);
+    }
+
+    private void WritePair(ref Html h, ImportPair pair, DupPick pick)
     {
         var f = pair.File;
+        var at = pair.Index.ToString(CultureInfo.InvariantCulture);
         var run = _dry!.Accounts.FirstOrDefault(a => a.RunId == f.RunId);
-        var target = run?.AccountId is { } id ? _accounts.FirstOrDefault(a => a.Id == id)?.Name : null;
-        var file = new string[5];
-        var stored = new string?[5];
+        var account = (run?.AccountId is { } id ? _accounts.FirstOrDefault(a => a.Id == id)?.Name : null) ?? (run is not null && run.Name.Length > 0 ? run.Name : run?.SourceKey ?? "");
         var amount = f.Amount is { } a0 ? ImportNumber.Parse(a0, ImportNumber.ThreeDigitTail.Decimal) : 0m;
-        file[0] = f.Day is { } day ? Days.Shown(ref h, day) : "–";
-        file[1] = MoneyText.Signed(ref h, amount, f.Currency ?? "");
-        (file[2], file[3], file[4]) = (f.Counterparty, f.Purpose, target ?? (run is not null && run.Name.Length > 0 ? run.Name : run?.SourceKey ?? ""));
-        if (pair.Existing is { } e)
-            stored = [e.Day is { } d0 ? Days.Shown(ref h, d0) : "–", MoneyText.Signed(ref h, ImportNumber.Parse(e.Amount, ImportNumber.ThreeDigitTail.Decimal), e.Currency), e.Counterparty, e.Purpose, e.Account];
-        // the account is compared by identity (the shown text of the file's account and of the stored one differ), who and why by their text without case, spaces and punctuation
-        var sameAccount = run?.AccountId is { } runAccount && pair.Existing?.AccountId == runAccount;
-        var differs = PairFields.Select(x => x.Field switch
-        {
-            4 when sameAccount => false,
-            2 => Counterparty.Normalise(file[2] ?? "") != Counterparty.Normalise(stored[2] ?? ""),
-            3 => Ingest.PurposeNorm(file[3] ?? "") != Ingest.PurposeNorm(stored[3] ?? ""),
-            _ => !string.Equals((file[x.Field] ?? "").Trim(), (stored[x.Field] ?? "").Trim(), StringComparison.OrdinalIgnoreCase),
-        }).ToArray();
-        var who = f.Counterparty.Length > 0 ? f.Counterparty : f.Purpose;
-        h.Open(Tag.Li); h.Class("stack"u8); h.Set(Attr.Id, "pair-" + pair.Index.ToString(CultureInfo.InvariantCulture));
+        var e = pair.Existing;
+        // what the file says and what the bank says (the stored booking), per field that can differ; the day as a text only where it is shown
+        var (fileWho, bankWho) = (f.Counterparty, e?.Counterparty ?? "");
+        var (filePurpose, bankPurpose) = (f.Purpose, e?.Purpose ?? "");
+        var (fileDay, bankDay) = (f.Day, e?.Day);
+        var differs = new[] { Counterparty.Normalise(fileWho) != Counterparty.Normalise(bankWho), fileDay != bankDay, Ingest.PurposeNorm(filePurpose) != Ingest.PurposeNorm(bankPurpose) };
+        string[] keys = ["import.pair.who", "import.pair.day", "import.pair.purpose"];
+        var (fileDayText, bankDayText) = (fileDay is { } fd ? Days.Shown(ref h, fd) : "–", bankDay is { } bd ? Days.Shown(ref h, bd) : "–");
+        string[] fileText = [fileWho, fileDayText, filePurpose], bankText = [bankWho, bankDayText, bankPurpose];
+        var names = new List<string>();
+        for (var k = 0; k < keys.Length; k++) if (!differs[k]) names.Add(h.Plain(keys[k]));
+        names.Add(h.Plain("import.pair.amount")); names.Add(h.Plain("import.pair.account"));
+        var same = string.Join(", ", names);
+
+        h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("pair-card"u8); h.Set(Attr.Id, "pair-" + at);
         h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
-        // the dot carries the answer: "=" the same, "+" new, the copy sign while it is open
-        h.Open(Tag.Span); h.Class("dot"u8); if (state != DupState.Open) h.Class("c"u8);
-        if (state == DupState.Open) Icon.Write(ref h, Ic.Copy); else { h.Open(Tag.B); h.Text(state == DupState.Same ? "=" : "+"); h.Close(Tag.B); }
-        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("dot"u8); Icon.Write(ref h, "bank"); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("g"u8);
-        h.Open(Tag.Span); h.Class("rn"u8); h.Text(who); h.Text(" · "); h.Text(file[1]); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("rm"u8);
-        var names = new string[PairFields.Length];
-        for (var i = 0; i < names.Length; i++) names[i] = h.Plain(PairFields[i].Key);
-        var same = string.Join(", ", names.Where((x, i) => !differs[i]));
-        var other = string.Join(", ", names.Where((x, i) => differs[i]));
-        if (other.Length == 0) h.T("import.pair.all_same"); else h.T("import.pair.diff", ("same", same.Length > 0 ? same : "–"), ("other", other));
+        h.Open(Tag.Span); h.Class("rn"u8); h.Text(account); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8); h.Text(fileDayText); h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Open(Tag.Span); h.Class("row-end"u8);
+        h.Open(Tag.Span); h.Class("amt"u8); if (amount > 0) h.Class("in"u8); h.Text(MoneyText.Signed(ref h, amount, f.Currency ?? "")); h.Close(Tag.Span);
         h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("pair"u8);
-        h.Open(Tag.Span); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("pair-head"u8); h.T("import.pair.file"); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("pair-head"u8); h.T("import.pair.stored"); h.Close(Tag.Span);
-        foreach (var (key, field) in PairFields)
-        {
-            h.Open(Tag.Span); h.Class("pair-key"u8); h.T(key); h.Close(Tag.Span);
-            foreach (var text in new[] { file[field], stored[field] ?? "–" })
-            {
-                h.Open(Tag.Span); if (differs[field]) h.Class("pair-diff"u8); h.Text(text.Length > 0 ? text : "–"); h.Close(Tag.Span);
-            }
-        }
         h.Close(Tag.Div);
         if (pair.More > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("import.pair.more", ("n", Fmt.Number(ref h, pair.More, 0))); h.Close(Tag.P); }
-        h.Open(Tag.Div); h.Class("pair-choice"u8);
-        foreach (var (answer, glyph, label) in new[] { (DupState.Same, "=", "import.pair.same"), (DupState.New, "+", "import.pair.new") })
+        h.Open(Tag.Div); h.Class("choices"u8); h.Class("two"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, "import.pair.question");
+        Tile(ref h, "d" + at, "same", pick.State == DupState.Same, Ic.Check, "import.pair.same", null, "import.pair.same_line");
+        Tile(ref h, "d" + at, "new", pick.State == DupState.New, Ic.Plus, "import.pair.new", null, "import.pair.new_line");
+        h.Close(Tag.Div);
+
+        if (pick.State == DupState.Same)
         {
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class(state == answer ? "go"u8 : "outline"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.FormId, "dups");
-            h.Set(Attr.NameOf, "pick"); h.Set(Attr.Value, pair.Index.ToString(CultureInfo.InvariantCulture) + ":" + (answer == DupState.Same ? "same" : "new"));
-            h.Set(Attr.AriaPressed, state == answer ? "true" : "false");
-            h.Open(Tag.B); h.Text(glyph); h.Close(Tag.B); h.Text(" "); h.T(label);
-            h.Close(Tag.Button);
+            h.Open(Tag.Div); h.Class("fields"u8);
+            h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "f" + at); h.Set(Attr.Value, "1");
+            h.Open(Tag.P); h.Class("hint"u8); h.T("import.pair.show"); h.Close(Tag.P);
+            for (var k = 0; k < 3; k++)
+            {
+                if (!differs[k]) continue;
+                // the page's defaults: who from the file, the day from the bank, the purpose the one that is not empty (the bank's when both are)
+                var fromFile = k switch { 0 => pick.WerFile, 1 => pick.DatumFile, _ => pick.Zweck == PurposePick.File || pick.Zweck == PurposePick.Auto && bankPurpose.Length == 0 };
+                var name = new[] { "wer", "datum", "zweck" }[k] + at;
+                h.Open(Tag.Div); h.Class("field"u8);
+                h.Open(Tag.Span); h.Class("pk"u8); h.T(keys[k]); h.Close(Tag.Span);
+                h.Open(Tag.Div); h.Class("choices"u8); h.Class("two"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, keys[k]);
+                Tile(ref h, name, "f", fromFile, null, null, fileText[k], "import.pair.from_file");
+                Tile(ref h, name, "b", !fromFile, null, null, bankText[k], "import.pair.from_bank");
+                h.Close(Tag.Div);
+                if (k == 0 && fromFile)
+                {
+                    if (PaymentProviders.Is(bankWho)) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_provider", ("file", fileWho), ("provider", PaymentProviders.NameOf(bankWho))); h.Close(Tag.Span); }
+                    else if (f.Transfer) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_own", ("file", fileWho)); h.Close(Tag.Span); }
+                    else
+                    {
+                        h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "fa" + at); h.Set(Attr.Value, "1");
+                        h.Open(Tag.Label); h.Class("alias"u8);
+                        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "a" + at); h.Set(Attr.Value, "1"); if (pick.Alias) h.Flag(Attr.Checked);
+                        h.Text(" "); h.T("import.pair.alias", ("bank", bankWho), ("file", fileWho));
+                        h.Close(Tag.Label);
+                    }
+                }
+                // the day and the purpose of the file are not stored anywhere a person owns: said plainly, the bank's stay shown
+                if (k == 1 && !fromFile) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_day", ("bank", bankText[1]), ("file", fileText[1])); h.Close(Tag.Span); }
+                if (k > 0 && fromFile) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.not_stored"); h.Close(Tag.Span); }
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
+            h.Open(Tag.Span); h.Class("same-line"u8); Icon.Write(ref h, Ic.CheckCircle); h.T("import.pair.equal", ("fields", same)); h.Close(Tag.Span);
+        }
+        else if (pick.State == DupState.New)
+        {
+            h.Open(Tag.P); h.Class("hint"u8); h.T("import.pair.new_hint"); h.Close(Tag.P);
+        }
+        else
+        {
+            h.Open(Tag.Div); h.Class("pair-diffs"u8);
+            for (var k = 0; k < 3; k++)
+            {
+                if (!differs[k]) continue;
+                h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
+                h.Open(Tag.Span); h.Class("pk"u8); h.T(keys[k]); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("pair-values"u8);
+                h.Open(Tag.B); h.Text(fileText[k].Length > 0 ? fileText[k] : "–"); h.Close(Tag.B);
+                h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · "); h.T("import.pair.bank", ("text", Short(bankText[k].Length > 0 ? bankText[k] : "–"))); h.Close(Tag.Span);
+                h.Close(Tag.Span);
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
+            h.Open(Tag.Span); h.Class("same-line"u8); Icon.Write(ref h, Ic.CheckCircle); h.T("import.pair.equal", ("fields", same)); h.Close(Tag.Span);
         }
         h.Close(Tag.Div);
-        h.Close(Tag.Li);
     }
 
     /// <summary>
@@ -549,6 +615,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var apply = new List<IComponent>();
         // the rows that were decided "new" in Doppelte go in with the apply (a row left open there counts as the same and stays out)
         foreach (var x in _taken) apply.Add(new HiddenField("keep", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture)));
+        foreach (var (x, alias) in _named) apply.Add(new HiddenField("same", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + (alias ? "1" : "0")));
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             apply.Add(new HiddenField("run." + i, d.Accounts[i].RunId.ToString("D")));
