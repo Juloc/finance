@@ -48,26 +48,28 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
     private Page<ImportRun> _runs = new([], null);
     private string? _accountName;
     private IReadOnlyList<Finance.Sources.KeptFile> _kept = [];
+    private string? _afterCursor;
     private ImportRun? _resume;
     private DryRunDto? _resumeDry;
     private string _resumeStep = ImportWizard.Review;
     private int _resumeAsked;
 
-    private static readonly Column<ImportRun>[] Columns =
+    private Column<ImportRun>[] Columns =>
     [
         new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } else if (r.State is "previewed" or "expired") { h.Text(" "); Badge.Write(ref h, r.Superseded ? "import.superseded" : r.State == "previewed" ? "import.state_open" : "import.state_expired", ""); } }) { Link = (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired" && r.UploadId is { } upload) h.SetUrl(Attr.Href, "/settings/import/", upload, "?back=" + Uri.EscapeDataString("/settings")); } },
         // an open upload shows its time too, so two uploads of one file are told apart (on a phone as well)
         new("import.col.when", static (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired") h.At(r.CreatedAt); else h.On(r.AppliedAt ?? r.CreatedAt); }),
-        new("import.col.counts", static (ref Html h, ImportRun r) => { if (r.State is "applied" or "rolled_back") h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); }) { OwnLine = true },
+        // the second line: what the run did, and how many times the kept original of this file was applied (the former card "Gespeicherte Dateien" is folded in here)
+        new("import.col.counts", (ref Html h, ImportRun r) =>
+        {
+            var any = false;
+            if (r.State is "applied" or "rolled_back") { h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); any = true; }
+            if (KeptOf(r) is { } kept) { if (any) h.Text(" · "); h.T("import.kept_applied", ("n", kept.RunsApplied.ToString(CultureInfo.InvariantCulture))); }
+        }) { OwnLine = true },
     ];
 
-    private static readonly Column<Finance.Sources.KeptFile>[] KeptColumns =
-    [
-        new("import.col.file", static (ref Html h, Finance.Sources.KeptFile f) => h.Text(f.Name)),
-        new("import.col.when", static (ref Html h, Finance.Sources.KeptFile f) => h.On(f.ReceivedAt)) { PhoneHide = true },
-        new("import.col.size", static (ref Html h, Finance.Sources.KeptFile f) => h.Text(f.Size < 1024 * 1024 ? (f.Size / 1024 + 1).ToString(CultureInfo.InvariantCulture) + " KB" : (f.Size / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB")) { PhoneHide = true },
-        new("import.col.applied", static (ref Html h, Finance.Sources.KeptFile f) => h.T("import.kept_applied", ("n", f.RunsApplied.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
-    ];
+    /// <summary>The kept original of the file a run came from (the same file name): its id is what "Neu einlesen" takes.</summary>
+    private Finance.Sources.KeptFile? KeptOf(ImportRun r) => _kept.FirstOrDefault(k => k.Name == r.FileName);
 
     public override async ValueTask Load(PageContext c)
     {
@@ -77,6 +79,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             _jobId = job;
             if (await c.Run(readJob, new ById(job)) is { Ok: true } found) _job = found.Value;
         }
+        _afterCursor = c.Query("after");
         var list = await c.Run(runs, new ImportRunsQuery(c.Query("after"), Rows));
         if (!list.Ok) { c.Fail(list.Error!); return; }
         _runs = list.Value;
@@ -132,7 +135,11 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
         // every run of the person's uploads: an upload that is not applied (open or expired) once, however many accounts its file has, with the link back to its page
         var seen = new HashSet<Guid>();
+        string? c0 = _afterCursor;
         var shown = _runs.Items.Where(r => r != _resume && (r.State is "applied" or "rolled_back" || r.UploadId is not { } u || seen.Add(u))).ToArray();
+        // a kept file with no entry of its own above is a row too (one row per file): its state is "kept", its id the kept file's
+        if (_runs.Next is null && c0 is null)
+            shown = [.. shown, .. _kept.Where(k => !shown.Any(r => r.FileName == k.Name)).Select(k => new ImportRun(k.Id, null, null, k.Format, k.Name, "kept", new ImportCounts(0, 0, 0, 0, 0, 0, new Dictionary<string, int>()), k.ReceivedAt, null))];
         if (shown.Length > 0 || _runs.Next is not null)
         {
             page.Add(new Card("import.history", new Table<ImportRun>(shown, Columns, "import.history_empty")
@@ -141,19 +148,14 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                 Actions = (ref Html h, ImportRun r) =>
                 {
                     if (r.State is "previewed" or "expired" && r.UploadId is { } upload) RowAction.Link(ref h, "/settings/import/", upload, "?back=" + Uri.EscapeDataString(_back), "import.continue", Ic.Edit);
+                    if (r.State is "previewed" or "expired" && KeptOf(r) is { } keptFile) RowAction.Post(ref h, "/settings/import/replay/", keptFile.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.AccountId is not null && r.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
-                    if (r.State is "applied" or "rolled_back") RowAction.Post(ref h, "/settings/import/replay/", r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
+                    if (r.State is "applied" or "rolled_back" or "kept") RowAction.Post(ref h, "/settings/import/replay/", r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
                 },
             }) { Flush = true });
             page.Add(new Pager(_runs.Next is { } next ? ImportAddress.To("/settings/import", _back, ("after", next)) : null));
         }
-        if (_kept.Count > 0)
-            page.Add(new Card("import.kept", new Table<Finance.Sources.KeptFile>(_kept, KeptColumns, "import.kept_empty")
-            {
-                LabelKey = "import.kept",
-                Actions = (ref Html h, Finance.Sources.KeptFile f) => RowAction.Post(ref h, "/settings/import/replay/", f.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back)),
-            }) { Flush = true });
     }
 }
 

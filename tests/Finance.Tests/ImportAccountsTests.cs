@@ -278,6 +278,20 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_file_is_one_row_of_Fruehere_Dateien_with_its_replay_and_count_and_there_is_no_second_list()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        await DryRunAsync(person, Row(Iban("70080090", "1313131313"), "Euro-Konto", "fg-k9"));
+        await DryRunAsync(person, Row(Iban("70080090", "1313131313"), "Euro-Konto", "fg-k9"));       // the same file again
+        var page = await PageAsync(person, "/settings/import");
+        Assert.DoesNotContain("Gespeicherte Dateien", page);
+        Assert.Contains("Frühere Dateien", page);
+        Assert.Contains("0 Mal übernommen", page);
+        Assert.Contains("/settings/import/replay/", page);                                  // the replay is a post form: it works without script
+    }
+
+    [Fact]
     public async Task Each_choice_list_marks_the_accounts_another_row_already_goes_to()
     {
         FinanceApp.SkipIfMissing();
