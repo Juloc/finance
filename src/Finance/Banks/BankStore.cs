@@ -19,7 +19,11 @@ public sealed record BankAccountView(Guid Id, string DisplayName, string? IbanLa
 
 /// <summary>A connection with its bank accounts. The session, the secret and the state of the connect are never part of it.</summary>
 public sealed record BankConnection(Guid Id, string Provider, string Institution, string Country, string PsuType, string State, DateTimeOffset? ValidUntil,
-    DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, DateTimeOffset? LastOkAt, IReadOnlyList<BankAccountView> Accounts);
+    DateTimeOffset? NextRunAt, DateTimeOffset? RestUntil, int Failures, string? ErrorCode, DateTimeOffset? LastOkAt, IReadOnlyList<BankAccountView> Accounts)
+{
+    /// <summary>Answers of the bank are kept for one of its accounts, so a replay has something to read (only the bank page loads it).</summary>
+    public bool HasKept { get; init; }
+}
 
 /// <summary>One bank account of a session as it is stored: <see cref="EbAccount"/> with its IBAN already turned into a token and its last four characters.</summary>
 public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4);

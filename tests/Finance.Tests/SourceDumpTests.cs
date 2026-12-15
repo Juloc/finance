@@ -157,6 +157,23 @@ public class SourceDumpTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("bestätigt", page);
     }
 
+    [Fact]
+    public async Task The_origin_of_a_booking_shows_its_time_in_the_zone_of_the_person()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        Rows(app, Tx("ER-8", "2026-11-20", -12.5m));
+        await SyncAsync(app, link, "connect");
+        var id = (await BookingsAsync(app, link.AccountId)).Single().Id;
+        await app.Db.ExecAsync("insert into user_settings (user_id, key, value) values ($1, 'zone', '\"Europe/Berlin\"'::jsonb) on conflict (user_id, key) do update set value = excluded.value", None, link.Person.Id);
+        await app.Db.ExecAsync("update booking_origins set at = '2026-07-01 06:17:00+00' where booking_id = $1", None, id);          // 08:17 in Berlin in summer
+
+        var page = await (await link.Person.SendRawAsync(Person.Request(HttpMethod.Get, "/bookings/" + id, null, link.Person.Cookie))).Content.ReadAsStringAsync();
+
+        Assert.Contains(">01.07.2026 08:17<", page);
+        Assert.DoesNotContain(">01.07.2026 06:17<", page);
+    }
+
     // ---- by hand and by file
 
     [Fact]

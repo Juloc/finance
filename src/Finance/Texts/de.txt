@@ -382,7 +382,7 @@ err.bank.not_linked = Dieses Konto wird von keiner Bank gefüllt.
 # FinTS (ARCHITECTURE 6.9)
 err.bank.fints_off = FinTS ist auf dieser Installation nicht eingerichtet: Die Produktkennung fehlt. Eine Administratorin trägt sie in den Einstellungen ein.
 err.bank.fints_exists = Eine FinTS-Bank ist schon verbunden. Entferne sie, bevor du eine andere Kennung verbindest.
-err.bank.fints_pin_wrong = Die Bank hat die Anmeldung abgelehnt. Prüfe Kennung und PIN, drei falsche PINs sperren den Zugang. Setze eine neue PIN, dann wird wieder gelesen.
+err.bank.fints_pin_wrong = Die Bank hat die Anmeldung abgelehnt. Prüfe Kennung und PIN, drei falsche PINs sperren den Zugang. Tippe auf „Neu anmelden“ und bestätige in der Bank-App, oder setze eine neue PIN.
 err.bank.fints_access_locked = Die Bank hat den Zugang gesperrt. Entsperre ihn bei der Bank und setze danach die PIN neu.
 err.bank.fints_renew_at_bank = Die Bank möchte, dass du dich einmal auf ihrer Website anmeldest. Danach hier die PIN einmal neu speichern, dann wird wieder gelesen.
 err.bank.fints_bank_error = Die Bank hat die Anfrage mit einem Fehler beantwortet.
@@ -2394,7 +2394,7 @@ import.col.size = Größe
 import.col.applied = Übernommen
 import.kept_applied = {n} Mal übernommen
 banks.run.trigger.replay = aus gespeicherten Bankdaten
-banks.replay = Aus gespeicherten Bankdaten neu einlesen
+banks.replay = Aus gespeicherten Daten neu einlesen
 err.bank.nothing_kept = Für dieses Konto sind noch keine Bankdaten gespeichert.
 booking.origin = Herkunft
 origin.kind.file = Import {name}

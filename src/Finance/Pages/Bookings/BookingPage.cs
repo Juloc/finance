@@ -44,7 +44,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         var title = new Piece((ref Html h) =>
         {
             h.T("origin.kind." + o.Kind, "name", o.Label);
-            h.Text(" "); h.Text(o.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture));
+            h.Text(" "); h.At(o.At);
         });
         var sub = new Piece((ref Html h) =>
         {

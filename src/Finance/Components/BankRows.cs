@@ -38,7 +38,7 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
         if (state == "failing")
         {
             var pin = errorCode is "bank.fints_pin_wrong" or "bank.fints_access_locked";
-            var action = errorCode is "bank.fints_renew_at_bank" ? "relogin" : pin ? "pin" : provider == "fints" ? "refresh" : "renew";
+            var action = errorCode is "bank.fints_renew_at_bank" or "bank.fints_pin_wrong" or "bank.fints_access_locked" ? "relogin" : pin ? "pin" : provider == "fints" ? "refresh" : "renew";
             return new("danger", errorCode is { } code ? "err." + code : "err.bank.sync_failed", action);
         }
         if (unchosen) return new("warn", "banks.state.unchosen", "choose");
@@ -113,7 +113,8 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
         List<MenuItem> menu = [MenuItem.Post("banks.action.refresh", $"/settings/banks/{id}/refresh", Ic.Refresh)];
         if (BankConcern.Unlinked(c)) menu.Add(MenuItem.Link("banks.action.choose", $"/settings/banks/choose/{id}", Ic.List));
         if (c.State == "tan_needed") menu.Add(MenuItem.Link("banks.action.tan", $"/settings/banks/{id}/tan", Ic.Lock));
-        if (c.Provider == "fints") menu.Add(MenuItem.Link("banks.action.relogin", $"/settings/banks/{id}/relogin", Ic.Lock));
+        if (c.HasKept) menu.Add(MenuItem.Post("banks.replay", $"/settings/banks/{id}/replay", Ic.Refresh));
+        if (c.Provider == "fints" && concern?.Action != "relogin") menu.Add(MenuItem.Link("banks.action.relogin", $"/settings/banks/{id}/relogin", Ic.Lock));
         menu.Add(c.Provider == "fints" ? MenuItem.Link("banks.action.pin", $"/settings/banks/{id}/pin", Ic.Lock) : MenuItem.Link("banks.action.renew", $"/settings/banks/{id}/renew", Ic.Key));
         menu.Add(MenuItem.Separator());
         menu.Add(MenuItem.Link("banks.action.remove", $"/settings/banks/{id}/remove", Ic.Trash, danger: true));
@@ -132,8 +133,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
             if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); }
             if (a.Currency is { } currency) { h.Text(" · "); h.Text(currency); }
             if (a.AccountId is not null) h.Close(Tag.A);
-            if (write && a.AccountId is not null) { h.Text(" "); PostButton.Write(ref h, "/settings/banks/replay/", a.Id, "", "banks.replay", ButtonKind.Quiet, Ic.Refresh); }
-            else
+            if (a.AccountId is null)
             {
                 h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped");
                 if (!a.Sync && write) { h.Text(" · "); h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/choose/" + c.Id.ToString()); h.T("banks.account.turn_on"); h.Close(Tag.A); }

@@ -35,16 +35,20 @@ public static class BanksRead
                (select r.*, row_number() over (partition by connection_id order by started_at desc, id desc) n from bank_sync_runs r where user_id = $1 and connection_id in ({OwnConnections})) x
              where n <= {RunsShown} order by connection_id, started_at desc, id desc
              """, r => (Connection: r.GetGuid(0), Run: ReadRun(r, 1)), userId);
+        var kept = batch.Add(
+            "select distinct b.connection_id from source_dumps d join bank_accounts b on b.user_id = d.user_id and b.id = d.bank_account_id where d.user_id = $1 and d.kind in ('fints_statement', 'eb_transactions') and b.account_id is not null",
+            r => r.GetGuid(0), userId);
         var person = batch.AddPerson(userId);
         var instance = batch.AddInstance();
         await batch.RunAsync(ct);
         var settings = SettingsRead.Declared(instance, rules, SettingScope.Instance);
+        var keptIds = kept.Items.ToHashSet();
         var byConnection = accounts.Items.ToLookup(x => x.Connection, x => x.Account);
         var own = SettingsRead.Declared(person, rules, SettingScope.Person);
         return new BanksView(
             new ProfileView(Text(settings, BankSettings.RedirectUrl), profile.Items.Count == 1 ? profile.Items[0].Item1 : null, profile.Items.Count == 1 ? profile.Items[0].Item2 : null,
                 profile.Items.Count == 1 ? profile.Items[0].Item3 : null, profile.Items.Count == 1 ? profile.Items[0].Item4 : null),
-            [.. connections.Items.Select(c => c with { Accounts = [.. byConnection[c.Id]] })],
+            [.. connections.Items.Select(c => c with { Accounts = [.. byConnection[c.Id]], HasKept = keptIds.Contains(c.Id) })],
             runs.Items.GroupBy(x => x.Connection).ToDictionary(g => g.Key, g => (IReadOnlyList<SyncRun>)[.. g.Select(x => x.Run)]),
             !own.TryGetValue(BankSettings.AutoSync, out var auto) || JsonSerializer.Deserialize<bool?>(auto) != false,
             Text(settings, BankSettings.FintsProductId).Trim().Length > 0);
