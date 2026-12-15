@@ -112,9 +112,11 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 /// One contract as a dialog page (DIALOG-01, <c>/contracts/{id}</c>): the line that says when it must be cancelled by, the form in its groups, the price change that waits, the last payments with a small line of their amounts, and at the foot "Beenden" or "Wieder aufnehmen" and "Löschen".
 /// </summary>
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, TimeProvider time) : Page
+[Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
+public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
+    private Finance.Loans.LoanRow? _loan;
     private BookingChoices _choices = new([], [], [], []);
     private bool _write;
 
@@ -124,6 +126,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _detail = r.Value;
+        if (await c.Run(contractLoan, new ById(_detail.Contract.Id)) is { Ok: true } l) _loan = l.Value.Loan;
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
@@ -178,6 +181,17 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
                 body.Add(new Row(new PostButton("/contracts/" + row.Id, "contract.price_yes") { Kind = ButtonKind.Tonal, Fields = [("do", "price_confirm"), ("change", change.Id.ToString())] },
                     new PostButton("/contracts/" + row.Id, "contract.price_no") { Fields = [("do", "price_ignore"), ("change", change.Id.ToString())] }));
         }
+        // the loan this contract pays: "Kredit: Restschuld X, abbezahlt am D", a link to it; a payment out that is no loan yet offers "Ist ein Kredit"
+        if (_loan is { } loan)
+            body.Add(new Notice("", new Piece((ref Html w) =>
+            {
+                var cur = loan.Currency;
+                var text = loan.Debt is { } debt
+                    ? loan.PayoffOn is { } end ? new Say("contract.loan_line_end", ("amount", PlanText.Money(w, PlanText.Num(debt.Amount), cur)), ("day", PlanText.Day(end))) : new Say("contract.loan_line", ("amount", PlanText.Money(w, PlanText.Num(debt.Amount), cur)))
+                    : new Say("contract.loan_line_none");
+                new Link("/wealth/loans/" + loan.Id.ToString("D"), text).Write(ref w);
+            })));
+        else if (_write && row.Direction == "expense") body.Add(new LinkRow("contract.is_loan", null, "/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan_hint"));
         body.Add(new Form("/contracts/" + row.Id, ContractForm.Fields(Form, row, _choices, today)) { Id = id });
         body.Add(new Payments(_detail.Payments));
         if (_detail.History.Count > 0 || _detail.Changes.Count > 0) body.Add(new History(_detail.History, _detail.Changes, _write, row.Id));

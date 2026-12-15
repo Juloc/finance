@@ -128,3 +128,14 @@ public sealed class ReadLoanAccounts : Service<None, List<ChoiceName>>
         return accounts.Items.ToList();
     }
 }
+
+/// <summary>The loan a contract pays (the contract's page says "Kredit: Restschuld ..."); no loan is an answer, not a failure.</summary>
+public sealed record ContractLoan(LoanRow? Loan);
+
+[NoTool("shown on the contract's page")]
+// stopgap (move to base 1.0): see ReadLoans
+public sealed class ReadContractLoan(LoanStore loans) : StoreRead<ById, ContractLoan>
+{
+    protected override async ValueTask<Result<ContractLoan>> Run(Call<ById> c) =>
+        new ContractLoan(await loans.OfContractAsync(c.UserId, c.In.Id, c.Ct) is { } id ? await loans.GetAsync(c.UserId, id, c.Ct) : null);
+}
