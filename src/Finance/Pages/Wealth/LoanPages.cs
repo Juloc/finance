@@ -19,7 +19,7 @@ internal static class LoanForm
         var currency = l?.Currency ?? pre?.Currency ?? "EUR";
         List<IComponent> fields =
         [
-            new FormControl("name", "loan.name", state, maxLength: 100, start: l?.Name ?? pre?.Name ?? "").Required().Autofocus(),
+            (l is null ? new FormControl("name", "loan.name", state, maxLength: 100, start: pre?.Name ?? "").Required().Autofocus() : new FormControl("name", "loan.name", state, maxLength: 100, start: l.Name).Required()),
             new FormSelect("kind", "loan.kind", state, [.. LoanStore.Kinds.Select(k => new Choice(k, "loan.kind." + k))], l?.Kind ?? "installment"),
         ];
         if (pre is not null) { fields.Add(new HiddenField("contractId", pre.ContractId.ToString("D"))); fields.Add(new HiddenField("interval", pre.Interval.ToString(CultureInfo.InvariantCulture))); }
@@ -175,8 +175,10 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         const string id = "dialog-form";
         var l = _loan;
         var back = "/wealth/loans/" + l.Id;
-        List<IComponent> body = [.. Overview(back)];
-        body.Add(new Form(back, LoanForm.Fields(Form, l, _accounts)) { Id = id });
+        var overview = Overview(back);
+        List<IComponent> body = overview.Count == 0 ? [] : [new Piece((ref Html w) => { w.Open(Tag.Div); w.Class("stack"u8); foreach (var part in overview) part.Write(ref w); w.Close(Tag.Div); })];
+        var form = new Form(back, LoanForm.Fields(Form, l, _accounts)) { Id = id };
+        body.Add(body.Count > 0 ? new Card("loan.edit", form) : form);
         if (_write)
         {
             body.Add(new LinkRow("loan.new_figure", null, back + "/figure"));
@@ -230,7 +232,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestPaid, cur))), new T("loan.interest_paid")),
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestLeft, cur))), new T("loan.interest_left_label")),
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.TotalCost, cur))), new T("loan.total_cost"))));
-        if (o.SinceOn is { } since) parts.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(w, o.Fees, cur))); w.Close(Tag.P); }));
+        if (o.SinceOn is { } since) parts.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(w, o.Fees, cur))); w.Close(Tag.P); }));
         if (o.PaymentsLeft > 0) parts.Add(Extra(back, o));
         parts.Add(Rows(back, o));
         return parts;
@@ -255,7 +257,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
                 ("amount", PlanText.Money(w, amount, cur)), ("day", PlanText.Day(day)), ("old", e.OldPayoffOn is { } od ? od.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"),
                 ("new", e.NewPayoffOn is { } nd ? nd.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), ("saved", PlanText.Money(w, e.InterestSaved, cur)),
                 ("payments", e.PaymentsSaved.ToString(CultureInfo.InvariantCulture))))));
-            inner.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("loan.extra_not_saved"); w.Close(Tag.P); }));
+            inner.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("loan.extra_not_saved"); w.Close(Tag.P); }));
         }
         return new Card("loan.extra", [.. inner]);
     }

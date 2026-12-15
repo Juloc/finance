@@ -65,3 +65,10 @@
 /settings/appearance
 /settings/installation
 /base/catalog
+# Loans from contracts: the loan page (chart, costs, what-if), the form prefilled from a contract, the contract's page with its loan line
+/wealth/loans/00000000-0000-7000-8000-000000000d11
+/wealth/loans/00000000-0000-7000-8000-000000000d11?extra=10000&rows=36
+/wealth/loans/00000000-0000-7000-8000-000000000d12
+/wealth/loans/new?contract=00000000-0000-7000-8000-000000000d02
+/contracts/00000000-0000-7000-8000-000000000d01
+/contracts
