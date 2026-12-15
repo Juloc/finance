@@ -150,7 +150,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                     if (r.State is "previewed" or "expired" && r.UploadId is { } upload) RowAction.Link(ref h, "/settings/import/", upload, "?back=" + Uri.EscapeDataString(_back), "import.continue", Ic.Edit);
                     if (r.State is "previewed" or "expired" && KeptOf(r) is { } keptFile) RowAction.Post(ref h, "/settings/import/replay/", keptFile.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.AccountId is not null && r.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
-                    if (r.State is "applied" or "rolled_back" or "kept") RowAction.Post(ref h, "/settings/import/replay/", r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
+                    if (r.State is "applied" or "rolled_back" or "kept") RowAction.Post(ref h, "/settings/import/replay/", KeptOf(r)?.Id ?? r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
                 },
             }) { Flush = true });
