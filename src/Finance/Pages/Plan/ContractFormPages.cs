@@ -193,7 +193,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             })));
         else if (_write && row.Direction == "expense") body.Add(new LinkRow("contract.is_loan", null, "/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan_hint"));
         body.Add(new Form("/contracts/" + row.Id, ContractForm.Fields(Form, row, _choices, today)) { Id = id });
-        body.Add(new Payments(_detail.Payments));
+        body.Add(new Payments(_detail.Payments, row.Id));
         if (_detail.History.Count > 0 || _detail.Changes.Count > 0) body.Add(new History(_detail.History, _detail.Changes, _write, row.Id));
         if (_write && _detail.MergeWith.Count > 0) body.Add(new LinkRow("contract.merge", null, "/contracts/merge?survivor=" + row.Id, "contract.merge_with_hint"));
         List<IComponent> start = [];
@@ -249,13 +249,15 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     }
 
     /// <summary>The last payments of the contract (the linked bookings), each a link to its booking, with a small line of their amounts above.</summary>
-    private sealed class Payments(IReadOnlyList<ContractPayment> items) : IComponent
+    private sealed class Payments(IReadOnlyList<ContractPayment> items, Guid contract) : IComponent
     {
         public void Write(ref Html h)
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
             h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.payments"); h.Close(Tag.H2);
             if (items.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("contract.no_payments"); h.Close(Tag.P); h.Close(Tag.Section); return; }
+            // the overview of every payment of the contract (this list shows the last ones only)
+            new LinkButton("/overview?contractId=" + contract.ToString("D"), "contract.all_payments", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
             if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref h);
             new RowList(items.Select(p => new ListRow(null,
                 new Piece((ref Html w) => { if (p.Day is { } d) w.Text(PlanText.Day(d)); else w.T("bookings.no_day"); }),
@@ -370,7 +372,7 @@ public sealed class BookingContractPage(ReadBooking read, ReadBookingChoices cho
         var chosen = form.Get("contract");
         var request = chosen switch { "none" => new BookingContractRequest(null, true), "auto" or "" => new BookingContractRequest(null, null), _ => Guid.TryParse(chosen, out var contract) ? new BookingContractRequest(contract, null) : new BookingContractRequest(Guid.Empty, null) };
         var done = await c.Run(set, new BookingContractChange(id, request));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.contract_saved") : done.Error!.Code == "contract.mismatch" ? PageResult.Redirect("/bookings/" + id + "/contract", "err.contract.mismatch") : PageResult.Fail(done.Error!);
+        return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.contract_saved") : done.Error!.Code == "contract.mismatch" ? PageResult.Redirect("/bookings/" + id + "/contract", "err.contract.mismatch") : PageResult.Fail(done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -380,7 +382,7 @@ public sealed class BookingContractPage(ReadBooking read, ReadBookingChoices cho
         var start = b.ContractSource switch { "none" => "none", "manual" => b.ContractId?.ToString() ?? "auto", _ => "auto" };
         var options = new List<Choice> { new("auto", "booking.contract_auto_option"), new("none", "booking.contract_none") };
         options.AddRange(_choices.Contracts.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)));
-        var back = "/bookings/" + b.Id;
+        var back = "/bookings/" + b.Id + "/edit";
         page.Title("booking.contract_label").AddDialog(new DialogCard("booking.contract_label", back,
             [new Form("/bookings/" + b.Id + "/contract", new FormSelect("contract", "booking.contract_label", Form, [.. options], start) { Search = options.Count > 10 }) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));

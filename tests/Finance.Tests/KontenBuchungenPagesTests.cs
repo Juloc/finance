@@ -138,8 +138,9 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var w = await ShareWorld.MakeAsync(app);
         var (status, html) = await GetAsync(w.Owner, $"/bookings/{w.Booking}");
         Assert.Equal(HttpStatusCode.OK, status);
-        var saved = await PostAsync(w.Owner, $"/bookings/{w.Booking}", ("note", "Mit Notiz Seite"), ("shared", "0"));
+        var saved = await PostAsync(w.Owner, $"/bookings/{w.Booking}/edit", ("note", "Mit Notiz Seite"), ("shared", "0"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
+        Assert.Equal($"/bookings/{w.Booking}", saved.Location);       // saving the form returns to the overview
         Assert.Equal("Mit Notiz Seite", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, w.Booking));
         // the editor sees the shared account's rows through the shared view, and the owner's other account is not found for her
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(w.Editor, $"/accounts/{w.Shared}")).Status);

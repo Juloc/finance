@@ -46,8 +46,8 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
             rowOf.Add(i);
         }
         var done = await c.Run(set, new LinesChange(id, [.. lines], DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
-        if (done.Ok) return PageResult.Redirect("/bookings/" + id, lines.Count == 0 ? "booking.split_removed" : "booking.split_saved");
-        if (done.Error!.Code == "booking.changed") return PageResult.Redirect("/bookings/" + id, "booking.changed_hint");
+        if (done.Ok) return PageResult.Redirect("/bookings/" + id + "/edit", lines.Count == 0 ? "booking.split_removed" : "booking.split_saved");
+        if (done.Error!.Code == "booking.changed") return PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint");
         // the service counts the lines it was given; the form has them at the places they were typed
         var error = done.Error!;
         if (error.Fields is { Count: > 0 } named)
@@ -78,7 +78,7 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
             fields.Add(new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true });
             fields.Add(new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? ""));
         }
-        var back = "/bookings/" + b.Id;
+        var back = "/bookings/" + b.Id + "/edit";
         page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form(back + "/split", [.. fields]) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("booking.split_save", ButtonKind.Primary) { FormId = id }]));
     }
@@ -108,14 +108,14 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var choice = form.Get("to");
         var done = choice == "none" ? await c.Run(mark, new TransferChange(id, false, null)) : await c.Run(mark, new TransferChange(id, true, Guid.TryParse(choice, out var target) ? target : null));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id, choice == "none" ? "booking.unlinked" : "booking.linked") : PageResult.Redirect("/bookings/" + id, "booking.transfer_refused");
+        return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", choice == "none" ? "booking.unlinked" : "booking.linked") : PageResult.Redirect("/bookings/" + id + "/edit", "booking.transfer_refused");
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
         var b = _view.Booking;
-        var back = "/bookings/" + b.Id;
+        var back = "/bookings/" + b.Id + "/edit";
         var options = new List<Choice> { new("none", "booking.transfer.none"), new("", "booking.transfer.elsewhere") };
         options.AddRange(_choices.Accounts.Where(a => a.Id != b.AccountId).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
         var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
@@ -162,7 +162,7 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
             default:
             {
                 var done = await c.Run(link, new RefundChange(id, form.Get("do") == "unlink" ? null : original));
-                return done.Ok ? PageResult.Redirect("/bookings/" + id, form.Get("do") == "unlink" ? "booking.unlinked" : "booking.refund_linked") : PageResult.Redirect("/bookings/" + id, "booking.refund_refused");
+                return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", form.Get("do") == "unlink" ? "booking.unlinked" : "booking.refund_linked") : PageResult.Redirect("/bookings/" + id + "/edit", "booking.refund_refused");
             }
         }
     }
@@ -170,7 +170,7 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
     public override void Define(PageBody page)
     {
         var b = _view.Booking;
-        var back = "/bookings/" + b.Id;
+        var back = "/bookings/" + b.Id + "/edit";
         List<IComponent> body = [];
         if (b.RefundOfId is not null)
         {

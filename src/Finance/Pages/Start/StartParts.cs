@@ -141,8 +141,9 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         }
         var items = new List<TrioItem>
         {
-            new(new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("money"u8); w.Class("in"u8); w.Text(PlanText.Whole(w, income, f.Income.Currency)); w.Close(Tag.Span); }), new T("start.in")),
-            new(new Piece((ref Html w) => w.Text(PlanText.Whole(w, spending, f.Spending.Currency))), new T("start.out")),
+            // each figure opens the overview of the bookings it sums: the counted rows of the month so far (the spending without what is set aside), as the analysis counts them
+            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "in", false)); w.Open(Tag.Span); w.Class("money"u8); w.Class("in"u8); w.Text(PlanText.Whole(w, income, f.Income.Currency)); w.Close(Tag.Span); w.Close(Tag.A); }), new T("start.in")),
+            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "out", true)); w.Text(PlanText.Whole(w, spending, f.Spending.Currency)); w.Close(Tag.A); }), new T("start.out")),
         };
         // a rate below −100 % (spent more than twice the income, as early in a month before the salary) says nothing: it is left out (DECISIONS)
         if (f.SavingsRate is { } rate && PlanText.TryNum(rate, out var r) && r >= -1m)
@@ -158,6 +159,9 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         StartText.Link(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Section);
     }
+
+    private static string MonthRows(PeriodDto period, string direction, bool notSavings) =>
+        BookingsAddress.Href("/overview", new Finance.Bookings.BookingsQuery(null, null, direction, period.From, period.Through, null, null, null, null, false, false, true, true, false, null, notSavings));
 
     /// <summary>A budget that is near or over: its meter in the tone of its state, "{Percent} % · noch {Left}".</summary>
     private static IComponent Budget(BudgetTile b) => new ListRow(new Lead("cart", b.State == "over" ? "d" : null), new Piece((ref Html h) => h.Text(b.Name)), null)

@@ -3,19 +3,78 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Finance.Bookings;
+using Finance.Overview;
 using Finance.Services;
 
 namespace Finance.Pages;
 
 /// <summary>
-/// One booking as a dialog page (DIALOG-01, <c>/bookings/{id}</c>): what it is (the amount, who, what for, which day, which account), its note and whether it is ignored, and a line for each thing that has a page of its own: the
+/// One booking, first as an overview (<c>/bookings/{id}</c>, the owner's wish of 2026-12-15: a tap on an amount shows, it does not edit): its facts read only (the amount, who, the day, the account, the category, the contract) with a clear
+/// "Bearbeiten" that opens the form (<see cref="BookingEditPage"/>), and below it the overview of all bookings of the same provider, or of its contract when it belongs to one (<see cref="AmountOverview"/>). A person who has a share of the
+/// account sees the facts the share allows and no overview: the overview reads the person's own rows, and the owner's other bookings, merchants and contracts are not theirs to see.
+/// </summary>
+// the booking (1 trip), its choices (1) and the overview (2: who is "the same", then the rows and sums) with the shell
+[Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
+[Budget(Calls = 4, Trips = 5)]
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, TimeProvider time) : Page
+{
+    private BookingView _view = null!;
+    private BookingChoices _names = new([], [], [], []);
+    private OverviewView? _overview;
+    private bool _write, _all;
+    private DateOnly _today;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _write = c.Allows(FinanzenHost.Perm.Write);
+        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _all = c.QueryFlag("all") == true;
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var result = await c.Run(read, new ById(id));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _view = result.Value;
+        var named = await c.Run(choices, new ChoiceQuery(id));
+        if (named.Ok) _names = named.Value;
+        if (_view.Shared is null && await c.Run(overview, new OverviewQuery(new BookingsQuery(), id, c.Query("after"), _all)) is { Ok: true } seen) _overview = seen.Value;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var b = _view.Booking;
+        var guest = _view.Shared is not null;
+        var editor = !guest ? _write : _view.Shared == "editor";
+        var account = (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name;
+        var category = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
+        List<IComponent> facts = [new BookingEditPage.Facts(b, account, b.Value)];
+        if (category is not null) facts.Add(new LinkRow("booking.category", category, null));
+        if (_view.Contract is { } contract) facts.Add(new LinkRow("booking.contract_label", contract.Name, "/contracts/" + contract.Id));
+        if (b.Note.Length > 0) facts.Add(new LinkRow("booking.note", b.Note, null));
+        if (b.Status == "pending" && b.EndedAt is not null) facts.Add(new Notice("warn", new T("booking.gone_hint")));
+        if (editor) facts.Add(new LinkButton("/bookings/" + b.Id + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit });
+        page.Title("booking.title").Back("/bookings").Add(new Card(null, [.. facts]));
+        if (_overview is { } seen)
+        {
+            page.Add(new Piece((ref Html h) =>
+            {
+                h.Open(Tag.H2); h.Class("card-title"u8);
+                if (seen.ByContract) h.T("overview.of_contract", "name", seen.ContractName ?? "");
+                else h.T("overview.of_provider", "name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose);
+                h.Close(Tag.H2);
+            }));
+            page.Add(new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true));
+        }
+    }
+}
+
+/// <summary>
+/// The form of one booking as a dialog page (DIALOG-01, <c>/bookings/{id}/edit</c>; <c>/bookings/{id}</c> is its overview and "Bearbeiten" leads here): what it is (the amount, who, what for, which day, which account), its note and whether it is ignored, and a line for each thing that has a page of its own: the
 /// category, the split, the collections, the transfer, the refund; the contract it pays and the budgets it counts toward are facts. A person who has a share of the account sees only what the share allows (the category and the split
 /// for a person who may change, the note), never the owner's merchants, collections, contracts or transfers. Deleting asks first.
 /// </summary>
 // the booking (1 trip), its choices (1) and the budgets it counts toward (2: the budgets, then the rows they count) with the shell
-[Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
+[Page("/bookings/{id:guid}/edit", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 5)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
+public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -45,7 +104,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
                 var current = await c.Run(read, new ById(id));
                 if (!current.Ok) return PageResult.Fail(current.Error!);
                 var done = await c.Run(category, new CategoryChange(id, current.Value.Booking.CategoryId, false, null));
-                return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.confirmed") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.confirmed") : PageResult.Fail(done.Error!);
             }
             default:
             {
@@ -54,7 +113,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
                 if (shared)
                 {
                     var saved = await c.Run(setNote, new NoteChange(id, note, DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
-                    return saved.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : saved.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(saved.Error!);
+                    return saved.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : saved.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint") : PageResult.From(saved.Error!);
                 }
                 var done = await c.Run(update, new BookingChange(id, note, form.Get("isIgnored") is "on" or "1" or "true"));
                 return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : PageResult.From(done.Error!);
@@ -73,14 +132,14 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         List<IComponent> body =
         [
             new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount),
-            new Form("/bookings/" + b.Id,
+            new Form("/bookings/" + b.Id + "/edit",
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
                  .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
             new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
         ];
         if (b.CategorySource is "rule" or "learned" or "catalog" && editor && !guest)
-            body.Add(new Form("/bookings/" + b.Id, new HiddenField("do", "confirm"), new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" });
+            body.Add(new Form("/bookings/" + b.Id + "/edit", new HiddenField("do", "confirm"), new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" });
         if (editor) body.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
         if (!guest)
         {
@@ -95,13 +154,13 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         }
         if (b.Status == "pending" && b.EndedAt is not null) body.Add(new Notice("warn", new T("booking.gone_hint")));
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));
-        page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings", [.. body],
+        page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings/" + b.Id, [.. body],
             remove ? [new LinkButton($"/bookings/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/bookings", "common.close", ButtonKind.Quiet), .. editor ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet), .. editor ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
-    private sealed class Facts(BookingDto b, string? account, decimal amount) : IComponent
+    internal sealed class Facts(BookingDto b, string? account, decimal amount) : IComponent
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
@@ -134,9 +193,9 @@ public sealed class BookingDeletePage(ReadBooking read, DeleteBooking delete) : 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var done = await c.Run(delete, new ById(id));
-        return done.Ok ? PageResult.Redirect("/bookings", "booking.deleted") : done.Error!.Code == "booking.not_manual" ? PageResult.Redirect("/bookings/" + id, "err.booking.not_manual") : PageResult.Fail(done.Error);
+        return done.Ok ? PageResult.Redirect("/bookings", "booking.deleted") : done.Error!.Code == "booking.not_manual" ? PageResult.Redirect("/bookings/" + id + "/edit", "err.booking.not_manual") : PageResult.Fail(done.Error);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("booking.delete_title").AddDialog(new Confirm("booking.delete_title", _booking!.Status == "pending" && _booking.EndedAt is not null ? "booking.delete_gone_text" : "booking.delete_text", null, null, "common.delete", $"/bookings/{_booking.Id}/delete", $"/bookings/{_booking.Id}"));
+        page.Title("booking.delete_title").AddDialog(new Confirm("booking.delete_title", _booking!.Status == "pending" && _booking.EndedAt is not null ? "booking.delete_gone_text" : "booking.delete_text", null, null, "common.delete", $"/bookings/{_booking.Id}/delete", $"/bookings/{_booking.Id}/edit"));
 }

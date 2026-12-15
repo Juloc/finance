@@ -53,13 +53,13 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
         var seen = DateTimeOffset.TryParse(c.Query("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : (DateTimeOffset?)null;
         // the owner learns ("Immer so zuordnen"); a person with a share has no such box, so "always" is the owner's alone and the service refuses it for anybody else
         var done = await c.Run(set, new CategoryChange(id, category, form.Get("always") == "on", seen));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id, done.Value.Learned ? "booking.learned" : "booking.updated") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", done.Value.Learned ? "booking.learned" : "booking.updated") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("booking.category").Back("/bookings/" + _view.Booking.Id).Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
+        page.Title("booking.category").Back("/bookings/" + _view.Booking.Id + "/edit").Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
         {
-            Value = _view.Booking.CategoryId?.ToString(), CancelHref = "/bookings/" + _view.Booking.Id, AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
+            Value = _view.Booking.CategoryId?.ToString(), CancelHref = "/bookings/" + _view.Booking.Id + "/edit", AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
         });
 }
 
@@ -84,13 +84,13 @@ public sealed class BookingCollectionsPage(ReadBooking read, ReadBookingChoices 
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var ids = form.GetAll("collections").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).ToArray();
         var done = await c.Run(set, new CollectionsChange(id, ids));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.updated") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var back = "/bookings/" + _booking.Id;
+        var back = "/bookings/" + _booking.Id + "/edit";
         IComponent body = _choices.Collections.Count == 0
             ? new Notice("", new T("booking.no_collections"))
             : new Form(back + "/collections", new CheckList("collections", "booking.collections", Form, [.. _choices.Collections.Select(x => new CheckRow(x.Id.ToString(), null, _booking.CollectionIds.Contains(x.Id), x.Name))])) { Id = id };

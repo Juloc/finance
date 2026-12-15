@@ -39,7 +39,7 @@ public static class BookingLimits
 
 /// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts; <c>NotSavings</c>: with <c>Counted</c>, not the rows of the category tree <c>savings</c>, which a spending figure leaves out): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false, string[]? Counterparties = null)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -122,6 +122,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
                and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
                and ($15::uuid is null or contract_id = $15)
                and ($16::uuid[] is null or id = any($16))
+               and ($23::text[] is null or counterparty = any($23))
                and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked')))
                     or ($17 = 'ahead' and day >= $18 and (status = 'pending' or day > $18)))
                and (not $19 or id in (select cr.booking_id from counted_rows cr
@@ -134,7 +135,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
         """;
 
     internal static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
-        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings];
+        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings, f.Counterparties];
 
     /// <summary>Most real rows of the future one answer holds.</summary>
     public const int AheadLimit = 2000;
