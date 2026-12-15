@@ -15,7 +15,6 @@ internal static class ExportKit
     /// <summary>An export as a person gets it: the service starts the job, the job ends, and the file is fetched from the one address that answers it (ExportFilePage), once.</summary>
     public static async Task<byte[]> ExportAsync(this FinanceApp app, Person p, HttpStatusCode expect = HttpStatusCode.OK)
     {
-        await app.ConfirmAsync(p);
         var (status, body) = await p.Post("/api/export");
         if (status != HttpStatusCode.OK) { Assert.Equal(expect, status); return []; }
         var id = body.GetProperty("id").GetGuid();
@@ -40,7 +39,6 @@ internal static class ExportKit
 
     public static async Task<(HttpStatusCode Status, JsonElement Body)> RestoreAsync(this FinanceApp app, Person p, byte[] zip, string route)
     {
-        await app.ConfirmAsync(p);
         return await p.Post("/api/export/import/" + route, new RestoreBody(zip));
     }
 

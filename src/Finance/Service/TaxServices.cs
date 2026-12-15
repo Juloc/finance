@@ -8,7 +8,7 @@ namespace Finance.Services;
 
 // Analyse › Steuern (M6c): the tax sorter's routes of 0.x as services (ARCHITECTURE 20.6). All of them are the person's own rows only, and all but the switches and the deletion answer "not found, tax.disabled" while the person has the
 // assistant switched off: it then has no page, no job and no call, and its rows stay hidden. The store keeps its own connections (the daily runner and the job share them), so the services are Op.Execute wrappers; stopgap of the move:
-// they become Op.Read and Op.Write when the store takes the call's transaction (marked in each file of the store). The exports and the deletion of the data declare their step-up (MOVE-1.0 decision 10).
+// they become Op.Read and Op.Write when the store takes the call's transaction (marked in each file of the store).
 
 public sealed record TaxYearQuery(int? Year = null);
 public sealed record TaxSettingsView(bool Enabled, bool AutoSuggest, IReadOnlyList<int> Years, IReadOnlyList<int> SupportedYears);
@@ -279,7 +279,7 @@ public sealed class DeleteTaxMapping(TaxStore store) : StoreWrite<ById, None>
 [NoTool("a tax export is made on the page, after the person's second factor")]
 public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimiter limiter, JobRegistry jobs, TimeProvider time) : Service<TaxExportAsk, TaxExported>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = "tax.export" };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override async ValueTask<Result<TaxExported>> Run(Call<TaxExportAsk> c)
     {
@@ -308,7 +308,7 @@ public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimi
 [NoTool("deleting the tax data is the person's own, after the second factor")]
 public sealed class DeleteTaxData(TaxStore store) : StoreWrite<None, TaxDeleted>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = "tax.delete" };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override async ValueTask<Result<TaxDeleted>> Write(Call<None> c)
     {

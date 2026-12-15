@@ -339,8 +339,6 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         // switched on again, the rows are there; deleting the data needs the second factor, takes only this person's rows and leaves the switch
         await p.OkAsync(p.Put("/api/tax/settings", new { enabled = true, autoSuggest = false }));
         Assert.Equal(rows, (await ListAsync(p, "year=2026")).Count);
-        Assert.Equal(HttpStatusCode.Forbidden, (await p.Delete("/api/tax/data")).Status);
-        await app.ConfirmAsync(p);
         var deleted = await p.OkAsync(p.Delete("/api/tax/data"));
         Assert.Equal(rows, deleted.GetProperty("candidates").GetInt64());
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1", None, p.Id));
@@ -427,7 +425,6 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private async Task<(HttpStatusCode Status, byte[] Bytes, string Type)> ExportAsync(Person p, int year, object body)
     {
-        await app.ConfirmAsync(p);
         // the file is made and kept under the id of the answer; the one address that sends it is held by ExportTests
         var (status, made) = await p.Post($"/api/tax/years/{year}/export", body);
         if (status != HttpStatusCode.OK) return (status, [], "");
@@ -481,14 +478,25 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_export_needs_the_second_factor_is_limited_to_ten_an_hour_and_is_audited_without_amounts()
+    public async Task The_tax_export_needs_no_confirmation_and_a_person_without_write_rights_is_refused()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await BookAsync(p, await p.AccountAsync("Giro"), "2026-03-04", -4711.17m, "Hilfswerk Eins");
+        await AnalyseAsync(p);
+        Assert.Equal(HttpStatusCode.OK, (await p.Post("/api/tax/years/2026/export", new { format = "csv" })).Status);
+        var nobody = await app.NewPersonWithoutRightsAsync("nobody-" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.Post("/api/tax/years/2026/export", new { format = "csv" })).Status);
+    }
+
+    [Fact]
+    public async Task The_export_works_at_once_is_limited_to_ten_an_hour_and_is_audited_without_amounts()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var account = await p.AccountAsync("Giro");
         await BookAsync(p, account, "2026-03-04", -4711.17m, "Hilfswerk Eins");
         await AnalyseAsync(p);
-        Assert.Equal(HttpStatusCode.Forbidden, (await p.Post("/api/tax/years/2026/export", new { format = "csv" })).Status);
         for (var i = 0; i < 10; i++) Assert.Equal(HttpStatusCode.OK, (await ExportAsync(p, 2026, new { format = i % 2 == 0 ? "csv" : "json" })).Status);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await ExportAsync(p, 2026, new { format = "csv" })).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await ExportAsync(p, 2026, new { format = "pdf" })).Status);
@@ -540,7 +548,6 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var mapping = await app.Db.ScalarAsync<Guid>("select id from tax_mappings where user_id = $1 limit 1", None, anna.Id);
         Assert.Equal(HttpStatusCode.NotFound, (await ben.Delete($"/api/tax/mappings/{mapping}")).Status);
         Assert.Empty((await ben.OkAsync(ben.Get("/api/tax/mappings"))).GetProperty("items").EnumerateArray());
-        await app.ConfirmAsync(ben);
         await ben.OkAsync(ben.Delete("/api/tax/data"));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1", None, ben.Id));
 

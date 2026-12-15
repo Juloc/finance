@@ -246,19 +246,24 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Writing_it_needs_the_proof_of_the_base_and_is_limited_and_audited_without_amounts()
+    public async Task An_export_needs_no_confirmation_and_a_person_without_write_rights_is_refused()
+    {
+        FinanceApp.SkipIfMissing();
+        var nobody = await app.NewPersonWithoutRightsAsync("nobody-" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.Post("/api/export")).Status);
+        var person = await app.NewPersonAsync("exp-" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.Equal(HttpStatusCode.OK, (await person.Post("/api/export")).Status);
+    }
+
+    [Fact]
+    public async Task Writing_it_works_at_once_for_a_signed_in_person_and_is_limited_and_audited_without_amounts()
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
         await app.WorldAsync(anna);
         // no proof at all, and a proof that is older than the base's five minutes: the service refuses before anything is made
-        var (none, noneBody) = await anna.Post("/api/export");
-        Assert.Equal((HttpStatusCode.Forbidden, "stepup.needed"), (none, noneBody.GetProperty("error").GetString()));
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() - interval '6 minutes' where user_id = $1", Ct, anna.Id);
-        Assert.Equal(HttpStatusCode.Forbidden, (await anna.Post("/api/export")).Status);
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action like 'export.%'", Ct, anna.Id));
         // the base's window is the proof (the 60 seconds of 0.x cannot be asked of the confirm page of 1.0: it leads on while a proof stands)
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() - interval '3 minutes' where user_id = $1", Ct, anna.Id);
         var (made, madeBody) = await anna.Post("/api/export");
         Assert.Equal(HttpStatusCode.OK, made);
         await app.JobEndedAsync(anna, madeBody.GetProperty("id").GetGuid());
@@ -275,7 +280,6 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> ExportAgain(Person p)
     {
-        await app.ConfirmAsync(p);
         return await p.Post("/api/export");
     }
 
@@ -285,7 +289,6 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var (anna, ben) = (app.Anna, app.Ben);
-        await app.ConfirmAsync(anna);
         var id = (await anna.OkAsync(anna.Post("/api/export"))).GetProperty("id").GetGuid();
         await app.JobEndedAsync(anna, id);
         string Address() => $"/settings/data/export/{id}/file";
@@ -446,7 +449,6 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = await anna.AccountAsync("Konto");
         // enough rows that the file is far larger than the first read
         await app.Db.ExecAsync("insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at) select gen_random_uuid(), $1, $2, 'file:x#' || g, 'booked', date '2020-01-01' + (g % 900), -1.5, 'EUR', 'Laden ' || g || ' Beispielstadt mit einem recht langen Namen', 'LADEN', 'Einkauf mit einem Zweck, der auch lang ist ' || g, now(), now() from generate_series(1, 60000) g", Ct, anna.Id, account);
-        await app.ConfirmAsync(anna);
         var id = (await anna.OkAsync(anna.Post("/api/export"))).GetProperty("id").GetGuid();
         await app.JobEndedAsync(anna, id);
         var path = Path.Combine(Path.GetTempPath(), "finanzen-export-" + id.ToString("N") + ".zip");
@@ -469,7 +471,6 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(size, (await retry.Content.ReadAsByteArrayAsync()).Length);
         for (var i = 0; i < 40 && File.Exists(path); i++) await Task.Delay(250);
         Assert.False(File.Exists(path));
-        await app.ConfirmAsync(anna);
         Assert.Equal(HttpStatusCode.OK, (await anna.Post("/api/export")).Status);
         // and no snapshot stays open: no connection of the app is idle in a read-only transaction
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from pg_stat_activity where state = 'idle in transaction' and datname = current_database() and query like 'set transaction read only%'", Ct));
@@ -496,7 +497,6 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
-        await app.ConfirmAsync(anna);
         try { await anna.Post("/api/export/import/plan", new RestoreBody([], Cut: true)); } catch (IOException) { /* the cut is the point */ }
         await using var hold = await PersonLock.TryHoldScanAsync(app.Db, anna.Id, Ct, "export");
         Assert.NotNull(hold);

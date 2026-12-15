@@ -193,7 +193,7 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
     }
 
     [Fact]
-    public async Task An_export_is_made_by_a_job_and_offered_once_and_asks_for_the_proof_first()
+    public async Task An_export_is_made_by_a_job_and_offered_once_without_a_proof()
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("export" + Guid.NewGuid().ToString("N")[..6]);
@@ -202,13 +202,6 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         Assert.Equal(HttpStatusCode.OK, page.Status);
         Assert.Contains("Exportieren", page.Html);
         Assert.Contains("Bankverbindungen", page.Html);                                    // what the file does not hold
-        // without a proof the post leads to the confirm page of the base and back, and makes nothing
-        var refused = await PostAsync(p, "/settings/data");
-        Assert.Equal(HttpStatusCode.SeeOther, refused.Status);
-        Assert.StartsWith("/confirm?", refused.Location);
-        Assert.Contains("purpose=export", refused.Location);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action like 'export.%'", None, p.Id));
-        await app.ConfirmAsync(p);
         var made = await PostAsync(p, "/settings/data");
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
         Assert.Matches(@"^/settings/data/export/[0-9a-f-]{36}$", made.Location!);
@@ -223,19 +216,13 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
     }
 
     [Fact]
-    public async Task A_restore_asks_for_the_proof_before_the_file_and_has_its_dry_run_and_its_apply_as_jobs_with_the_same_file_sent_again()
+    public async Task A_restore_has_its_dry_run_and_its_apply_as_jobs_with_the_same_file_sent_again()
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("zurueck" + Guid.NewGuid().ToString("N")[..6]);
         await app.WorldAsync(p);
         var zip = await app.ExportAsync(p);
         await app.EraseAsync(p.Id);
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, p.Id);
-        // the proof comes first (a file does not survive a trip to the confirm page): the page of the file leads to it
-        var gate = await GetAsync(p, "/settings/data/restore");
-        Assert.Equal(HttpStatusCode.SeeOther, gate.Status);
-        Assert.Contains("purpose=export.import", gate.Location);
-        await app.ConfirmAsync(p);
         var choose = await GetAsync(p, "/settings/data/restore");
         Assert.Equal(HttpStatusCode.OK, choose.Status);
         Assert.Contains("class=\"drop-form\"", choose.Html);

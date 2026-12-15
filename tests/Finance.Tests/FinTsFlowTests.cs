@@ -32,7 +32,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         return person;
     }
 
-    private static object Credentials(string pin = FakeFinTsBank.FirstPin, string login = FakeFinTsBank.Login) => new { login, pin, current = FinanceApp.Password };
+    private static object Credentials(string pin = FakeFinTsBank.FirstPin, string login = FakeFinTsBank.Login) => new { login, pin };
 
     private static bool Has(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
 
@@ -113,8 +113,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         await ErrorIs(person.Post("/api/bank/fints/connect", Credentials(Counted, "counted-login")), HttpStatusCode.Conflict, "bank.fints_exists");
         // connecting needs the confirmation too, or removing the bank would be a way round the PIN's (review finding 11)
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = "counted-login", pin = Counted }), HttpStatusCode.Forbidden, "stepup.needed");
+        await ErrorIs(person.Post("/api/bank/fints/connect", new { login = "counted-login", pin = Counted }), HttpStatusCode.Conflict, "bank.fints_exists");
 
         Assert.Equal(asked, Bank.RequestsOf(Counted));
     }
@@ -474,10 +473,8 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("drei falsche PINs", konten);
 
         // a new PIN needs a fresh confirmation (since base 2.0 the button on /confirm, base decision 418), and sets the connection due at once
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
-        await ErrorIs(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }), HttpStatusCode.Forbidden, "stepup.needed");
         Assert.Equal(1, Bank.WrongPinsOf(Own));
-        var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = FinanceApp.Password }));
+        var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }));
         Assert.Equal("active", changed.GetProperty("state").GetString());
         Assert.True(Has(changed.GetProperty("connection"), "nextRunAt"));
         Assert.False(Has(changed.GetProperty("connection"), "errorCode"));
@@ -495,7 +492,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Bank.Pin = "99999";
         await SyncAsync(person, id);
 
-        await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "11111", current = FinanceApp.Password }));
+        await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "11111" }));
         var run = await SyncAsync(person, id);
 
         Assert.Equal("bank.fints_pin_wrong", run.GetProperty("errorCode").GetString());
@@ -603,7 +600,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await Take(person.Post($"/api/bank/connections/{id}/sync"));
         Bank.Pin = "99999";
         await Take(person.Post($"/api/bank/connections/{id}/sync"));                                       // a wrong PIN
-        await Take(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999", current = FinanceApp.Password }));
+        await Take(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }));
         await Take(person.Get($"/api/bank/connections/{id}/runs"));
         await Take(person.Get("/api/bank/connections"));
 

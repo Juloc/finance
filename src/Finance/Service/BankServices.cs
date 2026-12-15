@@ -33,6 +33,7 @@ public sealed record BankPin(Guid Id, PinRequest Pin);
 public sealed record BankRunsQuery(Guid Id, int Limit);
 
 /// <summary>What the page of a TAN shows: where the connection stands, the challenge the bank parked (none once it is answered) and the connection when it is there (it is not while only being made).</summary>
+public sealed record FinTsLimitQuery(string Kind, Guid Id);
 public sealed record TanState(string State, ChallengeView? Challenge, BankConnection? Connection);
 
 internal static class BankCalls
@@ -86,7 +87,7 @@ public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>
 [NoTool("bank connections and credentials")]
 public sealed class SaveBankProfile(BankService banks) : Service<ProfileRequest, ProfileView>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(ProfileRequest input) => BankService.CheckProfile(input).Error;
 
@@ -115,12 +116,6 @@ public sealed class DeleteBankProfile(BankService banks) : Service<None, None>
         c.Wrote();
         return new None();
     }
-}
-
-/// <summary>What step-up asks for (AUTH-15): the key of the application and a bank's login and PIN. Connecting a bank asks for nothing: the bank itself signs the person in (DECISIONS: bank connections ask for no confirmation).</summary>
-internal static class BankPurpose
-{
-    public const string Key = "bank.key";
 }
 
 // ---- connecting
@@ -222,7 +217,7 @@ public sealed class ReadBankRead(BankReads reads) : Service<ById, BankReadView>
 [NoTool("bank connections and credentials")]
 public sealed class ConnectFinTs(FinTsService fints, ApprovalWaits waits) : Service<FinTsConnectRequest, FinTsAnswer>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(FinTsConnectRequest input) => FinTsService.CheckConnect(input).Error;
 
@@ -297,7 +292,7 @@ public sealed class CancelFinTs(FinTsService fints) : Service<ById, FinTsAnswer>
 [NoTool("bank connections and credentials")]
 public sealed class ChangeFinTsPin(FinTsService fints) : Service<BankPin, FinTsAnswer>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = BankPurpose.Key };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(BankPin input) => FinTsService.CheckPin(input.Pin);
 
@@ -306,5 +301,20 @@ public sealed class ChangeFinTsPin(FinTsService fints) : Service<BankPin, FinTsA
         var answer = await fints.ChangePinAsync(c.UserId, c.In.Id, c.In.Pin, c.Ct);
         if (answer.Ok) c.Wrote();
         return answer;
+    }
+}
+
+/// <summary>The tries a FinTS form has left, read before the person tries (nothing is used); with the word whether the bank refused the last PIN of the connection.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class ReadFinTsLimit(FinTsService fints, BankStore banks) : Service<FinTsLimitQuery, AttemptNote>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<AttemptNote>> Run(Call<FinTsLimitQuery> c)
+    {
+        var note = fints.Peek(c.In.Kind, c.UserId, c.In.Id);
+        if (c.In.Id == Guid.Empty) return note;
+        var connection = await banks.FindAsync(c.UserId, c.In.Id, c.Ct);
+        return note with { PinRefused = connection?.ErrorCode == FinTsFailure.PinWrong };
     }
 }

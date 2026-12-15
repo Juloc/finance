@@ -68,13 +68,13 @@ public sealed class ReadInvitations(ShareConfig config, TimeProvider time) : Ser
 }
 
 /// <summary>
-/// Invites a person by their exact sign-in name. Giving access to a booking list reaches beyond the person, so it asks for the base's step-up (AUTH-15, decision 10). Every try counts against the hourly limit, whether the name exists or not
+/// Invites a person by their exact sign-in name. Giving access to a booking list reaches beyond the person. Every try counts against the hourly limit, whether the name exists or not
 /// (no oracle for the names of the installation). The limits are instance settings, read before the transaction takes anything.
 /// </summary>
 [NoTool("access to an account is given and taken by the person on the page")]
 public sealed class InviteToShare(ShareConfig config, InviteLimiter limiter, AppAuditStore audit, TimeProvider time) : Service<ShareInvite, ShareDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { StepUp = "share" };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
     protected override Error? Validate(ShareInvite input)
     {
@@ -96,7 +96,7 @@ public sealed class InviteToShare(ShareConfig config, InviteLimiter limiter, App
 [NoTool("access to an account is given and taken by the person on the page")]
 public sealed class RaiseShare(AppAuditStore audit) : Service<ShareRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { StepUp = "share" };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
     protected override async ValueTask<Result<None>> Run(Call<ShareRef> c) =>
         await SharesLogic.SetModeAsync(new TxDb(c.Tx), audit, c.UserId, c.In.AccountId, c.In.PersonId, Narrowing.Editor, c.Ct) is { Ok: false } failed ? failed.Error! : new None();

@@ -10,8 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>
-/// The addresses of Teilen (M7): what the JSON of 0.x said about inviting, answering, the mode, taking back, and the picker of a guest, as the services the pages of 1.0 call. The guard under it is the framework's (the session, the permission, the step-up the
-/// invitation and the raise to "Schreiben" declare), so a call without the proof of the last minutes answers <c>stepup.needed</c> as the endpoint did.
+/// The addresses of Teilen (M7): what the JSON of 0.x said about inviting, answering, the mode, taking back, and the picker of a guest, as the services the pages of 1.0 call. The guard under it is the framework's (the session and the permission), and none of them asks for a confirmation.
 /// </summary>
 public sealed partial class ServiceRoutes
 {

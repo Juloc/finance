@@ -148,7 +148,6 @@ public static class FinanzenHost
         var services = builder.Services;
         // the JSON of the 0.x endpoints (still mapped, Legacy.cs): nothing is written for a null, as the 0.x base set it for every app (the services of 1.0 have their own options)
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull);
-        services.AddSingleton<StepUp>();
         services.AddSingleton<JobRegistry>();
         // a file of an upload page (an import of up to 20 MB, a restore of up to 256 MB): a bank file stays in memory up to the largest one (ARCHITECTURE 5) and a larger one waits on the disk, the form only counts what it reads
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>

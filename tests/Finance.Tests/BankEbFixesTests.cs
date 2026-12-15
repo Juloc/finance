@@ -40,7 +40,7 @@ public class BankEbFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.FinTs.Reset();
         Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.fints_product_id", new { value = "TEST-PRODUCT-ID" })).Status);
         await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", None, person.Id, await new PasswordHasher().HashAsync(FinanceApp.Password));
-        await person.OkAsync(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin, current = FinanceApp.Password }));
+        await person.OkAsync(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin = FakeFinTsBank.FirstPin }));
 
         Assert.Equal(HttpStatusCode.NoContent, (await person.Delete("/api/bank/profile")).Status);
     }

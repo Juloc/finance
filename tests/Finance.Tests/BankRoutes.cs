@@ -75,30 +75,8 @@ public sealed partial class ServiceRoutes
         return shaped is null && notFoundWithout ? Fail(Error.NotFound()) : (HttpStatusCode.OK, JsonSerializer.SerializeToElement(shaped, Json));
     }
 
-    /// <summary>
-    /// A step with a step-up. A body that sends <c>current</c> (the password, as the endpoint took it) confirms the session first through the base's own <see cref="Base.Accounts.ConfirmIdentity"/>, the way the confirm page does, and a wrong
-    /// one is refused as that service refuses it; a body without it stands on what the session has (a person made a moment ago is confirmed, one whose proof a test removed is not: <c>stepup.needed</c>).
-    /// </summary>
-    private async Task<(HttpStatusCode Status, JsonElement Body)> Confirmed(string cookie, JsonElement body, Func<Task<(HttpStatusCode Status, JsonElement Body)>> call, bool confirmIfAbsent = false)
-    {
-        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("current", out var current) && current.ValueKind == JsonValueKind.String)
-        {
-            var proved = await RunAsync(cookie, async (scope, sp) =>
-            {
-                var done = await scope.Run(sp.GetRequiredService<Base.Accounts.ConfirmIdentity>(), new Base.Accounts.ConfirmInput("bank.key"), CancellationToken.None);
-                return done.Ok ? (HttpStatusCode.NoContent, default) : Fail(done.Error!);
-            });
-            if (proved.Status != HttpStatusCode.NoContent) return proved;
-        }
-        // connecting a bank is something a test's person does many times over a long run: the session is confirmed as a person confirms it a moment before (the stale session has its own tests, on the key, the PIN and the FinTS login)
-        else if (confirmIfAbsent)
-            await RunAsync(cookie, async (scope, sp) =>
-            {
-                if (scope.Caller is { } caller) await sp.GetRequiredService<Npgsql.NpgsqlDataSource>().ExecAsync("update sessions set confirmed_at = now() where user_id = $1", CancellationToken.None, caller.UserId);
-                return (HttpStatusCode.NoContent, default(JsonElement));
-            });
-        return await call();
-    }
+    /// <summary>A step that was confirmed first in 0.x: now it stands on the session alone, and a <c>current</c> in the body is ignored.</summary>
+    private Task<(HttpStatusCode Status, JsonElement Body)> Confirmed(string cookie, JsonElement body, Func<Task<(HttpStatusCode Status, JsonElement Body)>> call, bool confirmIfAbsent = false) => call();
 
     /// <summary>"Jetzt aktualisieren" as the old endpoint answered: the read is started (its answer is the id of the job) and awaited, so the summary or the error that ended it is the answer.</summary>
     private async Task<(HttpStatusCode Status, JsonElement Body)> ReadAsync(string cookie, Guid? connection, Guid? account) =>
