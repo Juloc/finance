@@ -538,6 +538,28 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_fresh_login_at_a_bank_that_wants_HKTAN_in_every_dialog_start_goes_through_the_app_approval_without_the_one_step_synchronisation()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        ExampleRows();
+        var (id, _, _) = await LinkedAsync(person);
+        Bank.RenewWithoutHktan = true;                             // ING: a start without HKTAN, and the one-step 999 sync, get 9942
+        Bank.TanAtOpen = Bank.Decoupled = true;
+        Bank.Requests.Clear();
+
+        var answer = await person.OkAsync(person.Post($"/api/bank/connections/{id}/relogin", new { pin = FakeFinTsBank.FirstPin }));
+
+        Assert.Equal("tan_needed", answer.GetProperty("state").GetString());
+        Assert.True(answer.GetProperty("challenge").GetProperty("decoupled").GetBoolean());
+        Assert.Contains("HKTAN", Bank.Requests[0]);
+        Assert.DoesNotContain(Bank.Requests, r => r.Contains("HKSYN"));
+        Bank.Approved = true;
+        var done = await person.OkAsync(person.Post($"/api/bank/connections/{id}/poll"));
+        Assert.Equal("active", done.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task A_PIN_that_was_changed_but_is_still_wrong_fails_once_and_waits_again()
     {
         FinanceApp.SkipIfMissing();

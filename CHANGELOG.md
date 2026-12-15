@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- FinTS: "Neu anmelden" no longer starts with the one-step synchronisation that ING refuses (9942): a two-step connection opens its dialog from the stored data with HKTAN, so the bank asks for the approval in its app; a dialog start with nothing announced about TAN also sends HKTAN#6, and every dialog start writes one diagnostic line (TAN methods, versions, whether HKTAN goes out; no login, PIN or system id) to the log.
 - FinTS: one tap on "Neu anmelden" (or a doubled submit of the PIN or connect form) reaches the bank once: the same PIN of the same connection is not sent again within a minute of the bank's answer, nor while the first call runs, and uses no second try.
 - The FinTS forms say "again from H:mm" in the person's time zone, not the server's; the button is called "Neu anmelden" and fits a phone.
 - Bankverbindungen is tidier: the "Aus gespeicherten Bankdaten neu einlesen" button under every bank account is gone; the menu of a connection has one "Aus gespeicherten Daten neu einlesen" for all its accounts, shown only when answers are kept. A wrong PIN or a locked access offers "Neu anmelden (in der Bank-App bestätigen)" as the button and "PIN ändern" in the menu. "Herkunft" of a booking shows its times in your time zone, not UTC.

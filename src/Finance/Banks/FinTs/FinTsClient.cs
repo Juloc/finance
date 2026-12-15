@@ -20,6 +20,7 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, IL
         ValidateBank(bank);
         var parameters = EmptyParameters();
         var session = new FinTsSessionState("0", 1, parameters);
+        LogDiagnostics("synchronize", bank, parameters, null);
         var response = await SendAsync(bank, credentials, session,
             [FinTsMessages.Identify(bank, credentials.UserId, "0"), FinTsMessages.ProcessPrep(parameters, credentials.ProductId), FinTsMessages.Sync()],
             null, cancellationToken);
@@ -49,8 +50,10 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, IL
             FinTsMessages.Identify(bank, credentials.UserId, parameters.SystemId),
             FinTsMessages.ProcessPrep(parameters, credentials.ProductId)
         };
-        if (TanVersion(parameters) is { } tanVersion)
-            segments.Add(FinTsMessages.TanProcess4("HKIDN", tanVersion, parameters.TanMedium));
+        var tanVersion = TanVersion(parameters) ?? DialogInitFallback(parameters);
+        LogDiagnostics("open", bank, parameters, tanVersion);
+        if (tanVersion is { } version)
+            segments.Add(FinTsMessages.TanProcess4("HKIDN", version, parameters.TanMedium));
 
         var response = await SendAsync(bank, credentials, session, segments, null, cancellationToken);
         var merged = FinTsResponseParser.MergeParameters(parameters, response);
@@ -355,6 +358,30 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, IL
             .DefaultIfEmpty(parameters.SegmentVersions.TryGetValue("HITANS", out var value) ? value : 0)
             .Max();
         return announced >= LowestTanVersion ? announced : null;
+    }
+
+    /// <summary>
+    /// The dialog start of a two-step login when the stored parameters say nothing about TAN at all (no method for the function, no HITANS version):
+    /// HKTAN goes out at <see cref="LowestTanVersion"/>, as the PSD2 rule asks. ING answers a start without HKTAN with 9942. When the bank announced
+    /// a lower HITANS version, <see cref="TanVersion"/> is null and this is too: that bank gets no HKTAN (see there).
+    /// </summary>
+    private static int? DialogInitFallback(FinTsBankParameters parameters)
+        => parameters.SecurityFunction != FinTsMessages.OneStepSecurityFunction
+           && !parameters.TanMethods.Any(x => x.SecurityFunction == parameters.SecurityFunction)
+           && !parameters.SegmentVersions.ContainsKey("HITANS")
+            ? LowestTanVersion
+            : null;
+
+    /// <summary>One line per dialog start: what the stored parameters say about the TAN and what is sent. Nothing secret: no login, PIN, system id or medium name.</summary>
+    private void LogDiagnostics(string step, FinTsBankProfile bank, FinTsBankParameters p, int? hktan)
+    {
+        if (log is null || !log.IsEnabled(LogLevel.Information)) return;
+        var methods = string.Join(",", p.TanMethods.Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.SecurityFunction}:v{m.SegmentVersion}:{(m.IsDecoupled ? "decoupled" : "notdecoupled")}:{m.TanProcess}")));
+        var hitans = p.SegmentVersions.TryGetValue("HITANS", out var v) ? v.ToString(CultureInfo.InvariantCulture) : "none";
+        var chosen = TanVersion(p) is { } t ? t.ToString(CultureInfo.InvariantCulture) : "none";
+        log.LogInformation("FinTS dialog start ({Step}) {Blz}: security function {Function}, BPD {Bpd}, UPD {Upd}, HITANS {Hitans}, TAN methods [{Methods}], TAN version {Chosen}, HKTAN {Sent}, TAN medium {Medium}",
+            step, bank.Blz, p.SecurityFunction, p.BpdVersion, p.UpdVersion, hitans, methods, chosen,
+            hktan is { } sent ? "sent v" + sent.ToString(CultureInfo.InvariantCulture) : "not sent", string.IsNullOrEmpty(p.TanMedium) ? "absent" : "present");
     }
 
     private static FinTsBankParameters EmptyParameters()
