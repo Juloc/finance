@@ -368,7 +368,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Tagesgeld", page);
         Assert.Contains("1 Buchungen · 12.09.2026", page);                                                                   // the bookings and the period, in German dates
         Assert.Contains("data-badge=\"Vorschlag\"", page);                                                                  // the proposal is chosen and badged
-        Assert.Contains("kennt Finanzen kein Konto", page);                                                                   // and says why in one line
+        Assert.Contains("noch nicht. Vorschlag: ein neues Konto.", page);                                                                   // and says why in one line
         Assert.DoesNotContain("Girokonto …", page.Split("Bitte zuordnen")[1]);                                                // the found account is not listed as a question
         Assert.DoesNotContain("Nächster", page);
 
@@ -387,8 +387,8 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var dry = await DryRunAsync(person, Row(iban, "Euro-Konto aus der Datei", "fg-c1"));
         var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());                           // found by its IBAN, but the currency is another: asked
         Assert.Contains("0 von 1 Konten hat Finanzen selbst erkannt.", page);
-        Assert.Contains("Die Buchungen sind in EUR, dieses Konto führt IDR.", page);
-        Assert.Contains("class=\"notice warn\"", page);
+        Assert.Contains("Das gefundene Konto führt IDR, die Datei eine andere Währung. Vorschlag: ein neues Konto.", page);   // the account in another currency is not proposed (seen live, 15 Dec 2026)
+        Assert.Matches("<option value=\"\" selected", page);                                                            // a new account is
         Assert.Contains("Währung IDR", page);                                                                               // the list says it, too, for the account that is not chosen
     }
 
