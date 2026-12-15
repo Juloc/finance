@@ -28,16 +28,6 @@ public sealed record SetupStart(string Secret, string Uri, string[] Recovery);
 
 public sealed record TotpStart(string Secret, string Uri);
 
-/// <summary>How the person of a session confirms it is them (AUTH-15): <c>password</c>, <c>totp</c> (a person of the hub with an authenticator here) or <c>hub</c> (a fresh
-/// sign-in at the hub). <c>Fresh</c> is true while a confirmation of the last <see cref="AccountService.StepUpWindow"/> stands, until <c>Until</c>. Since decision 418 the page asks nothing of the person but a press, whatever the way; the way only tells the hub's own door whether it may be used.</summary>
-public sealed record StepUpState(string Way, bool Fresh, DateTimeOffset? Until);
-
-/// <summary>The ways of <see cref="StepUpState"/>.</summary>
-public static class StepUpWays
-{
-    public const string Password = "password", Totp = "totp", Hub = "hub";
-}
-
 public sealed record Invitation(string Token, DateTimeOffset ExpiresAt);
 
 public sealed record PersonCreated(PersonRow Person, Invitation Invite);

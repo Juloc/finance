@@ -511,9 +511,11 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Bank.OmitKinds = false;
         Task<string?> KindAsync(Guid account) => app.Db.ScalarAsync<string?>("select kind from accounts where id = $1", None, account);
         Assert.Equal("current", await KindAsync(cash));
-
-        // connected before 1.0.3: still "current"; the bank says savings (invented Kontoart 12)
+        try
+        {
+        // connected before 1.0.3: still "current"; the bank says savings (invented Kontoart 12) with its next account list (a newer UPD version)
         Bank.CashKind = "12";
+        Bank.UpdVersion = 4;
         await SyncAsync(person, connection);
         Assert.Equal("savings", await KindAsync(cash));
         Assert.Equal("depot", await KindAsync(depot));
@@ -521,14 +523,18 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         // a kind that is not "current" is left alone, also when the bank says something else later
         Bank.CashKind = "41";
+        Bank.UpdVersion = 5;
         await SyncAsync(person, connection);
         Assert.Equal("savings", await KindAsync(cash));
 
         // an account the person made (source manual, linked to the bank account) keeps its kind
         await app.Db.ExecAsync("update accounts set kind = 'current', source = 'manual' where id = $1", None, cash);
         Bank.CashKind = "12";
+        Bank.UpdVersion = 6;
         await SyncAsync(person, connection);
         Assert.Equal("current", await KindAsync(cash));
+        }
+        finally { Bank.CashKind = "1"; Bank.UpdVersion = 3; }
     }
 
     // --- removing, the runner, the account refresh

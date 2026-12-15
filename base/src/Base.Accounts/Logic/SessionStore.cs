@@ -46,16 +46,6 @@ public sealed class SessionStore(NpgsqlDataSource db)
         return token;
     }
 
-    /// <summary>When the person behind this session last proved who they are (AUTH-15), or null.</summary>
-    public async Task<DateTimeOffset?> ConfirmedAtAsync(Guid sessionId, CancellationToken ct = default)
-    {
-        var at = await db.QueryAsync("select confirmed_at from sessions where id = $1 and confirmed_at is not null", r => r.Time(0), ct, sessionId);
-        return at.Count == 1 ? at[0] : null;
-    }
-
-    public Task SetConfirmedAsync(Guid sessionId, DateTimeOffset at, CancellationToken ct = default) =>
-        db.ExecAsync("update sessions set confirmed_at = $2 where id = $1", ct, sessionId, at);
-
     /// <param name="rotate">False where no new cookie can be sent back (a WebSocket handshake, a stream).</param>
     public async Task<SessionIdentity?> ResolveAsync(string token, bool rotate, CancellationToken ct = default)
     {

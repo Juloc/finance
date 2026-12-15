@@ -149,7 +149,7 @@ public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Matches(@"<button[^>]*disabled", shut);                           // the button cannot be pressed
         // a request that still arrives (a race) comes back to the form with the note, not to the bare error page
         var request = Person.Request(HttpMethod.Post, $"/settings/banks/{id}/pin", null, person.Cookie);
-        request.Content = new FormUrlEncodedContent([new("pin", "12345"), new("_", "1")]);
+        request.Content = new FormUrlEncodedContent([new("pin", FakeFinTsBank.FirstPin), new("_", "1")]);
         var html = await (await person.SendRawAsync(request)).Content.ReadAsStringAsync();
         Assert.Contains("Wieder möglich ab", html);
         Assert.Contains("name=\"pin\"", html);

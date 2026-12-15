@@ -50,8 +50,6 @@ public static class Roles
 }
 
 /// <summary>What the central sign-in vouched for: who (<c>sub</c>, stable), for which of its sessions (<c>sid</c>), the name and the role in this app.
-/// <c>AuthTime</c> is when the person last signed in at the hub (its <c>auth_time</c>), the time of their proof here (AUTH-15).</summary>
+/// <c>AuthTime</c> is when the person last signed in at the hub (its <c>auth_time</c>), the time their session was made.</summary>
 public sealed record HubIdentity(string Sub, string Sid, string? Name, string? Role, string? Hint = null, DateTimeOffset? AuthTime = null);
 
-/// <summary>A sign-in at the hub that only confirms the person of a session (AUTH-15): whose session asked. Their new session takes the place of that one.</summary>
-public sealed record HubConfirm(Guid UserId, Guid SessionId, string? Purpose);
