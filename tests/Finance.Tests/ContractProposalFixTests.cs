@@ -53,6 +53,18 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
     }
 
     [Fact]
+    public void Two_salaries_in_months_that_follow_each_other_are_a_likely_income_never_a_sure_one()
+    {
+        var found = Assert.Single(Incomes(Salary((2, 28, 3000m), (1, 28, 3000m))));
+        Assert.Equal(("monthly", 3000m, 2), (found.Cycle, found.Amount, found.Payments));
+        Assert.True(found.Confidence < ContractDetection.Sure && found.Confidence >= ContractDetection.MinConfidence);
+        Assert.Empty(Incomes(Salary((4, 28, 3000m), (2, 28, 3000m))));                        // a month between them: not yet a rhythm
+        Assert.Empty(Incomes(Salary((4, 28, 3000m), (3, 28, 3000m))));                        // the second is long ago: a pay that stopped
+        Assert.Empty(Incomes(Salary((2, 28, 3000m), (1, 28, 1500m))));                        // half the amount is no salary of the same size
+        Assert.Empty(Incomes(Salary((1, 28, 3000m))));                                        // one payment is nothing
+    }
+
+    [Fact]
     public void A_salary_that_varies_by_ten_percent_is_found_with_the_median_amount()
     {
         var found = Assert.Single(Incomes(Salary((6, 28, 2700m), (5, 28, 3300m), (4, 28, 3000m), (3, 28, 3100m), (2, 28, 2900m), (1, 28, 3000m))));

@@ -22,6 +22,10 @@ public static class ContractDetection
     /// <summary>Income that comes monthly (a salary) is read by the day of the month, not by the gap in days: its amount may differ by this much from the median, and its day may lie this many days from the usual day, across the end of a month.</summary>
     public const decimal IncomeVariation = 0.15m;
     public const int IncomeDayWindow = 5;
+
+    /// <summary>A salary in two months that follow each other is already proposed, as "likely" (never "sure"): a bank that gives 90 days holds only two or three, and a salary missing
+    /// under Verträge is the first thing a person notices. Any other rhythm still needs <see cref="MinPayments"/>.</summary>
+    public const int MinIncomePayments = 2;
     private const int MonthCircle = 31;
 
     /// <summary>The cycle and interval a median gap in days stands for, or null when it is none of the known rhythms.</summary>
@@ -62,7 +66,7 @@ public static class ContractDetection
             var all = group.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
             var whole = Evaluate(all, group.Key.Key, group.Key.Income);
             // income that moves its day or has an odd payment between (a salary on the 25th, then on the 3rd; a bonus) is read by the day of the month
-            whole ??= group.Key.Income ? EvaluateIncome(all, group.Key.Key) : null;
+            whole ??= group.Key.Income ? EvaluateIncome(all, group.Key.Key, today) : null;
             if (whole is not null) { if (!Covered(whole) && !Dismissed(whole)) found.Add(whole); continue; }
             // one provider with two payments of different size (two plans): each size is looked at for itself, and is covered by a contract of its own size
             foreach (var cluster in Cluster(all))
@@ -92,12 +96,12 @@ public static class ContractDetection
     /// <see cref="IncomeDayWindow"/> days of one usual day, counted round the end of the month (the 25th and the 3rd are 5 days from the 29th). One payment per month at most (the nearest to the median), at least three, and the months
     /// between the first and the last mostly there. Pure; null when it is no such income.
     /// </summary>
-    private static ContractProposal? EvaluateIncome(List<DetectionRow> rows, string key)
+    private static ContractProposal? EvaluateIncome(List<DetectionRow> rows, string key, DateOnly today)
     {
-        if (rows.Count < MinPayments) return null;
+        if (rows.Count < MinIncomePayments) return null;
         var median = UpperMedian(rows.Select(r => Math.Abs(r.Amount)));
         var near = rows.Where(r => Math.Abs(Math.Abs(r.Amount) - median) <= median * IncomeVariation).ToList();
-        if (near.Count < MinPayments) return null;
+        if (near.Count < MinIncomePayments) return null;
 
         // the usual day: the one that keeps every payment closest (by the largest, then the mean distance), counted on a circle of 31 days
         static int Distance(int a, int b) => Math.Min(Math.Abs(a - b), MonthCircle - Math.Abs(a - b));
@@ -111,17 +115,20 @@ public static class ContractDetection
         var perMonth = inWindow.GroupBy(r => PayMonth(r.Day))
             .Select(g => (Month: g.Key, Row: g.OrderBy(r => Math.Abs(Math.Abs(r.Amount) - median)).ThenByDescending(r => r.Day).ThenBy(r => r.Id).First()))
             .OrderBy(m => m.Month).ToList();
-        if (perMonth.Count < MinPayments) return null;
         var span = perMonth[^1].Month - perMonth[0].Month + 1;
+        // two payments only when they are in months that follow each other and the second is recent (a pay that has stopped is no proposal)
+        if (perMonth.Count < MinIncomePayments || perMonth.Count < MinPayments && span != 2) return null;
         if (perMonth.Count < Math.Ceiling(span * 0.7)) return null;
 
         var kept = perMonth.Select(m => m.Row).OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
         var variation = kept.Max(r => Math.Abs(Math.Abs(r.Amount) - median)) / median;
         var dayScore = Math.Max(0m, 1m - (decimal)kept.Average(r => Math.Abs(Offset(r.Day))) / (IncomeDayWindow + 1));
         var confidence = Math.Round(0.45m * dayScore + 0.35m * Math.Max(0m, 1m - variation) + 0.20m * Math.Min(1m, kept.Count / 6m), 4, MidpointRounding.AwayFromZero);
+        if (kept.Count < MinPayments) confidence = Math.Min(confidence, Sure - 0.01m);               // two payments are "likely", never "sure"
         if (confidence < MinConfidence) return null;
 
         var last = kept[^1].Day;
+        if (kept.Count < MinPayments && today.DayNumber - last.DayNumber > 45) return null;
         var name = kept.GroupBy(r => r.Counterparty).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
         Guid? Most(IEnumerable<Guid?> ids) => ids.Where(i => i is not null).GroupBy(i => i).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault();
         return new ContractProposal(key, name, "income", kept[0].Currency, "monthly", 1, median, confidence, kept.Count, kept[0].Day, last, ContractCycle.Occurrence(last, "monthly", 1, 1),
