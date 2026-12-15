@@ -109,8 +109,8 @@ public sealed class Assigner(CategoryStore categories)
             foreach (var row in rows)
             {
                 var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
-                // a merchant the person or a file's name chose is theirs, like a category set by hand: the spellings do not decide it again (while the merchant exists)
-                if (row.MerchantId is not null && row.MerchantSource is "import" or "manual" or "provider") a = a with { MerchantId = row.MerchantId };
+                // a merchant the person or a file's name chose is theirs (a provider's only while the debit is linked to the provider account), like a category set by hand: the spellings do not decide it again (while the merchant exists)
+                if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId };
                 // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins
                 if (a.MerchantId is null && row.ViaProvider) a = a with { MerchantId = row.MerchantId };
                 var (category, source) = (row.CategoryId, row.CategorySource);
