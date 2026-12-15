@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Log: every call to Enable Banking, every account read of a bank, and every file import (read, dry run, apply; also the depot file) writes one line to the server log with its counts and, on a failure, the reason (status, provider code, short message); never a token, id, IBAN, name, amount, file name or text of a booking.
 - Base 2.0.1-dev.25: a person signed in at the hub never sees the sign-in page of Finanzen; in the JulOS window Finanzen gets its own session with one tap.
 - Sicherheit: no more "confirm it is you" step before the bank key, a bank PIN, an export or restore, sharing or the tax export or deletion: the button is the confirmation, the sign-in in front is the shield. The limits that protect the bank stay (two PIN or TAN tries in 15 minutes, a refused PIN is never tried again by itself) and now count per bank (connect) and per connection (PIN, TAN), not per person. The PIN, FinTS-connect and TAN forms say before sending how many tries are left, and when none is, from when it is possible again (the button is shut); a request that still hits the limit returns to the form.
 - Verträge: a salary paid in two months that follow each other is already proposed, as "wahrscheinlich" (a bank that gives 90 days holds only two or three); every other rhythm still needs three payments.

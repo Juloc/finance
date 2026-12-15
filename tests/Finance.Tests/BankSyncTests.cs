@@ -62,6 +62,11 @@ public class BankSyncTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(("connect", "success", "4"), run);
         // no session, no amount and no name of a booking in any log line
         Assert.DoesNotContain(app.Logs.Lines, l => l.Contains(FakeBank.SessionId) || l.Contains("45.1") || l.Contains("Tankstelle"));
+        // and one line per call (the path with placeholders, status, milliseconds) and one per account read (counts only)
+        Assert.Contains(app.Logs.Lines, l => l.Contains("GET /accounts/{uid}/balances -> 200 in ") && l.Contains(" ms"));
+        Assert.Contains(app.Logs.Lines, l => l.Contains("GET /sessions/{id} -> 200"));
+        Assert.Contains(app.Logs.Lines, l => l.Contains("an account read got 4 rows: 4 new, 0 known") && l.Contains("2 pages") && l.Contains(", complete"));
+        Assert.DoesNotContain(app.Logs.Lines, l => l.Contains(Uid) || l.Contains("Arbeitgeber") || l.Contains("Kiosk") || l.Contains("2500") || l.Contains("12.5"));
     }
 
     [Fact]

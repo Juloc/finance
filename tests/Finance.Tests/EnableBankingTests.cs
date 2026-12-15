@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Base.Web.Settings;
+using Microsoft.Extensions.Logging;
 using Finance.Banks;
 using Finance.Banks.EnableBanking;
 
@@ -254,6 +255,35 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         var token = seen.Headers.Authorization!.Parameter!.Split('.');
         Assert.True(key.VerifyData(Encoding.ASCII.GetBytes(token[0] + "." + token[1]), Convert.FromBase64String(token[2].Replace('-', '+').Replace('_', '/').PadRight((token[2].Length + 3) / 4 * 4, '=')), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
         Assert.DoesNotContain(seen.Headers, h => h.Key.StartsWith("Psu-"));
+    }
+
+    [Fact]
+    public async Task A_failed_call_is_logged_with_its_placeholder_path_status_and_the_providers_short_message_and_nothing_private()
+    {
+        FinanceApp.SkipIfMissing();
+        const string uid = "uid-secret-1234567890", iban = "DE02120300000000202051";
+        var script = new Script(() => Status(400, $$"""{"error":"WRONG_TRANSACTIONS_PERIOD","message":"No data for {{uid}} of {{iban}} {{new string('x', 300)}}"}"""), () => Status(200));
+        var settings = new SettingsStore(app.Db);
+        await settings.SetInstanceAsync(BankSettings.BaseUrl, JsonSerializer.Serialize("http://localhost:8090"));
+        var clock = new StepTime(Start);
+        using var key = RSA.Create(2048);
+        var before = app.Logs.Lines.Length;
+        using var factory = new LoggerFactory([app.Logs]);
+        var client = new EbClient(new HttpClient(script), new EbPace(clock), new BankConfig(settings, true), clock, factory.CreateLogger<EbClient>());
+        var a = new EbApp("app-secret-id", key.ExportPkcs8PrivateKeyPem());
+        var headers = new Dictionary<string, string> { ["Psu-Ip-Address"] = "192.0.2.77" };
+
+        await client.GetTransactionsAsync(Person, a, uid, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), "continuation-secret", headers, default);
+        await client.GetBanksAsync(Person, a, "DE", default);
+
+        var lines = app.Logs.Lines.Skip(before).Where(l => l.Contains("Bank: ")).ToArray();
+        var failed = Assert.Single(lines, l => l.Contains("/transactions"));
+        Assert.Contains("GET /accounts/{uid}/transactions?strategy=default&date_from={}&date_to={}&continuation_key={} -> 400 in ", failed);
+        Assert.Contains("error=WRONG_TRANSACTIONS_PERIOD", failed);
+        Assert.Contains("message=No data for {id} of", failed);
+        Assert.True(failed.Length < 450);
+        Assert.Contains(lines, l => l.Contains("GET /aspsps?country=DE&service=AIS -> 200 in "));
+        Assert.DoesNotContain(lines, l => l.Contains(uid) || l.Contains(iban) || l.Contains("continuation-secret") || l.Contains("app-secret-id") || l.Contains("192.0.2.77") || l.Contains("Bearer") || l.Contains("2026-01-01"));
     }
 
     private sealed class Capture(HttpMessageHandler inner, Action<HttpRequestMessage, string?> seen) : DelegatingHandler(inner)
