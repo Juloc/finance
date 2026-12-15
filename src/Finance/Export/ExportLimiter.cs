@@ -21,4 +21,16 @@ public sealed class ExportLimiter(TimeProvider time)
             return 0;
         }
     }
+
+    /// <summary>How many tries of <paramref name="what"/> are left in the window and, when none is, the seconds until one is: reads the count and uses nothing.</summary>
+    public (int Left, int Wait) Peek(Guid person, int count, TimeSpan window, string what)
+    {
+        lock (_tries)
+        {
+            var now = time.GetUtcNow();
+            if (!_tries.TryGetValue((person, what), out var queue)) return (count, 0);
+            while (queue.Count > 0 && now - queue.Peek() >= window) queue.Dequeue();
+            return queue.Count >= count ? (0, Math.Max(1, (int)(window - (now - queue.Peek())).TotalSeconds)) : (count - queue.Count, 0);
+        }
+    }
 }

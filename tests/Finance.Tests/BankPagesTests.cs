@@ -173,11 +173,10 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Choosing_a_bank_leads_to_the_banks_own_page_and_asks_for_a_proof_first()
+    public async Task Choosing_a_bank_leads_to_the_banks_own_page()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonWithProfileAsync(app);
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
 
         var (status, list) = await GetAsync(person, "/settings/banks/connect?country=DE&q=Beispiel");
         Assert.Equal(HttpStatusCode.OK, status);
@@ -191,14 +190,13 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1 and state = 'connecting'", None, person.Id));
 
         // DECISIONS "bank connections ask for no confirmation" (owner, 2026-12-14): a session whose proof is old starts the connection all the same, the bank signs the person in
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
         var again = await PostAsync(person, "/settings/banks/connect", ("institution", "Beispielbank"), ("country", "DE"), ("psuType", "personal"));
         Assert.Equal(HttpStatusCode.OK, again.Status);
         Assert.DoesNotContain("/confirm?purpose=bank.connect", again.Html);
     }
 
     [Fact]
-    public async Task Without_an_application_choosing_a_bank_leads_to_where_it_is_entered_and_the_key_is_asked_once_for_a_proof()
+    public async Task Without_an_application_choosing_a_bank_leads_to_where_it_is_entered_and_the_key_is_saved_without_a_proof()
     {
         FinanceApp.SkipIfMissing();
         Bank.Reset();
@@ -206,17 +204,15 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Equal("/settings/banks/profile", (await person.RawGetAsync("/settings/banks/connect", true)).Headers.Location?.OriginalString);
 
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
         var (status, form) = await GetAsync(person, "/settings/banks/profile");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("name=\"privateKey\"", form);
         Assert.Contains(app.Bank.Redirect, form);                                               // the address to register at the provider stands there, to copy
 
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);
         var stale = await PostAsync(person, "/settings/banks/profile", ("appId", app.Bank.AppId), ("privateKey", app.Bank.PrivateKeyPem), ("environment", "sandbox"));
         Assert.Equal(HttpStatusCode.SeeOther, stale.Status);
-        Assert.StartsWith("/confirm?purpose=bank.key", stale.Location);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, person.Id));
+        Assert.DoesNotContain("/confirm", stale.Location);                                      // the key is saved at once, no confirmation page
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, person.Id));
     }
 
     [Fact]
@@ -225,7 +221,6 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         Bank.Reset();
         var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
         var (status, form) = await GetAsync(person, "/settings/banks/profile");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("type=\"file\"", form);
@@ -242,7 +237,6 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Bank.Reset();
         Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.redirect_url", new { value = Bank.Redirect })).Status);
         var person = await app.NewPersonAsync("n" + Guid.NewGuid().ToString("N")[..8]);
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
         var saved = await PostAsync(person, "/settings/banks/profile", ("appId", app.Bank.AppId), ("privateKey", app.Bank.PrivateKeyPem), ("environment", "sandbox"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         Assert.StartsWith("/settings/banks", saved.Location);
@@ -354,7 +348,6 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Zugriff beendet", list);
         Assert.Contains($"/settings/banks/{link.ConnectionId}/renew", list);                     // the one thing to do about it is a button on the row
 
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, link.Person.Id);
         var (status, renew) = await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/renew");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Beispielbank", renew);

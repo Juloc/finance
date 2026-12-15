@@ -115,7 +115,6 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var probed = 0;
         foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
         {
-            await app.ConfirmAsync(person);
             foreach (var r in own)
             {
                 var (status, body) = await person.SendAsync(new HttpMethod(r.Method), r.Url, r.Method is "GET" or "DELETE" ? null : r.Path.EndsWith("/picture") ? Images.RealPng(64) : BodyWithHerIds(r, ids));
@@ -263,7 +262,6 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var other = new List<string>();
         foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
         {
-            await app.ConfirmAsync(person);
             foreach (var (r, body) in withBody)
             {
                 var (status, answer) = await person.SendAsync(new HttpMethod(r.Method), r.Url, r.Path.EndsWith("/picture") ? Images.RealPng(64) : body);
@@ -375,10 +373,9 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         // who has the account: the owner sees all three, nobody else sees anything
         Assert.Equal(3, (await anna.OkAsync(anna.Get($"/api/accounts/{w.Shared}/shares"))).GetProperty("items").GetArrayLength());
         foreach (var p in new[] { ben, carla, invited, dan }) Assert.Equal(HttpStatusCode.NotFound, (await p.Get($"/api/accounts/{w.Shared}/shares")).Status);
-        // changing, taking back and inviting: the owner's alone (the step-up is fresh for the ones who ask)
+        // changing, taking back and inviting: the owner's alone
         foreach (var p in new[] { ben, carla, invited, dan })
         {
-            await app.ConfirmAsync(p);
             Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/accounts/{w.Shared}/shares", new { person = await app.NameOfAsync(dan), mode = "viewer" })).Status);
             Assert.Equal(HttpStatusCode.NotFound, (await p.Put($"/api/accounts/{w.Shared}/shares/{carla.Id}", new { mode = "editor" })).Status);
             Assert.Equal(HttpStatusCode.NotFound, (await p.Delete($"/api/accounts/{w.Shared}/shares/{carla.Id}")).Status);
@@ -529,7 +526,6 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         var bad = new List<string>();
         foreach (var (person, role) in new[] { (w.Editor, "editor"), (w.Viewer, "viewer"), (w.Stranger, "stranger"), (w.Invited, "invited") })
         {
-            await app.ConfirmAsync(person);                               // so that "stepup.needed" is never the reason for a refusal
             foreach (var (method, url, body) in ownerOnly)
             {
                 var (status, answer) = await person.SendAsync(new HttpMethod(method), url, body);

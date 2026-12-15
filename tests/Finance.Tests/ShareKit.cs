@@ -5,20 +5,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
-/// <summary>What the sharing tests share: the step-up the base asks for before a person gives access, and a share made in both steps. The cast: Anna owns, Ben may change, Carla may read, Dan is nobody's guest.</summary>
+/// <summary>What the sharing tests share: a share made in both steps. The cast: Anna owns, Ben may change, Carla may read, Dan is nobody's guest.</summary>
 internal static class ShareKit
 {
-    /// <summary>The proof of the last minutes the base asks for (AUTH-15): the session of the person counts as confirmed now.</summary>
-    public static Task ConfirmAsync(this FinanceApp app, Person person) =>
-        app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", CancellationToken.None, person.Id);
-
     public static async Task<string> NameOfAsync(this FinanceApp app, Person person) =>
         (await app.Db.ScalarAsync<string?>("select name from users where id = $1", CancellationToken.None, person.Id))!;
 
     /// <summary>The owner invites the guest, the guest accepts: an active share.</summary>
     public static async Task ShareAsync(this FinanceApp app, Person owner, Guid account, Person guest, string mode)
     {
-        await app.ConfirmAsync(owner);
         await owner.OkAsync(owner.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(guest), mode }));
         await guest.DoneAsync(guest.Post($"/api/shares/{account}/accept", new { mode }));
     }
@@ -70,7 +65,6 @@ internal sealed class ShareWorld
         };
         await app.ShareAsync(owner, shared, editor, "editor");
         await app.ShareAsync(owner, shared, viewer, "viewer");
-        await app.ConfirmAsync(owner);
         await owner.OkAsync(owner.Post($"/api/accounts/{shared}/shares", new { person = await app.NameOfAsync(invited), mode = "editor" }));        // invited, never accepted
         return world;
     }

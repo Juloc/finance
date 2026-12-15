@@ -1,6 +1,7 @@
 using System.Net;
 using Base.Accounts;
 using Base.Data;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -24,7 +25,7 @@ public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     private static async Task<Guid> ConnectAsync(Person person, string pin = FakeFinTsBank.FirstPin) =>
-        (await person.OkAsync(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin, current = FinanceApp.Password }))).GetProperty("id").GetGuid();
+        (await person.OkAsync(person.Post("/api/bank/fints/connect", new { login = FakeFinTsBank.Login, pin }))).GetProperty("id").GetGuid();
 
     private static async Task<(HttpStatusCode Status, string? Location)> PostPageAsync(Person p, string url, params (string, string)[] fields)
     {
@@ -103,8 +104,54 @@ public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var id = await ConnectAsync(person);
 
         var tries = new List<HttpStatusCode>();
-        for (var i = 0; i < 3; i++) tries.Add((await person.Put($"/api/bank/connections/{id}/pin", new { pin = "9999" + i, current = FinanceApp.Password })).Status);
+        for (var i = 0; i < 3; i++) tries.Add((await person.Put($"/api/bank/connections/{id}/pin", new { pin = "9999" + i })).Status);
 
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], tries);
+    }
+
+    [Fact]
+    public void The_connect_limit_counts_per_bank_code_not_per_person()
+    {
+        var limiter = new Finance.Export.ExportLimiter(TimeProvider.System);
+        var person = Guid.NewGuid();
+        var window = TimeSpan.FromMinutes(15);
+        var first = Finance.Banks.FinTs.FinTsService.ConnectKey("50010517");
+        var other = Finance.Banks.FinTs.FinTsService.ConnectKey("12030000");
+        Assert.NotEqual(first, other);
+        Assert.Equal(0, limiter.Try(person, 2, window, first));
+        Assert.Equal(0, limiter.Try(person, 2, window, first));
+        Assert.True(limiter.Try(person, 2, window, first) > 0);                  // two tries at one bank are used
+        Assert.Equal(0, limiter.Try(person, 2, window, other));                   // another bank code is not blocked
+        Assert.Equal((1, 0), limiter.Peek(person, 2, window, other));             // looking uses nothing
+        Assert.Equal((1, 0), limiter.Peek(person, 2, window, other));
+        Assert.Equal(0, limiter.Peek(person, 2, window, first).Left);
+    }
+
+    [Fact]
+    public async Task The_PIN_page_shows_the_tries_left_before_and_shuts_its_button_when_none_is_left()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        var id = await ConnectAsync(person);
+        var limiter = app.Services.GetRequiredService<Finance.Export.ExportLimiter>();
+        var window = TimeSpan.FromMinutes(15);
+
+        async Task<string> PageAsync() => await (await person.RawGetAsync($"/settings/banks/{id}/pin", withCookie: true)).Content.ReadAsStringAsync();
+        var open = await PageAsync();
+        Assert.Contains("Noch 2 Versuche, dann 15 Minuten Pause", open);
+        Assert.DoesNotContain("disabled", open);
+        Assert.Equal(0, limiter.Try(person.Id, 2, window, "fints_pin:" + id));
+        Assert.Contains("Noch 1 Versuch, dann 15 Minuten Pause", await PageAsync());
+        Assert.Equal(0, limiter.Try(person.Id, 2, window, "fints_pin:" + id));
+
+        var shut = await PageAsync();
+        Assert.Contains("Wieder möglich ab", shut);
+        Assert.Matches(@"<button[^>]*disabled", shut);                           // the button cannot be pressed
+        // a request that still arrives (a race) comes back to the form with the note, not to the bare error page
+        var request = Person.Request(HttpMethod.Post, $"/settings/banks/{id}/pin", null, person.Cookie);
+        request.Content = new FormUrlEncodedContent([new("pin", "12345"), new("_", "1")]);
+        var html = await (await person.SendRawAsync(request)).Content.ReadAsStringAsync();
+        Assert.Contains("Wieder möglich ab", html);
+        Assert.Contains("name=\"pin\"", html);
     }
 }

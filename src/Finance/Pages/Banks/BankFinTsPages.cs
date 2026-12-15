@@ -15,20 +15,47 @@ internal static class FinTsNext
         : PageResult.Redirect("/settings/banks", hint);
 }
 
+/// <summary>What a FinTS form says about its tries before it is sent (the counter is read, not used), and the button that stays shut when none is left.</summary>
+internal static class AttemptNotes
+{
+    public static IComponent[] Of(AttemptNote? note, TimeProvider time)
+    {
+        List<IComponent> parts = [];
+        if (note is null) return [];
+        if (note.PinRefused) parts.Add(new Notice("", new T("banks.fints.refused")));
+        if (note.Again is { } again)
+            parts.Add(new Notice("", new Say("banks.fints.limit_none", ("time", TimeZoneInfo.ConvertTime(again, time.LocalTimeZone).ToString("H:mm", System.Globalization.CultureInfo.InvariantCulture)))));
+        else if (note.Left > 0)
+            parts.Add(new El(Tag.P, new T(note.Left == 1 ? "banks.fints.limit_one" : "banks.fints.limit_two")).Class("muted"));
+        return [.. parts];
+    }
+
+    /// <summary>The submit button; shut (and still a button, so the page reads the same) while no try is left.</summary>
+    public static IComponent Submit(string labelKey, string formId, AttemptNote? note)
+    {
+        if (note?.Again is null) return new Button(labelKey, ButtonKind.Primary) { IconName = Ic.Check, FormId = formId };
+        return new El(Tag.Button, new T(labelKey)).Class("btn").Class("go").Set(Attr.Type, "submit").Set(Attr.FormId, formId).Flag(Attr.Disabled);
+    }
+}
+
 /// <summary>Connecting the FinTS bank with a login and a PIN (PAGES.md). Both go into the sealed secret and into the bank's client and nowhere else; the person confirms first (AUTH-15). The bank is asked while the page waits, and says so.</summary>
 [Page("/settings/banks/fints", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankFinTsPage(ConnectFinTs connect) : Page
+public sealed class BankFinTsPage(ConnectFinTs connect, ReadFinTsLimit limit, TimeProvider time) : Page
 {
+    private AttemptNote? _note;
 
-    public override ValueTask Load(PageContext c)
+    public override async ValueTask Load(PageContext c)
     {
-        return ValueTask.CompletedTask;
+        var read = await c.Run(limit, new FinTsLimitQuery("connect", Guid.Empty));
+        if (read.Ok) _note = read.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var answer = await c.Run(connect, new FinTsConnectRequest(form.Get("login"), form.Get("pin"), form.Get("tanMedium") is { Length: > 0 } medium ? medium : null));
-        return answer.Ok ? FinTsNext.Of(answer.Value, "banks.choose.renewed") : PageResult.From(answer.Error!);
+        if (answer.Ok) return FinTsNext.Of(answer.Value, "banks.choose.renewed");
+        // the limit hit by a race: back to the form, which now says when it is possible again (not the bare error page)
+        return answer.Error!.Kind == ErrorKind.TooMany ? PageResult.Again(answer.Error) : PageResult.From(answer.Error);
     }
 
     public override void Define(PageBody page)
@@ -36,6 +63,7 @@ public sealed class BankFinTsPage(ConnectFinTs connect) : Page
         const string id = "dialog-form";
         List<IComponent> body = [];
         body.Add(new El(Tag.P, new T("banks.fints.text")).Class("muted"));
+        body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("/settings/banks/fints",
             new FormControl("login", "banks.fints.login", Form, maxLength: 100).Required().Autofocus().Raw().Hints("off"),
             new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().NoEcho().Hints("off"),
@@ -43,24 +71,27 @@ public sealed class BankFinTsPage(ConnectFinTs connect) : Page
             // the bank is asked and may take a while: the sentence holds its room from the start and shows when the form is sent
             new El(Tag.Div, new Notice("", new T("banks.fints.asking"))).Class("bank-asking")) { Id = id });
         page.Title("banks.fints.title").AddDialog(new DialogCard("banks.fints.title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.fints.connect", ButtonKind.Primary) { FormId = id, IconName = Ic.Lock }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("banks.fints.connect", id, _note)], 's'));
     }
 }
 
 /// <summary>A new PIN for a FinTS bank (after a wrong one, or one changed at the bank): the connection is read at once afterwards.</summary>
 [Page("/settings/banks/{id:guid}/pin", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankPinPage(ChangeFinTsPin change) : Page
+public sealed class BankPinPage(ChangeFinTsPin change, ReadFinTsLimit limit, TimeProvider time) : Page
 {
+    private AttemptNote? _note;
 
-    public override ValueTask Load(PageContext c)
+    public override async ValueTask Load(PageContext c)
     {
-        return ValueTask.CompletedTask;
+        var read = await c.Run(limit, new FinTsLimitQuery("pin", c.RouteGuid("id") ?? Guid.Empty));
+        if (read.Ok) _note = read.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(change, new BankPin(c.RouteGuid("id") ?? Guid.Empty, new PinRequest(form.Get("pin"))));
-        return done.Ok ? PageResult.Redirect("/settings/banks", "banks.fints.pin_saved") : PageResult.From(done.Error!);
+        if (done.Ok) return PageResult.Redirect("/settings/banks", "banks.fints.pin_saved");
+        return done.Error!.Kind == ErrorKind.TooMany ? PageResult.Again(done.Error) : PageResult.From(done.Error);
     }
 
     public override void Define(PageBody page)
@@ -68,9 +99,10 @@ public sealed class BankPinPage(ChangeFinTsPin change) : Page
         const string id = "dialog-form";
         List<IComponent> body = [];
         body.Add(new El(Tag.P, new T("banks.fints.pin_text")).Class("muted"));
+        body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
         page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("common.save", id, _note)], 's'));
     }
 }
 
@@ -79,8 +111,9 @@ public sealed class BankPinPage(ChangeFinTsPin change) : Page
 /// on the server, so this works from another device too. Without script the page is the same, with "Jetzt prüfen" for the approval and a plain refresh of the page.
 /// </summary>
 [Page("/settings/banks/{id:guid}/tan", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFinTs poll, CancelFinTs cancel) : Page
+public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFinTs poll, CancelFinTs cancel, ReadFinTsLimit limit, TimeProvider time) : Page
 {
+    private AttemptNote? _note;
     private TanState _state = null!;
     private Guid _id;
 
@@ -90,6 +123,8 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
         var result = await c.Run(read, new ById(_id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _state = result.Value;
+        var left = await c.Run(limit, new FinTsLimitQuery("tan", _id));
+        if (left.Ok) _note = left.Value;
     }
 
     /// <summary>The TAN, one ask whether the approval was given, or giving the challenge up. A TAN that was refused stays on the page (the person may try again); anything that moved on leads to the next page.</summary>
@@ -108,7 +143,7 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
             default:
                 var sent = await c.Run(submit, new BankTan(_id, new TanRequest(form.Get("tan"))));
                 if (sent.Ok) return FinTsNext.Of(sent.Value, "banks.tan.done");
-                return sent.Error!.Fields is { Count: > 0 } || sent.Error.Code == FinTsFailure.TanRefused ? PageResult.Again(sent.Error) : PageResult.Fail(sent.Error);
+                return sent.Error!.Fields is { Count: > 0 } || sent.Error.Code == FinTsFailure.TanRefused || sent.Error.Kind == ErrorKind.TooMany ? PageResult.Again(sent.Error) : PageResult.Fail(sent.Error);
         }
     }
 
@@ -123,13 +158,14 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
         }
         else
         {
+            if (!challenge.Decoupled) body.AddRange(AttemptNotes.Of(_note, time));
             body.Add(new LiveRegion(ApprovalWaits.Region, $"/settings/banks/{_id}/tan/state", $"/api/live/bank/tan/{_id}", new TanText(challenge)));
             body.Add(challenge.Decoupled
                 ? new Form($"/settings/banks/{_id}/tan", new HiddenField("do", "poll")) { Id = id, Layout = "" }
                 : new Form($"/settings/banks/{_id}/tan", new FormControl("tan", "banks.tan.field", Form, maxLength: 40).Required().Autofocus().NoEcho().InputClass("code").Hints("one-time-code", "numeric")) { Id = id });
         }
         List<IComponent> end = [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }];
-        if (challenge is not null) end.Add(new Button(challenge.Decoupled ? "banks.tan.check" : "banks.tan.send", ButtonKind.Primary) { IconName = Ic.Check, FormId = id });
+        if (challenge is not null) end.Add(challenge.Decoupled ? new Button("banks.tan.check", ButtonKind.Primary) { IconName = Ic.Check, FormId = id } : AttemptNotes.Submit("banks.tan.send", id, _note));
         List<IComponent> start = challenge is null ? [] : [new PostButton($"/settings/banks/{_id}/tan", "banks.tan.drop") { IconName = Ic.X, Fields = [("do", "cancel")], Mini = false, Kind = ButtonKind.QuietDanger }];
         page.Title("banks.tan.title").AddDialog(new DialogCard("banks.tan.title", "/settings/banks", [.. body], [.. start], [.. end], 's'));
     }

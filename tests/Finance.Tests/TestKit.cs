@@ -80,9 +80,12 @@ public sealed class FinanceApp : IAsyncLifetime
     /// <summary>The base tests its own sign-in; here the second person only needs a row and a session.</summary>
     public async Task<Person> NewPersonAsync(string name) => await SecondPersonAsync(name, Anna.Cookie.Split('=')[0]);
 
-    private async Task<Person> SecondPersonAsync(string name, string cookieName)
+    /// <summary>A signed-in person whose role holds no permission (not even Read): what "without write rights" means in the tests of the no-confirmation rule.</summary>
+    public async Task<Person> NewPersonWithoutRightsAsync(string name) => await SecondPersonAsync(name, Anna.Cookie.Split('=')[0], role: "nobody");
+
+    private async Task<Person> SecondPersonAsync(string name, string cookieName, string role = "member")
     {
-        var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], ["member"], replacePending: false);
+        var user = await Services.GetRequiredService<UserStore>().CreateAsync(name, "argon2id$x", Totp.NewSecret(), confirmed: true, [], [role], replacePending: false);
         var token = await Services.GetRequiredService<SessionStore>().CreateAsync(user.Id, "127.0.0.1", "test");
         return new Person(Client(), user.Id, cookieName + "=" + token, Handled);
     }

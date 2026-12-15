@@ -25,6 +25,17 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     RateLimit limit, ExportLimiter attempts, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
 {
     private static readonly TimeSpan PinWindow = TimeSpan.FromMinutes(15);
+
+    /// <summary>The connect limit counts per bank (its bank code), not per person: two refused tries at one bank do not block connecting another.</summary>
+    public static string ConnectKey(string blz) => "fints_connect:" + blz;
+
+    /// <summary>The tries left for the form of <paramref name="kind"/> (<c>connect</c>, <c>pin</c>, <c>tan</c>), read without using one. <paramref name="id"/> is the connection of a PIN or a TAN.</summary>
+    public AttemptNote Peek(string kind, Guid userId, Guid id)
+    {
+        var what = kind switch { "pin" => "fints_pin:" + id, "tan" => "fints_tan:" + id, _ => ConnectKey(FinTsBanks.Default.Blz) };
+        var (left, wait) = attempts.Peek(userId, 2, PinWindow, what);
+        return new(left, wait > 0 ? time.GetUtcNow().AddSeconds(wait) : null);
+    }
     private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
     private static readonly Error Running = Error.Conflict("bank.sync_running", "This bank is being read right now.");
     private static readonly Error NoTan = Error.Conflict(FinTsFailure.NoTanPending, "No TAN is waiting for an answer.");
@@ -43,7 +54,7 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
         if (await fints.ExistsAsync(userId, ct)) return Error.Conflict(FinTsFailure.Exists, "A FinTS bank is connected already.");
         // a bank locks the access after three wrong PINs: two tries in fifteen minutes leave the third for the person's own correction, and a minute's window would allow three
-        if (attempts.Try(userId, 2, PinWindow, "fints_connect") is > 0 and var wait) return Error.TooMany(wait);
+        if (attempts.Try(userId, 2, PinWindow, ConnectKey(FinTsBanks.Default.Blz)) is > 0 and var wait) return Error.TooMany(wait);
 
         var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(login, pin, productId));
         FinTsOpenResult opened;
@@ -117,7 +128,7 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     {
         // like connecting: the bank counts wrong answers too (a few wrong TANs lock the access), so a TAN has the same two tries in fifteen minutes; a poll sends no answer, only asks whether the person approved in the bank's app, and keeps its minute
         var wait = 0;
-        if (poll ? !limit.Allow("bank.fints_poll", userId.ToString(), 5, out wait) : (wait = attempts.Try(userId, 2, PinWindow, "fints_tan")) > 0) return Error.TooMany(wait);
+        if (poll ? !limit.Allow("bank.fints_poll", userId.ToString(), 5, out wait) : (wait = attempts.Try(userId, 2, PinWindow, "fints_tan:" + id)) > 0) return Error.TooMany(wait);
         if (await fints.FindAsync(userId, id, ct) is not { } first) return Error.NotFound();
         if (first.Secret?.Parked is null || first.State is not ("connecting" or "tan_needed")) return NoTan;
         await using var lease = await syncStore.TryLockAsync(id, ct);
@@ -180,8 +191,7 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     // ---- the PIN
 
     /// <summary>
-    /// A new PIN (after a wrong one, or one the person changed at the bank). It needs the person's confirmation (AUTH-15, ARCHITECTURE 1.3, declared by the service): a session alone is
-    /// not enough to change what lets the app into a bank. It asks the bank nothing: the connection is due at once, and a wrong PIN shows there.
+    /// A new PIN (after a wrong one, or one the person changed at the bank). It asks the bank nothing: the connection is due at once, and a wrong PIN shows there.
     /// </summary>
     public async Task<Result<FinTsAnswer>> ChangePinAsync(Guid userId, Guid id, PinRequest r, CancellationToken ct)
     {
@@ -189,7 +199,7 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         var pin = r.Pin!;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
         // every new PIN is tried at the bank by the next read, and three wrong ones lock the access: the same two tries in fifteen minutes as when connecting (BANKS-4)
-        if (attempts.Try(userId, 2, PinWindow, "fints_pin") is > 0 and var wait) return Error.TooMany(wait);
+        if (attempts.Try(userId, 2, PinWindow, "fints_pin:" + id) is > 0 and var wait) return Error.TooMany(wait);
         await using var lease = await syncStore.TryLockAsync(id, ct);
         if (lease is null) return Running;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");
@@ -225,3 +235,6 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         return pin ?? "";
     }
 }
+
+/// <summary>What a form of the FinTS bank may still try: the tries left in the window, the moment one is possible again when none is, and whether the bank refused the last PIN.</summary>
+public sealed record AttemptNote(int Left, DateTimeOffset? Again, bool PinRefused = false);

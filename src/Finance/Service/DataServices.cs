@@ -69,7 +69,7 @@ public sealed class ReadExportInfo : Service<None, ExportInfo>
 public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, ExportLimits limits, Npgsql.NpgsqlDataSource db, AppAuditStore audit, JobRegistry jobs, TimeProvider time) : Service<None, Guid>
 {
     // an execute service: the job runs beside the request on connections of its own, and the file it writes is no row of the request's connection
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = "export" };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {
@@ -136,7 +136,7 @@ public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, Expo
 public sealed class ReadRestoreGate : Service<None, None>
 {
     // no database: it only says whether the proof stands
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = "export.import" };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected override ValueTask<Result<None>> Run(Call<None> c) => ValueTask.FromResult<Result<None>>(new None());
 }
@@ -145,7 +145,7 @@ public sealed class ReadRestoreGate : Service<None, None>
 public abstract class RestoreService<TIn>(ExportRestore restore, ExportLimits limits, ExportLimiter limiter, NpgsqlDataSource db, JobRegistry jobs) : Service<TIn, Guid>
 {
     // an execute service: the file waits on the disk and the job runs on connections of its own
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { StepUp = "export.import" };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
     protected async ValueTask<Result<Guid>> StartAsync(Call<TIn> c, Stream file, string? digest)
     {

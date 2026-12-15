@@ -46,19 +46,32 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     // --- the profile
 
     [Fact]
+    public async Task The_key_is_saved_at_once_for_a_signed_in_person_and_a_person_without_write_rights_is_refused()
+    {
+        FinanceApp.SkipIfMissing();
+        await PersonWithProfileAsync();
+        var anna = app.Anna;
+        await app.Db.ExecAsync("delete from bank_profiles where user_id = $1", None, anna.Id);
+        var body = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox" };
+        var nobody = await app.NewPersonWithoutRightsAsync("nobody-" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.Put("/api/bank/profile", body)).Status);
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, nobody.Id));
+        Assert.Equal(HttpStatusCode.OK, (await anna.Put("/api/bank/profile", body)).Status);        // no confirmation, no "stepup.needed"
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_profiles where user_id = $1", None, anna.Id));
+    }
+
+    [Fact]
     public async Task The_profile_needs_a_fresh_confirmation_a_key_that_signs_and_an_application_the_provider_knows()
     {
         FinanceApp.SkipIfMissing();
         await PersonWithProfileAsync();
         var anna = app.Anna;
         await app.Db.ExecAsync("delete from bank_profiles where user_id = $1", None, anna.Id);
-        var good = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox", current = FinanceApp.Password };
+        var good = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox" };
 
         // since base 2.0 the confirmation is the button on /confirm (base decision 418, AUTH-15): no password is checked, only a fresh confirmation counts
         // without a proof the key passes only while the session was confirmed in the last five minutes (AUTH-15)
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
-        await ErrorIs(anna.Put("/api/bank/profile", new { good.appId, good.privateKey, good.environment }), HttpStatusCode.Forbidden, "stepup.needed");
-        var (_, shape) = await anna.Put("/api/bank/profile", new { appId = "", privateKey = "no key", environment = "moon", current = FinanceApp.Password });
+        var (_, shape) = await anna.Put("/api/bank/profile", new { appId = "", privateKey = "no key", environment = "moon" });
         Assert.Equal(["appId", "environment", "privateKey"], shape.GetProperty("fields").EnumerateObject().Select(f => f.Name).Order());      // every wrong field at once
         using (var rsa = RSA.Create(2048))
             await ErrorIs(anna.Put("/api/bank/profile", good with { privateKey = rsa.ExportRSAPublicKeyPem() }), HttpStatusCode.BadRequest, "invalid");

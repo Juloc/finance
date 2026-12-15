@@ -25,7 +25,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (anna, ben) = (await app.NewPersonAsync("anna-first"), await app.NewPersonAsync(Unique("ben-first")));
         var account = await anna.AccountAsync("Gemeinsam");
-        await app.ConfirmAsync(anna);
         var invited = await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(ben), mode = "editor" }));
         Assert.Equal("invited", invited.GetProperty("state").GetString());
         Assert.Equal(0, await AccessAsync(account, ben.Id));                                  // the view that says who may reach what does not show it yet
@@ -46,24 +45,29 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Only_the_owner_gives_access_and_the_step_up_is_asked_for_a_new_share_and_for_the_right_to_change_not_for_taking_back()
+    public async Task An_invitation_needs_no_confirmation_and_a_person_without_write_rights_cannot_send_one()
+    {
+        FinanceApp.SkipIfMissing();
+        var (anna, ben) = (await app.NewPersonAsync(Unique("anna-free")), await app.NewPersonAsync(Unique("ben-free")));
+        var account = await anna.AccountAsync("Konto ohne Schritt");
+        var body = new { person = await app.NameOfAsync(ben), mode = "editor" };
+        await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", body));                       // straight away, with the right to change too
+        var nobody = await app.NewPersonWithoutRightsAsync(Unique("nobody"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.Post($"/api/accounts/{account}/shares", body)).Status);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_gives_access_and_a_signed_in_owner_needs_no_confirmation()
     {
         FinanceApp.SkipIfMissing();
         var (anna, ben, carla) = (await app.NewPersonAsync(Unique("anna-step")), await app.NewPersonAsync(Unique("ben-step")), await app.NewPersonAsync(Unique("carla-step")));
         var account = await anna.AccountAsync("Konto mit Schritt");
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
         var body = new { person = await app.NameOfAsync(ben), mode = "viewer" };
-        Assert.Equal((HttpStatusCode.Forbidden, "stepup.needed"), await anna.Post($"/api/accounts/{account}/shares", body).CodeAsync());
-        await app.ConfirmAsync(anna);
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", body));
         await ben.DoneAsync(ben.Post($"/api/shares/{account}/accept", new { mode = "viewer" }));
 
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
-        Assert.Equal((HttpStatusCode.Forbidden, "stepup.needed"), await anna.Put($"/api/accounts/{account}/shares/{ben.Id}", new { mode = "editor" }).CodeAsync());
         await anna.DoneAsync(anna.Put($"/api/accounts/{account}/shares/{ben.Id}", new { mode = "viewer" }));    // no change, and nothing asked for lowering
-        await app.ConfirmAsync(anna);
         await anna.DoneAsync(anna.Put($"/api/accounts/{account}/shares/{ben.Id}", new { mode = "editor" }));
-        await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, anna.Id);
         await anna.DoneAsync(anna.Put($"/api/accounts/{account}/shares/{ben.Id}", new { mode = "viewer" }));
         Assert.Equal("viewer", await app.Db.ScalarAsync<string>("select mode from account_shares where account_id = $1 and person_id = $2", None, account, ben.Id));
         Assert.Equal(["share.invited", "share.accepted", "share.mode_changed", "share.mode_changed"], await AuditAsync(anna.Id, "share.%"));
@@ -74,7 +78,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.Equal(HttpStatusCode.NotFound, (await other.Get($"/api/accounts/{account}/shares")).Status);
             Assert.Equal(HttpStatusCode.NotFound, (await other.Put($"/api/accounts/{account}/shares/{ben.Id}", new { mode = "viewer" })).Status);
             Assert.Equal(HttpStatusCode.NotFound, (await other.Delete($"/api/accounts/{account}/shares/{ben.Id}")).Status);
-            await app.ConfirmAsync(other);
             Assert.Equal(HttpStatusCode.NotFound, (await other.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(anna), mode = "viewer" })).Status);
         }
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from account_shares where account_id = $1", None, account));
@@ -87,7 +90,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync("anna-names");
         var account = await anna.AccountAsync("Konto fuer Namen");
-        await app.ConfirmAsync(anna);
         var users = app.Services.GetRequiredService<Base.Accounts.UserStore>();
         var blockedName = Unique("erika-blocked");
         var blocked = await app.NewPersonAsync(blockedName);
@@ -128,7 +130,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (a, b) = (await anna.AccountAsync("Grenze eins"), await anna.AccountAsync("Grenze zwei"));
         var people = new List<string>();
         for (var i = 0; i < 4; i++) people.Add(await app.NameOfAsync(await app.NewPersonAsync(Unique("grenze-" + i))));
-        await app.ConfirmAsync(anna);
         try
         {
             await app.Anna.DoneAsync(app.Anna.Put("/api/instance-settings/shares.max_people", new { value = 2 }));
@@ -160,7 +161,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var anna = await app.NewPersonAsync(Unique("anna-rate"));
         var account = await anna.AccountAsync("Konto fuer die Rate");
-        await app.ConfirmAsync(anna);
         try
         {
             await app.Db.ExecAsync("insert into instance_settings (key, value) values ('shares.invites_per_hour', '2'::jsonb)", None);
@@ -178,7 +178,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (anna, ben) = (await app.NewPersonAsync(Unique("anna-late")), await app.NewPersonAsync(Unique("ben-late")));
         var account = await anna.AccountAsync("Einladung die ablaeuft");
-        await app.ConfirmAsync(anna);
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(ben), mode = "viewer" }));
         await app.Db.ExecAsync("update account_shares set invited_at = now() - interval '15 days' where account_id = $1", None, account);
         Assert.Empty((await ben.OkAsync(ben.Get("/api/shares/incoming"))).GetProperty("items").EnumerateArray());      // not offered any more, whether the job has run or not
@@ -194,7 +193,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (anna, ben, carla) = (await app.NewPersonAsync(Unique("anna-leave")), await app.NewPersonAsync(Unique("ben-leave")), await app.NewPersonAsync(Unique("carla-leave")));
         var account = await anna.AccountAsync("Konto zum Gehen");
-        await app.ConfirmAsync(anna);
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(ben), mode = "viewer" }));
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(carla), mode = "editor" }));
         await ben.DoneAsync(ben.Delete($"/api/shares/{account}/mine"));                         // no
@@ -235,7 +233,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         var anna = await app.NewPersonAsync(Unique("anna-oracle"));
         var (a, b) = (await anna.AccountAsync("Orakel eins"), await anna.AccountAsync("Orakel zwei"));
         var (first, second) = (await app.NameOfAsync(await app.NewPersonAsync(Unique("orakel-1"))), await app.NameOfAsync(await app.NewPersonAsync(Unique("orakel-2"))));
-        await app.ConfirmAsync(anna);
         try
         {
             await app.Anna.DoneAsync(app.Anna.Put("/api/instance-settings/shares.max_people", new { value = 1 }));
@@ -257,7 +254,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (anna, ben, carla) = (await app.NewPersonAsync(Unique("anna-stale")), await app.NewPersonAsync(Unique("ben-stale")), await app.NewPersonAsync(Unique("carla-stale")));
         var account = await anna.AccountAsync("Alte Einladung");
-        await app.ConfirmAsync(anna);
         try
         {
             await app.Anna.DoneAsync(app.Anna.Put("/api/instance-settings/shares.max_open_invites", new { value = 1 }));
@@ -286,7 +282,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (anna, ben, carla) = (await app.NewPersonAsync(Unique("anna-del")), await app.NewPersonAsync(Unique("ben-del")), await app.NewPersonAsync(Unique("carla-del")));
         var account = await anna.AccountAsync("Zum Loeschen");
         await app.ShareAsync(anna, account, ben, "viewer");
-        await app.ConfirmAsync(anna);
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(carla), mode = "viewer" }));         // still only invited
         await anna.DoneAsync(anna.Delete($"/api/accounts/{account}"));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from account_shares where account_id = $1", None, account));
@@ -303,7 +298,6 @@ public class ShareInviteTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (anna, ben) = (await app.NewPersonAsync(Unique("anna-mode")), await app.NewPersonAsync(Unique("ben-mode")));
         var account = await anna.AccountAsync("Rechte aendern sich");
-        await app.ConfirmAsync(anna);
         await anna.OkAsync(anna.Post($"/api/accounts/{account}/shares", new { person = await app.NameOfAsync(ben), mode = "viewer" }));
         Assert.Equal(HttpStatusCode.BadRequest, (await ben.Post($"/api/shares/{account}/accept")).Status);                                       // no mode: not a yes
         Assert.Equal(HttpStatusCode.BadRequest, (await ben.Post($"/api/shares/{account}/accept", new { mode = "owner" })).Status);

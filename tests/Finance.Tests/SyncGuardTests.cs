@@ -48,7 +48,6 @@ public class SyncGuardTests(FinanceApp app) : IClassFixture<FinanceApp>
         // and the page: an answer of the provider with another host ends in a refusal, not in a way on
         FinanceApp.SkipIfMissing();
         var person = await BankKit.PersonWithProfileAsync(app);
-        await app.Db.ExecAsync("update sessions set confirmed_at = now() where user_id = $1", None, person.Id);
         app.Bank.AuthUrl = "https://bank.example/authorize?ref=2";
         try
         {

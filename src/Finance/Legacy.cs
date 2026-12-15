@@ -65,21 +65,6 @@ internal static class LegacyApi
         if (bytes is <= 0 or > 1L << 30) throw new ArgumentOutOfRangeException(nameof(bytes), bytes, "A body limit is more than 0 and at most 1 GiB.");
         return builder.WithMetadata(new LegacyBodyLimit(bytes));
     }
-
-    /// <summary>The endpoint runs only while the person confirmed it is them in the last five minutes (AUTH-15); else 403 <c>stepup.needed</c>.</summary>
-    public static TBuilder RequireStepUp<TBuilder>(this TBuilder builder, string purpose) where TBuilder : IEndpointConventionBuilder =>
-        builder.AddEndpointFilter(async (inv, next) =>
-        {
-            var done = await inv.HttpContext.RequestServices.GetRequiredService<StepUp>().RequireAsync(inv.HttpContext, purpose);
-            return done.Ok ? await next(inv) : done.Error!.ToHttp();
-        });
-}
-
-/// <summary>"Confirm it is you" before a dangerous step (AUTH-15) for the 0.x endpoints: passes only while a confirmation of the last minutes stands for the session (since base 2.0 the confirmation is the button on <c>/confirm</c>, decision 418; the purpose is kept for the callers). The 1.0 way is a declaration on the service (<c>ServiceInfo(StepUp: ...)</c>).</summary>
-public sealed class StepUp(AccountService accounts)
-{
-    public Task<Result> RequireAsync(HttpContext ctx, string purpose) =>
-        accounts.RequireConfirmedAsync(ctx.Person(), ctx.RequestAborted);
 }
 
 /// <summary>The guard of the 0.x endpoints (SEC-03, SEC-04), as <c>ApiGuard</c> was: the order is the same as the base's service endpoints, the answers are the same shape.</summary>

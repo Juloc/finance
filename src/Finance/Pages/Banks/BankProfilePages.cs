@@ -35,7 +35,7 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
 
     /// <summary>
     /// The file choice beside the text box (BankProfileKey.js): the browser reads the chosen file into the text box, so the key travels in the one field, as pasted text does, and the file is never sent or stored. The base's <c>Form</c> cannot send
-    /// <c>multipart/form-data</c>, and a file would not survive the step-up resume. The control has no name (it is never posted) and stays hidden without script, where pasting remains.
+    /// <c>multipart/form-data</c>,. The control has no name (it is never posted) and stays hidden without script, where pasting remains.
     /// </summary>
     private static void KeyFilePicker(ref Html h)
     {

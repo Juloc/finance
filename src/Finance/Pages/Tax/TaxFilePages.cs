@@ -10,7 +10,7 @@ using Finance.Tax;
 namespace Finance.Pages;
 
 /// <summary>
-/// The file of a tax year: the format and whether the suggestions come too (marked as such). The button IS the confirmation of the step (decision 465): the service declares the step-up, so the person presses once.
+/// The file of a tax year: the format and whether the suggestions come too (marked as such).
 /// </summary>
 [Page("/tax/{year:int}/export", FinanzenHost.Perm.Write)]
 public sealed class TaxExportPage(ExportTaxYear export) : Page
@@ -171,7 +171,7 @@ public sealed class SettingsTaxPage(ReadTaxSettings read, SetTaxSettings save) :
     }
 }
 
-/// <summary>"Steuerdaten löschen": asks what goes, and the button is the confirmation of the step-up (decision 465).</summary>
+/// <summary>"Steuerdaten löschen": asks what goes.</summary>
 [Page("/settings/tax/delete", FinanzenHost.Perm.Write)]
 public sealed class SettingsTaxDeletePage(DeleteTaxData delete) : Page
 {
@@ -185,7 +185,7 @@ public sealed class SettingsTaxDeletePage(DeleteTaxData delete) : Page
 
     public override void Define(PageBody page)
     {
-        var form = new Form("/settings/tax/delete", new El(Tag.P, new T("tax.settings.delete_text")), new El(Tag.P, new T("tax.settings.delete_confirm")).Class("muted")) { Id = "tax-delete", Confirms = "tax.delete" };
+        var form = new Form("/settings/tax/delete", new El(Tag.P, new T("tax.settings.delete_text"))) { Id = "tax-delete", Confirms = "tax.delete" };
         page.Title("tax.settings.delete_title").AddDialog(new DialogCard("tax.settings.delete_title", "/settings/tax", [form], [], [new LinkButton("/settings/tax", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.settings.delete", ButtonKind.Danger) { FormId = "tax-delete", IconName = Ic.Trash }]));
     }
 }
