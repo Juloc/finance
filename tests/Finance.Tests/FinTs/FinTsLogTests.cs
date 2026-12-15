@@ -17,7 +17,7 @@ public sealed class FinTsLogTests
     private static FinTsBankParameters Stored => new(12, 7, "1234", "999", null,
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
         new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
-        [], [new FinTsAccount("DE00123456780000000000", "TESTDEFFXXX", "0000000000", null, null, "Girokonto", "EUR")]);
+        [], [new FinTsAccount(FakeFinTsBank.SampleIban, "TESTDEFFXXX", "0000000000", null, null, "Girokonto", "EUR")]);
 
     [Fact]
     public async Task Every_message_and_answer_is_logged_without_the_pin_or_the_login()
