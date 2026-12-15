@@ -192,7 +192,9 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
             from import_runs r where user_id = $1 and ($2::uuid is null or id < $2)
               -- an upload not applied yet is one entry, however many accounts its file has (its newest run stands for it); paging stays on these entries (seen live 15 Dec)
               and (state in ('applied', 'rolled_back') or upload_id is null
-                   or id = (select o.id from import_runs o where o.user_id = r.user_id and o.upload_id = r.upload_id and o.state not in ('applied', 'rolled_back') order by o.id desc limit 1))
+                   or (id = (select o.id from import_runs o where o.user_id = r.user_id and o.upload_id = r.upload_id and o.state not in ('applied', 'rolled_back') order by o.id desc limit 1)
+                   -- an open upload is hidden when a newer upload of the person (any state) has the same file name or the same content: only the newest of them is listed
+                   and not exists (select 1 from import_runs n where n.user_id = r.user_id and n.id > r.id and n.upload_id is distinct from r.upload_id and (n.file_name = r.file_name or n.file_sha256 = r.file_sha256))))
             order by id desc limit $3
             """,
             ImportStore.RunRow, c.Ct, c.UserId, after, page.Limit + 1, time.GetUtcNow() - PlanLifetime);
