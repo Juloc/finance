@@ -60,6 +60,8 @@ public static class BookingRows
             if (r.ShowAccount && plan.AccountId is not null && b.Names?.Account is { } planAccount) { Dot(ref h, ref first); h.Text(planAccount); }
             return;
         }
+        // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
+        if (b.Names?.ViaProvider == true) { Dot(ref h, ref first); h.T("booking.via_provider"); }
         if (b.Counterparty.Length > 0 && b.Purpose.Length > 0)
         {
             // a card payment's record reads as "card payment" and its wallet; a purpose that repeats the name is left out (CounterpartyName.Purpose)

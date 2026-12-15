@@ -287,6 +287,7 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 
 All in the decided look; nothing is moved.
 - **Wide:** the **category chip** in its column (tinted in the category's colour, its symbol and its name), a small tick on it when the person set it; opens the picker. The merchant's picture is the round mark.
+- **A bank debit to PayPal** that is linked to the PayPal account (ARCHITECTURE 13.2, "A payment provider") shows the merchant of the PayPal payment as its name and "über PayPal" first in the second line; the dialog repeats it before "Text der Bank", so the bank's own text and purpose stay visible.
 - **Phone:** two lines as before; the category is not a third thing: it is the **mark** when there is no merchant picture (the symbol on the colour), and a chip in the dialog. The marks *Umbuchung*, *Aufgeteilt*, *Erstattung*, *In Sammlung* are the quiet pills of the one look.
 - **The dialog**, from the top: Empfänger bearbeiten · Kategorie (chip, "Immer so zuordnen (23 weitere)") · Sammlungen · Umbuchung (the counterpart as a tile with "Verknüpfen", or the switch) · Erstattung · **Aufteilen**: a list of lines, each with an amount, a category chip and a note, a last row "Rest 12,40 €" that fills as one types, "+ Zeile", and **"Speichern" disabled until the rest is 0,00**.
 - **Auswählen** gains in its bar: Kategorie, Zu Sammlung, Bestätigen (the unconfirmed categories), Ignorieren.
