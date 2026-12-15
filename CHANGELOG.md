@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import: the account statement of the Revolut app (.xlsx, or the same columns as CSV; German or English app) is read, with each booking's real amount and currency: one account per product and currency ("Revolut EUR"), a fee as a booking of its own on the same day, reverted rows left out, pending rows pending, the Kontostand as the balance. Its account is proposed from the person's account at Revolut with the same currency ("vorgeschlagen nach Bank und Währung").
 - Import: an account found in another currency than the file is no longer proposed; a new account is, and the line says why.
 - Base 2.0.1-dev.31: the step bar fits one line on a phone; the import wizard's bar is the base's FootBar.
 - Import, start page: "Gespeicherte Dateien" is folded into "Frühere Dateien": one row per file, with "N Mal übernommen" as its second line and "Neu einlesen" among its row actions; the second list is gone.
