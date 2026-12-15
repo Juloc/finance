@@ -223,8 +223,10 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
     // ---- a fresh login
 
     /// <summary>
-    /// A fresh login of an existing connection, like the first connect: a new synchronisation (new system id, fresh bank data and TAN methods) and a dialog, so the person confirms in the bank's app
-    /// when the bank asks. The connection keeps its id and its bank accounts with their links; the TAN medium stays. A bank that asks parks the challenge (<c>tan_needed</c>) and the TAN page or the poll
+    /// A fresh login of an existing connection, like the first connect, so the person confirms in the bank's app when the bank asks. A connection with a two-step security function opens its dialog
+    /// straight from the stored parameters (system id, TAN medium, BPD stay; the UPD version is set to 0 so the bank sends the accounts again): the dialog start carries HKTAN process 4, which
+    /// is what makes ING ask for the app approval. The one-step synchronisation (function 999, no HKTAN) is kept only for a connection stored with 999 or without parameters; ING answers
+    /// it with 9942. The connection keeps its id and its bank accounts with their links. A bank that asks parks the challenge (<c>tan_needed</c>) and the TAN page or the poll
     /// finishes it; a dialog that opens at once makes the connection active and wakes one read.
     /// </summary>
     public async Task<Result<FinTsAnswer>> ReloginAsync(Guid userId, Guid id, PinRequest r, CancellationToken ct)
@@ -249,7 +251,10 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         FinTsOpenResult opened;
         try
         {
-            var parameters = (await client.SynchronizeAsync(bank, credentials, ct)) with { TanMedium = secret.Parameters.TanMedium };
+            var stored = secret.Parameters;
+            var parameters = stored is { SecurityFunction: not FinTsMessages.OneStepSecurityFunction and not "" }
+                ? stored with { UpdVersion = 0 }
+                : (await client.SynchronizeAsync(bank, credentials, ct)) with { TanMedium = stored.TanMedium };
             opened = await client.OpenAsync(bank, credentials, parameters, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
