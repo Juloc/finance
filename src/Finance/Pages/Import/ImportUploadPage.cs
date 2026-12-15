@@ -223,6 +223,11 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     {
         var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "") + MadeAs(ref h, file.NewKind, file.NewInstitution);
         var options = new List<Choice> { new("", "", Text: made) };
+        // which of the person's accounts another row of the file already goes to, so the list shows what is taken and what is still free (the owner's wish, 15 Dec)
+        var takenBy = new Dictionary<Guid, string>();
+        foreach (var other in _dry!.Accounts)
+            if (!ReferenceEquals(other, file) && (other.AccountId ?? other.BankAccountId) is { } id) takenBy.TryAdd(id, other.Name.Length > 0 ? other.Name : other.SourceKey);
+        string Taken(ref Html h, Guid id) => takenBy.TryGetValue(id, out var by) ? " · " + h.Plain("import.taken_by") + " „" + by + "“" : "";
         Span<char> buffer = stackalloc char[Format.BufferSize];
         foreach (var x in _accounts)
         {
@@ -238,7 +243,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                     parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
                 }
             }
-            options.Add(new Choice(x.Id.ToString(), "", Text: string.Join(" · ", parts)));
+            options.Add(new Choice(x.Id.ToString(), "", Text: string.Join(" · ", parts) + Taken(ref h, x.Id)));
         }
         foreach (var off in _offAccounts)
         {
@@ -246,7 +251,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             if (off.Institution.Length > 0 && !string.Equals(off.Institution, off.DisplayName, StringComparison.OrdinalIgnoreCase)) parts.Add(off.Institution);
             if (off.IbanLast4 is { } last && !off.DisplayName.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);
             parts.Add(h.Plain("import.bank_off"));
-            options.Add(new Choice(off.BankAccountId.ToString(), "", Text: string.Join(" · ", parts)));
+            options.Add(new Choice(off.BankAccountId.ToString(), "", Text: string.Join(" · ", parts) + Taken(ref h, off.BankAccountId)));
         }
         return [.. options];
     }

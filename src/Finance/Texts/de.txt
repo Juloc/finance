@@ -143,6 +143,7 @@ import.bank_unknown = Bank unbekannt
 import.turn_on = wird eingeschaltet
 import.made_title = Neue Konten
 import.new_account = Neues Konto anlegen
+import.taken_by = schon zugeordnet zu
 import.which = Konto für {name}
 import.balances = Kontostände
 import.balance.none = Die Datei nennt keinen Kontostand.

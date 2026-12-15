@@ -188,6 +188,25 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_PocketZINS_rows_match_when_the_bank_puts_the_person_s_name_in_the_middle()
+    {
+        // seen live (15 Dec): the bank names the partner's accounts "C24 <name> Smartkonto" and "C24 <name> PocketZINS Smart", the file "C24 Smartkonto <name>" and "C24 PocketZINS Smart <name>"
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (ibanHis, ibanHers) = (Iban("50060070", "3333333331"), Iban("50060070", "3333333332"));
+        var (_, his) = await ConnectAsync(person, "c24-his3", true, ("C24 Smartkonto", ibanHis), ("C24 Pocket", Iban("50060070", "3333333330")), ("C24 PocketZINS Smart", null));
+        var (_, hers) = await ConnectAsync(person, "c24-hers3", true, ("C24 Partner Smartkonto", ibanHers), ("C24 Partner PocketZINS Smart", null));
+        var (zinsHis, zinsHers) = (await AccountOfAsync(his["C24 PocketZINS Smart"]), await AccountOfAsync(hers["C24 Partner PocketZINS Smart"]));
+
+        var dry = await DryRunAsync(person,
+            Row(ibanHers, "C24 Smartkonto Partner", "fg-f1"), Row("50060070" + "0000009230", "C24 PocketZINS Smart Partner", "fg-f2"),
+            Row(ibanHis, "C24 Smartkonto", "fg-f3"), Row("50060070" + "0000003131", "C24 PocketZINS Smart", "fg-f4"));
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Partner"));
+        Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));
+        Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
     public async Task Same_named_accounts_of_two_connections_without_a_sibling_in_the_file_are_never_guessed()
     {
         FinanceApp.SkipIfMissing();
@@ -225,8 +244,28 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var page = await PageAsync(person, "/settings/import");
         Assert.DoesNotContain("Noch kein Import", page);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?"));   // two accounts, one upload, one row
+        // two accounts, one upload, one row: its file name links back (the only way on a phone, where row actions are not shown) and so does its action
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?").Count);
+        Assert.Contains("class=\"t-text\"><a href=\"/settings/import/" + upload + "?", page);
         Assert.DoesNotContain("rel=\"next\"", page);
+    }
+
+    [Fact]
+    public async Task Each_choice_list_marks_the_accounts_another_row_already_goes_to()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var (giroIban, savingsIban) = (Iban("60070080", "5555555551"), Iban("60070080", "5555555552"));
+        foreach (var (name, iban) in new[] { ("Girokonto", giroIban), ("Tagesgeld", savingsIban) })
+        {
+            var id = await person.AccountAsync(name);
+            await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = $3 where id = $1", None, id, Convert.FromHexString(tokens.Of(iban)), iban[^4..]);
+        }
+        var dry = await DryRunAsync(person, Row(giroIban, "Giro aus der Datei", "fg-k1"), Row(savingsIban, "Tagesgeld aus der Datei", "fg-k2"));
+        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());
+        Assert.Contains("schon zugeordnet zu „Tagesgeld aus der Datei“", page);    // in the list of the Giro row
+        Assert.Contains("schon zugeordnet zu „Giro aus der Datei“", page);         // in the list of the Tagesgeld row
     }
 
     [Fact]
