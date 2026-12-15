@@ -11,7 +11,7 @@ namespace Finance.Imports;
 /// </summary>
 public sealed record ImportRowDto(
     Guid RunId, int? Row, int? Line, string Outcome, string? Reason, IReadOnlyList<Guid> Matches, DateOnly? Day, string? Amount, string? Currency,
-    string Counterparty, string Purpose, int Lines, string? Text);
+    string Counterparty, string Purpose, int Lines, string? Text, bool Transfer = false);
 
 /// <summary>Where a row stands in its list (<see cref="Rank"/>, then the run, then the row or line) and what the page shows of it.</summary>
 public readonly record struct ListedRow(long Rank, int Run, int Row, ImportRowDto Dto);
@@ -70,7 +70,7 @@ public sealed class DryRunView
             {
                 var c = candidates[row.Row - offset];
                 var dto = new ImportRowDto(runId, row.Row, null, row.Outcome, row.Reason, row.Matches, c.Day, MoneyJson.Text(c.Money.Amount), c.Money.Currency, c.Counterparty, c.Purpose,
-                    c.Lines?.Count ?? 0, null);
+                    c.Lines?.Count ?? 0, null, c.IsTransfer);
                 switch (row.Outcome)
                 {
                     // the coming bookings are a timeline as on Buchungen: the newest day first, the days that are missing last

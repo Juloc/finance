@@ -41,7 +41,7 @@ public static class BookingRows
         var b = r.B;
         if (r.Plan is { Source: ExpectedGenerator.BudgetSource } budget) { h.T("booking.budget_of", ("name", budget.Label), ("left", PlanText.Money(h, -budget.Amount, budget.Currency))); return; }
         if (b.Counterparty.Length > 0) h.Text(Name(b));
-        else if (b.Purpose.Length > 0) h.Text(b.Purpose);
+        else if (b.PurposeShown.Length > 0) h.Text(b.PurposeShown);
         else h.T("booking.no_name");
     }
 
@@ -62,13 +62,14 @@ public static class BookingRows
         }
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
         if (b.Names?.ViaProvider == true) { Dot(ref h, ref first); h.T("booking.via_provider"); }
-        if (b.Counterparty.Length > 0 && b.Purpose.Length > 0)
+        if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)
         {
             // a card payment's record reads as "card payment" and its wallet; a purpose that repeats the name is left out (CounterpartyName.Purpose)
-            var (card, wallet, text) = CounterpartyName.Purpose(b.Purpose, Name(b));
+            var (card, wallet, text) = CounterpartyName.Purpose(b.PurposeShown, Name(b));
             if (card) { Dot(ref h, ref first); h.T("booking.card"); if (wallet is not null) { Dot(ref h, ref first); h.Text(wallet); } }
             else if (text.Length > 0) { Dot(ref h, ref first); h.Text(text); }
         }
+        if (b.ShownDay is { } shownDay) { Dot(ref h, ref first); h.Text(shownDay.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture)); }
         if (b.Status == "pending") { Dot(ref h, ref first); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); h.Close(Tag.Span); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
@@ -108,7 +109,7 @@ public static class BookingRows
     {
         if (b.Status == "expected") { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
         var n = b.Names;
-        var name = b.Counterparty.Length > 0 ? Name(b) : b.Purpose;
+        var name = b.Counterparty.Length > 0 ? Name(b) : b.PurposeShown;
         var avatar = new Avatar(name)
         {
             Image = n?.Picture is { } v && b.MerchantId is { } m ? "/api/merchants/" + m + "/picture?v=" + v : null,

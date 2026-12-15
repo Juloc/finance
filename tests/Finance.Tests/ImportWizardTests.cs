@@ -84,22 +84,39 @@ public class ImportWizardTests
         const string digest = "0123456789abcdef";
         foreach (var count in new[] { 1, 2, 3, 4, 7, 100 })
         {
-            var states = Enumerable.Range(0, count).Select(i => (DupState)(i % 3)).ToArray();
-            var text = DupDecisions.Encode(digest, states);
-            Assert.Equal(states, DupDecisions.Decode(text, digest, count));
+            var picks = Enumerable.Range(0, count).Select(i => (i % 3) switch { 0 => DupPick.Open, 1 => DupPick.New, _ => DupPick.Same }).ToArray();
+            var text = DupDecisions.Encode(digest, picks);
+            Assert.Equal(picks, DupDecisions.Decode(text, digest, count));
             Assert.Matches("^[0-9a-z-]+$", text);
+            Assert.Equal(7 + count, text.Length);                                                  // one character a row, short in the address
         }
-        Assert.Equal(2, DupDecisions.Open([DupState.Open, DupState.New, DupState.Open, DupState.Same]));
+        Assert.Equal(2, DupDecisions.Open([DupPick.Open, DupPick.New, DupPick.Open, DupPick.Same]));
+    }
+
+    [Fact]
+    public void Every_pick_of_a_same_row_round_trips_and_the_defaults_are_the_pages()
+    {
+        const string digest = "0123456789abcdef";
+        var every = new List<DupPick>();
+        foreach (var wer in new[] { false, true })
+            foreach (var datum in new[] { false, true })
+                foreach (var zweck in Enum.GetValues<PurposePick>())
+                    foreach (var alias in new[] { false, true }) every.Add(new DupPick(DupState.Same, wer, datum, zweck, alias));
+        Assert.Equal(24, every.Distinct().Count());
+        Assert.Equal(every, DupDecisions.Decode(DupDecisions.Encode(digest, every), digest, every.Count));
+        // who from the file, the day from the bank, the purpose the one that is not empty, the alias on
+        Assert.Equal(new DupPick(DupState.Same, true, false, PurposePick.Auto, true), DupPick.Same);
+        Assert.Equal(DupPick.Same, DupDecisions.Decode(DupDecisions.Encode(digest, [DupPick.Same]), digest, 1)[0]);
     }
 
     [Fact]
     public void Decisions_of_another_plan_or_of_another_length_leave_every_row_open()
     {
-        var states = new[] { DupState.New, DupState.Same, DupState.New, DupState.Same };
-        var text = DupDecisions.Encode("aaaaaaaa", states);
-        Assert.All(DupDecisions.Decode(text, "bbbbbbbb", 4), s => Assert.Equal(DupState.Open, s));         // another plan: a new mapping changed the list
-        Assert.All(DupDecisions.Decode(text, "aaaaaaaa", 9), s => Assert.Equal(DupState.Open, s));         // another list
-        Assert.All(DupDecisions.Decode("aaaaaa-zz", "aaaaaaaa", 4), s => Assert.Equal(DupState.Open, s));   // not a decision
-        Assert.All(DupDecisions.Decode(null, "aaaaaaaa", 4), s => Assert.Equal(DupState.Open, s));
+        var picks = new[] { DupPick.New, DupPick.Same, DupPick.New, new DupPick(DupState.Same, false, true, PurposePick.Bank, false) };
+        var text = DupDecisions.Encode("aaaaaaaa", picks);
+        Assert.All(DupDecisions.Decode(text, "bbbbbbbb", 4), s => Assert.Equal(DupState.Open, s.State));         // another plan: a new mapping changed the list
+        Assert.All(DupDecisions.Decode(text, "aaaaaaaa", 9), s => Assert.Equal(DupState.Open, s.State));         // another list
+        Assert.All(DupDecisions.Decode("aaaaaa-zzzz", "aaaaaaaa", 4), s => Assert.Equal(DupState.Open, s.State));   // not a decision
+        Assert.All(DupDecisions.Decode(null, "aaaaaaaa", 4), s => Assert.Equal(DupState.Open, s.State));
     }
 }

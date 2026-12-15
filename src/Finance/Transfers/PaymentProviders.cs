@@ -12,6 +12,25 @@ public static class PaymentProviders
     /// <summary>The words (normalised, whole tokens) a counterparty names a provider by, and the words an account's name or institution names it by (lower case).</summary>
     private static readonly string[] Tokens = ["PAYPAL"];
 
+    /// <summary>
+    /// The providers a bank's counterparty can name besides PayPal (Doppelte of an import: a payee behind them is many, so the file's name is for this one booking only): whole tokens, and phrases of several words. Not used for accounts.
+    /// </summary>
+    private static readonly (string Norm, string Shown)[] Payees =
+        [("PAYPAL", "PayPal"), ("KLARNA", "Klarna"), ("SUMUP", "SumUp"), ("SUM UP", "SumUp"), ("STRIPE", "Stripe"), ("ADYEN", "Adyen"), ("AMAZON PAYMENTS", "Amazon Payments")];
+
+    private static (string Norm, string Shown)? FindPayee(string counterparty)
+    {
+        var norm = " " + Finance.Bookings.Counterparty.Normalise(counterparty) + " ";
+        foreach (var p in Payees) if (norm.Contains(" " + p.Norm + " ", StringComparison.Ordinal)) return p;
+        return null;
+    }
+
+    /// <summary>The bank's counterparty names a payment provider (PayPal, Klarna, SumUp, Stripe, Adyen, Amazon Payments).</summary>
+    public static bool IsProviderText(string counterparty) => FindPayee(counterparty) is not null;
+
+    /// <summary>The provider's name as it is written ("PayPal"), or empty.</summary>
+    public static string NameOf(string counterparty) => FindPayee(counterparty)?.Shown ?? "";
+
     public const int PaymentDays = 1;
 
     /// <summary>The same test in SQL for the account <paramref name="alias"/>: its name or institution says a provider (the import's PayPal account is named so, a PayPal bank connection has it as its institution).</summary>

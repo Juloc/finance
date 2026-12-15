@@ -174,6 +174,48 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
         return new(row, spellings, []);
     }
 
+    /// <summary>What <see cref="NameBookingAsync"/> found out: the merchant the booking now has (null: none could be made), the bank's counterparty text of the booking and whether the booking is a transfer between own accounts.</summary>
+    public readonly record struct Named(Guid? MerchantId, string BankText, bool OwnTransfer);
+
+    /// <summary>
+    /// "Dieselbe, wer aus der Datei" (the step Doppelte of an import): the merchant named like <paramref name="name"/> (found by its name or by a spelling that is the same text, else made) becomes the merchant of this one booking,
+    /// in the transaction and under the locks the caller holds. Only the booking's merchant is written, never its bank text, day, purpose or amount. A merchant the booking has that the spellings would not give it (<paramref name="derived"/>)
+    /// is not replaced. Nothing here adds a spelling of the bank's text: that is <see cref="AddSpellingAsync(Guid, Guid, string, CancellationToken)"/>, after the caller's transaction.
+    /// </summary>
+    internal async Task<Named> NameBookingAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, string name, MerchantIndex derived, DateTimeOffset now, CancellationToken ct)
+    {
+        string bank = "";
+        Guid? current = null;
+        bool transfer = false;
+        await using (var find = conn.Cmd(tx, "select counterparty, counterparty_norm, merchant_id, is_transfer from bookings where user_id = $1 and id = $2", userId, bookingId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return new(null, "", false);
+            (bank, current, transfer) = (r.GetString(0), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetBoolean(3));
+            // the same text as the bank's has nothing to name (the page offers the choice only where who differs)
+            if (r.GetString(1) == MerchantIndex.Spelling(name)) return new(current, bank, transfer);
+            var seen = derived.Find(r.GetString(1));
+            if (current is not null && current != seen) return new(current, bank, transfer);        // not the spellings' doing: somebody chose it
+        }
+        var norm = MerchantIndex.Spelling(name);
+        if (norm.Length == 0) return new(null, bank, transfer);
+        Guid? id;
+        await using (var byName = conn.Cmd(tx, "select id from merchants where user_id = $1 and name_norm = $2", userId, norm))
+            id = await byName.ExecuteScalarAsync(ct) as Guid?;
+        if (id is null)
+            await using (var bySpelling = conn.Cmd(tx, "select merchant_id from merchant_spellings where user_id = $1 and spelling_norm = $2", userId, norm))
+                id = await bySpelling.ExecuteScalarAsync(ct) as Guid?;
+        if (id is null)
+        {
+            if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from merchants where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxMerchants) return new(null, bank, transfer);
+            id = Ids.New();
+            await conn.ExecAsync(tx, "insert into merchants (id, user_id, name, name_norm, created_at, updated_at) values ($1, $2, $3, $4, $5, $5)", ct, id, userId, name.Trim(), norm, now);
+            await AddSpellingAsync(conn, tx, userId, id.Value, norm, now, ct);
+        }
+        await conn.ExecAsync(tx, "update bookings set merchant_id = $3, merchant_source = 'import' where user_id = $1 and id = $2 and (merchant_id is distinct from $3 or merchant_source is distinct from 'import')", ct, userId, bookingId, id);
+        return new(id, bank, transfer);
+    }
+
     /// <summary>Adds a bank text to the merchant (also what "Dazunehmen" does).</summary>
     public Task<Result<MerchantDetail>> AddSpellingAsync(Guid userId, Guid id, string text, CancellationToken ct = default) =>
         WriteAsync(userId, id, async (conn, tx, now) =>

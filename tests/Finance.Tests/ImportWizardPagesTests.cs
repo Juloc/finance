@@ -60,32 +60,62 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
     }
 
     [Fact]
-    public async Task Doppelte_shows_both_bookings_side_by_side_with_what_differs_and_answers_that_work_without_script()
+    public async Task Doppelte_shows_a_card_per_pair_with_two_tiles_and_what_differs_and_works_without_script()
     {
         FinanceApp.SkipIfMissing();
         var (person, _, upload) = await WithADoubleAsync();
         var page = (await GetAsync(person, upload)).Html;                                   // the account is found by its IBAN: the first step with something to decide is Doppelte
         Assert.Contains("1 von 1 noch offen.", page);
-        Assert.Contains("In der Datei", page);
-        Assert.Contains("Schon in Finanzen", page);
-        Assert.Contains("12.09.2026", page);                                                  // German dates, in the file's column ...
-        Assert.Contains("11.09.2026", page);                                                  // ... and in the stored one
-        Assert.DoesNotContain("2026-09-1", page.Split("Vielleicht schon da")[1]);
-        Assert.Contains("Laden Nebenan", page);
-        Assert.Contains("Bahnhof Apotheke Beispiel", page);
+        Assert.Contains("class=\"card pad stack pair-card\"", page);
+        Assert.Contains("Girokonto", page);                                                    // the account, the day under it, the amount at the right
+        Assert.Contains("12.09.2026", page);
         Assert.Contains("-9,99 €", page);
-        Assert.Contains("Gleich: Betrag, Konto. Anders: Datum, Wer, Zweck.", page);
-        Assert.Equal(6, Regex.Matches(page, "class=\"pair-diff\"").Count);                  // day, who and purpose are tinted, on both sides ...
-        Assert.Contains("name=\"pick\" value=\"0:same\"", page);                              // ... and the answers are buttons of the form
-        Assert.Contains("name=\"pick\" value=\"0:new\"", page);
-        Assert.Contains("Alle offenen sind dieselben", page);
+        Assert.DoesNotContain("2026-09-1", page.Split("Gleicher Betrag")[1]);
+        Assert.Contains("name=\"d0\" value=\"same\"", page);                                   // the two tiles are radio buttons of the form ...
+        Assert.Contains("name=\"d0\" value=\"new\"", page);
+        Assert.Contains("Nicht doppelt anlegen", page);
+        Assert.Contains("Zusätzlich übernehmen", page);
+        Assert.DoesNotContain("checked", page.Split("Gleicher Betrag")[1].Split("Auswahl übernehmen")[0].Replace("checked=\"\"", "").Split("pair-card")[1].Split("Gleich:")[0]);   // nothing is chosen while open
+        Assert.Contains("<b>Laden Nebenan</b>", page);                                         // what differs: the file's text in bold, the bank's behind it
+        Assert.Contains("Bank: Bahnhof Apotheke Beispiel", page);
+        Assert.Contains("Gleich: Betrag, Konto", page);
+        Assert.Contains("Alle als dieselbe", page);
     }
 
     [Fact]
-    public async Task A_decision_for_new_reaches_the_apply_and_a_decision_for_the_same_does_not()
+    public async Task Dieselbe_asks_per_differing_field_and_the_defaults_are_who_from_the_file_the_day_from_the_bank()
     {
         FinanceApp.SkipIfMissing();
-        foreach (var answer in new[] { "new", "same" })
+        var (person, _, upload) = await WithADoubleAsync();
+        var page = (await GetAsync(person, upload)).Html;
+        var at = upload + "?back=%2Fsettings&step=dups";
+        var picked = await PostAsync(person, at, ("_form", "dups"), ("digest", Field(page, "digest")), ("n", "1"), ("from", "0"), ("dec", Field(page, "dec")), ("d0", "same"), ("pick", "save"));
+        Assert.Equal(HttpStatusCode.SeeOther, picked.Status);
+        var again = (await GetAsync(person, picked.Location!)).Html;
+        Assert.Contains("Alle entschieden.", again);
+        Assert.Contains("aus der Datei", again);
+        Assert.Contains("von der Bank", again);
+        Assert.Matches("name=\"wer0\" value=\"f\" checked", again);                           // who: the file's name ...
+        Assert.Matches("name=\"datum0\" value=\"b\" checked", again);                         // ... the day: the bank's ...
+        Assert.Matches("name=\"zweck0\" value=\"b\" checked", again);                         // ... the purpose: the bank's when both have one
+        Assert.Contains("immer als „Laden Nebenan“ zeigen", again);                             // a shop that is no provider: the spelling box, on
+        Assert.Matches("name=\"a0\" value=\"1\" checked", again);
+        Assert.Contains("Die Bank hat am 11.09.2026 gebucht, die Datei nennt den 12.09.2026.", again);
+        Assert.Contains("Gleich: Betrag, Konto", again);
+        // the picks stay in the address: who from the bank, no alias
+        var again2 = await PostAsync(person, at, ("_form", "dups"), ("digest", Field(page, "digest")), ("n", "1"), ("from", "0"), ("dec", Field(again, "dec")), ("d0", "same"), ("f0", "1"), ("wer0", "b"), ("datum0", "f"), ("zweck0", "f"), ("pick", "save"));
+        var page2 = (await GetAsync(person, again2.Location!)).Html;
+        Assert.Matches("name=\"wer0\" value=\"b\" checked", page2);
+        Assert.Matches("name=\"datum0\" value=\"f\" checked", page2);
+        Assert.Matches("name=\"zweck0\" value=\"f\" checked", page2);
+        Assert.DoesNotContain("immer als", page2);
+    }
+
+    [Fact]
+    public async Task A_decision_for_new_reaches_the_apply_and_one_for_the_same_names_the_booking_only_when_who_comes_from_the_file()
+    {
+        FinanceApp.SkipIfMissing();
+        foreach (var answer in new[] { "new", "same", "same-bank" })
         {
             var (person, _, upload) = await WithADoubleAsync();
             var page = (await GetAsync(person, upload)).Html;
@@ -95,27 +125,26 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
             var open = await PostAsync(person, at, ("_form", "dups"), form, ("n", "1"), ("from", "0"), ("dec", Field(page, "dec")), ("pick", "next"));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, open.Status);
             Assert.Contains("Entscheide erst alle Doppelten", open.Html);
-            // the answer: a redirect to the same page with the decision in the address, and its sign on the row's dot
-            var picked = await PostAsync(person, at, ("_form", "dups"), form, ("n", "1"), ("from", "0"), ("dec", Field(page, "dec")), ("pick", "0:" + answer));
-            Assert.Equal(HttpStatusCode.SeeOther, picked.Status);
-            Assert.Contains("dec=", picked.Location);
-            var again = (await GetAsync(person, picked.Location!)).Html;
-            Assert.Contains("Alle entschieden.", again);
-            Assert.Contains("<b>" + (answer == "new" ? "+" : "=") + "</b></span>", again);
-            // on: Prüfen, with the decision in the address
-            var onward = await PostAsync(person, at, ("_form", "dups"), form, ("n", "1"), ("from", "0"), ("dec", Field(again, "dec")), ("pick", "next"));
+            // the answer: the tile and, for the same, what is shown; a redirect to the same page with the decision in the address
+            List<(string, string)> fields = [("_form", "dups"), form, ("n", "1"), ("from", "0"), ("dec", Field(page, "dec")), ("d0", answer == "new" ? "new" : "same"), ("pick", "next")];
+            if (answer == "same-bank") fields.AddRange([("f0", "1"), ("wer0", "b"), ("datum0", "b"), ("zweck0", "b")]);
+            var onward = await PostAsync(person, at, [.. fields]);                                  // "Weiter" posts the tiles and, all decided, goes on to Prüfen
             Assert.Equal(HttpStatusCode.SeeOther, onward.Status);
             Assert.Contains("step=dry", onward.Location);
+            Assert.Contains("dec=", onward.Location);
             var review = (await GetAsync(person, onward.Location!)).Html;
-            var apply = (await PostAsync(person, upload + "?back=%2Fsettings&step=dry", [("_form", "apply"), ("run.0", Field(review, "run.0")), ("digest.0", Field(review, "digest.0")), .. Hidden().Matches(review).Where(m => m.Groups["n"].Value == "keep").Select(m => ("keep", m.Groups["v"].Value))]));
+            var apply = (await PostAsync(person, upload + "?back=%2Fsettings&step=dry", [("_form", "apply"), ("run.0", Field(review, "run.0")), ("digest.0", Field(review, "digest.0")), .. Hidden().Matches(review).Where(m => m.Groups["n"].Value is "keep" or "same").Select(m => (m.Groups["n"].Value, m.Groups["v"].Value))]));
             Assert.Equal(answer == "new" ? 1 : 0, Hidden().Matches(review).Count(m => m.Groups["n"].Value == "keep"));
+            Assert.Equal(answer == "same" ? 1 : 0, Hidden().Matches(review).Count(m => m.Groups["n"].Value == "same"));
             if (apply.Status == HttpStatusCode.SeeOther) await EndedAsync(person, apply.Location!);
             Assert.Equal(answer == "new" ? 2 : 1, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, person.Id));
+            // who from the file: the existing booking has the file's name as its merchant and keeps the bank's text
+            Assert.Equal(answer == "same" ? 1 : 0, await app.Db.ScalarAsync<long>("select count(*) from bookings b join merchants m on m.id = b.merchant_id where b.user_id = $1 and m.name = 'Laden Nebenan' and b.counterparty = 'Bahnhof Apotheke Beispiel'", None, person.Id));
         }
     }
 
     [Fact]
-    public async Task All_open_ones_are_the_same_decides_them_at_once()
+    public async Task All_as_the_same_decides_every_open_one_at_once()
     {
         FinanceApp.SkipIfMissing();
         var (person, _, upload) = await WithADoubleAsync();
@@ -124,7 +153,7 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.Equal(HttpStatusCode.SeeOther, done.Status);
         var again = (await GetAsync(person, done.Location!)).Html;
         Assert.Contains("Alle entschieden.", again);
-        Assert.DoesNotContain("Alle offenen sind dieselben", again);
+        Assert.DoesNotContain("Alle als dieselbe", again);
     }
 
     [Fact]

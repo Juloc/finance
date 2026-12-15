@@ -486,7 +486,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                 var list = account.Select(r => new NewBooking(Guid.Parse(r[0]!), V(r, "key")!, V(r, "status")!, D(r, "booking_day"), D(r, "value_day"), ExportRows.Number(V(r, "amount"))!.Value,
                     V(r, "currency")!, V(r, "counterparty")!, V(r, "purpose")!, V(r, "mcc"), null, V(r, "counter_iban_last4"), null, Restored: new RestoredBooking(V(r, "note")!, V(r, "is_ignored") == "true", G(r, "transfer_id"),
                     G(r, "category_id"), V(r, "category_source"), G(r, "merchant_id"), V(r, "is_transfer") == "true", V(r, "transfer_source"), G(r, "contract_id"), V(r, "contract_source"),
-                    T(r, "first_seen_at")!.Value, T(r, "updated_at")!.Value, T(r, "ended_at")))).ToList();
+                    T(r, "first_seen_at")!.Value, T(r, "updated_at")!.Value, T(r, "ended_at"), V(r, "merchant_source"), D(r, "shown_day"), V(r, "shown_purpose")))).ToList();
                 await owner.Writer.InsertAsync(conn, tx, userId, account.Key, now, list, null, ct);
             }
             foreach (var r in rows.OrderByDescending(r => V(r, "booking_day") ?? V(r, "value_day") ?? "").Take(ComingShown))

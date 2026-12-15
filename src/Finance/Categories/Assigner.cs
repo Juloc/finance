@@ -91,7 +91,7 @@ public sealed class Assigner(CategoryStore categories)
             var rows = await db.QueryAsync(
                 $"""
                 select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
-                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source,
+                  b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source, b.merchant_source,
                   b.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = o.user_id and oa.id = o.account_id
                     where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")}) as via_provider
                 from bookings b
@@ -100,7 +100,7 @@ public sealed class Assigner(CategoryStore categories)
                 order by b.id limit $8
                 """,
                 r => new Row(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6), r.GetDecimal(7), r.GetString(8),
-                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.GetBoolean(18)),
+                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.TextOrNull(18), r.GetBoolean(19)),
                 ct, userId, after, scope.AccountId, scope.Ids, scope.MerchantId, scope.CounterpartyNorm, scope.Income, Chunk);
             if (rows.Count == 0) break;
             after = rows[^1].Id;
@@ -109,6 +109,8 @@ public sealed class Assigner(CategoryStore categories)
             foreach (var row in rows)
             {
                 var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
+                // a merchant the person or a file's name chose is theirs (a provider's only while the debit is linked to the provider account), like a category set by hand: the spellings do not decide it again (while the merchant exists)
+                if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId };
                 // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins
                 if (a.MerchantId is null && row.ViaProvider) a = a with { MerchantId = row.MerchantId };
                 var (category, source) = (row.CategoryId, row.CategorySource);
@@ -135,7 +137,7 @@ public sealed class Assigner(CategoryStore categories)
             foreach (var batch in write.Chunk(Batch))
                 await db.ExecAsync(
                     """
-                    update bookings b set merchant_id = t.m, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts, contract_id = t.k, contract_source = t.ks
+                    update bookings b set merchant_id = t.m, merchant_source = case when t.m is null then null else b.merchant_source end, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts, contract_id = t.k, contract_source = t.ks
                     from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[], $8::uuid[], $9::text[]) as t(id, m, c, s, it, ts, k, ks)
                     where b.user_id = $1 and b.id = t.id
                     """, ct, userId, batch.Select(w => w.Row.Id).ToArray(), batch.Select(w => w.Now.MerchantId).ToArray(), batch.Select(w => w.Category).ToArray(),
@@ -150,5 +152,5 @@ public sealed class Assigner(CategoryStore categories)
         ReassignAsync(new Finance.Logic.ConnDb(conn, tx), userId, ctx, scope, dryRun, examples, ct);
 
     private sealed record Row(Guid Id, Guid AccountId, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency,
-        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, bool ViaProvider);
+        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, string? MerchantSource, bool ViaProvider);
 }

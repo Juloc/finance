@@ -285,3 +285,5 @@ Choosing a bank account that has no Finanzen account yet in the import's account
 ## Kept originals and where a booking came from (owner, 2026-12-15)
 
 Every import file and every answer of a bank is kept sealed in `source_dumps`, and every source that touches a booking leaves a row in `booking_origins`; deleting a bank connection keeps its answers, deleting the person removes them. The export leaves `source_dumps` out like `bookings.raw` (the same reason, code `raw`: sealed bank and file bodies are large, the person's own and not restorable data; the app's sealed store is the backup of them) and `booking_origins` out like the import history (code `runs`).
+
+- **The bank's day is the fact, the shown day is the person's label (Doppelte, 1.0.5).** `bookings.shown_day` and `shown_purpose` only change what a list row and the booking page show (with "Bank: …" beside it); sums, sorting, periods, budgets and the analysis keep the bank's day, because a person's wish to see another date must never move money between months. The merchant a file's name gives is `merchant_source = 'import'`, like a category set by hand it is not decided again.

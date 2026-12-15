@@ -28,7 +28,7 @@ public static class ProviderMerchants
                 """, r => new ProviderPayment(r.GetGuid(0), r.GetDecimal(1), r.GetFieldValue<DateOnly>(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetBoolean(4)),
                 ct, userId, funding.Account, -funding.Amount, day.AddDays(-PaymentProviders.PaymentDays), day.AddDays(PaymentProviders.PaymentDays));
             if (PaymentProviders.MerchantFor(bank.Merchant, funding.Amount, day, payments) is { } merchant)
-                await db.ExecAsync("update bookings set merchant_id = $3 where user_id = $1 and id = $2 and merchant_id is null", ct, userId, bank.Id, merchant);
+                await db.ExecAsync("update bookings set merchant_id = $3, merchant_source = 'provider' where user_id = $1 and id = $2 and merchant_id is null", ct, userId, bank.Id, merchant);
         }
     }
 }

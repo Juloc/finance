@@ -67,7 +67,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     /// person chose, a collection, a contract link) is added here <b>and</b> to <see cref="Untouched"/>; the test over the table's columns turns red
     /// until it is.
     /// </summary>
-    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "is_transfer", "transfer_source", "contract_id", "contract_source"];
+    public static readonly string[] OwnerColumns = ["note", "is_ignored", "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "is_transfer", "transfer_source", "contract_id", "contract_source", "merchant_source", "shown_day", "shown_purpose"];
 
     /// <summary>
     /// The one definition of "untouched" (ARCHITECTURE 6.6) as a condition on the bookings table under <paramref name="a"/>: nothing a person added
@@ -78,6 +78,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
          {a}.note = '' and not {a}.is_ignored and {a}.transfer_id is null and {a}.refund_of_id is null
            and coalesce({a}.category_source, '') not in ('manual', 'import') and coalesce({a}.transfer_source, '') not in ('manual', 'import', 'none')
            and coalesce({a}.contract_source, '') not in ('manual', 'none')
+           and coalesce({a}.merchant_source, '') not in ('import', 'manual', 'provider') and {a}.shown_day is null and {a}.shown_purpose is null
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
            and not exists (select 1 from bookings o where o.user_id = {a}.user_id and o.refund_of_id = {a}.id)

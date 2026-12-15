@@ -64,7 +64,7 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// The import runs of a person (ARCHITECTURE 3.1): a dry run is kept encrypted in its row, an apply writes it in one transaction under the lock of
 /// the account, a rollback takes it back. Every statement names the owner (DATA-03); an account of somebody else is refused by the composite keys.
 /// </summary>
-public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, Banks.BankStore banks, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time, Zones zones)
+public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, Banks.BankStore banks, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, Finance.Merchants.MerchantStore merchants, TimeProvider time, Zones zones)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
@@ -225,10 +225,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// split lines, a recomputing balance becomes an anchor, and every effect is recorded for the rollback. An account the file named and nobody had
     /// is made first, unless nothing would be written on it; the account a source ended on is remembered for the next file of that source.
     /// </summary>
-    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null)
+    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null, IReadOnlyList<SamePick>? same = null)
     {
         await ExpireAsync(userId, ct);
         Guid? written = null;
+        var spellings = new List<(Guid Merchant, string Text)>();
         var result = await db.InTransactionAsync<Result<ApplyOutcome>>(async (conn, tx) =>
         {
             await using var find = conn.Cmd(tx, "select account_id, state, plan, upload_id from import_runs where user_id = $1 and id = $2 for update", userId, runId);
@@ -262,6 +263,12 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             {
                 var v = new Validator();
                 v.Fail("keep", "import.keep_invalid");
+                return v.Error!;
+            }
+            if (same?.Any(p => p.Row < 0 || p.Row >= plan.Rows.Count || plan.Rows[p.Row].Outcome != Ingest.ProbablySame || plan.Rows[p.Row].Matches.Count == 0 || keep.Contains(p.Row)) == true)
+            {
+                var v = new Validator();
+                v.Fail("same", "import.same_invalid");
                 return v.Error!;
             }
 
@@ -320,6 +327,23 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 }
                 else if (row.Outcome == Ingest.Same && row.Matches.Count == 1) confirmed.Add(row.Matches[0]);
             }
+            // "Dieselbe" with the file's name as who: that booking's merchant is the file's name, nothing of the bank's data is written (the bank's text becomes a spelling after the commit, for a payee that is not a payment provider)
+            foreach (var pick in same ?? [])
+            {
+                var candidate = stored.Source.Candidates[pick.Row];
+                var target = plan.Rows[pick.Row].Matches[0];
+                // what the booking was, so the rollback can put it back
+                await conn.ExecAsync(tx,
+                    """
+                    insert into import_effects (run_id, user_id, booking_id, effect, before)
+                    select $1, $2, id, 'named', jsonb_build_object('merchant_id', merchant_id, 'merchant_source', merchant_source, 'shown_day', shown_day, 'shown_purpose', shown_purpose) from bookings where user_id = $2 and id = $3
+                    on conflict do nothing
+                    """, ct, runId, userId, target);
+                await ShowAsync(conn, tx, userId, target, candidate, pick, ct);
+                if (!pick.Wer) continue;
+                var made = await merchants.NameBookingAsync(conn, tx, userId, target, candidate.Counterparty, context.Merchants, now, ct);
+                if (pick.Alias && made.MerchantId is { } merchant && !made.OwnTransfer && !candidate.IsTransfer && made.BankText.Length > 0 && !Finance.Transfers.PaymentProviders.IsProviderText(made.BankText)) spellings.Add((merchant, made.BankText));
+            }
             foreach (var chunk in confirmed.Chunk(BatchRows)) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, chunk, stamp, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
             var writtenRows = 0;
@@ -376,7 +400,27 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         }, ct);
         // after the commit and outside the account's lock: pairs with the unpaired bookings of the other accounts are linked in a transaction of their own
         if (written is { } touched) await transfers.DetectAfterAsync(userId, [touched]);
+        // the bank's text of a "Dieselbe" as another spelling of the merchant: a merchant's change decides its bookings again under every account's lock, so it is its own step; a text another merchant has already stays that one's
+        if (result.Ok && result.Value is Applied) foreach (var (merchant, text) in spellings) await merchants.AddSpellingAsync(userId, merchant, text, ct);
         return result;
+    }
+
+    /// <summary>The file's day and purpose as what is shown of an existing booking, where the person chose them in Doppelte (the bank's day and purpose stay): only a value that differs from the booking's own is stored.</summary>
+    private static async Task ShowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid booking, Candidate c, SamePick pick, CancellationToken ct)
+    {
+        string bankPurpose = "";
+        DateOnly? bankDay = null;
+        await using (var find = conn.Cmd(tx, "select day, purpose from bookings where user_id = $1 and id = $2", userId, booking))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return;
+            (bankDay, bankPurpose) = (r.IsDBNull(0) ? null : r.GetFieldValue<DateOnly>(0), r.GetString(1));
+        }
+        var day = pick.Datum && c.Day is { } d && d != bankDay ? d : (DateOnly?)null;
+        var wantsPurpose = pick.Zweck == PurposePick.File || pick.Zweck == PurposePick.Auto && bankPurpose.Trim().Length == 0;
+        var purpose = wantsPurpose && c.Purpose.Trim() is { Length: > 0 } text && Ingest.PurposeNorm(text) != Ingest.PurposeNorm(bankPurpose) ? (text.Length > 2000 ? text[..2000] : text) : null;
+        if (day is null && purpose is null) return;
+        await conn.ExecAsync(tx, "update bookings set shown_day = coalesce($3, shown_day), shown_purpose = coalesce($4, shown_purpose) where user_id = $1 and id = $2", ct, userId, booking, day, purpose);
     }
 
     /// <summary>
@@ -407,8 +451,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // a booking whose tax case the person decided is theirs as much as one they changed: it goes with its case, so it stays (named in the audit)
             var decided = BookingStore.DecidedCase("b");
             var own = $"b.updated_at = r.applied_at and not {decided}";
-            var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and (b.updated_at <> r.applied_at or {decided})) order by b.id", r => r.GetGuid(0), ct, userId, runId);
-            var taxKept = Convert.ToInt64(await conn.Cmd(tx, $"select count(*) from bookings b where {decided} and exists (select 1 {Effects})", userId, runId).ExecuteScalarAsync(ct));
+            var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and e.effect <> 'named' and (b.updated_at <> r.applied_at or {decided})) order by b.id", r => r.GetGuid(0), ct, userId, runId);
+            var taxKept = Convert.ToInt64(await conn.Cmd(tx, $"select count(*) from bookings b where {decided} and exists (select 1 {Effects} and e.effect <> 'named')", userId, runId).ExecuteScalarAsync(ct));
             // What the run touches and still owns (nobody changed it since) loses its links first. A transfer the app linked by itself after the apply left the booking's
             // updated_at alone, so the partner on the other account would keep a transfer_id with no leg left (and fall out of counted_rows), and an enriched leg could not go
             // back to is_transfer = false while it is linked. The partner becomes an ordinary booking again, or keeps the mark a file or a rule gave it (never one the app
@@ -439,6 +483,14 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                  {Effects} and e.effect = 'enriched' and {own}
                  """,
                 ct, userId, runId);
+            // what Doppelte named or labelled on bookings that were there before (a merchant of the file's name, a shown day or purpose) goes back to what it was, unless the person chose the merchant since
+            await conn.ExecAsync(tx,
+                """
+                update bookings b set shown_day = (e.before ->> 'shown_day')::date, shown_purpose = e.before ->> 'shown_purpose',
+                  merchant_id = case when b.merchant_source = 'import' then (select m.id from merchants m where m.user_id = $1 and m.id = (e.before ->> 'merchant_id')::uuid) else b.merchant_id end,
+                  merchant_source = case when b.merchant_source = 'import' then case when exists (select 1 from merchants m where m.user_id = $1 and m.id = (e.before ->> 'merchant_id')::uuid) then e.before ->> 'merchant_source' end else b.merchant_source end
+                from import_effects e where e.user_id = $1 and e.run_id = $2 and e.effect = 'named' and b.user_id = $1 and b.id = e.booking_id
+                """, ct, userId, runId);
             await conn.ExecAsync(tx, "delete from balances where user_id = $1 and import_run_id = $2", ct, userId, runId);
             // the account this run made goes with it, unless something else is on it now (a later import, a figure the person entered)
             var accountDeleted = madeAccount && accountId is { } made && await accounts.DeleteIfEmptyAsync(conn, tx, userId, made, ct);

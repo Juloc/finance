@@ -206,7 +206,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             if (runs.Count > 1) job.Step("accounts", i + 1, runs.Count);
             var run = runs[i];
-            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today);
+            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today, run.Same);
             // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
             if (!outcome.Ok) log.LogWarning("Import: applying run {Number} of {Runs} failed: {Code} ({Applied} applied before)", i + 1, runs.Count, outcome.Error!.Code, applied);
             if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));

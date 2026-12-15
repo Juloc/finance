@@ -347,6 +347,116 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(listed.TryGetProperty("plan", out _));
     }
 
+    /// <summary>The booking a file's row is probably the same as, planned: one row, probably the same, and the booking it matches.</summary>
+    private async Task<(PlannedRun Run, Guid Booking)> ProbablyAsync(Person person, Guid account, string bankWho, string fileWho, string fileDay = "2026-10-01", string filePurpose = "")
+    {
+        var booking = (await person.OkAsync(person.Post("/api/bookings", new { accountId = account, day = "2026-10-01", amount = -10.68m, currency = "EUR", counterparty = bankWho, purpose = "Ihr Einkauf" }))).GetProperty("id").GetGuid();
+        var run = await PlanAsync(person, account, Ingest.Finanzguru, Row(fileDay, -10.68m, fileWho, filePurpose, id: "fg-" + Guid.NewGuid().ToString("N")[..8]));
+        Assert.Equal([Ingest.ProbablySame], run.Plan.Rows.Select(r => r.Outcome));
+        Assert.Equal(booking, run.Plan.Rows[0].Matches[0]);
+        return (run, booking);
+    }
+
+    private async Task<(Guid? Merchant, string Counterparty, string Purpose)> StateOfAsync(Guid booking) =>
+        (await app.Db.QueryAsync("select merchant_id, counterparty, purpose from bookings where id = $1", r => (r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), r.GetString(1), r.GetString(2)), None, booking))[0];
+
+    [Fact]
+    public async Task Dieselbe_with_who_from_the_file_gives_that_booking_the_merchant_and_leaves_the_banks_text_alone()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dw" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var (run, booking) = await ProbablyAsync(p, account, "Muster Handel AG", "Kartenhaus");
+
+        var applied = await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: true)]);
+
+        Assert.True(applied.Ok);
+        var merchant = await app.Db.ScalarAsync<Guid?>("select id from merchants where user_id = $1 and name = 'Kartenhaus'", None, p.Id);
+        Assert.NotNull(merchant);
+        Assert.Equal((merchant, "Muster Handel AG", "Ihr Einkauf"), await StateOfAsync(booking));          // the bank's text and purpose are as they were
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));          // nothing was made twice
+        // the alias: the bank's text is another spelling of the merchant
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from merchant_spellings where user_id = $1 and merchant_id = $2 and spelling_norm = 'MUSTER HANDEL AG'", None, p.Id, merchant));
+    }
+
+    [Fact]
+    public async Task Dieselbe_without_the_alias_names_only_that_booking_and_adds_no_spelling()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dn" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var (run, booking) = await ProbablyAsync(p, account, "Muster Handel AG", "Kartenhaus");
+
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: false)])).Ok);
+
+        Assert.NotNull((await StateOfAsync(booking)).Merchant);
+        Assert.Equal(["KARTENHAUS"], await app.Db.QueryAsync("select spelling_norm from merchant_spellings where user_id = $1", r => r.GetString(0), None, p.Id));
+    }
+
+    [Fact]
+    public async Task A_payment_provider_gets_the_merchant_for_that_one_booking_but_no_spelling_even_when_the_alias_is_asked_for()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dp" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var (run, booking) = await ProbablyAsync(p, account, "PayPal Europe S.à r.l. et Cie S.C.A.", "Skinport");
+
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: true)])).Ok);
+
+        var state = await StateOfAsync(booking);
+        Assert.NotNull(state.Merchant);
+        Assert.Equal(("PayPal Europe S.à r.l. et Cie S.C.A.", "Ihr Einkauf"), (state.Counterparty, state.Purpose));
+        Assert.Equal(["SKINPORT"], await app.Db.QueryAsync("select spelling_norm from merchant_spellings where user_id = $1", r => r.GetString(0), None, p.Id));      // only the merchant's own name, never "PAYPAL …"
+    }
+
+    private async Task<(DateOnly? Day, string? Purpose, string? Source)> ShownOfAsync(Guid booking) =>
+        (await app.Db.QueryAsync("select shown_day, shown_purpose, merchant_source from bookings where id = $1", r => (r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)), None, booking))[0];
+
+    [Fact]
+    public async Task A_merchant_chosen_in_Doppelte_is_not_decided_again_by_the_spellings_and_a_rollback_puts_the_booking_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dr" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var other = (await p.OkAsync(p.Post("/api/merchants", new { name = "Handelsriese", spellings = new[] { "Muster Handel" } }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        var (run, booking) = await ProbablyAsync(p, account, "Muster Handel AG", "Kartenhaus", "2026-10-02", "Kauf");
+        Assert.Equal(other, (await StateOfAsync(booking)).Merchant);                                         // before: the spelling gives it the other merchant
+
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: false, Wer: true, Datum: true, Zweck: PurposePick.File)])).Ok);
+
+        var named = await StateOfAsync(booking);
+        Assert.NotEqual(other, named.Merchant);
+        Assert.Equal(("import", new DateOnly(2026, 10, 2), "Kauf"), ((await ShownOfAsync(booking)).Source, (await ShownOfAsync(booking)).Day, (await ShownOfAsync(booking)).Purpose));
+        Assert.Equal(("Muster Handel AG", "Ihr Einkauf"), (named.Counterparty, named.Purpose));              // the bank's text and purpose
+        Assert.Equal(new DateOnly(2026, 10, 1), await app.Db.ScalarAsync<DateOnly>("select day from bookings where id = $1", None, booking));    // and day stay
+        // the assigner decides again for every booking (a new spelling, "Erneut anwenden"): the chosen merchant stays
+        await p.OkAsync(p.Post($"/api/merchants/{other}/spellings", new { text = "Ihr Einkauf" }));
+        await p.OkAsync(p.Post("/api/rules/reapply", new { dryRun = false }));
+        Assert.Equal(named.Merchant, (await StateOfAsync(booking)).Merchant);
+        // the booking page shows the file's day and purpose and the bank's original under them
+        var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync("/bookings/" + booking, withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Kauf · 02.10.2026", page);
+        Assert.Contains("Bank: Ihr Einkauf · 01.10.2026", page);
+
+        // the rollback gives the booking back as it was
+        Assert.True((await Imports.RollbackAsync(p.Id, run.Id)).Ok);
+        Assert.Equal((other, null, null), ((await StateOfAsync(booking)).Merchant, (await ShownOfAsync(booking)).Day, (await ShownOfAsync(booking)).Purpose));
+        Assert.Null((await ShownOfAsync(booking)).Source);
+    }
+
+    [Fact]
+    public async Task A_row_that_is_not_probably_the_same_cannot_be_named_as_dieselbe()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dx" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var run = await PlanAsync(p, account, "csv", Row("2026-10-02", -4m));
+
+        var refused = await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: false)]);
+
+        Assert.Equal("import.same_invalid", refused.Error!.Fields!.Values.Single());
+    }
+
     /// <summary>The kept view of a file holds every row of it; an apply needs the room, so it lets go of it first (the heap ceiling, 100 000 rows).</summary>
     [Fact]
     public async Task An_apply_after_a_dry_run_leaves_no_kept_view_of_the_file()
