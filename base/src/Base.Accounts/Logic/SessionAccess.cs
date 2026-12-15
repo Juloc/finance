@@ -47,7 +47,7 @@ public sealed class SessionAccess(SessionStore sessions, AuditStore audit) : ICa
             r.GetGuid(0), r.GetString(4), r.GetBoolean(5), r.IsDBNull(11) ? null : r.Time(11), r.TextOrNull(12) ?? Zones.Device, r.TextOrNull(13), Density: r.TextOrNull(14), Unread: (int)r.GetInt64(15)) { AiTools = r.TextOrNull(16) },
          r.GetBoolean(9), r.GetBoolean(10));
 
-    public async ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, CancellationToken ct)
+    public async ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, bool renew, CancellationToken ct)
     {
         if (sessionToken.Length > 100) return default;                       // as SessionStore.ResolveAsync: no cookie of ours is longer
         var rows = await sql.QueryAsync(CallerSql, Read, ct, SessionTokens.Hash(sessionToken));
@@ -56,8 +56,10 @@ public sealed class SessionAccess(SessionStore sessions, AuditStore audit) : ICa
         if (!due && !stale) return new CallerRead(caller, null);
 
         // rare: the cookie is due for renewal, or last_seen is old. The existing code does that on the write source (and sends the new value back);
-        // the statement above already said who it is, so only the side effect and the new cookie value are taken from it
-        var renewed = await sessions.ResolveAsync(sessionToken, rotate: true, ct);
+        // the statement above already said who it is, so only the side effect and the new cookie value are taken from it.
+        // The cookie is renewed only when this request may (renew: a top-level page load, decision 750): a request whose answer may not reach the browser (a stream, a frame, a fetch) leaves the cookie alone, so a lost answer signs nobody out
+        if (!renew && !stale) return new CallerRead(caller, null);           // due, but not on this request, and nothing to touch
+        var renewed = await sessions.ResolveAsync(sessionToken, rotate: renew, ct);
         return renewed is null ? default : new CallerRead(caller, renewed.NewToken);
     }
 

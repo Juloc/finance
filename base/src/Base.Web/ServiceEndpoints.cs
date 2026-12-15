@@ -162,8 +162,9 @@ public static class ServiceEndpoints
                 if (!LimitBody(ctx, max, _info.Area != Area.Public ? at.MaxBody : max)) { await Refuse(ctx, TooLarge); return; }
                 if (_info.Area != Area.Public)
                 {
-                    var caller = await scope.ResolveCallerAsync(request.Cookies[Cookies.SessionName(app, request.IsHttps)], ct);
-                    if (scope.NewSessionToken is { } fresh) ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), fresh, Cookies.Options(request, TimeSpan.FromDays(Cookies.SessionDays)));
+                    var read = Cookies.ReadSession(app, request);
+                    var caller = await scope.ResolveCallerAsync(read.Value, ct);
+                    if (scope.NewSessionToken is { } fresh) Cookies.WriteSession(ctx.Response, request, app, fresh, read.Framed);
                     if (caller is null) { await Refuse(ctx, Error.Unauthorized()); return; }
                     if (!scope.Allows(_info.Permission)) { await Refuse(ctx, Error.Forbidden()); return; }
                     // a larger limit the endpoint declares counts only behind a session and the permission: an anonymous caller never gets it

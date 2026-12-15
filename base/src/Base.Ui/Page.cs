@@ -267,6 +267,23 @@ public sealed class PageContext
     /// </summary>
     public void File(IFileAnswer answer) => (_files ??= []).Add(answer ?? throw new ArgumentNullException(nameof(answer)));
 
+    /// <summary>Set by <see cref="Away"/>: the answer is then a 302 to this address of another server and nothing is rendered.</summary>
+    public string? AwayTo { get; private set; }
+
+    /// <summary>
+    /// Whether an address may be sent to with <see cref="Away"/>: absolute, <c>https</c> (<c>http</c> for this machine), no user, no fragment, no backslash and no control character. The same rule as <see cref="PageResult.GoOn"/>.
+    /// </summary>
+    public static bool CanSendAway(string? url) =>
+        url is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && url.All(c => c >= 0x20 && c != 0x7f && c != '\\' && c != '#');
+
+    /// <summary>
+    /// Does not show this page: the browser is sent on to another server with a 302 (decision 758: the silent sign-in through the hub, a GET that has no form to refuse). Only for an address the server made itself from its own settings (the hub's authorization address with
+    /// its state), never a value a request said; anything that fails <see cref="CanSendAway"/> is a mistake of the code that throws. A get only: a post answers with <see cref="PageResult.GoOn"/>.
+    /// </summary>
+    public void Away(string url) =>
+        AwayTo = CanSendAway(url) ? url : throw new ArgumentException("Going away takes an absolute https address (http for this machine), without user, fragment or backslash.", nameof(url));
+
     /// <summary>Set by <see cref="Redirect"/>: the answer is then a 303 to this path and nothing is rendered.</summary>
     public string? RedirectTo { get; private set; }
 

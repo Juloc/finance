@@ -65,8 +65,11 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
     public int WriteTrips { get; private set; }
     public int WriteStatements { get; private set; }
 
-    /// <summary>The caller of the session token; asked once, the answer is kept. No token means no caller and no trip.</summary>
-    public async ValueTask<Caller?> ResolveCallerAsync(string? sessionToken, CancellationToken ct)
+    /// <summary>
+    /// The caller of the session token; asked once, the answer is kept. No token means no caller and no trip. <paramref name="renew"/> says this request may give the session a new cookie (<see cref="NewSessionToken"/>):
+    /// only a top-level page load passes true (decision 750), because only its answer surely carries the cookie to the browser; a stream, a door, a frame or a post never renews (they still move <c>last_seen</c>).
+    /// </summary>
+    public async ValueTask<Caller?> ResolveCallerAsync(string? sessionToken, CancellationToken ct, bool renew = false)
     {
         if (_resolved) return Caller;
         _resolved = true;
@@ -74,7 +77,7 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
         // a renewal of the session (the cookie is due, or last_seen is stale) runs on a connection of its own while the caller is read; it is counted apart (Renewal), never against the page's budget
         var before = RequestDb.Enter(Renewal);
         CallerRead read;
-        try { read = await callers.ReadAsync(Sql, sessionToken, ct); }
+        try { read = await callers.ReadAsync(Sql, sessionToken, renew, ct); }
         finally { RequestDb.Enter(before); }
         Caller = read.Caller;
         NewSessionToken = read.NewToken;
