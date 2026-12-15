@@ -61,11 +61,6 @@ public interface ISessionGate
     ValueTask<bool> HoldsAsync(SqlTx tx, Caller caller, CancellationToken ct);
 
     /// <summary>
-    /// Uses up the session's proof of "confirm it is you" inside the write's transaction (<see cref="ServiceInfo.SpendsProof"/>): true when there was one and it is cleared now, false when there was none (another call used it first).
-    /// </summary>
-    ValueTask<bool> SpendProofAsync(SqlTx tx, Caller caller, CancellationToken ct);
-
-    /// <summary>
     /// Writes the history line of a step whose button was its confirmation (<c>stepup.confirmed</c> with <see cref="Caller.PressedFor"/>, decision 465): inside the write's transaction when there is one (it commits or rolls back with the step), else on its own.
     /// </summary>
     ValueTask RecordPressAsync(SqlTx? tx, Caller caller, string? ip, CancellationToken ct);

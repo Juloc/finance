@@ -63,12 +63,6 @@ public sealed class SessionAccess(SessionStore sessions, AuditStore audit) : ICa
         return renewed is null ? default : new CallerRead(caller, renewed.NewToken);
     }
 
-    /// <summary>One statement: clears the proof of the session if there is one. The row lock makes the first of two simultaneous calls the one that gets it.</summary>
-    public async ValueTask<bool> SpendProofAsync(SqlTx tx, Caller caller, CancellationToken ct) =>
-        caller.Via == Via.Browser &&         // a token never confirms who a person is: it has no proof to spend
-        (caller.PressedFor is not null ||    // the button of this call's form was the confirmation (decision 465; only the request scope sets it, for the purpose of the service being called): used up by the call itself, nothing stands in the database
-         await tx.ExecAsync("update sessions set confirmed_at = null where id = $1 and confirmed_at is not null", ct, caller.SessionId) == 1);
-
     public async ValueTask RecordPressAsync(SqlTx? tx, Caller caller, string? ip, CancellationToken ct)
     {
         if (caller.PressedFor is not { } purpose || caller.Via != Via.Browser) return;

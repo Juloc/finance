@@ -19,7 +19,7 @@ public sealed class SilentHubStart(HubSignIn hub, AppId app)
         if (request.Cookies.TryGetValue(Cookies.SilentName(app, request.IsHttps), out var guard) && guard.Length > 0) return null;
         // a person who signed out here on purpose is not sent to the hub again until they sign in on purpose (the marker of the sign-out)
         if (request.Cookies.ContainsKey(Cookies.SignedOutName(app, request.IsHttps))) return null;
-        var begun = await hub.BeginAsync(ctx, null, HubSignIn.SafePath(next), silent: true);
+        var begun = await hub.BeginAsync(ctx, HubSignIn.SafePath(next), silent: true);
         if (!begun.Ok || !PageContext.CanSendAway(begun.Value)) return null;
         ctx.Response.Cookies.Append(Cookies.SilentName(app, request.IsHttps), "1", Cookies.SilentOptions(request));
         return begun.Value;
