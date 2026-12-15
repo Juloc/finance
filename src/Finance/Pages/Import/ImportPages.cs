@@ -18,11 +18,16 @@ internal static class ImportAddress
     public static string To(string path, string back, params (string Name, string Value)[] more) =>
         path + "?" + string.Join('&', [.. more.Select(x => x.Name + "=" + Uri.EscapeDataString(x.Value)), "back=" + Uri.EscapeDataString(back)]);
 
-    public static FlowSteps Steps(string current, bool csv, string back, string? upload, bool middleLink) =>
+    /// <summary>
+    /// The four steps of the wizard: Datei, Zuordnen (Spalten for a CSV), Doppelte, Prüfen. A step that was skipped (nothing to ask, no probable doubles) comes before the current one, so it is marked done. A done step leads back to its page
+    /// when it has one: <paramref name="upload"/> is the upload's id (none on the start page), <paramref name="doubles"/> says whether there are doubles to decide.
+    /// </summary>
+    public static FlowSteps Steps(string current, bool csv, string back, string? upload, bool doubles) =>
         new("import.steps", current,
             new FlowStep("file", "import.step.file", To("/settings/import", back)),
-            new FlowStep("middle", csv ? "import.step.columns" : "import.step.accounts", middleLink && upload is not null ? To("/settings/import/" + upload, back, ("step", "accounts")) : null),
-            new FlowStep("dry", "import.step.dry", upload is not null ? To("/settings/import/" + upload, back, ("step", "dry")) : null));
+            new FlowStep(ImportWizard.Accounts, csv ? "import.step.columns" : "import.step.accounts", upload is not null && !csv ? To("/settings/import/" + upload, back, ("step", ImportWizard.Accounts), ("all", "1")) : null),
+            new FlowStep(ImportWizard.Dups, "import.step.dups", upload is not null && doubles ? To("/settings/import/" + upload, back, ("step", ImportWizard.Dups)) : null),
+            new FlowStep(ImportWizard.Review, "import.step.dry", upload is not null ? To("/settings/import/" + upload, back, ("step", ImportWizard.Review)) : null));
 
     public static IComponent? Problem(FormState form) => form.Problem is { } p ? new Notice("danger", new ProblemText(p)) : null;
 

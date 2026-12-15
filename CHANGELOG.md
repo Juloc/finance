@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import: four steps, Datei, Zuordnen, Doppelte, Prüfen; a step with nothing to ask (all accounts found, no probable doubles) is skipped and marked done.
 - Import, the start page: "Weitermachen" goes on with the newest open file (its rows, accounts and next step, then "Weiter"), "Neue Datei" takes the next one, and "Frühere Dateien" lists the earlier ones; an open upload that a newer one of the same file replaced stays in the list with the badge "ersetzt" (it was hidden before).
 - Import: a balance of the file is said in your number format ("209,96 €"), not as "209.96 €".
 - Base 2.0.1-dev.29: on a phone the account choice opens without the keyboard covering it.

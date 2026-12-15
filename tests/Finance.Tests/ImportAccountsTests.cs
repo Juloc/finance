@@ -317,7 +317,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
             await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = $3 where id = $1", None, id, Convert.FromHexString(tokens.Of(iban)), iban[^4..]);
         }
         var dry = await DryRunAsync(person, Row(giroIban, "Giro aus der Datei", "fg-k1"), Row(savingsIban, "Tagesgeld aus der Datei", "fg-k2"));
-        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());
+        var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts&all=1");
         Assert.Contains("schon zugeordnet zu „Tagesgeld aus der Datei“", page);    // in the list of the Giro row
         Assert.Contains("schon zugeordnet zu „Giro aus der Datei“", page);         // in the list of the Tagesgeld row
         Assert.Contains("<b-dropdown class=\"dd\"", page);                          // the base's list with search, a sheet on a phone
@@ -327,6 +327,31 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         // in the Giro row's list the free account (its own) comes before the one the other row took
         var giroList = page[page.IndexOf("name=\"map.0\"", StringComparison.Ordinal)..page.IndexOf("name=\"map.1\"", StringComparison.Ordinal)];
         Assert.True(giroList.IndexOf("Girokonto", StringComparison.Ordinal) < giroList.IndexOf("schon zugeordnet", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_wizard_has_four_steps_and_skips_the_ones_with_nothing_to_ask()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var giroIban = Iban("60070080", "6161616161");
+        var giro = await person.AccountAsync("Girokonto");
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '6161' where id = $1", None, giro, Convert.FromHexString(tokens.Of(giroIban)));
+
+        // the one account of the file is found by its IBAN and there are no doubles: it goes straight to Prüfen, with Zuordnen and Doppelte marked done
+        var sure = await DryRunAsync(person, Row(giroIban, "Girokonto", "fg-w1"));
+        var review = await PageAsync(person, "/settings/import/" + sure.GetProperty("id").GetGuid());
+        var steps = System.Text.RegularExpressions.Regex.Match(review, "<ol class=\"flow-steps\".*?</ol>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.Equal(["Datei", "Zuordnen", "Doppelte", "Prüfen"], System.Text.RegularExpressions.Regex.Matches(steps, "class=\"step-label\">([^<]*)<").Select(m => m.Groups[1].Value).ToArray());
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(steps, "class=\"flow-step done").Count + System.Text.RegularExpressions.Regex.Matches(steps, "class=\"flow-step now").Count - 1);
+        Assert.Matches("class=\"flow-step now\"[^>]*aria-current=\"step\"><span class=\"step-in\"><span class=\"step-mark\" aria-hidden=\"true\">4<", steps);
+
+        // an account that would be made from the file is asked: the wizard stops at Zuordnen
+        var asked = await DryRunAsync(person, Row(Iban("60070080", "7272727272"), "Tagesgeld", "fg-w2"));
+        var accounts = await PageAsync(person, "/settings/import/" + asked.GetProperty("id").GetGuid());
+        steps = System.Text.RegularExpressions.Regex.Match(accounts, "<ol class=\"flow-steps\".*?</ol>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.Matches("class=\"flow-step now\"[^>]*aria-current=\"step\"><span class=\"step-in\"><span class=\"step-mark\" aria-hidden=\"true\">2<", steps);
     }
 
     [Fact]

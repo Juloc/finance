@@ -69,7 +69,7 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         var account = made.GetProperty("id").GetGuid();
         await app.Db.ExecAsync("insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values (gen_random_uuid(), $1, $2, 1234.50, 'EUR', 'booked', 'manual', '2026-12-01', now())", None, p.Id, account);
         var posted = await PostFileAsync(p, "/settings/import", "statement.mt940", Fixture("statement.mt940"));
-        var html = await EndedAsync(p, posted.Location!);
+        var html = await EndedAsync(p, posted.Location! + "&step=accounts&all=1");
         var option = Regex.Match(html, $@"<option value=""{account}""[^>]*>[^<]*</option>").Value;      // the name is the option, bank, …1234 and balance its second line (data-sub, decision 764)
         Assert.Contains("Girokonto Karte", option);
         Assert.Contains("Beispielbank", option);
@@ -139,7 +139,7 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         var meant = (await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = FinanzguruWorkbook.SampleIban }))).GetProperty("id").GetGuid();
         await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "1234567890" }));
         var posted = await PostFileAsync(p, "/settings/import", "export.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample));
-        var page = await EndedAsync(p, posted.Location!);
+        var page = await EndedAsync(p, posted.Location! + "&step=accounts&all=1");
         Assert.Matches($@"<option value=""{meant}""\s+selected", page);
         Assert.Contains("Extra-Konto …3000", page);
         Assert.Contains("Extra-Konto …7890", page);

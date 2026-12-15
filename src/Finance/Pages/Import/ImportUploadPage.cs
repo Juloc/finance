@@ -33,6 +33,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private IReadOnlyList<AccountDto> _accountList = [];
     private IReadOnlyList<Finance.Banks.BankAccountOffer> _offAccounts = [];
     private DateOnly _today;
+    private IReadOnlyList<DryAccountDto> _asked = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -55,9 +56,15 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         if (dry.Ok && dry.Value.Accounts.Count > 0)
         {
             _dry = dry.Value;
-            // a CSV is one account chosen with its columns: its dry run follows at once; the other formats are checked for their accounts first
-            if (_step.Length == 0) _step = _dry.Format == ImportFile.Csv || _changed ? "dry" : "accounts";
-            if (_step == "dry")
+            var csv = _dry.Format == ImportFile.Csv;
+            // which accounts of the file are asked about needs the currencies of the person's accounts
+            await LoadAccounts(c, full: false);
+            _asked = ImportWizard.Asked(_dry, id => _accounts.FirstOrDefault(a => a.Id == id)?.Currency);
+            // the step is in the address; without one the first that has something to ask (a CSV is one account chosen with its columns, so it goes on at once), a step with nothing to ask is skipped
+            if (_step.Length == 0) _step = _changed ? ImportWizard.Review : ImportWizard.Next(_dry, _asked.Count, csv);
+            if (_step == ImportWizard.Dups && _dry.Counts.ProbablySame == 0) _step = ImportWizard.Review;
+            if (_step == ImportWizard.Accounts && csv) _step = ImportWizard.Review;
+            if (_step != ImportWizard.Accounts)
             {
                 _state = State.Dry;
                 if (_show is DryRunView.Coming or DryRunView.ProbablySame or DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
@@ -70,7 +77,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             else
             {
                 _state = State.Accounts;
-                await LoadAccounts(c);
+                await LoadAccounts(c, full: true);
             }
             return;
         }
@@ -78,19 +85,24 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         {
             _columns = waiting.Value;
             _state = State.Columns;
-            await LoadAccounts(c);
+            await LoadAccounts(c, full: false);
         }
     }
 
-    private async ValueTask LoadAccounts(PageContext c)
+    /// <summary>The person's accounts (name, currency); <paramref name="full"/> also with what the choice list of Zuordnen says of each (bank, kind, last four, balance) and the bank accounts that are not turned on yet.</summary>
+    private async ValueTask LoadAccounts(PageContext c, bool full)
     {
-        var all = await c.Run(choices, new ChoiceQuery());
-        if (!all.Ok) { c.Fail(all.Error!); return; }
-        _accounts = [.. all.Value.Accounts.Where(a => a.Extra?.EndsWith(":hidden", StringComparison.Ordinal) != true)];
+        if (_accounts.Count == 0)
+        {
+            var all = await c.Run(choices, new ChoiceQuery());
+            if (!all.Ok) { c.Fail(all.Error!); return; }
+            _accounts = [.. all.Value.Accounts.Where(a => a.Extra?.EndsWith(":hidden", StringComparison.Ordinal) != true)];
+        }
+        if (!full) return;
         // the accounts step names each account with its bank, its last four characters and its balance (the choices carry only the name)
-        if (_state == State.Accounts && await c.Run(readAccounts, new AccountsQuery(null, 200)) is { Ok: true } list) _accountList = [.. list.Value.Accounts.Where(a => a.IsActive)];
+        if (await c.Run(readAccounts, new AccountsQuery(null, 200)) is { Ok: true } list) _accountList = [.. list.Value.Accounts.Where(a => a.IsActive)];
         // the bank accounts the person has not turned on yet can be chosen too: the apply turns one on
-        if (_state == State.Accounts && await c.Run(readBanks, new None()) is { Ok: true } banks) _offAccounts = [.. banks.Value.Where(b => b.AccountId is null)];
+        if (await c.Run(readBanks, new None()) is { Ok: true } banks) _offAccounts = [.. banks.Value.Where(b => b.AccountId is null)];
     }
 
     // ---- what the forms post ----
@@ -119,9 +131,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                     // a suggestion by name is only a suggestion: posting the step confirms it (the plan is made again without the mark)
                     changedAny |= chosen != (Guid.TryParse(form.Get("was." + i), out var was) ? was : null) || form.Get("sug." + i) == "1";
                 }
-                if (!changedAny) return PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry")));
+                if (!changedAny) return PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups)));
                 var started = await c.Run(map, new ImportMapIn(id, [.. targets]));
-                return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry"), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
+                return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
             }
             case "apply":
             {
@@ -146,8 +158,14 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var here = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back);
         var csv = _columns is not null || _dry?.Format == ImportFile.Csv;
         page.Title("import.title").Back(_back).Layout("narrow stack");
-        var current = _state switch { State.Columns or State.Accounts => "middle", State.Dry or State.Applied => "dry", _ => _step == "dry" ? "dry" : _step == "accounts" ? "middle" : "file" };
-        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, !csv));
+        var current = _state switch
+        {
+            State.Columns or State.Accounts => ImportWizard.Accounts,
+            State.Dry => _step == ImportWizard.Dups ? ImportWizard.Dups : ImportWizard.Review,
+            State.Applied => ImportWizard.Review,
+            _ => _step is ImportWizard.Review or ImportWizard.Dups or ImportWizard.Accounts ? _step : "file",
+        };
+        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, _dry?.Counts.ProbablySame > 0));
         if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
         switch (_state)
         {
@@ -219,8 +237,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private static void BalanceHint(ref Html h, DryAccountDto a)
     {
         if (a.Balance is not { } b) h.T("import.balance.none");
-        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", MoneyText.Shown(ref h, decimal.Parse(b.Amount, CultureInfo.InvariantCulture), b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
-        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", MoneyText.Shown(ref h, decimal.Parse(b.Amount, CultureInfo.InvariantCulture), b.Currency)));
+        else if (b.Outcome == "new") h.T("import.balance.new", ("amount", MoneyText.Shown(ref h, ImportNumber.Parse(b.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)), ("day", b.AsOf.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
+        else if (b.Outcome == "same") h.T("import.balance.same", ("amount", MoneyText.Shown(ref h, ImportNumber.Parse(b.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)));
         else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
     }
 
