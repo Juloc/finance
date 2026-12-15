@@ -67,6 +67,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PersonWithProfileAsync();
         var anna = app.Anna;
         await app.Db.ExecAsync("delete from bank_profiles where user_id = $1", None, anna.Id);
+        var before = await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action like 'bank.profile%'", None, anna.Id);   // other tests of the class save Anna's key too
         var good = new { appId = Bank.AppId, privateKey = Bank.PrivateKeyPem, environment = "sandbox" };
 
         // since base 2.0 the confirmation is the button on /confirm (base decision 418, AUTH-15): no password is checked, only a fresh confirmation counts
@@ -93,7 +94,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(Bank.AppId, again.GetProperty("appId").GetString());
         // the audit says set, then changed, and holds no key
         var audit = await app.Db.QueryAsync("select action, detail::text from app_audit where user_id = $1 and action like 'bank.profile%' order by at, id", r => (r.GetString(0), r.GetString(1)), None, anna.Id);
-        Assert.Equal(["bank.profile_set", "bank.profile_changed"], audit.Select(a => a.Item1));
+        Assert.Equal(["bank.profile_set", "bank.profile_changed"], audit.Skip((int)before).Select(a => a.Item1));
         Assert.All(audit, a => Assert.DoesNotContain("PRIVATE", a.Item2));
 
         // verifying asks again; a production application that is not active says so
