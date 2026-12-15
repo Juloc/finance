@@ -106,6 +106,38 @@ public sealed class BankPinPage(ChangeFinTsPin change, ReadFinTsLimit limit, Tim
     }
 }
 
+/// <summary>A fresh login for a FinTS bank, like the first connect: the person confirms in the bank's app, then the connection is read again. The accounts and their links stay.</summary>
+[Page("/settings/banks/{id:guid}/relogin", FinanzenHost.Perm.Write, MaxBody = 4096)]
+public sealed class BankReloginPage(ReloginFinTs relogin, ReadFinTsLimit limit, TimeProvider time) : Page
+{
+    private AttemptNote? _note;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var read = await c.Run(limit, new FinTsLimitQuery("pin", c.RouteGuid("id") ?? Guid.Empty));
+        if (read.Ok) _note = read.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(relogin, new BankPin(id, new PinRequest(form.Get("pin"))));
+        if (done.Ok) return done.Value.Challenge is not null ? PageResult.Redirect($"/settings/banks/{id}/tan") : PageResult.Redirect("/settings/banks", "banks.fints.relogin_done");
+        return done.Error!.Kind == ErrorKind.TooMany ? PageResult.Again(done.Error) : PageResult.From(done.Error);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        List<IComponent> body = [];
+        body.Add(new El(Tag.P, new T("banks.fints.relogin_text")).Class("muted"));
+        body.AddRange(AttemptNotes.Of(_note, time));
+        body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
+        page.Title("banks.action.relogin").AddDialog(new DialogCard("banks.action.relogin", "/settings/banks", [.. body], [],
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("banks.action.relogin", id, _note)], 's'));
+    }
+}
+
 /// <summary>
 /// The bank wants a TAN (PAGES.md): the text the bank sent and a field for the code, or, for an approval in the bank's app, a wait the server keeps by asking the bank itself (<see cref="ApprovalWaits"/>), live on the page. The challenge is parked
 /// on the server, so this works from another device too. Without script the page is the same, with "Jetzt prüfen" for the approval and a plain refresh of the page.

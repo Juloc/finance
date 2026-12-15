@@ -10,20 +10,21 @@ namespace Finance.Banks.FinTs;
 /// </summary>
 public sealed record FinTsFailure(string Kind, string Code, string? BankCode)
 {
-    public const string PinWrong = "bank.fints_pin_wrong", AccessLocked = "bank.fints_access_locked", BankError = "bank.fints_bank_error", Failed = "bank.fints_sync_failed",
+    public const string PinWrong = "bank.fints_pin_wrong", AccessLocked = "bank.fints_access_locked", RenewAtBank = "bank.fints_renew_at_bank", BankError = "bank.fints_bank_error", Failed = "bank.fints_sync_failed",
         Off = "bank.fints_off", Exists = "bank.fints_exists", SecretMissing = "bank.fints_secret_missing", TanNeeded = "bank.tan_needed", TanPending = "bank.tan_pending",
         NoTanPending = "bank.no_tan_pending", TanRefused = "bank.tan_refused";
 
     /// <summary>Every code of the FinTS flows, for the test that each has its text in both languages.</summary>
-    public static readonly IReadOnlyList<string> Codes = [PinWrong, AccessLocked, BankError, Failed, Off, Exists, SecretMissing, TanNeeded, TanPending, NoTanPending, TanRefused];
+    public static readonly IReadOnlyList<string> Codes = [PinWrong, AccessLocked, RenewAtBank, BankError, Failed, Off, Exists, SecretMissing, TanNeeded, TanPending, NoTanPending, TanRefused];
 
     /// <summary>A wrong PIN, a locked access, a secret that does not open: the connection waits for a person and nothing asks the bank again.</summary>
-    public bool NeedsPerson => Kind is "pin_wrong" or "access_locked" or "secret_missing";
+    public bool NeedsPerson => Kind is "pin_wrong" or "access_locked" or "renew_at_bank" or "secret_missing";
 
     public static FinTsFailure From(FinTsException e) => e.Code switch
     {
         "pin_wrong" => new("pin_wrong", PinWrong, Cut(e.BankCode)),
         "access_locked" => new("access_locked", AccessLocked, Cut(e.BankCode)),
+        "renew_at_bank" => new("renew_at_bank", RenewAtBank, Cut(e.BankCode)),
         "bank_error" => new("bank_error", BankError, Cut(e.BankCode)),
         { } c when c.StartsWith("transport_", StringComparison.Ordinal) => new("transport", "bank.provider_unavailable", null),
         _ => new("other", Failed, null),
@@ -65,7 +66,7 @@ public sealed record FinTsFailure(string Kind, string Code, string? BankCode)
 
     public Error ToError() => Kind switch
     {
-        "pin_wrong" or "access_locked" => Error.Conflict(Code, "The bank refused the login."),
+        "pin_wrong" or "access_locked" or "renew_at_bank" => Error.Conflict(Code, "The bank refused the login."),
         _ => new Error(ErrorKind.Failed, Code, "The bank could not be asked."),
     };
 }

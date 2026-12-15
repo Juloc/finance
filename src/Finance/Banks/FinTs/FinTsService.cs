@@ -210,6 +210,52 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         return await AnswerAsync(userId, id, ct);
     }
 
+    // ---- a fresh login
+
+    /// <summary>
+    /// A fresh login of an existing connection, like the first connect: a new synchronisation (new system id, fresh bank data and TAN methods) and a dialog, so the person confirms in the bank's app
+    /// when the bank asks. The connection keeps its id and its bank accounts with their links; the TAN medium stays. A bank that asks parks the challenge (<c>tan_needed</c>) and the TAN page or the poll
+    /// finishes it; a dialog that opens at once makes the connection active and wakes one read.
+    /// </summary>
+    public async Task<Result<FinTsAnswer>> ReloginAsync(Guid userId, Guid id, PinRequest r, CancellationToken ct)
+    {
+        if (CheckPin(r) is { } invalid) return invalid;
+        var pin = r.Pin!;
+        if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
+        if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
+        if (attempts.Try(userId, 2, PinWindow, "fints_pin:" + id) is > 0 and var wait) return Error.TooMany(wait);
+        await using var lease = await syncStore.TryLockAsync(id, ct);
+        if (lease is null) return Running;
+        if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed", Secret: { } secret }) return Error.Conflict(FinTsFailure.SecretMissing, "The login of this connection cannot be read. Remove the bank and connect it again.");
+
+        var (bank, client, credentials) = (FinTsBanks.Default, clients(), new FinTsCredentials(secret.Login, pin, productId));
+        // a challenge parked by an earlier dialog is given up
+        if (secret.Parked is { } old) await client.EndAsync(bank, new(secret.Login, secret.Pin, productId), old.Session, ct);
+        FinTsOpenResult opened;
+        try
+        {
+            var parameters = (await client.SynchronizeAsync(bank, credentials, ct)) with { TanMedium = secret.Parameters.TanMedium };
+            opened = await client.OpenAsync(bank, credentials, parameters, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            var failure = FinTsFailure.Of(e, log, "relogin", secret.Login, pin);
+            if (failure.NeedsPerson) await fints.SetFailingAsync(userId, id, failure.Code, ct);
+            return failure.ToError();
+        }
+
+        var renewed = secret with { Pin = pin, Parameters = opened.Session.Parameters, Parked = opened.IsOpen ? null : new FinTsParked(opened.Session, opened.Challenge!) };
+        if (!opened.IsOpen) await fints.ParkAsync(userId, id, renewed, ct);
+        else
+        {
+            await client.EndAsync(bank, credentials, opened.Session, ct);
+            await fints.ActivateAsync(userId, id, renewed, time.GetUtcNow(), ct);
+            wake.Wake();
+        }
+        await fints.AuditPinChangedAsync(userId, id, ct);
+        return await AnswerAsync(userId, id, ct);
+    }
+
     // ---- answers
 
     private async Task<FinTsAnswer> AnswerAsync(Guid userId, Guid id, CancellationToken ct)

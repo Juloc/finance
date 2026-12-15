@@ -43,7 +43,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
             return Off;
         }
         // three wrong PINs lock the access at the bank: not even a person's refresh asks again, only a new PIN does
-        if (target.State == "failing" && target.ErrorCode is FinTsFailure.PinWrong or FinTsFailure.AccessLocked) return Error.Conflict(target.ErrorCode!, "The bank refused the login.");
+        if (target.State == "failing" && target.ErrorCode is FinTsFailure.PinWrong or FinTsFailure.AccessLocked or FinTsFailure.RenewAtBank) return Error.Conflict(target.ErrorCode!, "The bank refused the login.");
         if (await fints.FindAsync(userId, connectionId, ct) is not { } stored) return Error.NotFound();
         if (stored.State == "tan_needed" && stored.Secret?.Parked is not null) return Error.Conflict(FinTsFailure.TanPending, "A TAN is waiting for an answer.");
 

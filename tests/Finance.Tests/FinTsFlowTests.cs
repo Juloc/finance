@@ -483,6 +483,61 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_bank_that_wants_a_login_on_its_website_is_not_read_again_by_itself_says_so_and_is_read_again_after_the_PIN_is_saved()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        ExampleRows();
+        var (id, _, _) = await LinkedAsync(person);
+        Bank.RenewAtBank = true;
+
+        var run = await SyncAsync(person, id);
+
+        Assert.Equal(("failed", "bank.fints_renew_at_bank"), (run.GetProperty("result").GetString(), run.GetProperty("errorCode").GetString()));
+        var connection = await person.OkAsync(person.Get($"/api/bank/connections/{id}"));
+        Assert.Equal(("failing", "bank.fints_renew_at_bank"), (connection.GetProperty("state").GetString(), connection.GetProperty("errorCode").GetString()));
+        Assert.False(Has(connection, "nextRunAt"));
+        var asked = Bank.Requests.Count;
+        await ErrorIs(person.Post($"/api/bank/connections/{id}/sync"), HttpStatusCode.Conflict, "bank.fints_renew_at_bank");
+        Assert.Equal(asked, Bank.Requests.Count);                  // the bank is not asked again
+        var konten = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, "/accounts", null, person.Cookie))).Content.ReadAsStringAsync();
+        Assert.Contains("Bank möchte eine Anmeldung auf ihrer Website", konten);
+        Assert.DoesNotContain("Bank lehnt die PIN ab", konten);
+        var page = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, "/settings/banks", null, person.Cookie))).Content.ReadAsStringAsync();
+        Assert.Contains("auf ihrer Website anmeldest", page);
+        Assert.Contains($"/settings/banks/{id}/relogin", page);
+
+        Bank.RenewAtBank = false;                                   // the person logged in at the bank
+        await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = FakeFinTsBank.FirstPin }));
+        Assert.Equal("success", (await SyncAsync(person, id)).GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public async Task A_fresh_login_asks_for_the_approval_in_the_banks_app_keeps_the_accounts_and_reads_after_the_poll()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonAsync();
+        ExampleRows();
+        var (id, cash, depot) = await LinkedAsync(person);
+        Bank.RenewAtBank = true;
+        await SyncAsync(person, id);
+        Bank.RenewAtBank = false;
+        Bank.TanAtOpen = Bank.Decoupled = true;
+
+        var answer = await person.OkAsync(person.Post($"/api/bank/connections/{id}/relogin", new { pin = FakeFinTsBank.FirstPin }));
+
+        Assert.Equal("tan_needed", answer.GetProperty("state").GetString());
+        Assert.True(answer.GetProperty("challenge").GetProperty("decoupled").GetBoolean());
+        await ErrorIs(person.Post($"/api/bank/connections/{id}/sync"), HttpStatusCode.Conflict, "bank.tan_pending");
+        Bank.Approved = true;
+        var done = await person.OkAsync(person.Post($"/api/bank/connections/{id}/poll"));
+        Assert.Equal("active", done.GetProperty("state").GetString());
+        Assert.Equal("success", (await SyncAsync(person, id)).GetProperty("result").GetString());
+        var linked = (await person.OkAsync(person.Get($"/api/bank/connections/{id}"))).GetProperty("accounts").EnumerateArray().Select(a => a.GetProperty("accountId").GetGuid()).Order().ToArray();
+        Assert.Equal(new[] { cash, depot }.Order().ToArray(), linked);
+    }
+
+    [Fact]
     public async Task A_PIN_that_was_changed_but_is_still_wrong_fails_once_and_waits_again()
     {
         FinanceApp.SkipIfMissing();

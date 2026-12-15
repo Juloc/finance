@@ -64,6 +64,7 @@ public sealed partial class ServiceRoutes
             "POST connections/{id}/poll" => Call<PollFinTs, ById, FinTsAnswer>(cookie, new(id!.Value), a => a),
             "POST connections/{id}/cancel" => Call<CancelFinTs, ById, FinTsAnswer>(cookie, new(id!.Value), a => a),
             "PUT connections/{id}/pin" => Confirmed(cookie, body, () => Call<ChangeFinTsPin, BankPin, FinTsAnswer>(cookie, new(id!.Value, In<PinRequest>()), a => a)),
+            "POST connections/{id}/relogin" => Call<ReloginFinTs, BankPin, FinTsAnswer>(cookie, new(id!.Value, In<PinRequest>()), a => a),
             _ => null,
         };
     }

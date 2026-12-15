@@ -71,6 +71,7 @@ public class FinTsRowsTests
     [Theory]
     [InlineData("pin_wrong", "bank.fints_pin_wrong", true)]
     [InlineData("access_locked", "bank.fints_access_locked", true)]
+    [InlineData("renew_at_bank", "bank.fints_renew_at_bank", true)]
     [InlineData("bank_error", "bank.fints_bank_error", false)]
     [InlineData("transport_http", "bank.provider_unavailable", false)]
     [InlineData("wire_segment", "bank.fints_sync_failed", false)]
