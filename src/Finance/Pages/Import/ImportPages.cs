@@ -46,9 +46,9 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
 
     private static readonly Column<ImportRun>[] Columns =
     [
-        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } }),
+        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } else if (r.State is "previewed" or "expired") { h.Text(" "); Badge.Write(ref h, r.State == "previewed" ? "import.state_open" : "import.state_expired", ""); } }),
         new("import.col.when", static (ref Html h, ImportRun r) => h.On(r.AppliedAt ?? r.CreatedAt)) { PhoneHide = true },
-        new("import.col.counts", static (ref Html h, ImportRun r) => h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
+        new("import.col.counts", static (ref Html h, ImportRun r) => { if (r.State is "applied" or "rolled_back") h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); }) { OwnLine = true },
     ];
 
     private static readonly Column<Finance.Sources.KeptFile>[] KeptColumns =
@@ -99,7 +99,9 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         }
         if (_accountName is not null) page.Add(new Notice("", new Say("import.for_account", ("name", _accountName))));
         page.Add(new Card(null, new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
-        var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back").ToArray();
+        // every run of the person's uploads: an upload that is not applied (open or expired) once, however many accounts its file has, with the link back to its page
+        var seen = new HashSet<Guid>();
+        var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back" || r.UploadId is not { } u || seen.Add(u)).ToArray();
         if (shown.Length > 0 || _runs.Next is not null)
         {
             page.Add(new Card("import.history", new Table<ImportRun>(shown, Columns, "import.history_empty")
@@ -107,6 +109,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                 LabelKey = "import.history",
                 Actions = (ref Html h, ImportRun r) =>
                 {
+                    if (r.State is "previewed" or "expired" && r.UploadId is { } upload) RowAction.Link(ref h, "/settings/import/", upload, "?back=" + Uri.EscapeDataString(_back), "import.continue", Ic.Edit);
                     if (r.AccountId is not null) RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
                     if (r.State is "applied" or "rolled_back") RowAction.Post(ref h, "/settings/import/replay/", r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
                     if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
