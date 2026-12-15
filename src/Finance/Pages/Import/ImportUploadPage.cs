@@ -440,7 +440,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     /// <summary>
     /// Doppelte: one card per row of the file that is probably there already: the account with its dot, the day under it and the amount at the right; two tiles "Dieselbe" (not made twice) and "Neu" (taken in as well). Open, the card lists what differs
     /// (the file's text in bold, the bank's behind it) and what is equal. "Dieselbe" asks per differing field what Finanzen shows (who, day, purpose: the file's or the bank's; the bank's data stay whatever is picked). The tiles are radio buttons of one
-    /// form, so it works without script: "Auswahl übernehmen" and "Weiter" post them and leave the answers in the address (<see cref="DupDecisions"/>).
+    /// form, so it works without script: "Auswahl übernehmen" and "Weiter" post them and leave the answers in the address (<see cref="DupDecisions"/>); with script (<c>ImportDups.js</c>) a tile posts at once and the page keeps its place.
     /// </summary>
     private void Doubles(PageBody page, string here)
     {
@@ -468,6 +468,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             new El(Tag.Div, new El(Tag.Span, new T("import.dups_hint")).Class("muted"), open > 0 ? new Button("import.dups_all_same", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "all:same", IconName = Ic.Check } : new Piece((ref Html h) => { })).Class("row wrap between"),
             new El(Tag.Div, [.. cards]).Class("stack"),
             new El(Tag.Div, new Button("import.dups_save", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "save" }).Class("form-actions"),
+            new Piece((ref Html h) => h.Use("p/ImportDups.js")),
         ];
         if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("form-actions"));
         var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));

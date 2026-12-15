@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Import, Doppelte: a tile takes effect at once, so the choices of "Dieselbe" open right away and the page keeps its place.
 
 - Import, Doppelte: a card per pair as in the approved mockup (account, day, amount; two tiles "Dieselbe" and "Neu"; what differs listed). With "Dieselbe" you pick per field what is shown, from the file or from the bank (who: the file, day: the bank, purpose: the one that is not empty). Who from the file makes the file's name the merchant of that one booking, and, unless it is a payment provider such as PayPal or an own transfer, the bank's text is remembered as another spelling of it; the bank's data are never changed. The day and the purpose from the file are kept as what is shown (the booking page adds "Bank: …"); a merchant chosen this way is not decided again by the spellings, and rolling the import back puts the booking as it was. Without script the tiles are a form ("Auswahl übernehmen", "Weiter").
 - Umbuchungen: a bank debit to PayPal and the funding row in the person's PayPal account are linked by themselves (the bank names PayPal, the other leg is in the PayPal account); the bank booking then gets the merchant of the PayPal payment it paid for, and its row says "über PayPal". The spending counts once, in the PayPal account.
