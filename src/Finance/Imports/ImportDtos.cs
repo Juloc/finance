@@ -35,8 +35,8 @@ public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyLis
 /// <summary>The run of an account to apply: its id, the digest the person saw, the probably-same rows (by row number) taken in anyway, and the probably-same rows the person called "Dieselbe" with the file's name as who (<see cref="SamePick"/>).</summary>
 public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep, SamePick[]? Same = null);
 
-/// <summary>A row of the file that is the same as a booking already there, whose merchant is the file's name (the booking's own bank text stays). <paramref name="Alias"/>: the bank's text also becomes another spelling of that merchant.</summary>
-public sealed record SamePick(int Row, bool Alias);
+/// <summary>A row of the file that is the same as a booking already there, and what Finanzen shows of it: the file's name as its merchant (<paramref name="Wer"/>), the file's day (<paramref name="Datum"/>) or purpose (<paramref name="Zweck"/>, auto: the file's when the booking has none). The booking's own bank data stay. <paramref name="Alias"/>: the bank's text also becomes another spelling of that merchant.</summary>
+public sealed record SamePick(int Row, bool Alias, bool Wer = true, bool Datum = false, PurposePick Zweck = PurposePick.Bank);
 
 /// <summary>The stored booking a row of the file is probably the same as, as the step Doppelte shows it next to the row (<c>Amount</c> as the API writes it).</summary>
 public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account, Guid? AccountId = null);

@@ -212,7 +212,7 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             await conn.ExecAsync(tx, "insert into merchants (id, user_id, name, name_norm, created_at, updated_at) values ($1, $2, $3, $4, $5, $5)", ct, id, userId, name.Trim(), norm, now);
             await AddSpellingAsync(conn, tx, userId, id.Value, norm, now, ct);
         }
-        await conn.ExecAsync(tx, "update bookings set merchant_id = $3 where user_id = $1 and id = $2 and merchant_id is distinct from $3", ct, userId, bookingId, id);
+        await conn.ExecAsync(tx, "update bookings set merchant_id = $3, merchant_source = 'import' where user_id = $1 and id = $2 and (merchant_id is distinct from $3 or merchant_source is distinct from 'import')", ct, userId, bookingId, id);
         return new(id, bank, transfer);
     }
 

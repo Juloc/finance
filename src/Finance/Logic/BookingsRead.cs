@@ -23,8 +23,9 @@ public static class BookingsRead
         """
         select p.*, a.name, c.name, coalesce(c.color, pc.color), coalesce(c.icon, pc.icon), m.name, m.color, m.icon,
           (select encode(substring(pic.sha256 from 1 for 4), 'hex') from merchant_pictures pic where pic.user_id = $1 and pic.merchant_id = p.merchant_id),
-          k.name, coalesce(k.direction = 'income', false)
+          k.name, coalesce(k.direction = 'income', false), sb.shown_day, sb.shown_purpose
         from page p
+          left join bookings sb on sb.user_id = $1 and sb.id = p.id
           left join accounts a on a.user_id = $1 and a.id = p.account_id
           left join categories c on c.user_id = $1 and c.id = p.category_id
           left join categories pc on pc.user_id = $1 and pc.id = c.parent_id
@@ -44,6 +45,8 @@ public static class BookingsRead
         return BookingDto.Of(b) with
         {
             Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9)),
+            ShownDay = r.IsDBNull(at + 10) ? null : r.GetFieldValue<DateOnly>(at + 10),
+            ShownPurpose = r.TextOrNull(at + 11),
         };
     }
 

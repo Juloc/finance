@@ -43,6 +43,16 @@ public sealed record BookingDto(
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal Value { get; init; }
 
+    /// <summary>What the person chose to show instead of the bank's day and purpose (Doppelte of an import): null when nothing; the bank's own values stay in <see cref="Day"/> and <see cref="Purpose"/>, and every sum and sort uses the bank's day.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateOnly? ShownDay { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ShownPurpose { get; init; }
+
+    /// <summary>The purpose a page shows: the person's own when set, else the bank's.</summary>
+    public string PurposeShown => ShownPurpose ?? Purpose;
+
     public static BookingDto Of(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
         b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,

@@ -6,7 +6,7 @@ namespace Finance.Export;
 public enum ColType { Uuid, Text, Int, Bool, Num, Day, Time, Json }
 
 /// <summary>One column of a kind. <see cref="Sql"/> is what is selected when it is not the column itself (a hash as hex); <see cref="Money"/> is an amount that is checked with its row's currency like every amount (<c>Money.Of</c>); <see cref="Missing"/> is what a file written before the column existed is read as. <see cref="Parent"/> is the table the column points at (a pointer carries its owner, DATA-03); <see cref="Deferred"/> is set after the row exists, because its parent may come later in the file.</summary>
-public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false, string? Missing = null);
+public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false, string? Missing = null, bool Optional = false);
 
 /// <summary>A column that is left out of the file, with the code that says why (the page and the manifest name it).</summary>
 public sealed record Left(string Table, string Column, string Code);
@@ -36,6 +36,8 @@ public static class ExportKinds
 {
     private static Col U(string n, string? parent = null, bool deferred = false) => new(n, ColType.Uuid, parent, deferred);
     private static Col S(string n) => new(n, ColType.Text);
+    /// <summary>A nullable column that a file from before it existed does not have: read as null.</summary>
+    private static Col O(Col c) => c with { Optional = true };
     private static Col I(string n) => new(n, ColType.Int);
     private static Col B(string n) => new(n, ColType.Bool);
     private static Col N(string n) => new(n, ColType.Num);
@@ -56,7 +58,7 @@ public static class ExportKinds
     [
         U("id"), U("account_id", "accounts"), S("key"), S("status"), D("booking_day"), D("value_day"), M("amount"), S("currency"), S("counterparty"), S("counterparty_norm"), S("purpose"), S("mcc"),
         S("note"), B("is_ignored"), U("transfer_id"), U("refund_of_id", "bookings", deferred: true), U("category_id", "categories"), S("category_source"), U("merchant_id", "merchants"), B("is_transfer"),
-        S("transfer_source"), U("contract_id", "contracts"), S("contract_source"), S("counter_iban_last4"), T("first_seen_at"), T("updated_at"), T("ended_at"), U("ended_by_id", "bookings", deferred: true),
+        S("transfer_source"), U("contract_id", "contracts"), S("contract_source"), O(new("merchant_source", ColType.Text)), O(new("shown_day", ColType.Day)), O(new("shown_purpose", ColType.Text)), S("counter_iban_last4"), T("first_seen_at"), T("updated_at"), T("ended_at"), U("ended_by_id", "bookings", deferred: true),
     ], Id);
 
     /// <summary>The kinds a person owns, in the order a restore needs: a kind comes after every kind its pointers name.</summary>

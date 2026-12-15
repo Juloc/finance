@@ -85,8 +85,9 @@ public static class ExportRows
                 if (!doc.RootElement.TryGetProperty(kind.Cols[i].Name, out var e))
                 {
                     // a file from before the column existed
-                    if (kind.Cols[i].Missing is not { } missing) return null;
-                    (row[i], absent) = (missing, absent + 1);
+                    if (kind.Cols[i].Optional) { (row[i], absent) = (null, absent + 1); }
+                    else if (kind.Cols[i].Missing is not { } missing) return null;
+                    else (row[i], absent) = (missing, absent + 1);
                 }
                 else if (!Value(kind.Cols[i], e, out row[i])) return null;
                 // IMP-3: a column the table does not take empty (<paramref name="notNull"/>, from the schema) is a bad line, here, and not a null that the restore trips over later

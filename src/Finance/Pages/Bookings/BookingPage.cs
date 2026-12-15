@@ -186,8 +186,11 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             new Piece((ref Html w) =>
             {
                 if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
-                if (b.Purpose.Length > 0) { w.Text(b.Purpose); w.Text(" · "); }
-                if (b.Day is { } day) w.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else w.T("bookings.no_day");
+                if (b.PurposeShown.Length > 0) { w.Text(b.PurposeShown); w.Text(" · "); }
+                if ((b.ShownDay ?? b.Day) is { } day) w.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else w.T("bookings.no_day");
+                // what the person shows instead of the bank's day or purpose: the bank's own stays under it
+                if (b.ShownDay is not null || b.ShownPurpose is not null)
+                { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }
                 if (account is not null) { w.Text(" · "); w.Text(account); }
             }),
             new Piece((ref Html w) => MoneyText.Write(ref w, amount, b.Currency)))).Write(ref h);

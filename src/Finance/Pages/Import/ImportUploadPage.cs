@@ -44,7 +44,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private string _digest = "";
     private int _from;
     private IReadOnlyList<ImportPair> _taken = [];
-    private IReadOnlyList<(ImportPair Pair, bool Alias)> _named = [];     // "Dieselbe" with the file's name as who: the booking gets that merchant
+    private IReadOnlyList<(ImportPair Pair, DupPick Pick)> _named = [];     // "Dieselbe" with something of the file shown: the booking gets that merchant, day or purpose
     private Guid? _runId;
     private ImportPairs? _runRows;
     private const int RunRowsOfAPage = 50;
@@ -95,10 +95,10 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             {
                 _state = State.Dry;
                 // the rows the person decided are new: they go into the apply
-                if (_decisions.Any(x => x.State == DupState.New || x.State == DupState.Same && x.WerFile) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
+                if (_decisions.Any(x => x.State == DupState.New || x.State == DupState.Same && (x.WerFile || x.DatumFile || x.Zweck != PurposePick.Bank)) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
                 {
                     _taken = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index].State == DupState.New)];
-                    _named = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] is { State: DupState.Same, WerFile: true } && x.File.Counterparty.Length > 0).Select(x => (x, _decisions[x.Index].Alias))];
+                    _named = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] is { State: DupState.Same } d && (d.WerFile && x.File.Counterparty.Length > 0 || d.DatumFile || d.Zweck != PurposePick.Bank)).Select(x => (x, _decisions[x.Index]))];
                 }
                 if (_show == DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
                 {
@@ -205,10 +205,10 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             case "apply":
             {
                 var keeps = form.GetAll("keep").Select(k => k.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _)).Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture))).ToArray();
-                // "run:row:1" (the bank's text is also remembered as a spelling) or "run:row:0": the rows called "Dieselbe" with the file's name as who
-                var sames = form.GetAll("same").Select(k => k.Split(':')).Where(p => p.Length == 3 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _) && p[2] is "0" or "1").Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture), Alias: p[2] == "1")).ToArray();
+                // "run:row:AWDZ": the rows called "Dieselbe" with something from the file shown: A the bank's text is also remembered as a spelling, W the file's name is the merchant, D the file's day is shown, Z the purpose (0 auto, 1 file, 2 bank)
+                var sames = form.GetAll("same").Select(k => k.Split(':')).Where(p => p.Length == 3 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _) && System.Text.RegularExpressions.Regex.IsMatch(p[2], "^[01][01][01][012]$")).Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture), Code: p[2])).ToArray();
                 var runs = new List<ApplyRun>();
-                for (var i = 0; Guid.TryParse(form.Get("run." + i), out var run); i++) runs.Add(new ApplyRun(run, form.Get("digest." + i), [.. keeps.Where(k => k.Run == run).Select(k => k.Row)], [.. sames.Where(k => k.Run == run).Select(k => new SamePick(k.Row, k.Alias))]));
+                for (var i = 0; Guid.TryParse(form.Get("run." + i), out var run); i++) runs.Add(new ApplyRun(run, form.Get("digest." + i), [.. keeps.Where(k => k.Run == run).Select(k => k.Row)], [.. sames.Where(k => k.Run == run).Select(k => new SamePick(k.Row, k.Code[0] == '1', k.Code[1] == '1', k.Code[2] == '1', (PurposePick)(k.Code[3] - '0')))]));
                 var started = await c.Run(apply, new ImportApplyIn(id, [.. runs]));
                 return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry"), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
             }
@@ -560,7 +560,6 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 }
                 // the day and the purpose of the file are not stored anywhere a person owns: said plainly, the bank's stay shown
                 if (k == 1 && !fromFile) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.hint_day", ("bank", bankText[1]), ("file", fileText[1])); h.Close(Tag.Span); }
-                if (k > 0 && fromFile) { h.Open(Tag.Span); h.Class("hint"u8); h.T("import.pair.not_stored"); h.Close(Tag.Span); }
                 h.Close(Tag.Div);
             }
             h.Close(Tag.Div);
@@ -615,7 +614,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var apply = new List<IComponent>();
         // the rows that were decided "new" in Doppelte go in with the apply (a row left open there counts as the same and stays out)
         foreach (var x in _taken) apply.Add(new HiddenField("keep", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture)));
-        foreach (var (x, alias) in _named) apply.Add(new HiddenField("same", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + (alias ? "1" : "0")));
+        foreach (var (x, pick) in _named) apply.Add(new HiddenField("same", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + (pick.Alias ? "1" : "0") + (pick.WerFile ? "1" : "0") + (pick.DatumFile ? "1" : "0") + (int)pick.Zweck));
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             apply.Add(new HiddenField("run." + i, d.Accounts[i].RunId.ToString("D")));

@@ -108,7 +108,6 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.Matches("name=\"wer0\" value=\"b\" checked", page2);
         Assert.Matches("name=\"datum0\" value=\"f\" checked", page2);
         Assert.Matches("name=\"zweck0\" value=\"f\" checked", page2);
-        Assert.Contains("Noch nicht gespeichert", page2);                                      // the file's purpose is a choice that is not stored yet, said so
         Assert.DoesNotContain("immer als", page2);
     }
 
@@ -128,7 +127,7 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
             Assert.Contains("Entscheide erst alle Doppelten", open.Html);
             // the answer: the tile and, for the same, what is shown; a redirect to the same page with the decision in the address
             List<(string, string)> fields = [("_form", "dups"), form, ("n", "1"), ("from", "0"), ("dec", Field(page, "dec")), ("d0", answer == "new" ? "new" : "same"), ("pick", "next")];
-            if (answer == "same-bank") fields.AddRange([("f0", "1"), ("wer0", "b")]);
+            if (answer == "same-bank") fields.AddRange([("f0", "1"), ("wer0", "b"), ("datum0", "b"), ("zweck0", "b")]);
             var onward = await PostAsync(person, at, [.. fields]);                                  // "Weiter" posts the tiles and, all decided, goes on to Prüfen
             Assert.Equal(HttpStatusCode.SeeOther, onward.Status);
             Assert.Contains("step=dry", onward.Location);

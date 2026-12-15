@@ -10,7 +10,7 @@ namespace Finance.Bookings;
 /// </summary>
 public sealed record RestoredBooking(
     string Note, bool IsIgnored, Guid? TransferId, Guid? CategoryId, string? CategorySource, Guid? MerchantId, bool IsTransfer, string? TransferSource, Guid? ContractId, string? ContractSource,
-    DateTimeOffset FirstSeenAt, DateTimeOffset UpdatedAt, DateTimeOffset? EndedAt);
+    DateTimeOffset FirstSeenAt, DateTimeOffset UpdatedAt, DateTimeOffset? EndedAt, string? MerchantSource = null, DateOnly? ShownDay = null, string? ShownPurpose = null);
 
 /// <summary>
 /// A booking that is about to exist, whichever way it comes (a file, a bank, a person's hand, a restore). <see cref="FileCategoryId"/> is the category a file brought, which counts as the person's;
@@ -45,15 +45,15 @@ public sealed class BookingWriter
                 """
                 insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token,
                   counter_iban_last4, raw, category_id, category_source, merchant_id, is_transfer, transfer_source, contract_id, contract_source, note, is_ignored, transfer_id, ended_at,
-                  first_seen_at, updated_at)
+                  first_seen_at, updated_at, merchant_source, shown_day, shown_purpose)
                 select t.id, $2, $3, t.key, t.status, t.booking_day, t.value_day, t.amount, t.currency, t.counterparty, t.counterparty_norm, t.purpose, t.mcc, t.counter_iban_token,
                   t.counter_iban_last4, t.raw, t.category_id, t.category_source, t.merchant_id, t.is_transfer, t.transfer_source, t.contract_id,
-                  case when t.contract_id is null then t.contract_source else coalesce(t.contract_source, 'auto') end, t.note, t.is_ignored, t.transfer_id, t.ended_at, coalesce(t.first_seen_at, $4), coalesce(t.updated_at, $4)
+                  case when t.contract_id is null then t.contract_source else coalesce(t.contract_source, 'auto') end, t.note, t.is_ignored, t.transfer_id, t.ended_at, coalesce(t.first_seen_at, $4), coalesce(t.updated_at, $4), t.merchant_source, t.shown_day, t.shown_purpose
                 from unnest($1::uuid[], $5::text[], $6::text[], $7::date[], $8::date[], $9::numeric[], $10::char(3)[], $11::text[], $12::text[], $13::text[], $14::text[], $15::bytea[],
                             $16::text[], $17::bytea[], $18::uuid[], $19::text[], $20::uuid[], $21::boolean[], $22::text[], $23::uuid[], $24::text[], $25::text[], $26::boolean[], $27::uuid[],
-                            $28::timestamptz[], $29::timestamptz[], $30::timestamptz[])
+                            $28::timestamptz[], $29::timestamptz[], $30::timestamptz[], $31::text[], $32::date[], $33::text[])
                   as t(id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, counter_iban_last4, raw,
-                       category_id, category_source, merchant_id, is_transfer, transfer_source, contract_id, contract_source, note, is_ignored, transfer_id, first_seen_at, updated_at, ended_at)
+                       category_id, category_source, merchant_id, is_transfer, transfer_source, contract_id, contract_source, note, is_ignored, transfer_id, first_seen_at, updated_at, ended_at, merchant_source, shown_day, shown_purpose)
                 """, ct, batch.Select(b => b.Id).ToArray(), userId, accountId, now, batch.Select(b => b.Key).ToArray(), batch.Select(b => b.Status).ToArray(),
                 batch.Select(b => b.BookingDay).ToArray(), batch.Select(b => b.ValueDay).ToArray(), batch.Select(b => b.Amount).ToArray(), batch.Select(b => b.Currency).ToArray(),
                 batch.Select(b => b.Counterparty).ToArray(), norm, batch.Select(b => b.Purpose).ToArray(), batch.Select(b => b.Mcc).ToArray(),
@@ -65,7 +65,7 @@ public sealed class BookingWriter
                 batch.Select((b, i) => b.Restored is { } r ? r.TransferSource : b.FileTransfer ? "import" : assigned[i].Transfer ? "rule" : null).ToArray(), contracts,
                 batch.Select(b => b.Restored?.ContractSource).ToArray(), batch.Select(b => b.Restored?.Note ?? "").ToArray(), batch.Select(b => b.Restored?.IsIgnored ?? false).ToArray(),
                 batch.Select(b => b.Restored?.TransferId).ToArray(), batch.Select(b => b.Restored?.FirstSeenAt).ToArray(), batch.Select(b => b.Restored?.UpdatedAt).ToArray(),
-                batch.Select(b => b.Restored?.EndedAt).ToArray());
+                batch.Select(b => b.Restored?.EndedAt).ToArray(), batch.Select(b => b.Restored?.MerchantSource).ToArray(), batch.Select(b => b.Restored?.ShownDay).ToArray(), batch.Select(b => b.Restored?.ShownPurpose).ToArray());
             if (origin is not null) await Finance.Sources.BookingOrigins.AddAsync(db, userId, batch.Select(b => b.Id).ToArray(), origin, Finance.Sources.BookingOrigins.Created, now, ct);
         }
     }

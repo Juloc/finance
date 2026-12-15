@@ -348,10 +348,10 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     /// <summary>The booking a file's row is probably the same as, planned: one row, probably the same, and the booking it matches.</summary>
-    private async Task<(PlannedRun Run, Guid Booking)> ProbablyAsync(Person person, Guid account, string bankWho, string fileWho)
+    private async Task<(PlannedRun Run, Guid Booking)> ProbablyAsync(Person person, Guid account, string bankWho, string fileWho, string fileDay = "2026-10-01", string filePurpose = "")
     {
         var booking = (await person.OkAsync(person.Post("/api/bookings", new { accountId = account, day = "2026-10-01", amount = -10.68m, currency = "EUR", counterparty = bankWho, purpose = "Ihr Einkauf" }))).GetProperty("id").GetGuid();
-        var run = await PlanAsync(person, account, Ingest.Finanzguru, Row("2026-10-01", -10.68m, fileWho, "", id: "fg-" + Guid.NewGuid().ToString("N")[..8]));
+        var run = await PlanAsync(person, account, Ingest.Finanzguru, Row(fileDay, -10.68m, fileWho, filePurpose, id: "fg-" + Guid.NewGuid().ToString("N")[..8]));
         Assert.Equal([Ingest.ProbablySame], run.Plan.Rows.Select(r => r.Outcome));
         Assert.Equal(booking, run.Plan.Rows[0].Matches[0]);
         return (run, booking);
@@ -407,6 +407,41 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotNull(state.Merchant);
         Assert.Equal(("PayPal Europe S.à r.l. et Cie S.C.A.", "Ihr Einkauf"), (state.Counterparty, state.Purpose));
         Assert.Equal(["SKINPORT"], await app.Db.QueryAsync("select spelling_norm from merchant_spellings where user_id = $1", r => r.GetString(0), None, p.Id));      // only the merchant's own name, never "PAYPAL …"
+    }
+
+    private async Task<(DateOnly? Day, string? Purpose, string? Source)> ShownOfAsync(Guid booking) =>
+        (await app.Db.QueryAsync("select shown_day, shown_purpose, merchant_source from bookings where id = $1", r => (r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)), None, booking))[0];
+
+    [Fact]
+    public async Task A_merchant_chosen_in_Doppelte_is_not_decided_again_by_the_spellings_and_a_rollback_puts_the_booking_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("dr" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Dieselbe");
+        var other = (await p.OkAsync(p.Post("/api/merchants", new { name = "Handelsriese", spellings = new[] { "Muster Handel" } }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        var (run, booking) = await ProbablyAsync(p, account, "Muster Handel AG", "Kartenhaus", "2026-10-02", "Kauf");
+        Assert.Equal(other, (await StateOfAsync(booking)).Merchant);                                         // before: the spelling gives it the other merchant
+
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>(), same: [new SamePick(0, Alias: false, Wer: true, Datum: true, Zweck: PurposePick.File)])).Ok);
+
+        var named = await StateOfAsync(booking);
+        Assert.NotEqual(other, named.Merchant);
+        Assert.Equal(("import", new DateOnly(2026, 10, 2), "Kauf"), ((await ShownOfAsync(booking)).Source, (await ShownOfAsync(booking)).Day, (await ShownOfAsync(booking)).Purpose));
+        Assert.Equal(("Muster Handel AG", "Ihr Einkauf"), (named.Counterparty, named.Purpose));              // the bank's text and purpose
+        Assert.Equal(new DateOnly(2026, 10, 1), await app.Db.ScalarAsync<DateOnly>("select day from bookings where id = $1", None, booking));    // and day stay
+        // the assigner decides again for every booking (a new spelling, "Erneut anwenden"): the chosen merchant stays
+        await p.OkAsync(p.Post($"/api/merchants/{other}/spellings", new { text = "Ihr Einkauf" }));
+        await p.OkAsync(p.Post("/api/rules/reapply", new { dryRun = false }));
+        Assert.Equal(named.Merchant, (await StateOfAsync(booking)).Merchant);
+        // the booking page shows the file's day and purpose and the bank's original under them
+        var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync("/bookings/" + booking, withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Kauf · 02.10.2026", page);
+        Assert.Contains("Bank: Ihr Einkauf · 01.10.2026", page);
+
+        // the rollback gives the booking back as it was
+        Assert.True((await Imports.RollbackAsync(p.Id, run.Id)).Ok);
+        Assert.Equal((other, null, null), ((await StateOfAsync(booking)).Merchant, (await ShownOfAsync(booking)).Day, (await ShownOfAsync(booking)).Purpose));
+        Assert.Null((await ShownOfAsync(booking)).Source);
     }
 
     [Fact]
