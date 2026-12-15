@@ -178,15 +178,19 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
     private static FormatContext FormatFor(HttpContext ctx, Caller? caller) =>
         new(ctx.RequestServices.GetService<Zones>()?.For(caller) ?? TimeZoneInfo.Utc, (ctx.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow());
 
-    /// <summary>The caller of the cookie (one statement), and the renewed cookie when the session was renewed. Also where the request's client (address, user agent) is read, once.</summary>
-    private async ValueTask<Caller?> ResolveAsync(HttpContext ctx, RequestScope scope)
+    /// <summary>The caller of the cookie (one statement), and the renewed cookie when the session was renewed (only when <paramref name="renew"/>: a top-level page load). Also where the request's client (address, user agent) is read, once.</summary>
+    private async ValueTask<Caller?> ResolveAsync(HttpContext ctx, RequestScope scope, bool renew = false)
     {
         var request = ctx.Request;
         var client = ctx.RequestServices.GetService<IClientReader>()?.Read(ctx) ?? new ClientInfo(ctx.Connection.RemoteIpAddress?.ToString() ?? "?", request.Headers.UserAgent.ToString(), ClientInfo.Plain(ctx.Connection.RemoteIpAddress), Host: ClientInfo.HostOf(request));
         scope.SetClient(client with { Device = DeviceMark.Read(request, app) });
-        var caller = await scope.ResolveCallerAsync(request.Cookies[Cookies.SessionName(app, request.IsHttps)], ctx.RequestAborted);
+        var read = Cookies.ReadSession(app, request);
+        // the framed cookie (decision 759) is also renewed on a frame navigation: in a frame of a desk there is no top-level page load to do it
+        var caller = await scope.ResolveCallerAsync(read.Value, ctx.RequestAborted, renew || (read.Framed && HttpMethods.IsGet(request.Method) && RequestChecks.IsFrameNavigation(request)));
         if (scope.NewSessionToken is { } fresh)
-            ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), fresh, Cookies.Options(request, TimeSpan.FromDays(Cookies.SessionDays)));
+        {
+            Cookies.WriteSession(ctx.Response, request, app, fresh, read.Framed);
+        }
         return caller;
     }
 
@@ -221,8 +225,8 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
         scope.Enter();
 
-        // the shell: the caller, one trip; then the permission, in memory
-        var caller = await ResolveAsync(ctx, scope);
+        // the shell: the caller, one trip; then the permission, in memory. Only a top-level page load renews the session's cookie (decision 750)
+        var caller = await ResolveAsync(ctx, scope, renew: RequestChecks.IsTopLevelNavigation(ctx.Request));
         if (caller is null && !info.IsPublic)
         {
             if (info.BounceCrossSite && await BounceAsync(ctx, scope, t0)) return;
@@ -251,6 +255,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             if (pc.StepUp is { } confirm) { SeeOther(ctx, scope, ConfirmAddress(ctx.Request.Path.ToUriComponent() + ctx.Request.QueryString.ToUriComponent(), confirm, null), t0, t1); return; }
             if (pc.Error is { } failed) { await Plain(ctx, failed, caller); return; }
             if (pc.RedirectTo is { } to) { SeeOther(ctx, scope, to, t0, t1); return; }
+            if (pc.AwayTo is { } away) { Found(ctx, scope, away, t0, t1); return; }
             if (pc.Answered is { } file) { await AnswerFileAsync(ctx, scope, file, t0, t1); return; }
             var t2 = Stopwatch.GetTimestamp();
             // back from the confirm page: the form shows what was typed before the step-up asked for a proof (once)
@@ -451,10 +456,16 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
 
             case PageResult.Kind.Redirect:
                 if (result.SessionToken is { } session)
-                    ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), session, Cookies.Options(request, TimeSpan.FromDays(Cookies.SessionDays)));
+                {
+                    Cookies.WriteSession(ctx.Response, request, app, session, result.Framed);
+                    Cookies.ClearSignedOut(ctx.Response, request, app);          // a sign-in on purpose: the silent start may work again (decision 758)
+                }
                 else if (result.EndSession)
                 {
                     ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), "", Cookies.Options(request, TimeSpan.Zero));
+                    ctx.Response.Cookies.Append(Cookies.FramedName(app, request.IsHttps), "", Cookies.FramedOptions(request, TimeSpan.Zero));         // both (decision 759)
+                    // a sign-out here (not the hub's, which ends the hub's session too) holds: no silent start again until a sign-in on purpose (decision 758)
+                    if (RequestChecks.IsLocalPath(result.To!)) ctx.Response.Cookies.Append(Cookies.SignedOutName(app, request.IsHttps), "1", Cookies.SignedOutOptions(request));
                     // nothing of the signed-out person stays in this browser (decision 615): storage (local and session storage, IndexedDB, service workers, Cache Storage) and the HTTP cache of this origin; the cookies stay (the device and language cookies belong to the device)
                     ctx.Response.Headers["Clear-Site-Data"] = "\"cache\", \"storage\"";
                     // the sign-in that follows speaks the language this device used (decision 553): a plain cookie of one of the app's languages, nothing else
@@ -463,7 +474,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
                 if (result.DeviceToken is { } device)
                     ctx.Response.Cookies.Append(Cookies.DeviceName(app, request.IsHttps), device, Cookies.DeviceOptions(request, TimeSpan.FromDays(Cookies.DeviceDays)));
                 if (result.StepToken is { } step)
-                    ctx.Response.Cookies.Append(Cookies.StepName(app, request.IsHttps), step, Cookies.StepOptions(request, TimeSpan.FromMinutes(5)));
+                    ctx.Response.Cookies.Append(Cookies.StepName(app, request.IsHttps), step, Cookies.StepOptions(request, result.StepLife));
                 else if (result.ClearStep)
                     ctx.Response.Cookies.Append(Cookies.StepName(app, request.IsHttps), "", Cookies.StepOptions(request, TimeSpan.Zero));
                 if (result.Hint is { } key && SetFor(ctx, caller).Has(key))
@@ -473,7 +484,8 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
                 return;
 
             case PageResult.Kind.Show:
-                // the answer is the page as the post left it: nothing is loaded again, nothing is kept
+                // the answer is the page as the post left it: nothing is loaded again, nothing is kept (only a step of a sign-in puts its token into its cookie)
+                if (result.StepToken is { } shown) ctx.Response.Cookies.Append(Cookies.StepName(app, request.IsHttps), shown, Cookies.StepOptions(request, result.StepLife));
                 await RenderAsync(ctx, scope, caller, page, result.ShowStatus, null, t0, t1, Stopwatch.GetTimestamp());
                 return;
 
@@ -575,7 +587,12 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             // the action bars of the page do not stay in the page: the frame writes them in its top bar (a phone) and in the page's head (a computer), see PageActions
             List<ActionBar>? bars = null;
             foreach (var c in body.Children) if (c is ActionBar bar) (bars ??= []).Add(bar);
-            ShellFrame.Begin(ref b, shell, scope, caller, path, body.BackHref, body.TitleKey, body.TitleText, body.Badges, body.TopSlot, body.HeadMenuItems, inDesk: inDesk, place: body.NamedPlace, bars: bars);
+            // a page's toolbar on a phone (decision of 14 Dec): its filters become icons in the top bar and the lines of its "⋮" join the top bar's one "⋮"; the toolbar keeps them for a wide screen
+            var toolbar = body.Children.OfType<Toolbar>().FirstOrDefault();
+            var headItems = body.HeadMenuItems;
+            if (toolbar?.Menu is Menu toolMenu && toolMenu.Entries.Length > 0)
+                headItems = headItems is null ? toolMenu.Entries : [.. headItems, new MenuItem(MenuKind.Separator), .. toolMenu.Entries];
+            ShellFrame.Begin(ref b, shell, scope, caller, path, body.BackHref, body.TitleKey, body.TitleText, body.Badges, body.TopSlot, headItems, inDesk: inDesk, place: body.NamedPlace, bars: bars, toolbar: toolbar);
             if (ctx.Request.Query.ContainsKey(DeskPlaces.NoDesk)) b.Use("kit.js");     // kit.js takes ?nodesk=1 out of the address (decision 509); a plain page loads it only then (JulOS)
             Hint.Of(hint).Write(ref b);
             var acts = inDesk ? null : PageActions.Of(bars);
@@ -633,6 +650,8 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
     {
         desktop.Symbols = ctx.RequestServices.GetService<IAppSymbols>();
         ctx.Items[Base.Service.SecurityHeaders.FrameSrcKey] = desktop.Origins;
+        // a popup that an app's cross-site frame opens would lose its opener as soon as it reaches another origin: the desk lets its popups keep it (decision 759)
+        ctx.Items[Base.Service.SecurityHeaders.OpenerKey] = "same-origin-allow-popups";
         var frames = ctx.RequestServices.GetService<DeskFrames>();
         desktop.OwnPlaces = frames is { OwnPlaces: true } && desktop.Places is not null;
         if (desktop.NeedsSelfFrame || frames is { FramesOwnSignIn: true } || desktop.OwnPlaces) ctx.Items[Base.Service.SecurityHeaders.FrameSelfKey] = true;
@@ -748,6 +767,15 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
 
     /// <summary>The request header of a fetch made by the dialog script; <c>X-Base-Probe</c> asks for a page without reading the hint.</summary>
     internal const string DialogHeader = "X-Base-Dialog", ProbeHeader = "X-Base-Probe";
+
+    /// <summary>A 302 to another server (<see cref="PageContext.Away"/>, a get): the silent sign-in through the hub (decision 758).</summary>
+    private static void Found(HttpContext ctx, RequestScope scope, string to, long t0, long t1)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status302Found;
+        ctx.Response.Headers.Location = to;
+        ctx.Response.Headers.CacheControl = "no-store";
+        SetCounts(ctx, scope, 0, t0, t1);
+    }
 
     private static void SeeOther(HttpContext ctx, RequestScope scope, string to, long t0, long t1)
     {

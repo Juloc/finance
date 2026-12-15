@@ -26,7 +26,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using var scopeOfRequest = app.Services.CreateAsyncScope();
         var sp = scopeOfRequest.ServiceProvider;
         var scope = sp.GetRequiredService<RequestScope>();
-        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], None);
+        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], false, None);
         scope.UseCaller(read.Caller! with { Via = via });
         return await scope.Run(app.Services.GetRequiredService<TService>(), input, None);
     }
@@ -236,7 +236,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         }
         await using var scopeOfRequest = app.Services.CreateAsyncScope();
         var scope = scopeOfRequest.ServiceProvider.GetRequiredService<RequestScope>();
-        var read = await scopeOfRequest.ServiceProvider.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], None);
+        var read = await scopeOfRequest.ServiceProvider.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], false, None);
         var q = new SpendingQuery(Today.AddMonths(-4), Today, "month", null);
         var all = await SpendingSummaries.ReadAsync(scope.Sql, read.Caller!.UserId, "en", q, Today, None);
         Assert.False(all.Truncated);

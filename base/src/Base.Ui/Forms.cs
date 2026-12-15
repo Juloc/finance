@@ -142,8 +142,14 @@ public sealed class PageResult
     /// <summary>The value of the session cookie to set with a redirect (a sign-in); never rendered and never logged.</summary>
     internal string? SessionToken { get; private init; }
 
+    /// <summary>The <see cref="SessionToken"/> is the value of the FRAMED session cookie (<c>SameSite=None</c>, <c>Partitioned</c>, AUTH-02, decision 759), not the normal one.</summary>
+    internal bool Framed { get; private init; }
+
     /// <summary>The token of the pending second step of a sign-in to put into its cookie with a redirect (<see cref="NextStep"/>); never rendered and never logged.</summary>
     internal string? StepToken { get; private init; }
+
+    /// <summary>How long the cookie of <see cref="StepToken"/> lives (the step itself ends at the same time): five minutes for the code, longer for the setup of an authenticator (<see cref="RenderStep"/>).</summary>
+    internal TimeSpan StepLife { get; private init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>The token of a remembered device to put into its own cookie with a redirect (<see cref="SignedIn"/>, AUTH-18); never rendered and never logged.</summary>
     internal string? DeviceToken { get; private init; }
@@ -172,6 +178,14 @@ public sealed class PageResult
             : throw new ArgumentException("A sign-in goes to a path of this server and brings a session.", nameof(to));
 
     /// <summary>
+    /// The hand-over of a session to an app in a cross-site frame succeeded (decision 759, AUTH-02): 303 to a page of this server and the FRAMED session cookie with it. The pipeline owns the cookie and its attributes; the page only hands over the value the service returned.
+    /// </summary>
+    public static PageResult SignedInFramed(string to, string sessionToken) =>
+        RequestChecks.IsLocalPath(to) && !string.IsNullOrEmpty(sessionToken)
+            ? new(Kind.Redirect, to) { SessionToken = sessionToken, Framed = true }
+            : throw new ArgumentException("A sign-in goes to a path of this server and brings a session.", nameof(to));
+
+    /// <summary>
     /// The password was right and a second step follows (AUTH-06, decision 417): 303 to the page of the code, and the token of the pending step goes into its own cookie (HttpOnly, SameSite=Strict, limited to the sign-in pages, five minutes). No session is made.
     /// The pipeline owns the cookie; the page only hands over the value the service returned.
     /// </summary>
@@ -179,6 +193,15 @@ public sealed class PageResult
         RequestChecks.IsLocalPath(to) && !string.IsNullOrEmpty(stepToken)
             ? new(Kind.Redirect, to) { StepToken = stepToken }
             : throw new ArgumentException("A step goes to a path of this server and brings a token.", nameof(to));
+
+    /// <summary>
+    /// The password was right and the second factor has to be SET UP first (an imported person, decision 757): the page is rendered now as the answer to the post (as <see cref="Render"/>, it shows the key and the recovery codes once), and the token of the pending step goes into its own cookie
+    /// for <paramref name="life"/> (HttpOnly, SameSite=Strict, limited to the sign-in pages). No session is made.
+    /// </summary>
+    public static PageResult RenderStep(string stepToken, TimeSpan life) =>
+        !string.IsNullOrEmpty(stepToken) && life > TimeSpan.Zero && life <= TimeSpan.FromHours(1)
+            ? new(Kind.Show) { StepToken = stepToken, StepLife = life }
+            : throw new ArgumentException("A step brings a token and a life of up to an hour.", nameof(stepToken));
 
     /// <summary>The pending second step is over (its tries are used, or it ran out): 303 to a page of this server, with a hint, and the cookie of the step is cleared. No session is made.</summary>
     public static PageResult StepEnded(string to, string? hintKey = null) =>
