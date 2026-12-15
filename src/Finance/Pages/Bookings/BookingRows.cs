@@ -46,7 +46,7 @@ public static class BookingRows
     }
 
     /// <summary>The name a page shows for a booking: its merchant's name, else the bank's text cleaned (CounterpartyName); the stored text is unchanged.</summary>
-    public static string Name(BookingDto b) => CounterpartyName.Shown(b.Names?.Merchant, b.Counterparty);
+    public static string Name(BookingDto b) => b.Names?.Merchant is null && b.Names?.ProviderPayment is { Length: > 0 } paid ? CounterpartyName.Display(paid) : CounterpartyName.Shown(b.Names?.Merchant, b.Counterparty);
 
     private static void Sub(ref Html h, BRow r)
     {
