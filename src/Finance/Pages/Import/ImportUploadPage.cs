@@ -251,12 +251,13 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         return [.. options];
     }
 
-    /// <summary>" · wird angelegt als Tagesgeld bei DKB": what an account made from the file is (the part that is not known left out).</summary>
+    /// <summary>" · wird angelegt als Tagesgeld bei DKB": what an account made from the file is; the bank is "Bank unbekannt" when none is known.</summary>
     private static string MadeAs(ref Html h, string? kind, string? institution)
     {
         if (kind is null) return "";
         var text = " · " + h.Plain("import.made_as") + " " + h.Plain("kind." + kind);
-        return institution is { Length: > 0 } ? text + " " + h.Plain("import.at") + " " + institution : text;
+        // the bank is always said: the one the account gets, or plainly that none is known
+        return institution is { Length: > 0 } ? text + " " + h.Plain("import.at") + " " + institution : text + " · " + h.Plain("import.bank_unknown");
     }
 
     private void Dry(PageBody page, string here)
@@ -405,6 +406,7 @@ internal sealed class MadeList(IReadOnlyList<DryAccountDto> accounts) : ICompone
             {
                 h.T("import.made_as"); h.Text(" "); h.Text(a.NewKind is { } kind ? h.Plain("kind." + kind) : "");
                 if (a.NewInstitution is { Length: > 0 } inst) { h.Text(" "); h.T("import.at"); h.Text(" " + inst); }
+                else { h.Text(" · "); h.T("import.bank_unknown"); }
             }
             h.Close(Tag.Span);
             h.Close(Tag.Span);
