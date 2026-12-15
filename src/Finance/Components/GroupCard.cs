@@ -98,7 +98,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         {
             if (a.Bank is not { } bank || BankConcern.Of(bank, h.Context.Now) is not { } problem) return;
             h.Open(Tag.Span); h.Class("rm"u8); h.Class("bank-concern"u8); h.Class(problem.Tone); Icon.Write(ref h, Ic.Alert);
-            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
+            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.ShortKey);
             h.Close(Tag.Span);
         });
         var balances = new Piece((ref Html h) =>

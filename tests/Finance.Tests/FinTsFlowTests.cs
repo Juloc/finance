@@ -468,6 +468,10 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         // a refresh does not ask again either: three wrong PINs lock the access
         await ErrorIs(person.Post($"/api/bank/connections/{id}/sync"), HttpStatusCode.Conflict, "bank.fints_pin_wrong");
         Assert.Equal(1, Bank.WrongPinsOf(Own));
+        // Konten says it in a few words under each account the bank fills; the whole sentence is on Bankverbindungen only
+        var konten = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, "/accounts", null, person.Cookie))).Content.ReadAsStringAsync();
+        Assert.Contains("Bank lehnt die PIN ab", konten);
+        Assert.DoesNotContain("drei falsche PINs", konten);
 
         // a new PIN needs a fresh confirmation (since base 2.0 the button on /confirm, base decision 418), and sets the connection due at once
         await app.Db.ExecAsync("update sessions set confirmed_at = null where user_id = $1", None, person.Id);

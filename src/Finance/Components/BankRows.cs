@@ -11,6 +11,20 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
     /// <summary>From this many days before the end of the consent the person is told (ARCHITECTURE 6.8).</summary>
     public const int WarnDays = 14;
 
+    /// <summary>
+    /// The same in a few words, for the line under each account on Konten: one bank fills several accounts, and the whole sentence under each of them is a wall of red.
+    /// The full sentence and the button stay on Bankverbindungen.
+    /// </summary>
+    public string ShortKey => Days >= 0 ? Key : Key switch
+    {
+        "err.bank.fints_pin_wrong" => "accounts.bank.pin_wrong",
+        "err.bank.fints_access_locked" => "accounts.bank.locked",
+        "err.bank.tan_needed" => "accounts.bank.tan",
+        "err.bank.consent_ended" => "accounts.bank.ended",
+        "banks.state.unchosen" => Key,
+        _ => "accounts.bank.failed",
+    };
+
     public static BankConcern? Of(BankConnection c, DateTimeOffset now) => Of(c.Provider, c.State, c.ErrorCode, c.ValidUntil, Unchosen(c), now);
 
     /// <summary>The same for the connection of an account on Konten, which says only what is wrong and has no accounts to choose.</summary>
