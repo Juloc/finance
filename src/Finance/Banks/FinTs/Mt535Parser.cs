@@ -164,16 +164,20 @@ public static class Mt535Parser
         if (current is not null) yield return current;
     }
 
+    private static readonly Regex WknPrefix = new(@"^/[A-Z]{2}/(?<wkn>[A-Z0-9]{6})(?![A-Z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static FinTsHolding? Build(Dictionary<string, List<string>> fields)
     {
         var identification = First(fields, "35B");
         if (identification is null) return null;
 
-        string? isin = null;
+        string? isin = null, wknInName = null;
         var nameParts = new List<string>();
         foreach (var part in identification.Split('\n'))
         {
             var text = part.Trim();
+            // a bank writes the country and the WKN as "/DE/A0RPWJ" in front of the name, sometimes on a line of its own and sometimes a lone "/" above it: the WKN is the WKN, the rest of that is no name
+            if (WknPrefix.Match(text) is { Success: true } prefixed) { wknInName ??= prefixed.Groups["wkn"].Value; text = text[prefixed.Length..].Trim(); }
+            text = text.Trim('/', ' ');
             if (text.Length == 0) continue;
             var match = Isin.Match(text);
             if (isin is null && match.Success && text.StartsWith("ISIN", StringComparison.OrdinalIgnoreCase))
@@ -187,7 +191,7 @@ public static class Mt535Parser
         }
 
         // Die WKN steht, wo sie ueberhaupt steht, im Zusatzblock - sechs Stellen, keine ISIN.
-        var wkn = First(fields, "94B") is { } place && place.Length == 6 && place.All(char.IsLetterOrDigit) ? place : null;
+        var wkn = First(fields, "94B") is { } place && place.Length == 6 && place.All(char.IsLetterOrDigit) ? place : wknInName;
         var name = string.Join(" ", nameParts).Trim();
         if (name.Length == 0 && isin is null) return null;
 

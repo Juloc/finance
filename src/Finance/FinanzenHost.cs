@@ -204,6 +204,7 @@ public static class FinanzenHost
         services.AddSingleton(new PricePace(TimeSpan.FromSeconds(1)));
         services.AddSingleton<SecurityStore>();
         services.AddSingleton<DepotStore>();
+        services.AddSingleton<DepotImportPending>();
         services.AddSingleton<DepotService>();
         services.AddSingleton<PriceFeed>();
         services.AddSingleton<PriceService>();

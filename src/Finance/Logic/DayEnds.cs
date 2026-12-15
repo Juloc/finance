@@ -6,7 +6,7 @@ namespace Finance.Bookings;
 /// <summary>
 /// The balance at the end of given days (what the head of a day in Buchungen shows), read in one trip for every day at once. The rule is <see cref="BalanceHistory.At"/>: from the nearest measured figure on or after the day it walks
 /// back through the booked rows, and where no figure follows it walks on from the latest one before. A measured figure of a past day is therefore what the days before it count from. The rows are summed per day in the
-/// database and added up here, so a year of rows never leaves it. A missing figure is never 0: a day with an account that has none is incomplete (<see cref="DayBalance.Complete"/>).
+/// database and added up here, so a year of rows never leaves it. A depot is not cash: it is never in the scope, so it neither adds to the balance nor makes it incomplete. A missing figure is never 0: a day with an account that has none is incomplete (<see cref="DayBalance.Complete"/>).
 /// </summary>
 public static class DayEnds
 {
@@ -15,7 +15,7 @@ public static class DayEnds
     /// <summary>Parameters: <c>$1</c> person, <c>$2</c> the one account or null, <c>$3</c> the currency (the account's, or the one the active accounts count in), <c>$4</c> the days, <c>$5</c> the booked types.</summary>
     private const string Scope =
         $"""
-         scope as (select id, currency from accounts where user_id = $1 and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3))),
+         scope as (select id, currency from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3))),
          d as (select unnest($4::date[]) as day),
          fig as (select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency) in (select id, currency from scope)
                    and (b.type = any($5) or not exists (select 1 from balances z where z.user_id = $1 and z.account_id = b.account_id and z.currency = b.currency and z.type = any($5)))),
@@ -50,7 +50,7 @@ public static class DayEnds
     {
         object?[] args = [userId, accountId, currency, days.ToArray(), BookedTypes];
         return new(
-            batch.Add("select id from accounts where user_id = $1 and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3)) and currency = $3", r => r.GetGuid(0), userId, accountId, currency),
+            batch.Add("select id from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3)) and currency = $3", r => r.GetGuid(0), userId, accountId, currency),
             batch.Add(AnchorsSql, r => (Day: r.GetFieldValue<DateOnly>(0), Balance: new Balance(r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), r.Time(8))), args),
             batch.Add(DailySql, r => (Account: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Sum: r.GetDecimal(2)), args), days);
     }

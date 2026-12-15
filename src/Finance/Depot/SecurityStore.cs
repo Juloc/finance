@@ -27,6 +27,10 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
         await 
         sql.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
 
+    /// <summary>The person's securities inside the caller's transaction.</summary>
+    public ValueTask<List<Security>> ListAsync(IWriteDb w, Guid userId, CancellationToken ct) =>
+        w.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
+
     /// <summary>The security with this ISIN (else WKN) or a new one, in the transaction of the caller, which holds the person's lock.</summary>
     public async Task<Result<Security>> FindOrCreateAsync(IWriteDb w, Guid userId, string? isin, string? wkn, string name, CancellationToken ct)
     {

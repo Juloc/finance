@@ -102,3 +102,15 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-00000000c' || lpad((20 + n)::text, 3, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkc' || (20 + n), 'booked',
        current_date - (array[150, 119, 88, 58, 27])[n], (array[2380.00, 2520.00, 2450.00, 2410.00, 2490.00])[n], 'EUR', 'Lohn Muster AG', 'LOHN MUSTER AG', 'Gehalt', now(), now()
 from generate_series(1, 5) n, (select id from users order by created_at limit 1) u;
+-- Depot aus Datei: a depot kept by a file (invented fund, invented trades, two prices), so Vermögen shows positions and a performance and the import page has a ledger to compare with
+insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000210', u.id, '00000000-0000-7000-8000-000000000101', 'depot', 'Depot Beispiel', 'Musterbroker', 'EUR', 'manual', now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into securities (id, user_id, isin, name, created_at)
+select '00000000-0000-7000-8000-000000000211', u.id, 'XS0000000017', 'Beispiel-ETF Welt', now() from (select id from users order by created_at limit 1) u;
+insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, fees, taxes, currency, source, note, created_at)
+select ('00000000-0000-7000-8000-0000000002' || (20 + n))::uuid, u.id, '00000000-0000-7000-8000-000000000210', '00000000-0000-7000-8000-000000000211', 'buy', current_date - (n * 45), 10 * n, 100 + n * 5, 1000 * n + 50 * n, 1, 0, 'EUR', 'file', '', now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+insert into security_prices (user_id, security_id, day, source, price, currency)
+select u.id, '00000000-0000-7000-8000-000000000211', d, 'manual', p, 'EUR'
+from (select id from users order by created_at limit 1) u, (values (current_date - 200, 98.00), (current_date - 100, 110.00), (current_date, 124.50)) v(d, p);
