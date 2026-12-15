@@ -49,3 +49,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** to read base's newest tag, `git checkout --detach v2.0.0-dev.70` ran in the base repository's own folder, which the base chief chat works in; it was switched back to `dev` at once, with nothing changed.
 - **Why:** reading another version was done by checking it out instead of reading it.
 - **What prevents it now:** another repository's folder is only read, and another version only with `git show <tag>:<path>` or a worktree of one's own.
+
+## A background release script tagged the wrong commit (2026-12-15)
+- **What happened:** a background "wait, merge, bump, tag" script ran `git checkout dev` in the main checkout while edits for the next branch were open there; the merge stopped, the script went on and pushed the tag v1.0.5-dev.23 on the commit of dev.22, whose release failed (no image), and the open edits were committed on `dev` instead of their branch.
+- **Why:** the script and the hand work shared one working folder, and the steps after the merge did not depend on it succeeding.
+- **What prevents it now:** a release script works in a worktree of its own (`git worktree add --detach <scratch> origin/dev`) and tags only after checking that the version file names the tag; a stray tag is skipped, not moved.
