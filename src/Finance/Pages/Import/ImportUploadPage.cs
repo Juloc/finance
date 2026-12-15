@@ -221,40 +221,48 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     /// </summary>
     private Choice[] Options(ref Html h, DryAccountDto file)
     {
-        var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "") + MadeAs(ref h, file.NewKind, file.NewInstitution);
-        var options = new List<Choice> { new("", "", Text: made) };
-        // which of the person's accounts another row of the file already goes to, so the list shows what is taken and what is still free (the owner's wish, 15 Dec)
+        // the name is the line, what it is (bank, kind, …1234, balance) the second line below it; free accounts first, those another row already goes to last with a badge (decision 764, the owner's wish 15 Dec)
+        var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "");
+        var madeAs = MadeAs(ref h, file.NewKind, file.NewInstitution);
+        var options = new List<Choice> { new("", "", Text: made, Sub: madeAs.Length > 3 ? madeAs[3..] : null) };
         var takenBy = new Dictionary<Guid, string>();
         foreach (var other in _dry!.Accounts)
             if (!ReferenceEquals(other, file) && (other.AccountId ?? other.BankAccountId) is { } id) takenBy.TryAdd(id, other.Name.Length > 0 ? other.Name : other.SourceKey);
-        string Taken(ref Html h, Guid id) => takenBy.TryGetValue(id, out var by) ? " · " + h.Plain("import.taken_by") + " „" + by + "“" : "";
+        var (free, taken) = (h.Plain("import.group_free"), h.Plain("import.group_taken"));
+        var badge = h.Plain("import.badge_taken");
+        List<Choice> open = [], gone = [];
         Span<char> buffer = stackalloc char[Format.BufferSize];
+        void Add(ref Html h, Guid id, string name, List<string> parts)
+        {
+            if (takenBy.TryGetValue(id, out var by))
+            {
+                parts.Add(h.Plain("import.taken_by") + " „" + by + "“");
+                gone.Add(new Choice(id.ToString(), "", Text: name, Sub: string.Join(" · ", parts), Badge: badge, Group: taken));
+            }
+            else open.Add(new Choice(id.ToString(), "", Text: name, Sub: parts.Count > 0 ? string.Join(" · ", parts) : null, Group: free));
+        }
         foreach (var x in _accounts)
         {
             var known = _accountList.FirstOrDefault(a => a.Id == x.Id);
-            List<string> parts = [x.Name];
+            List<string> parts = [];
             if (known is not null)
             {
                 if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);
                 parts.Add(h.Plain("kind." + known.Kind));
                 if (known.IbanLast4 is { } last && !x.Name.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);      // the name may carry it already (two accounts of one name)
-                if (known.Balance is { } b)
-                {
-                    parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
-                }
+                if (known.Balance is { } b) parts.Add(new string(buffer[..Format.Number(buffer, (double)b.Value, 2, h.Texts.Format)]) + " " + MoneyText.Sign(b.Currency));
             }
-            options.Add(new Choice(x.Id.ToString(), "", Text: string.Join(" · ", parts) + Taken(ref h, x.Id)));
+            Add(ref h, x.Id, x.Name, parts);
         }
         foreach (var off in _offAccounts)
         {
-            List<string> parts = [off.DisplayName];
+            List<string> parts = [];
             if (off.Institution.Length > 0 && !string.Equals(off.Institution, off.DisplayName, StringComparison.OrdinalIgnoreCase)) parts.Add(off.Institution);
             if (off.IbanLast4 is { } last && !off.DisplayName.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);
             parts.Add(h.Plain("import.bank_off"));
-            options.Add(new Choice(off.BankAccountId.ToString(), "", Text: string.Join(" · ", parts) + Taken(ref h, off.BankAccountId)));
+            Add(ref h, off.BankAccountId, off.DisplayName, parts);
         }
-        // the free accounts first, those another row already goes to last (the new account stays on top), so what is still open is seen at once (the owner's wish, 15 Dec)
-        return [options[0], .. options.Skip(1).Where(o => !Guid.TryParse(o.Value, out var g) || !takenBy.ContainsKey(g)), .. options.Skip(1).Where(o => Guid.TryParse(o.Value, out var g) && takenBy.ContainsKey(g))];
+        return [.. options, .. open, .. gone];
     }
 
     /// <summary>" · wird angelegt als Tagesgeld bei DKB": what an account made from the file is; the bank is "Bank unbekannt" when none is known.</summary>

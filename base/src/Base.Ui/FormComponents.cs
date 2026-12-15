@@ -306,9 +306,11 @@ internal static class FieldFrame
 
 /// <summary>
 /// An option of a choice: the value that is posted and the key of its text. <paramref name="Text"/> is for a choice whose words are not a text of the base but of the app or of the data (the name of a role, written in the
-/// language of the page by the caller): it is written, encoded, in place of the key.
+/// language of the page by the caller): it is written, encoded, in place of the key. <paramref name="Sub"/>, <paramref name="Badge"/> and <paramref name="Group"/> are words of the data (written encoded) that only a
+/// <see cref="FormSelect"/> with <c>Dropdown</c> or <c>Search</c> shows: a second line under the label, a quiet tag at the right, and the header of the group the option stands in (options with the same group
+/// next to each other form one group).
 /// </summary>
-public readonly record struct Choice(string Value, string TextKey, string? IconName = null, string? Text = null);
+public readonly record struct Choice(string Value, string TextKey, string? IconName = null, string? Text = null, string? Sub = null, string? Badge = null, string? Group = null);
 
 /// <summary>
 /// A choice in the look of <c>.select</c> (FORM-01: label above, hint, error in words). It is a native <c>select</c>, so the browser's own list opens and it works without script. With
@@ -318,7 +320,7 @@ public readonly record struct Choice(string Value, string TextKey, string? IconN
 /// </summary>
 public sealed class FormSelect(string name, string labelKey, FormState state, Choice[] choices, string start = "") : IComponent
 {
-    private static readonly Attr DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"), DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing");
+    private static readonly Attr DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"), DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing"), DataSub = Attr.Data("sub"), DataBadge = Attr.Data("badge");
 
     private string? _hintKey;
     private (string Name, string Value)[]? _hintWords;
@@ -355,12 +357,22 @@ public sealed class FormSelect(string name, string labelKey, FormState state, Ch
         h.Open(Tag.Select); h.Class("select"u8); h.Set(Attr.Id, id); h.Set(Attr.NameOf, name);
         if (error is not null && state.ClaimFocus()) h.Flag(Attr.Autofocus);
         FieldFrame.Described(ref h, id, _hintKey, error);
+        string? group = null;
         foreach (var c in choices)
         {
+            if (c.Group != group)
+            {
+                if (group is not null) h.Close(Tag.Optgroup);
+                group = c.Group;
+                if (group is not null) { h.Open(Tag.Optgroup); h.Set(Attr.Label, group); }
+            }
             h.Open(Tag.Option); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Selected);
+            if (c.Sub is not null) h.Set(DataSub, c.Sub);
+            if (c.Badge is not null) h.Set(DataBadge, c.Badge);
             if (c.Text is not null) h.Text(c.Text); else h.T(c.TextKey);
             h.Close(Tag.Option);
         }
+        if (group is not null) h.Close(Tag.Optgroup);
         h.Close(Tag.Select);
         if (scripted) h.Close(Tag.BDropdown);
         FieldFrame.End(ref h, id, _hintKey, error, _hintWords);

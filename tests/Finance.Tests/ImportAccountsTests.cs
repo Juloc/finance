@@ -98,7 +98,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("wallet", account.GetProperty("newKind").GetString());
         Assert.Null(await app.Db.ScalarAsync<Guid?>("select account_id from bank_accounts where id = $1", None, bank["PayPal"]));   // nothing turned on by looking
         var accountsStep = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
-        Assert.Contains("PayPal · wird beim Übernehmen eingeschaltet", accountsStep);
+        Assert.Contains("data-sub=\"wird beim Übernehmen eingeschaltet\"", accountsStep);
         Assert.DoesNotContain("noch nicht eingeschaltet", accountsStep);
 
         await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
@@ -229,7 +229,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = Account(dry, "Euro-Konto");
         Assert.False(account.TryGetProperty("newInstitution", out _));
         var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
-        Assert.Contains("Neues Konto anlegen: Euro-Konto (EUR) · wird angelegt als Girokonto · Bank unbekannt", step);
+        Assert.Contains("data-sub=\"wird angelegt als Girokonto · Bank unbekannt\">Neues Konto anlegen: Euro-Konto (EUR)", step);
         await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
         Assert.Equal("", await app.Db.ScalarAsync<string>("select institution from accounts where user_id = $1 and name = 'Euro-Konto'", None, person.Id));
     }
@@ -267,6 +267,9 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("schon zugeordnet zu „Tagesgeld aus der Datei“", page);    // in the list of the Giro row
         Assert.Contains("schon zugeordnet zu „Giro aus der Datei“", page);         // in the list of the Tagesgeld row
         Assert.Contains("<b-dropdown class=\"dd\"", page);                          // the base's list with search, a sheet on a phone
+        Assert.Contains("<optgroup label=\"Noch frei\">", page);                  // free accounts and taken ones in groups, the taken with a badge (decision 764)
+        Assert.Contains("<optgroup label=\"Schon zugeordnet\">", page);
+        Assert.Contains("data-badge=\"vergeben\"", page);
         // in the Giro row's list the free account (its own) comes before the one the other row took
         var giroList = page[page.IndexOf("name=\"map.0\"", StringComparison.Ordinal)..page.IndexOf("name=\"map.1\"", StringComparison.Ordinal)];
         Assert.True(giroList.IndexOf("Girokonto", StringComparison.Ordinal) < giroList.IndexOf("schon zugeordnet", StringComparison.Ordinal));
@@ -286,7 +289,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var saving = Account(dry, "Tagesgeld");
         Assert.False(saving.TryGetProperty("accountId", out _));
         Assert.Equal(("savings", "Beispielbank"), (saving.GetProperty("newKind").GetString(), saving.GetProperty("newInstitution").GetString()));
-        Assert.Contains("Neues Konto anlegen: Tagesgeld (EUR) · wird angelegt als Sparkonto bei Beispielbank", await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts"));
+        Assert.Contains("data-sub=\"wird angelegt als Sparkonto bei Beispielbank\">Neues Konto anlegen: Tagesgeld (EUR)", await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts"));
         await person.OkAsync(person.Post($"/api/imports/{saving.GetProperty("runId").GetGuid()}/apply", new { digest = saving.GetProperty("digest").GetString() }));
         var made = (await app.Db.QueryAsync("select kind, institution, iban_last4 from accounts where user_id = $1 and name = 'Tagesgeld'", r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), None, person.Id)).Single();
         Assert.Equal(("savings", "Beispielbank", "4444"), made);
