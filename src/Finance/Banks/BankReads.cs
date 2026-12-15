@@ -70,25 +70,33 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
     }
 
     /// <summary>Starts the replay of the kept answers of one bank account (no call to the bank): the same job, page and limit as a read.</summary>
-    public async Task<Result<Guid>> StartReplayAsync(Guid userId, Guid bankAccountId, CancellationToken ct)
+    public async Task<Result<Guid>> StartReplayAsync(Guid userId, Guid bankAccountId, CancellationToken ct) =>
+        await store.ReplayTargetAsync(userId, bankAccountId, ct) is not { } target ? Error.NotFound()
+            : StartReplayJob(userId, target.ConnectionId, () => replay.ReplayAsync(userId, bankAccountId, CancellationToken.None));
+
+    /// <summary>Starts the replay of the kept answers of every bank account of one connection: one job, one run.</summary>
+    public async Task<Result<Guid>> StartConnectionReplayAsync(Guid userId, Guid connectionId, CancellationToken ct) =>
+        (await store.ReplayTargetsOfConnectionAsync(userId, connectionId, ct)).Count == 0 ? Error.NotFound()
+            : StartReplayJob(userId, connectionId, () => replay.ReplayConnectionAsync(userId, connectionId, CancellationToken.None));
+
+    private Result<Guid> StartReplayJob(Guid userId, Guid connectionId, Func<Task<Result<SyncSummary>>> replayJob)
     {
-        if (await store.ReplayTargetAsync(userId, bankAccountId, ct) is not { } target) return Error.NotFound();
         if (!limit.Allow("bank.read", userId.ToString(), StartsPerMinute, out var wait)) return Error.TooMany(wait);
         Sweep();
         var job = Ids.New();
         var progress = jobs.Begin(userId, job);
-        _reads[(userId, job)] = new Entry(target.ConnectionId, time.GetUtcNow(), null);
+        _reads[(userId, job)] = new Entry(connectionId, time.GetUtcNow(), null);
         var work = Task.Run(async () =>
         {
             Result<SyncSummary> outcome;
-            try { outcome = await replay.ReplayAsync(userId, bankAccountId, CancellationToken.None); }
+            try { outcome = await replayJob(); }
             catch (Exception e)
             {
                 log.LogWarning("A replay of kept bank data threw {Failure}", FailureLog.Describe(e));
                 outcome = Error.Conflict("bank.sync_failed", "The read failed.");
             }
             finally { progress.Dispose(); }
-            _reads[(userId, job)] = new Entry(target.ConnectionId, time.GetUtcNow(), outcome);
+            _reads[(userId, job)] = new Entry(connectionId, time.GetUtcNow(), outcome);
         });
         _ = Watch(userId, job, progress, work);
         return job;

@@ -38,6 +38,41 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static string Callback(string state, string code = FakeBank.Code) => $"/bank/callback?state={Uri.EscapeDataString(state)}&code={Uri.EscapeDataString(code)}";
 
     [Fact]
+    public async Task The_list_has_no_replay_button_per_account_and_the_menu_offers_the_replay_of_the_connection_only_when_answers_are_kept()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        var replay = $"/settings/banks/{link.ConnectionId}/replay";
+        Assert.DoesNotContain(replay, (await GetAsync(link.Person, "/settings/banks")).Html);                   // nothing kept yet
+
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
+        app.Bank.Balances[Uid] = BalanceList("987.65");
+        await SyncAsync(app, link);
+
+        var (_, html) = await GetAsync(link.Person, "/settings/banks");
+        Assert.Contains(replay, html);
+        Assert.Contains("Aus gespeicherten Daten neu einlesen", html);
+        Assert.DoesNotContain("/settings/banks/replay/", html);                                                // no button under the accounts
+        Assert.DoesNotContain("Aus gespeicherten Bankdaten", html);
+        var (status, _, location) = await PostAsync(link.Person, replay);
+        Assert.Equal(HttpStatusCode.SeeOther, status);
+        Assert.Matches(ReadAddress(), location!);
+    }
+
+    [Fact]
+    public async Task A_connection_whose_PIN_the_bank_refuses_offers_a_fresh_login_as_its_button()
+    {
+        FinanceApp.SkipIfMissing();
+        var link = await LinkedAsync(app);
+        await app.Db.ExecAsync("update bank_connections set state = 'failing', error_code = 'bank.fints_pin_wrong' where id = $1", None, link.ConnectionId);
+
+        var (_, html) = await GetAsync(link.Person, "/settings/banks");
+
+        Assert.Contains($"href=\"/settings/banks/{link.ConnectionId}/relogin\"", html);
+        Assert.Contains("Tippe auf „Neu anmelden“ und bestätige in der Bank-App, oder setze eine neue PIN.", html);
+    }
+
+    [Fact]
     public async Task The_list_shows_a_connection_with_its_state_its_accounts_and_its_last_runs_and_a_stranger_sees_nothing_of_it()
     {
         FinanceApp.SkipIfMissing();

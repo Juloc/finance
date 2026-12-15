@@ -382,7 +382,7 @@ err.bank.not_linked = No bank fills this account.
 # FinTS (ARCHITECTURE 6.9)
 err.bank.fints_off = FinTS is not set up on this installation: the product id is missing. An administrator enters it in the settings.
 err.bank.fints_exists = A FinTS bank is connected already. Remove it before you connect another login.
-err.bank.fints_pin_wrong = The bank refused the login. Check the login and the PIN: three wrong PINs lock the access. Set a new PIN and it is read again.
+err.bank.fints_pin_wrong = The bank refused the login. Check the login and the PIN: three wrong PINs lock the access. Tap "Log in again" and confirm in the bank app, or set a new PIN.
 err.bank.fints_access_locked = The bank has locked the access. Unlock it at the bank, then set the PIN again.
 err.bank.fints_renew_at_bank = The bank wants you to log in once on its website. Then save the PIN once more here, and it is read again.
 err.bank.fints_bank_error = The bank answered the request with an error.
@@ -2394,7 +2394,7 @@ import.col.size = Size
 import.col.applied = Applied
 import.kept_applied = Applied {n} times
 banks.run.trigger.replay = from kept bank data
-banks.replay = Read again from kept bank data
+banks.replay = Read again from kept data
 err.bank.nothing_kept = No bank data is kept for this account yet.
 booking.origin = Origin
 origin.kind.file = Import {name}

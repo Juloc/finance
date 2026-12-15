@@ -214,6 +214,19 @@ public sealed class StartBankReplay(BankReads reads) : Service<ById, BankReadSta
     }
 }
 
+/// <summary>"Aus gespeicherten Daten neu einlesen" of a connection (its id): the kept answers of all its bank accounts, as one read's job.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class StartBankConnectionReplay(BankReads reads) : Service<ById, BankReadStarted>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<BankReadStarted>> Run(Call<ById> c)
+    {
+        var started = await reads.StartConnectionReplayAsync(c.UserId, c.In.Id, c.Ct);
+        return started.Ok ? new BankReadStarted(started.Value) : started.Error!;
+    }
+}
+
 /// <summary>Where a read stands (the step, the place in the list) or how it ended; memory only, so no database and no trip.</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadBankRead(BankReads reads) : Service<ById, BankReadView>

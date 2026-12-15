@@ -143,6 +143,15 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
         return rows.Count == 0 ? null : rows[0];
     }
 
+    /// <summary>The replay targets of every bank account of a connection that fills an account, with the bank account's id.</summary>
+    public async Task<List<(Guid BankAccountId, ReplayTarget Target)>> ReplayTargetsOfConnectionAsync(Guid userId, Guid connectionId, CancellationToken ct) =>
+        await db.QueryAsync(
+            """
+            select b.id, b.connection_id, b.account_id, a.currency, c.provider from bank_accounts b
+              join accounts a on a.user_id = b.user_id and a.id = b.account_id join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            where b.user_id = $1 and b.connection_id = $2 order by b.id
+            """, r => (r.GetGuid(0), new ReplayTarget(r.GetGuid(1), r.GetGuid(2), r.GetString(3), r.GetString(4))), ct, userId, connectionId);
+
     // ---- one page
 
     /// <summary>

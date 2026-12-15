@@ -20,12 +20,33 @@ public sealed class BankReplayService(BankSyncStore store, SourceStore dumps, Ib
     public async Task<Result<SyncSummary>> ReplayAsync(Guid userId, Guid bankAccountId, CancellationToken ct)
     {
         if (await store.ReplayTargetAsync(userId, bankAccountId, ct) is not { } target) return Error.NotFound();
-        await using var lease = await store.TryLockAsync(target.ConnectionId, ct);
+        return await RunAsync(userId, target.ConnectionId, [(bankAccountId, target)], ct);
+    }
+
+    /// <summary>The same for every bank account of one connection that fills an account and has kept answers: one run for the whole connection.</summary>
+    public async Task<Result<SyncSummary>> ReplayConnectionAsync(Guid userId, Guid connectionId, CancellationToken ct)
+    {
+        var targets = await store.ReplayTargetsOfConnectionAsync(userId, connectionId, ct);
+        return targets.Count == 0 ? Error.NotFound() : await RunAsync(userId, connectionId, targets, ct);
+    }
+
+    private async Task<Result<SyncSummary>> RunAsync(Guid userId, Guid connectionId, IReadOnlyList<(Guid BankAccountId, ReplayTarget Target)> targets, CancellationToken ct)
+    {
+        await using var lease = await store.TryLockAsync(connectionId, ct);
         if (lease is null) return Error.Conflict("bank.sync_running", "This bank is being read right now.");
         var (started, runId, counts) = (time.GetUtcNow(), Ids.New(), new SyncCounts());
+        foreach (var (bankAccountId, target) in targets) await ApplyAsync(userId, bankAccountId, target, runId, counts, ct);
+        if (counts["pages"] == 0) return Error.Conflict(NothingKept, "No answer of the bank is kept for this account.");
+        await store.RecordReplayAsync(userId, connectionId, runId, started, "success", null, counts, ct);
+        // counts only, never a body
+        log.LogInformation("Bank: a replay of kept answers ended: {Pages} answers, {New} new rows", counts["pages"], counts["new"]);
+        return new SyncSummary("success", null, JsonDocument.Parse(counts.ToJson()).RootElement.Clone());
+    }
+
+    private async Task ApplyAsync(Guid userId, Guid bankAccountId, ReplayTarget target, Guid runId, SyncCounts counts, CancellationToken ct)
+    {
         var fints = target.Provider == "fints";
         var answers = await dumps.AnswersAsync(userId, bankAccountId, [fints ? SourceKinds.FinTsStatement : SourceKinds.EbTransactions], ct);
-        if (answers.Count == 0) return Error.Conflict(NothingKept, "No answer of the bank is kept for this account.");
         foreach (var answer in answers)
         {
             counts.Add("pages");
@@ -43,9 +64,5 @@ public sealed class BankReplayService(BankSyncStore store, SourceStore dumps, Ib
             foreach (var (reason, n) in refused) counts.Refuse(reason, n);
             await store.ApplyPageAsync(userId, target.AccountId, rows, read, counts, ct, new OriginStamp("replay", null, runId, answer.Id));
         }
-        await store.RecordReplayAsync(userId, target.ConnectionId, runId, started, "success", null, counts, ct);
-        // counts only, never a body
-        log.LogInformation("Bank: a replay of kept answers ended: {Pages} answers, {New} new rows", counts["pages"], counts["new"]);
-        return new SyncSummary("success", null, JsonDocument.Parse(counts.ToJson()).RootElement.Clone());
     }
 }

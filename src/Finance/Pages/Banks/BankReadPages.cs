@@ -208,6 +208,21 @@ public sealed class BankReplayPage(StartBankReplay start) : Page
     public override void Define(PageBody page) { }
 }
 
+/// <summary>"Aus gespeicherten Daten neu einlesen" in the menu of a connection (its id): the kept answers of all its bank accounts go through the row pipeline again; the page that follows is the read's page.</summary>
+[Page("/settings/banks/{id:guid}/replay", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
+public sealed class BankConnectionReplayPage(StartBankConnectionReplay start) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var started = await c.Run(start, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        return started.Ok ? PageResult.Redirect($"/settings/banks/read/{started.Value.Job}") : PageResult.Fail(started.Error!);
+    }
+
+    public override void Define(PageBody page) { }
+}
+
 /// <summary>The per-account "Jetzt aktualisieren" (Konten, the page of an account): the bank account that fills it is read now, and the page that follows shows it live and leads back to the account. An account no bank fills is told so.</summary>
 [Page("/accounts/{id:guid}/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
 public sealed class AccountRefreshPage(StartBankRead start) : Page
