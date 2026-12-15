@@ -33,6 +33,27 @@ public static partial class AccountIds
         return trimmed.Length >= 4 ? trimmed : null;
     }
 
+    /// <summary>
+    /// The German IBAN of a bank code (8 digits) and an account number (10 digits, leading zeros kept): "DE", the two check digits (98 minus the remainder mod 97 of the
+    /// number with the country moved to the end), the bank code and the number. Plain arithmetic.
+    /// </summary>
+    public static string GermanIban(string bankCode, string accountNumber)
+    {
+        var bban = bankCode + accountNumber;
+        // "DE00" moved to the end is bban + "131400" (D = 13, E = 14)
+        var rest = 0;
+        foreach (var c in bban + "131400") rest = (rest * 10 + (c - '0')) % 97;
+        return "DE" + (98 - rest).ToString("00", System.Globalization.CultureInfo.InvariantCulture) + bban;
+    }
+
+    /// <summary>The bank code (8 digits) a German reference holds: of a German IBAN, or of 18 digits (bank code and a ten-digit account number); null for anything else. A bank code is public.</summary>
+    public static string? BankCodeOf(string reference)
+    {
+        var normal = IbanToken.Normalise(reference);
+        if (normal.Length == 22 && normal.StartsWith("DE", StringComparison.Ordinal) && normal[2..].All(char.IsAsciiDigit)) return normal[4..12];
+        return normal.Length == 18 && normal.All(char.IsAsciiDigit) ? normal[..8] : null;
+    }
+
     public static string EmailText(string email) => "email:" + email.Trim().ToLowerInvariant();
     public static string AcctText(string bankCode, string number) => "acct:" + bankCode.Trim() + number;
     public static string NumText(string number) => "num:" + number;
@@ -128,7 +149,12 @@ public static partial class AccountIds
         if (IbanShape().IsMatch(normal)) { Add(Iban, normal); return keys; }
         if (normal.Length > 0 && normal.All(char.IsAsciiDigit))
         {
-            if (normal.Length == 18 && Number(normal[8..]) is { } tail) Add(Acct, AcctText(normal[..8], tail));
+            if (normal.Length == 18 && Number(normal[8..]) is { } tail)
+            {
+                Add(Acct, AcctText(normal[..8], tail));
+                // the same account as the IBAN a bank would name it by
+                Add(Iban, GermanIban(normal[..8], normal[8..]));
+            }
             else if (normal.TrimStart('0') is { Length: > 0 } whole) Add(Acct, "acct:" + whole);
             if (Number(normal.Length > 10 ? normal[^10..] : normal) is { } last) Add(Account, NumText(last));
             return keys;

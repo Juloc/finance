@@ -60,7 +60,7 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// The import runs of a person (ARCHITECTURE 3.1): a dry run is kept encrypted in its row, an apply writes it in one transaction under the lock of
 /// the account, a rollback takes it back. Every statement names the owner (DATA-03); an account of somebody else is refused by the composite keys.
 /// </summary>
-public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time, Zones zones)
+public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, Banks.BankStore banks, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, TimeProvider time, Zones zones)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
@@ -164,10 +164,22 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     return v.Error!;
                 }
                 var planned = new List<PlannedRun>();
-                foreach (var (id, accountId, opened) in open)
+                // a target can also be a bank account that is not turned on yet: the account is then made by turning it on when the run is applied
+                var offers = await banks.OffersAsync(userId, ct);
+                var resolved = open.Select(r =>
                 {
-                    var target = targets.TryGetValue(opened.Source.Key, out var chosen) ? chosen : accountId;
+                    var wanted = targets.TryGetValue(r.Stored.Source.Key, out var chosen) ? chosen : r.AccountId;
+                    var offer = wanted is { } w && r.AccountId != w ? offers.FirstOrDefault(o => o.BankAccountId == w && o.AccountId is null) : null;
+                    return (r.Id, r.AccountId, r.Stored, Target: offer is null ? wanted : null, Offer: offer);
+                }).ToList();
+                var institutions = (await QueryAsync(conn, tx, "select id, institution from accounts where user_id = $1 and id = any($2)",
+                    r => (Id: r.GetGuid(0), Institution: r.GetString(1)), ct, userId, resolved.Where(r => r.Target is not null).Select(r => r.Target!.Value).ToArray())).ToDictionary(x => x.Id, x => x.Institution);
+                var siblings = resolved.Select(r => (r.Stored.Source.BankCode, Institution: r.Offer?.Institution ?? (r.Target is { } t ? institutions.GetValueOrDefault(t) : null))).ToList();
+                foreach (var (id, accountId, opened, target, offer) in resolved)
+                {
                     var stored = targets.ContainsKey(opened.Source.Key) && opened.Source.MatchedBy is not null ? opened with { Source = opened.Source with { MatchedBy = null } } : opened;
+                    // what an account made from the source is at (the bank of the file's other accounts with the same bank code), or the bank of the bank account turned on
+                    stored = stored with { Source = stored.Source with { TurnOn = offer?.BankAccountId, MadeInstitution = offer?.Institution ?? AccountMatching.InstitutionOf(stored.Source, siblings) } };
                     // an account still to be made keeps the id its plan was made for; one chosen to be made just now gets its id here
                     var planAccount = target ?? (accountId is null && stored.NewAccount ? stored.Plan.AccountId : Ids.New());
                     // an account the person chose (even the same one) is no longer "found" or "suggested"
@@ -241,8 +253,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             if (makeAccount)
             {
                 var source = stored.Source;
-                await accounts.AddFromFileAsync(conn, tx, userId, account, (await groups.DefaultAsync(userId, ct)).Id, source.Name,
-                    source.Currency ?? source.Candidates[0].Money.Currency, source.IbanLast4, Reference(source), ct);
+                var group = (await groups.DefaultAsync(userId, ct)).Id;
+                var currency = source.Currency ?? source.Candidates[0].Money.Currency;
+                var kind = source.MadeKind ?? "current";
+                // a bank account the person chose that was not turned on: it is turned on as this account, the first thing written, so a refusal leaves nothing
+                if (source.TurnOn is { } bankAccount)
+                {
+                    if (await banks.TurnOnAsync(conn, tx, userId, bankAccount, account, kind, currency, group, ct) is { } refused) return refused;
+                }
+                else await accounts.AddFromFileAsync(conn, tx, userId, account, group, source.Name, currency, source.IbanLast4, Reference(source), ct, kind, source.MadeInstitution ?? "");
             }
             var context = await assigner.LoadAsync(conn, tx, userId, ct);
             // the categories a file names (Finanzguru's main and sub category) are the person's own categories by name, or new ones of theirs (ARCHITECTURE 13.3)
@@ -433,6 +452,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
 
     /// <summary>The token of the reference a source names (its key is the token when the source is an account reference, not a layout), or null.</summary>
     private static byte[]? Reference(SourceRows source) =>
+        source.ReferenceToken is { Length: 32 } iban && iban.All(char.IsAsciiHexDigit) ? Convert.FromHexString(iban) :
         source.IbanLast4 is not null && source.Key.Length == 32 && source.Key.All(char.IsAsciiHexDigit) ? Convert.FromHexString(source.Key) : null;
 
     private static async Task AddLinesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Candidate c, Func<string?, string?, Guid?> category, CancellationToken ct)

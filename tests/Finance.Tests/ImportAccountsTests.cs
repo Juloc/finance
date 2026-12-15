@@ -1,0 +1,182 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Base.Data;
+using Finance.Accounts;
+using Finance.Imports;
+using Finance.Secrets;
+using Finance.Tests.Fixtures;
+using Microsoft.Extensions.DependencyInjection;
+using static Finance.Tests.BankKit;
+
+namespace Finance.Tests;
+
+/// <summary>
+/// Which account of the person each account of a Finanzguru file is, and what an account made from the file carries: an e-mail to a PayPal bank account that is not turned on yet (which the apply then turns on), an 18-digit
+/// reference to the account with its IBAN, a name that two connections share to the one of the sibling's connection, and kind and bank of an account made from the file. All values are invented; IBANs are built here.
+/// </summary>
+public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    /// <summary>A German IBAN of an invented bank code and number (built, never written out).</summary>
+    private static string Iban(string bankCode, string number) => AccountIds.GermanIban(bankCode, number);
+
+    [Fact]
+    public void The_IBAN_of_a_bank_code_and_an_account_number_has_its_check_digits()
+    {
+        Assert.Equal(FinanzguruWorkbook.SampleIban, AccountIds.GermanIban("37040044", "0532013000"));
+        Assert.Equal("37040044", AccountIds.BankCodeOf("370400440532013000"));
+        Assert.Equal("37040044", AccountIds.BankCodeOf(FinanzguruWorkbook.SampleIban));
+        Assert.Null(AccountIds.BankCodeOf("erika.beispiel@example.com"));
+        var tokens = new IbanToken(Convert.ToBase64String(new byte[32]));
+        var kinds = AccountIds.Candidates(tokens, "370400440532013000").Select(k => k.Via).ToArray();
+        Assert.Equal(["acct", "iban", "account"], kinds);
+        Assert.Equal(tokens.Of(FinanzguruWorkbook.SampleIban), AccountIds.Candidates(tokens, "370400440532013000").Single(k => k.Via == "iban").Token);
+    }
+
+    [Theory]
+    [InlineData("Tagesgeld", "savings")]
+    [InlineData("C24 PocketZINS Smart Jessica", "savings")]
+    [InlineData("Extra-Konto Urlaub", "savings")]
+    [InlineData("Bargeld", "cash")]
+    [InlineData("Visa Kreditkarte", "credit_card")]
+    [InlineData("Girokonto", "current")]
+    [InlineData("Euro - Konto", "current")]
+    public void The_kind_of_an_account_made_from_a_file_comes_from_its_name(string name, string kind) => Assert.Equal(kind, AccountMatching.KindOf(name, false));
+
+    [Fact]
+    public void An_email_account_is_a_wallet() => Assert.Equal("wallet", AccountMatching.KindOf("erika.beispiel@example.com", true));
+
+    private static Dictionary<string, string?> Row(string reference, string name, string id, decimal amount = -10m) =>
+        FinanzguruWorkbook.Row("12.09.2026", amount, "Laden Beispiel", "Einkauf", "Lebensmittel", "Supermarkt", id, reference: reference, referenceName: name);
+
+    private async Task<JsonElement> DryRunAsync(Person p, params Dictionary<string, string?>[] rows) =>
+        await p.OkAsync(p.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(rows)));
+
+    private static JsonElement Account(JsonElement dry, string name) => dry.GetProperty("accounts").EnumerateArray().Single(a => a.GetProperty("name").GetString() == name);
+
+    /// <summary>A connection of the person with the accounts named (uid, name, IBAN or none), each turned on as a new account unless <paramref name="choose"/> is false; the bank account ids by name.</summary>
+    private async Task<(Guid Connection, Dictionary<string, Guid> BankAccounts)> ConnectAsync(Person person, string session, bool choose, params (string Name, string? Iban)[] accounts)
+    {
+        var data = new JsonArray([.. accounts.Select((a, i) =>
+        {
+            var one = new JsonObject { ["uid"] = "uid-" + (i + 1), ["identification_hash"] = "hash-" + session + i, ["product"] = a.Name, ["currency"] = "EUR", ["cash_account_type"] = "CACC" };
+            if (a.Iban is not null) one["account_id"] = new JsonObject { ["iban"] = a.Iban };
+            return (JsonNode)one;
+        })]);
+        var body = Session(session);
+        body["accounts_data"] = data;
+        app.Bank.SessionBody = body;
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var made = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var connection = made.GetProperty("id").GetGuid();
+        var bank = made.GetProperty("accounts").EnumerateArray().ToDictionary(a => a.GetProperty("displayName").GetString()!, a => a.GetProperty("id").GetGuid());
+        if (choose)
+            await person.OkAsync(person.Put($"/api/bank/connections/{connection}/accounts", new { accounts = bank.Values.Select(id => new { bankAccountId = id, choice = "new" }).ToArray() }));
+        return (connection, bank);
+    }
+
+    private Task<Guid> AccountOfAsync(Guid bankAccount) => app.Db.ScalarAsync<Guid>("select account_id from bank_accounts where id = $1", None, bankAccount);
+
+    [Fact]
+    public async Task An_email_account_goes_to_the_PayPal_bank_account_that_is_not_turned_on_and_the_apply_turns_it_on_with_the_currency_of_the_file()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (connection, bank) = await ConnectAsync(person, "paypal-1", false, ("PayPal", null));
+        await app.Db.ExecAsync("update bank_connections set institution = 'PayPal' where id = $1", None, connection);
+        await app.Db.ExecAsync("update bank_accounts set currency = null, sync = false, account_id = null where id = $1", None, bank["PayPal"]);
+        const string mail = "erika.beispiel@example.com";
+
+        var dry = await DryRunAsync(person, Row(mail, mail, "fg-p1", -12.5m));
+        var account = Account(dry, mail);
+        Assert.Equal(bank["PayPal"], account.GetProperty("bankAccountId").GetGuid());
+        Assert.Equal("provider", account.GetProperty("matchedBy").GetString());          // a suggestion, marked
+        Assert.Equal("wallet", account.GetProperty("newKind").GetString());
+        Assert.Null(await app.Db.ScalarAsync<Guid?>("select account_id from bank_accounts where id = $1", None, bank["PayPal"]));   // nothing turned on by looking
+
+        await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
+        var made = await AccountOfAsync(bank["PayPal"]);
+        var row = (await app.Db.QueryAsync("select kind, currency, source from accounts where id = $1", r => (r.GetString(0), r.GetString(1).Trim(), r.GetString(2)), None, made)).Single();
+        Assert.Equal(("wallet", "EUR", "enable_banking"), row);
+        Assert.Equal((true, "EUR"), (await app.Db.QueryAsync("select sync, currency from bank_accounts where id = $1", r => (r.GetBoolean(0), r.GetString(1).Trim()), None, bank["PayPal"])).Single());
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1", None, made));
+    }
+
+    [Fact]
+    public async Task A_not_turned_on_bank_account_can_be_chosen_by_the_person_too()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (_, bank) = await ConnectAsync(person, "off-1", false, ("Sparbuch Beispiel", null));
+        await app.Db.ExecAsync("update bank_accounts set currency = null, sync = false, account_id = null where id = $1", None, bank["Sparbuch Beispiel"]);
+        var other = Iban("10020030", "0123456789");
+
+        var dry = await DryRunAsync(person, Row(other, "Sparen", "fg-o1"));
+        var source = Account(dry, "Sparen").GetProperty("sourceKey").GetString();
+        Assert.False(Account(dry, "Sparen").TryGetProperty("bankAccountId", out _));
+        var mapped = await person.OkAsync(person.Put($"/api/imports/{dry.GetProperty("id").GetGuid()}/accounts", new { accounts = new[] { new { sourceKey = source, accountId = bank["Sparbuch Beispiel"] } } }));
+        var run = mapped.GetProperty("accounts")[0];
+        Assert.Equal(bank["Sparbuch Beispiel"], run.GetProperty("bankAccountId").GetGuid());
+        await person.OkAsync(person.Post($"/api/imports/{run.GetProperty("runId").GetGuid()}/apply", new { digest = run.GetProperty("digest").GetString() }));
+        var made = await AccountOfAsync(bank["Sparbuch Beispiel"]);
+        Assert.Equal(("savings", "Sparbuch Beispiel"), (await app.Db.QueryAsync("select kind, name from accounts where id = $1", r => (r.GetString(0), r.GetString(1)), None, made)).Single());
+    }
+
+    [Fact]
+    public async Task An_18_digit_reference_finds_the_account_with_that_IBAN_and_the_one_with_that_number_and_bank_code()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var (byIban, byNumber) = (await person.AccountAsync("Eins"), await person.AccountAsync("Zwei"));
+        var iban = Iban("20030040", "0000012345");
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '2345' where id = $1", None, byIban, Convert.FromHexString(tokens.Of(iban)));
+        var ids = new List<AccountIdValue>();
+        ids.Add(AccountIds.Of(tokens, AccountIds.Acct, AccountIds.AcctText("30040050", "54321"), null));
+        await app.Services.GetRequiredService<AccountIdStore>().AddAsync(person.Id, byNumber, null, ids);
+
+        var dry = await DryRunAsync(person, Row("20030040" + "0000012345", "C24 PocketZINS Smart", "fg-n1"), Row("30040050" + "0000054321", "Anderes", "fg-n2"));
+        Assert.Equal(byIban, Account(dry, "C24 PocketZINS Smart").GetProperty("accountId").GetGuid());
+        Assert.Equal(byNumber, Account(dry, "Anderes").GetProperty("accountId").GetGuid());
+    }
+
+    [Fact]
+    public async Task The_PocketZINS_of_each_person_goes_to_the_one_in_the_connection_of_their_Smartkonto()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (ibanHis, ibanHers) = (Iban("50060070", "1111111111"), Iban("50060070", "2222222222"));
+        var (_, his) = await ConnectAsync(person, "c24-his", true, ("C24 Smartkonto", ibanHis), ("C24 PocketZINS Smart", null));
+        var (_, hers) = await ConnectAsync(person, "c24-hers", true, ("C24 Smartkonto", ibanHers), ("C24 PocketZINS Smart", null));
+        var (zinsHis, zinsHers) = (await AccountOfAsync(his["C24 PocketZINS Smart"]), await AccountOfAsync(hers["C24 PocketZINS Smart"]));
+        Assert.NotEqual(zinsHis, zinsHers);
+
+        var dry = await DryRunAsync(person,
+            Row(ibanHis, "C24 Smartkonto", "fg-c1"), Row(ibanHers, "C24 Smartkonto Jessica", "fg-c2"),
+            Row("50060070" + "0000000001", "C24 PocketZINS Smart", "fg-c3"), Row("50060070" + "0000000002", "C24 PocketZINS Smart Jessica", "fg-c4"));
+        Assert.Equal(await AccountOfAsync(his["C24 Smartkonto"]), Account(dry, "C24 Smartkonto").GetProperty("accountId").GetGuid());
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Jessica"));
+        Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));       // a suggestion the person confirms
+        Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
+    public async Task A_Tagesgeld_made_from_a_file_is_savings_at_the_bank_of_the_account_with_the_same_bank_code()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("p" + Guid.NewGuid().ToString("N")[..8]);
+        var tokens = app.Services.GetRequiredService<IbanToken>();
+        var giro = await person.AccountAsync("Girokonto");
+        var (giroIban, savingsIban) = (Iban("60070080", "3333333333"), Iban("60070080", "4444444444"));
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '3333', institution = 'Beispielbank' where id = $1", None, giro, Convert.FromHexString(tokens.Of(giroIban)));
+
+        var dry = await DryRunAsync(person, Row(giroIban, "Girokonto", "fg-t1"), Row(savingsIban, "Tagesgeld", "fg-t2"));
+        var saving = Account(dry, "Tagesgeld");
+        Assert.False(saving.TryGetProperty("accountId", out _));
+        Assert.Equal(("savings", "Beispielbank"), (saving.GetProperty("newKind").GetString(), saving.GetProperty("newInstitution").GetString()));
+        await person.OkAsync(person.Post($"/api/imports/{saving.GetProperty("runId").GetGuid()}/apply", new { digest = saving.GetProperty("digest").GetString() }));
+        var made = (await app.Db.QueryAsync("select kind, institution, iban_last4 from accounts where user_id = $1 and name = 'Tagesgeld'", r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), None, person.Id)).Single();
+        Assert.Equal(("savings", "Beispielbank", "4444"), made);
+    }
+}

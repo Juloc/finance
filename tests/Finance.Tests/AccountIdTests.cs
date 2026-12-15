@@ -30,7 +30,7 @@ public class AccountIdTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(["iban", "acct"], ids.Select(i => i.Kind));
         var found = ids.Select(i => Found(i, A)).ToList();
         Assert.Equal((A, "iban"), Pick(Iban, found));
-        Assert.Equal((A, "acct"), Pick(Digits18, found));               // the 18 digits of bank code and number
+        Assert.Equal(A, Pick(Digits18, found)?.Item1);                  // the 18 digits of bank code and number: found as its IBAN and as number with bank code (the same account)
         Assert.Equal("3000", ids[0].Last4);
     }
 

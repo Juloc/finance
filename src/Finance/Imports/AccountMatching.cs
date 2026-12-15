@@ -1,4 +1,5 @@
 using Finance.Accounts;
+using Finance.Banks;
 
 namespace Finance.Imports;
 
@@ -9,7 +10,43 @@ namespace Finance.Imports;
 /// </summary>
 public static class AccountMatching
 {
-    public const string ByName = "name";
+    public const string ByName = "name", ByProvider = "provider";
+
+    /// <summary>Whether a source's match was only a suggestion the person has to confirm (by name, or by the provider of an e-mail).</summary>
+    public static bool IsSuggestion(string? matchedBy) => matchedBy is ByName or ByProvider;
+
+    /// <summary>The kind of account made from a file's account, by its name (or because its reference is an e-mail, a PayPal-like wallet).</summary>
+    public static string KindOf(string name, bool isEmail)
+    {
+        var n = name.ToLowerInvariant();
+        if (isEmail || n.Contains('@') || n.Contains("paypal")) return "wallet";
+        if (n.Contains("bargeld")) return "cash";
+        if (n.Contains("kreditkarte") || n.Contains("credit card")) return "credit_card";
+        if (new[] { "tagesgeld", "sparen", "sparkonto", "extra-konto", "pocketzins", "festgeld" }.Any(n.Contains)) return "savings";
+        return "current";
+    }
+
+    /// <summary>
+    /// The bank an account made from <paramref name="source"/> is at: the institution of an account of the person that goes with another account of the file with the same bank code (the codes are public, an IBAN is never
+    /// kept in the clear). Empty when none says it, or when the accounts with that code disagree.
+    /// </summary>
+    public static string InstitutionOf(SourceRows source, IEnumerable<(string? BankCode, string? Institution)> others)
+    {
+        if (source.BankCode is null) return "";
+        var names = others.Where(o => o.BankCode == source.BankCode && !string.IsNullOrWhiteSpace(o.Institution)).Select(o => o.Institution!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return names.Count == 1 ? names[0] : "";
+    }
+
+    /// <summary>
+    /// The bank account a source with an e-mail as its reference is suggested to: the one bank account of a PayPal connection (its provider or institution says PayPal), whether the person turned it on or not. None when there is
+    /// none or more than one.
+    /// </summary>
+    public static BankAccountOffer? ByProviderOf(IReadOnlyList<BankAccountOffer> offers, ISet<Guid> takenAccounts, ISet<Guid> takenBank)
+    {
+        var fits = offers.Where(o => (o.Provider + " " + o.Institution).Contains("paypal", StringComparison.OrdinalIgnoreCase)
+            && !takenBank.Contains(o.BankAccountId) && (o.AccountId is not { } a || !takenAccounts.Contains(a))).ToList();
+        return fits.Count == 1 ? fits[0] : null;
+    }
 
     /// <summary>The unique account for each source key; <c>Via</c> is the kind of id that matched (<c>iban</c>, <c>email</c>, <c>acct</c>, <c>depot</c>, <c>account</c>, <c>other</c>).</summary>
     public static Dictionary<string, AccountMatch> ByIds(IReadOnlyList<SourceRows> sources, IReadOnlyList<(string Token, Guid AccountId, string Kind)> found)
@@ -43,6 +80,57 @@ public static class AccountMatching
         if (wanted.Count == 0) return null;
         var fits = accounts.Where(a => !taken.Contains(a.Id) && Fits(wanted, Words(a.Name), Words(a.Name + " " + a.Institution))).Select(a => a.Id).ToList();
         return fits.Count == 1 ? fits[0] : null;
+    }
+
+    /// <summary>
+    /// The accounts by name for all the sources still without one, in one pass (pure): a name that fits exactly one account is suggested, as <see cref="ByNameOf"/>. When several accounts fit (two "C24 PocketZINS Smart" of two
+    /// connections), the sources that are already matched are looked at: the file's "C24 Smartkonto Jessica" is a sibling of "C24 PocketZINS Smart Jessica" when both leave the same suffix (" Jessica", or none) after their
+    /// account's name, and the fitting account in the bank connection the most siblings went to is taken, when that is one account alone. Each account is suggested once.
+    /// </summary>
+    public static Dictionary<string, Guid> ByNames(IReadOnlyList<SourceRows> sources, IReadOnlyDictionary<string, Guid?> targets, IReadOnlyList<NamedAccount> accounts)
+    {
+        var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var taken = targets.Values.Where(t => t is not null).Select(t => t!.Value).ToHashSet();
+        var open = sources.Where(s => targets[s.Key] is null && !s.Name.StartsWith('…') && s.Name != "Finanzguru").ToList();
+        var fitsOf = open.ToDictionary(s => s.Key, s => Fitting(s.Name, accounts), StringComparer.Ordinal);
+        // the clear cases first: one account fits
+        foreach (var s in open)
+        {
+            var fits = fitsOf[s.Key].Where(a => !taken.Contains(a.Id)).ToList();
+            if (fits.Count == 1) { result[s.Key] = fits[0].Id; taken.Add(fits[0].Id); }
+        }
+        var byId = accounts.ToDictionary(a => a.Id);
+        foreach (var s in open.Where(s => !result.ContainsKey(s.Key)))
+        {
+            var all = fitsOf[s.Key];
+            var fits = all.Where(a => !taken.Contains(a.Id)).ToList();
+            // only a name several accounts share is decided here (one that fits one account was taken above); an account another source took is not given again
+            if (all.Count < 2 || fits.Count == 0 || all.Any(f => f.Connection is null)) continue;
+            var suffix = SuffixOf(s.Name, fits[0].Name);
+            if (suffix is null) continue;
+            // the connections the siblings (same suffix after the name of the account they went to) are in
+            if (all.Any(f => !string.Equals(f.Name, fits[0].Name, StringComparison.OrdinalIgnoreCase))) continue;
+            var siblings = new List<Guid>();
+            foreach (var o in sources.Where(o => o.Key != s.Key))
+            {
+                var went = targets[o.Key] ?? (result.TryGetValue(o.Key, out var made) ? made : (Guid?)null);
+                if (went is { } t && byId.TryGetValue(t, out var acct) && acct.Connection is { } connection && SuffixOf(o.Name, acct.Name) is { } other
+                    && string.Equals(other, suffix, StringComparison.OrdinalIgnoreCase)) siblings.Add(connection);
+            }
+            var scored = fits.Select(f => (Account: f, Score: siblings.Count(c => c == f.Connection))).OrderByDescending(x => x.Score).ToList();
+            if (scored[0].Score > 0 && (scored.Count == 1 || scored[0].Score > scored[1].Score)) { result[s.Key] = scored[0].Account.Id; taken.Add(scored[0].Account.Id); }
+        }
+        return result;
+    }
+
+    /// <summary>What a file's name leaves after the account's name when it starts with it (case ignored), trimmed ("" for none); null when it does not start with it.</summary>
+    private static string? SuffixOf(string fileName, string accountName) =>
+        accountName.Length > 0 && fileName.StartsWith(accountName, StringComparison.OrdinalIgnoreCase) ? fileName[accountName.Length..].Trim() : null;
+
+    private static List<NamedAccount> Fitting(string fileName, IReadOnlyList<NamedAccount> accounts)
+    {
+        var wanted = Words(fileName);
+        return wanted.Count == 0 ? [] : [.. accounts.Where(a => Fits(wanted, Words(a.Name), Words(a.Name + " " + a.Institution)))];
     }
 
     private static bool Fits(HashSet<string> wanted, HashSet<string> name, HashSet<string> nameAndInstitution) =>

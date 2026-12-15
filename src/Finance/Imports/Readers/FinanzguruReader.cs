@@ -97,6 +97,7 @@ public static class FinanzguruReader
         var accounts = new List<string>();
         var known = new HashSet<string>(StringComparer.Ordinal);
         var matchOf = new Dictionary<string, IReadOnlyList<Finance.Accounts.MatchKey>>(StringComparer.Ordinal);
+        var bankCodeOf = new Dictionary<string, string>(StringComparer.Ordinal);
         while (rows.MoveNext())
         {
             var row = rows.Current;
@@ -112,6 +113,7 @@ public static class FinanzguruReader
             if (key is not null && known.Add(key))
             {
                 if (reference is not null) matchOf[key] = Finance.Accounts.AccountIds.Candidates(tokens, reference);
+                if (reference is not null && Finance.Accounts.AccountIds.BankCodeOf(reference) is { } code) bankCodeOf[key] = code;
                 if (accounts.Count == ImportFile.MaxAccounts) return Error.Invalid("import.too_many_accounts", $"The file holds more than {ImportFile.MaxAccounts} accounts.");
                 accounts.Add(key);
             }
@@ -150,7 +152,7 @@ public static class FinanzguruReader
             var rows = candidatesOf.GetValueOrDefault(key) ?? [];
             rows.Reverse();
             return new SourceRows(key, named?.Name ?? "Finanzguru", named?.Money.Currency, named?.Last4, [.. rows.OrderBy(c => c.Booking.Day).Select(c => c.Candidate)], null,
-                refusedOf.GetValueOrDefault(key) ?? [], matchOf.GetValueOrDefault(key));
+                refusedOf.GetValueOrDefault(key) ?? [], matchOf.GetValueOrDefault(key), BankCode: bankCodeOf.GetValueOrDefault(key));
         }).ToArray();
     }
 

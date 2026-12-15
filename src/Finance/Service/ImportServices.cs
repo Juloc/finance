@@ -176,6 +176,15 @@ public sealed class ReadImportColumns(ImportPending pending) : Service<ById, Col
     protected override ValueTask<Result<ColumnsDto>> Run(Call<ById> c) => ValueTask.FromResult<Result<ColumnsDto>>(pending.Find(c.UserId, c.In.Id) is { } waiting ? waiting.Columns : Error.NotFound());
 }
 
+/// <summary>The bank accounts of the person's live connections, which the account step offers beside the accounts (one not turned on yet is turned on when the import is applied).</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Service<None, IReadOnlyList<Finance.Banks.BankAccountOffer>>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<IReadOnlyList<Finance.Banks.BankAccountOffer>>> Run(Call<None> c) => await banks.OffersAsync(c.UserId, c.Ct);
+}
+
 /// <summary>The dry run of an upload as the page shows it, read from the stored plans (sealed, in pieces: opening them is the work of this call, not a plain statement). Not found for an upload that is not the person's.</summary>
 [NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
