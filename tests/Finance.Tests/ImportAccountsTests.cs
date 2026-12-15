@@ -266,6 +266,10 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());
         Assert.Contains("schon zugeordnet zu „Tagesgeld aus der Datei“", page);    // in the list of the Giro row
         Assert.Contains("schon zugeordnet zu „Giro aus der Datei“", page);         // in the list of the Tagesgeld row
+        Assert.Contains("<b-dropdown class=\"dd\"", page);                          // the base's list with search, a sheet on a phone
+        // in the Giro row's list the free account (its own) comes before the one the other row took
+        var giroList = page[page.IndexOf("name=\"map.0\"", StringComparison.Ordinal)..page.IndexOf("name=\"map.1\"", StringComparison.Ordinal)];
+        Assert.True(giroList.IndexOf("Girokonto", StringComparison.Ordinal) < giroList.IndexOf("schon zugeordnet", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -209,7 +209,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             rows.Add(new HiddenField("was." + i, chosen));
             if (AccountMatching.IsSuggestion(a.MatchedBy)) rows.Add(new HiddenField("sug." + i, "1"));
             var why = chosen.Length > 0 && a.MatchedBy is { } by ? "import.by." + by : null;
-            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why).Write(ref h)));
+            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why) { Search = true }.Write(ref h)));
         }
         page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
             new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
@@ -253,7 +253,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             parts.Add(h.Plain("import.bank_off"));
             options.Add(new Choice(off.BankAccountId.ToString(), "", Text: string.Join(" · ", parts) + Taken(ref h, off.BankAccountId)));
         }
-        return [.. options];
+        // the free accounts first, those another row already goes to last (the new account stays on top), so what is still open is seen at once (the owner's wish, 15 Dec)
+        return [options[0], .. options.Skip(1).Where(o => !Guid.TryParse(o.Value, out var g) || !takenBy.ContainsKey(g)), .. options.Skip(1).Where(o => Guid.TryParse(o.Value, out var g) && takenBy.ContainsKey(g))];
     }
 
     /// <summary>" · wird angelegt als Tagesgeld bei DKB": what an account made from the file is; the bank is "Bank unbekannt" when none is known.</summary>
