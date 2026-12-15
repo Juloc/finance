@@ -125,7 +125,8 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
     internal static string Query(ProposalDto p) => string.Join('&', Fields(p).Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
 
     public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
-        new Piece((ref Html w) => PlanText.Mark(ref w, p.Name, Guid.Empty, "clock")), new Text(p.Name),
+        // the name is the link to the proposal's page: the whole row cannot be one, it holds forms and a menu (a link around them splits the menu in the browser)
+        new Piece((ref Html w) => PlanText.Mark(ref w, p.Name, Guid.Empty, "clock")), new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, "/contracts/proposal/view?" + Query(p)); w.Text(p.Name); w.Close(Tag.A); }),
         new Piece((ref Html w) => { PlanText.Cycle(ref w, p.Cycle, p.Interval); w.Text(" · "); w.Plural("contract.proposal_payments", p.Payments); w.Text(" · "); w.T(p.Sure ? "contract.sure" : "contract.likely"); }),
         new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true)),
         new Piece((ref Html w) =>
@@ -140,7 +141,7 @@ internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponen
                 MenuItem.Link("contract.proposal_ended", "/contracts/proposal?do=ended&" + query, Ic.Pause, dialog: true),
                 MenuItem.Link("contract.proposal_same", "/contracts/proposal?do=same&" + query, Ic.List, dialog: true)).Write(ref w);
             w.Close(Tag.Span);
-        })) { Href = "/contracts/proposal/view?" + Query(p) })).Write(ref h);
+        })))).Write(ref h);
 }
 
 /// <summary>"Streaming Beispiel: 9,99 € → 11,99 € (+20 %)" with "Übernehmen" and "Ignorieren".</summary>
