@@ -51,6 +51,9 @@ public static class ContractDetection
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
         bool Covered(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey));
+        // a second plan of a provider (one of two sizes paid side by side) is covered only by a contract of about its own size, so the other plan is still offered
+        bool CoveredSize(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey)
+            && Math.Abs(Math.Abs(p.Amount) - Math.Abs(e.Amount)) <= Math.Abs(e.Amount) * MaxVariation);
         bool Dismissed(ContractProposal p) => dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Abs(p.Amount - d.Amount) <= d.Amount * MaxVariation));
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
@@ -63,7 +66,7 @@ public static class ContractDetection
             if (whole is not null) { if (!Covered(whole) && !Dismissed(whole)) found.Add(whole); continue; }
             // one provider with two payments of different size (two plans): each size is looked at for itself, and is covered by a contract of its own size
             foreach (var cluster in Cluster(all))
-                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !Covered(p) && !Dismissed(p)) found.Add(p);
+                if (Evaluate(cluster, group.Key.Key, group.Key.Income) is { } p && !CoveredSize(p) && !Dismissed(p)) found.Add(p);
         }
         // one per provider, currency, cycle, interval and amount: the one with the higher confidence, then more payments
         return [.. found.GroupBy(p => (p.ProviderKey, p.Currency, p.Direction, p.Cycle, p.Interval, p.Amount))
