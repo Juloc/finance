@@ -75,6 +75,10 @@ internal static class HubDoors
         return parts.Length == 0 ? path : path + (path.Contains('?') ? "&" : "?") + string.Join('&', parts);
     }
 
+    /// <summary>The way back of a window a frame of another site's desk opened (decision 759): <c>/sign-in/window?frame=1...</c>. The documents on the way of that window keep the opener (<see cref="SecurityHeaders.KeepOpener"/>); every other keeps <c>same-origin</c>.</summary>
+    internal static bool IsFrameWindow(string? back) =>
+        back is not null && back.StartsWith(HubWindow.DonePath + "?" + HubFrame.FrameMark, StringComparison.Ordinal);
+
     // ---- begin ----
 
     private static async Task<IResult> BeginAsync(HttpContext ctx, HubSignIn hub)
@@ -82,6 +86,8 @@ internal static class HubDoors
         if (await OwnFormAsync(ctx) is not { } form) return Results.Empty;
         var next = HubSignIn.SafePath(OneOf(form, "next"));
         var begun = await hub.BeginAsync(ctx, null, next);
+        Cookies.ClearSignedOut(ctx.Response, ctx.Request, ctx.RequestServices.GetRequiredService<AppId>());          // a press of the button is a sign-in on purpose (decision 758)
+        if (IsFrameWindow(next)) SecurityHeaders.KeepOpener(ctx);
         // a failure goes back to the sign-in page with the code of its text: the own form still works whatever the hub does
         return begun.Ok ? Landing(ctx, begun.Value) : SeeOther(WithQuery("/sign-in", ("hub_error", ShownCode(begun.Error!)), ("next", next)));
     }
@@ -94,7 +100,7 @@ internal static class HubDoors
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
         scope.Enter();
         scope.SetClient(ctx.RequestServices.GetRequiredService<IClientReader>().Read(ctx));
-        var cookie = ctx.Request.Cookies[Cookies.SessionName(ctx.RequestServices.GetRequiredService<AppId>(), ctx.Request.IsHttps)];
+        var cookie = Cookies.ReadSession(ctx.RequestServices.GetRequiredService<AppId>(), ctx.Request).Value;
         var caller = await scope.ResolveCallerAsync(cookie, ctx.RequestAborted);
         if (caller is null) { await ctx.RequestServices.GetRequiredService<ErrorPages>().WriteAsync(ctx, Error.Unauthorized()); return Results.Empty; }
         // SEC-04 (c): the session's token in the form
@@ -119,6 +125,14 @@ internal static class HubDoors
         var done = await hub.CompleteCoreAsync(ctx);
         var flow = done.Flow;
         var back = HubSignIn.SafePath(flow?.Back);
+        if (IsFrameWindow(back))
+        {
+            SecurityHeaders.KeepOpener(ctx);
+            // the server's word that this flow began for a frame: the end page reads it (and spends it) before it makes a code
+            if (done.Code is null) ctx.Response.Cookies.Append(Cookies.FrameFlowName(ctx.RequestServices.GetRequiredService<AppId>(), ctx.Request.IsHttps), "1", Cookies.FrameFlowOptions(ctx.Request));
+        }
+        // a silent try that found nobody signed in at the hub (decision 758) is no failure: the sign-in page, no error text, the hub's button first
+        if (done.Code == HubSignIn.NoSession) return SeeOther(WithQuery("/sign-in", ("next", back)));
         if (done.Code is null)
         {
             var confirmed = flow!.Confirm is not null;

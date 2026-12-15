@@ -66,6 +66,7 @@ public sealed partial class Migrator
     private readonly IEnumerable<MigrationSet> sets;
     private readonly string table;
     private readonly string? schema;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task>? beforeMigrations;
 
     /// <param name="table">
     /// The table that remembers the applied scripts. An app that already owns a table named <c>schema_migrations</c> with other columns picks another name.
@@ -75,7 +76,12 @@ public sealed partial class Migrator
     /// The own schema of the app (<c>BaseAppOptions.Schema</c>), or null for the default one. The data source must have it as its Search Path (<see cref="Database.Create"/> does that);
     /// before the first script the migrator creates it when it does not exist, under the advisory lock, so the history table and every table of the scripts land in it.
     /// </param>
-    public Migrator(NpgsqlDataSource db, IEnumerable<MigrationSet> sets, string table = DefaultTable, string? schema = null)
+    /// <param name="beforeMigrations">
+    /// A step of the app that runs right before the first pending script (<c>BaseAppOptions.BeforeMigrations</c>, for example a backup): it gets the ids of the scripts that are pending, in the order they will run. Called ONCE per <see cref="RunAsync"/>, under the advisory lock,
+    /// only when at least one script is pending (never when the database is up to date), after the history of the applied scripts was read and a changed script was refused. An exception stops the run before any script is applied. Only <see cref="RunAsync"/> (the normal start)
+    /// calls it; the restore variants (<see cref="RunUpToAsync"/>, <see cref="RunRemainingAsync"/>) do not, because a restore is itself the app's step to put data back and runs in the caller's transaction, where an outside step cannot see what is not committed.
+    /// </param>
+    public Migrator(NpgsqlDataSource db, IEnumerable<MigrationSet> sets, string table = DefaultTable, string? schema = null, Func<IReadOnlyList<string>, CancellationToken, Task>? beforeMigrations = null)
     {
         if (schema is not null) Database.CheckSchema(schema);
         if (!Identifier().IsMatch(table)) throw new ArgumentException($"The migration table '{table}' is not a plain identifier (letters, digits, underscore; not starting with a digit; at most 63 characters).", nameof(table));
@@ -83,6 +89,7 @@ public sealed partial class Migrator
         this.sets = sets;
         this.table = table;
         this.schema = schema;
+        this.beforeMigrations = beforeMigrations;
     }
 
     /// <summary>Applies every script that is not applied yet, each in its own transaction, under the advisory lock. The normal start.</summary>
@@ -92,7 +99,7 @@ public sealed partial class Migrator
         await conn.ExecAsync(null, "select pg_advisory_lock($1)", ct, LockKey);
         try
         {
-            return await ApplyAsync(conn, null, _ => true, ct);
+            return await ApplyAsync(conn, null, _ => true, beforeMigrations, ct);
         }
         finally
         {
@@ -131,7 +138,7 @@ public sealed partial class Migrator
             if (later.Count > 0)
                 throw new InvalidOperationException($"The target already holds migrations the dump does not ({string.Join(", ", later.Order(StringComparer.Ordinal))}): drop the schema in this transaction before the restore.");
         }
-        return await ApplyAsync(conn, tx, m => dump.ContainsKey(m.Id), ct);
+        return await ApplyAsync(conn, tx, m => dump.ContainsKey(m.Id), null, ct);
     }
 
     /// <summary>
@@ -141,7 +148,7 @@ public sealed partial class Migrator
     public async Task<IReadOnlyList<string>> RunRemainingAsync(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct = default)
     {
         await LockAsync(conn, tx, ct);
-        return await ApplyAsync(conn, tx, _ => true, ct);
+        return await ApplyAsync(conn, tx, _ => true, null, ct);
     }
 
     /// <summary>The transaction-level form of the lock <see cref="RunAsync"/> takes: it also keeps a normal start out, and ends with the transaction.</summary>
@@ -161,7 +168,7 @@ public sealed partial class Migrator
     }
 
     /// <summary>Applies the wanted scripts that are missing. With no outer transaction each script gets its own; with one, they all run in it and the caller commits.</summary>
-    private async Task<List<string>> ApplyAsync(NpgsqlConnection conn, NpgsqlTransaction? outer, Func<Migration, bool> wanted, CancellationToken ct)
+    private async Task<List<string>> ApplyAsync(NpgsqlConnection conn, NpgsqlTransaction? outer, Func<Migration, bool> wanted, Func<IReadOnlyList<string>, CancellationToken, Task>? before, CancellationToken ct)
     {
         var applied = new List<string>();
         await EnsureSchemaAsync(conn, outer, ct);
@@ -171,6 +178,7 @@ public sealed partial class Migrator
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct)) known[r.GetString(0)] = r.GetString(1);
 
+        var todo = new List<Migration>();
         foreach (var script in sets.SelectMany(s => s.Scripts).Where(wanted))
         {
             if (known.TryGetValue(script.Id, out var checksum))
@@ -179,6 +187,17 @@ public sealed partial class Migrator
                     throw new InvalidOperationException($"Migration '{script.Id}' was changed after it was applied. Applied scripts are never edited; add a new numbered script instead.");
                 continue;
             }
+            todo.Add(script);
+        }
+        if (todo.Count > 0 && before is not null)
+        {
+            // the app's own step (a backup); a throw stops here with nothing applied. It is wrapped so the start's retry (which waits for an unreachable database) never runs the step again: a step that failed on the network fails the start
+            try { await before([.. todo.Select(m => m.Id)], ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { throw new InvalidOperationException("BeforeMigrations failed: " + e.Message, e); }
+        }
+
+        foreach (var script in todo)
+        {
             await using var own = outer is null ? await conn.BeginTransactionAsync(ct) : null;
             var tx = outer ?? own!;
             await using (var run = new NpgsqlCommand(script.Sql, conn, tx)) await run.ExecuteNonQueryAsync(ct);

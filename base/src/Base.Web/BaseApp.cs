@@ -75,6 +75,7 @@ public static class BaseApp
         services.AddSingleton<OutsideRevoker>();
         if (options.Outside is { Enabled: true }) services.AddHostedService(sp => sp.GetRequiredService<OutsideRevoker>());      // the queue of tokens to revoke is worked only while the app names a provider
         services.AddSingleton(options);
+        services.AddSingleton(new OpenerPaths(options.OpenerPaths));              // the pages of a hub a frame's popup passes keep its opener (decision 759); a wrong path stops the start
         services.AddSingleton(new HandBackSchemes(options.HandBackSchemes));      // the native apps a sign-in may be handed back to (decision 587); a wrong scheme stops the start
         services.AddSingleton(info);
         services.AddSingleton(options.Connect ?? ConnectOptions.Off);     // before the accounts, which only add the "off" value when nobody did
@@ -82,9 +83,9 @@ public static class BaseApp
         services.AddSingleton(_ => Database.CreatePair(connection, cfg["BASE_DB_PASSWORD_FILE"], options.Schema));
         // the stores of the accounts take the plain data source: the write one. A page reads through the request's own read connection.
         services.AddSingleton<NpgsqlDataSource>(sp => sp.GetRequiredService<DataSources>().Write);
-        services.AddSingleton(sp => new Migrator(sp.GetRequiredService<DataSources>().Write, [AccountsModule.Migrations, BaseApp.Migrations, .. options.Migrations], options.MigrationTable, options.Schema));
+        services.AddSingleton(sp => new Migrator(sp.GetRequiredService<DataSources>().Write, [AccountsModule.Migrations, BaseApp.Migrations, .. options.Migrations], options.MigrationTable, options.Schema, options.BeforeMigrations));
         services.TryAddSingleton(TimeProvider.System);   // time from one place (CODE-05); a test registers its own clock before these calls
-        services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration);
+        services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration, options.ImportValidFor);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
         services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false, options.Desk?.OwnPlaces ?? false));

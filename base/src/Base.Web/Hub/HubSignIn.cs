@@ -31,7 +31,9 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
 
     /// <param name="confirm">set when a signed-in person of the hub confirms it is them (AUTH-15): the hub is asked to sign them in again
     /// (<c>prompt=login</c>, <c>max_age=0</c>), and afterwards the page goes to <paramref name="back"/></param>
-    public async Task<Result<string>> BeginAsync(HttpContext ctx, HubConfirm? confirm = null, string? back = null)
+    /// <param name="silent">the silent sign-in (decision 758): the hub is asked with <c>prompt=none</c>, so it answers at once, with a code or with an error that says the person has to be asked (OpenID Connect Core, the authentication request). State, PKCE, nonce and the cookie of the flow are
+    /// the same. Never together with <paramref name="confirm"/>.</param>
+    public async Task<Result<string>> BeginAsync(HttpContext ctx, HubConfirm? confirm = null, string? back = null, bool silent = false)
     {
         if (!limit.Allow("hub-begin", ctx.ClientIp(), 20, out var wait)) return Error.TooMany(wait);
         var cfg = await settings.GetAsync(ctx.RequestAborted);
@@ -43,7 +45,7 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
 
         var state = Ids.Token(32); var nonce = Ids.Token(32); var verifier = Ids.Token(32); var browser = Ids.Token(32);
         var redirect = RedirectUri(ctx);
-        await flows.CreateAsync(state, browser, nonce, verifier, redirect, ctx.RequestAborted, confirm, back);
+        await flows.CreateAsync(state, browser, nonce, verifier, redirect, ctx.RequestAborted, confirm, back, silent && confirm is null);
         // Lax, not Strict: the hub sends the person back with a top-level GET from another site, and the cookie must come with it
         ctx.Response.Cookies.Append(FlowCookie(ctx.Request.IsHttps), browser, new CookieOptions
         {
@@ -57,6 +59,7 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
         };
         // to confirm, the hub must ask the person again, not pass a sign-in of hours ago through (OpenID Connect: prompt=login, and max_age so it says auth_time)
         if (confirm is not null) { query["prompt"] = "login"; query["max_age"] = "0"; }
+        else if (silent) query["prompt"] = "none";
         return meta.Value.AuthorizationEndpoint + "?" + string.Join('&', query.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
     }
 
@@ -66,6 +69,7 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
     public async Task<string> CompleteAsync(HttpContext ctx)
     {
         var done = await CompleteCoreAsync(ctx);
+        if (done.Code == NoSession) return "/" + (done.Flow?.Back ?? "");
         if (done.Code is { } code) return "/?hub_error=" + code + (done.Flow?.Back ?? "");
         return done.Flow!.Confirm is null ? "/" : "/?stepup=ok" + (done.Flow.Back ?? "");
     }
@@ -75,6 +79,17 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
     /// to the person). <see cref="Flow"/> is the flow this browser began (state and cookie matched), or null when it was not found, used up or belonged to another browser: only then may its <c>Back</c> and <c>Confirm</c> be used.
     /// </summary>
     public sealed record HubResult(string? Code, HubFlow? Flow);
+
+    /// <summary>
+    /// The code of a SILENT flow that the hub answered with "the person has to be asked" (decision 758): <c>login_required</c>, <c>interaction_required</c>, <c>consent_required</c> or <c>account_selection_required</c>. It is no failure and no text is shown: the page goes on
+    /// to the sign-in with the hub's button first. Every other error of the hub (access_denied included) stays <c>hub.denied</c>.
+    /// </summary>
+    public const string NoSession = "hub.no_session";
+
+    private static readonly HashSet<string> AskErrors = ["login_required", "interaction_required", "consent_required", "account_selection_required"];
+
+    /// <summary>The hub's end of a silent try says only that the person has to be asked (the error is one of <see cref="AskErrors"/>) and this flow began silently.</summary>
+    private static bool IsAskedAnswer(HubFlow flow, string error) => flow.Silent && flow.Confirm is null && AskErrors.Contains(error);
 
     /// <summary>The steps of the callback, one code for both hosts: the 0.x host maps the result to its one page, the 1.0 host to a page of its own (<see cref="HubDoors"/>). The checks are the same and in the same order.</summary>
     public async Task<HubResult> CompleteCoreAsync(HttpContext ctx)
@@ -94,6 +109,11 @@ public sealed class HubSignIn(HubSettingsStore settings, HubDirectory directory,
         ctx.Response.Cookies.Delete(FlowCookie(ctx.Request.IsHttps), new CookieOptions { Secure = ctx.Request.IsHttps, Path = "/", SameSite = SameSiteMode.Lax, HttpOnly = true });
         if (flow is null || string.IsNullOrEmpty(browser) || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(HubFlowStore.Hash(browser)), Encoding.ASCII.GetBytes(flow.BrowserHash)))
             return Fail("hub.state", "state unknown, used, expired, or the browser is not the one that began", ip);
+        if (error.Length > 0 && IsAskedAnswer(flow, error))
+        {
+            log.LogInformation("The silent sign-in found nobody signed in at the hub ({Error})", Clean(error));
+            return new HubResult(NoSession, flow);
+        }
         if (error.Length > 0) return Fail("hub.denied", "the hub answered error=" + Clean(error), ip, flow);
         if (code.Length == 0) return Fail("hub.failed", "no code", ip, flow);
 

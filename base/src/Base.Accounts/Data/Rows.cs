@@ -13,7 +13,7 @@ public sealed record SessionIdentity(Guid UserId, string UserName, string[] Role
     public bool ViaHub => HubSid is not null;
 }
 
-public sealed record SessionListItem(Guid Id, bool Current, DateTimeOffset CreatedAt, DateTimeOffset LastSeen, string? UserAgent, string? Ip);
+public sealed record SessionListItem(Guid Id, bool Current, DateTimeOffset CreatedAt, DateTimeOffset LastSeen, string? UserAgent, string? Ip, bool Framed = false);
 
 public sealed record InviteRow(Guid Id, Guid UserId, DateTimeOffset ExpiresAt, string? CreatedBy = null);
 
@@ -28,13 +28,16 @@ public static class PersonState
     public const string Pending = "pending";
 }
 
-public sealed record UserRow(Guid Id, string Name, string PasswordHash, string TotpSecret, bool TotpConfirmed, long TotpLastStep, string[] Roles, string State = PersonState.Active, string? HubSub = null)
+public sealed record UserRow(Guid Id, string Name, string PasswordHash, string TotpSecret, bool TotpConfirmed, long TotpLastStep, string[] Roles, string State = PersonState.Active, string? HubSub = null, bool Imported = false, DateTimeOffset? ImportedAt = null)
 {
     /// <summary>The one role of the person (SEC-03), or null.</summary>
     public string? Role => Roles.Length > 0 ? Roles[0] : null;
 
     /// <summary>A person who signs in with password and authenticator: set up, and not blocked.</summary>
     public bool CanSignInLocally => TotpConfirmed && State == PersonState.Active;
+
+    /// <summary>An imported person (decision 757) who has not finished the second factor yet: the first right password leads into its setup. Blocked, they stay out.</summary>
+    public bool SetupPending => Imported && !TotpConfirmed && State == PersonState.Active;
 }
 
 /// <summary>A row of the list of people (no secret in it).</summary>

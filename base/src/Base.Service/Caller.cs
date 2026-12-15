@@ -34,6 +34,9 @@ public sealed record Caller(
 
     /// <summary>The person's setting <c>ai.tools</c> (<c>on</c> or <c>off</c>, null when none is stored) for a caller that came with a token or the hub; the tool door reads it from the statement that found the caller, so the switch costs no trip of its own (decision 557).</summary>
     public string? AiTools { get; init; }
+
+    /// <summary>For a call that came with the hub's statement alone (no key): the address of the hub whose statement it was, so the check inside a write can see that hub is still the one this app is linked to. Null otherwise.</summary>
+    public string? HubIssuer { get; init; }
 }
 
 /// <summary>What <see cref="ICallerReader"/> found: the caller (null: no such session) and, when the session was renewed, the new value of the cookie to send back.</summary>
@@ -45,7 +48,8 @@ public readonly record struct CallerRead(Caller? Caller, string? NewToken);
 /// </summary>
 public interface ICallerReader
 {
-    ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, CancellationToken ct);
+    /// <param name="renew">True only on a request whose answer surely carries a new session cookie to the browser (a top-level page load, decision 750); every other request leaves the cookie as it is.</param>
+    ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, bool renew, CancellationToken ct);
 }
 
 /// <summary>

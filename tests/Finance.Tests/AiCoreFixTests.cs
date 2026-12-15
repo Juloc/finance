@@ -60,7 +60,7 @@ public class AiCoreFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using var request = app.Services.CreateAsyncScope();
         var sp = request.ServiceProvider;
         var scope = sp.GetRequiredService<RequestScope>();
-        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], CancellationToken.None);
+        var read = await sp.GetRequiredService<ICallerReader>().ReadAsync(scope.Sql, p.Cookie[(p.Cookie.IndexOf('=') + 1)..], false, CancellationToken.None);
         scope.UseCaller(read.Caller!);
         var journal = new AiChangeJournal();
         scope.NextWrite = new WriteHooks(Journal: journal);

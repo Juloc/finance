@@ -39,7 +39,9 @@ internal static class PasskeyDoors
 
     private static Task SignedIn(HttpContext ctx, PasskeyAnswer answer, SignedIn done)
     {
-        ctx.Response.Cookies.Append(Cookies.SessionName(ctx.RequestServices.GetRequiredService<AppId>(), ctx.Request.IsHttps), done.Token, Cookies.Options(ctx.Request, TimeSpan.FromDays(Cookies.SessionDays)));
+        var app = ctx.RequestServices.GetRequiredService<AppId>();
+        ctx.Response.Cookies.Append(Cookies.SessionName(app, ctx.Request.IsHttps), done.Token, Cookies.Options(ctx.Request, TimeSpan.FromDays(Cookies.SessionDays)));
+        Cookies.ClearSignedOut(ctx.Response, ctx.Request, app);          // a sign-in on purpose (decision 758)
         return Json(ctx, JsonSerializer.Serialize(new { next = RequestChecks.LocalOrNull(answer.Next) ?? "/" }));
     }
 
