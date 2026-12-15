@@ -269,6 +269,7 @@ public static class FinanzenHost
         services.AddSingleton<Func<FinTsClient>>(sp => () => sp.GetRequiredService<FinTsClient>());
         services.AddSingleton<FinTsStore>();
         services.AddSingleton<Finance.Sources.SourceStore>();
+        services.AddSingleton<FinTsOnce>();
         services.AddSingleton<FinTsService>();
         services.AddSingleton<FinTsSyncService>();
         services.AddSingleton<BankStore>();

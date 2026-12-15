@@ -22,7 +22,7 @@ public sealed record FinTsAnswer(Guid Id, string State, ChallengeView? Challenge
 /// breaks the second), and so a read in the background is never overwritten by a flow that began before it.
 /// </summary>
 public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStore syncStore, Func<FinTsClient> clients, BankConfig config, IbanToken tokens,
-    RateLimit limit, ExportLimiter attempts, RunnerWake wake, TimeProvider time, ILogger<FinTsService> log)
+    RateLimit limit, ExportLimiter attempts, RunnerWake wake, FinTsOnce once, TimeProvider time, ILogger<FinTsService> log)
 {
     private static readonly TimeSpan PinWindow = TimeSpan.FromMinutes(15);
 
@@ -53,6 +53,11 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (invalid is not null) return invalid;
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
         if (await fints.ExistsAsync(userId, ct)) return Error.Conflict(FinTsFailure.Exists, "A FinTS bank is connected already.");
+        return await once.RunAsync("connect", userId, FinTsBanks.Default.Blz, login + "\n" + pin, () => ConnectOnceAsync(userId, login, pin, medium, productId, ct));
+    }
+
+    private async Task<Result<FinTsAnswer>> ConnectOnceAsync(Guid userId, string login, string pin, string medium, string productId, CancellationToken ct)
+    {
         // a bank locks the access after three wrong PINs: two tries in fifteen minutes leave the third for the person's own correction, and a minute's window would allow three
         if (attempts.Try(userId, 2, PinWindow, ConnectKey(FinTsBanks.Default.Blz)) is > 0 and var wait) return Error.TooMany(wait);
 
@@ -198,6 +203,11 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         if (CheckPin(r) is { } invalid) return invalid;
         var pin = r.Pin!;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
+        return await once.RunAsync("pin", userId, id.ToString(), pin, () => ChangePinOnceAsync(userId, id, pin, ct));
+    }
+
+    private async Task<Result<FinTsAnswer>> ChangePinOnceAsync(Guid userId, Guid id, string pin, CancellationToken ct)
+    {
         // every new PIN is tried at the bank by the next read, and three wrong ones lock the access: the same two tries in fifteen minutes as when connecting (BANKS-4)
         if (attempts.Try(userId, 2, PinWindow, "fints_pin:" + id) is > 0 and var wait) return Error.TooMany(wait);
         await using var lease = await syncStore.TryLockAsync(id, ct);
@@ -223,6 +233,11 @@ public sealed class FinTsService(FinTsStore fints, BankStore banks, BankSyncStor
         var pin = r.Pin!;
         if (await fints.FindAsync(userId, id, ct) is not { State: "active" or "failing" or "tan_needed" }) return Error.NotFound();
         if (await config.FintsProductIdAsync(ct) is not { Length: > 0 } productId) return Off;
+        return await once.RunAsync("relogin", userId, id.ToString(), pin, () => ReloginOnceAsync(userId, id, pin, productId, ct));
+    }
+
+    private async Task<Result<FinTsAnswer>> ReloginOnceAsync(Guid userId, Guid id, string pin, string productId, CancellationToken ct)
+    {
         if (attempts.Try(userId, 2, PinWindow, "fints_pin:" + id) is > 0 and var wait) return Error.TooMany(wait);
         await using var lease = await syncStore.TryLockAsync(id, ct);
         if (lease is null) return Running;
