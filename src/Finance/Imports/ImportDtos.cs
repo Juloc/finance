@@ -7,9 +7,10 @@ public sealed record SourceMapping(string? SourceKey, Guid? AccountId);
 /// <summary>The figure of the file for an account and whether it recomputes (ARCHITECTURE 4): <c>new</c> or <c>same</c> anchors, <c>refused</c> says why not.</summary>
 public sealed record BalanceCheckDto(string Outcome, string? Reason, string Amount, string Currency, DateOnly AsOf);
 
-/// <summary>An account of the file in the dry run (<c>MatchedBy</c>: why it was chosen without the person, see <see cref="SourceRows"/>): how the file names it, the account it goes to (null: made on apply from the name and currency here), its run and counts.</summary>
+/// <summary>An account of the file in the dry run (<c>MatchedBy</c>: why it was chosen without the person, see <see cref="SourceRows"/>): how the file names it, the account it goes to (null: made on apply from the name and currency here, as <c>NewKind</c> at <c>NewInstitution</c>, or by turning on the bank account <c>BankAccountId</c>), its run and counts.</summary>
 public sealed record DryAccountDto(
-    Guid RunId, string Digest, string SourceKey, string Name, string? Currency, string? IbanLast4, Guid? AccountId, ImportCounts Counts, BalanceCheckDto? Balance, string? MatchedBy = null);
+    Guid RunId, string Digest, string SourceKey, string Name, string? Currency, string? IbanLast4, Guid? AccountId, ImportCounts Counts, BalanceCheckDto? Balance, string? MatchedBy = null,
+    string? NewKind = null, string? NewInstitution = null, Guid? BankAccountId = null);
 
 /// <summary>
 /// The dry run of a file (PAGES, Import): the counts, per account the mapping and the balance check, and the first page of each list the page shows

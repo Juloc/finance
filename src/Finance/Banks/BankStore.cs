@@ -25,7 +25,12 @@ public sealed record BankConnection(Guid Id, string Provider, string Institution
 public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4);
 
 /// <summary>What the person chose for one bank account of a connection: <c>new</c> (make an account), <c>existing</c> (this account of theirs) or <c>skip</c>.</summary>
-public sealed record AccountChoice(Guid BankAccountId, string Choice, Guid? AccountId, string? Currency = null);
+/// <param name="NewId">With <c>new</c>: the id the account is made with (an import planned for it); else a new one.</param>
+/// <param name="Kind">With <c>new</c>: the kind the account is made with; else the one the bank's account type says.</param>
+public sealed record AccountChoice(Guid BankAccountId, string Choice, Guid? AccountId, string? Currency = null, Guid? NewId = null, string? Kind = null);
+
+/// <summary>A bank account of a live connection as an import offers it: turned on (it fills <c>AccountId</c>) or not yet (no account, it can be chosen and is turned on with the file's currency).</summary>
+public sealed record BankAccountOffer(Guid BankAccountId, Guid ConnectionId, string Provider, string Institution, string DisplayName, string? Currency, string? IbanLast4, Guid? AccountId);
 
 /// <summary>
 /// The bank profile, the connections, their bank accounts and the states of the connect flow (ARCHITECTURE 1.2, 6.1). Every statement names the owner
@@ -277,6 +282,36 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         return Result.Success;
     }
 
+    /// <summary>The bank accounts of the person's live connections, turned on or not (the import offers both, ARCHITECTURE 6.1).</summary>
+    public Task<List<BankAccountOffer>> OffersAsync(Guid userId, CancellationToken ct) =>
+        db.QueryAsync(
+            """
+            select b.id, b.connection_id, c.provider, c.institution, b.display_name, b.currency, b.iban_last4, b.account_id
+            from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            where b.user_id = $1 and c.state not in ('connecting','removed') order by c.institution, b.display_name, b.id
+            """, r => new BankAccountOffer(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.TextOrNull(6), r.IsDBNull(7) ? null : r.GetGuid(7)), ct, userId);
+
+    /// <summary>
+    /// Turns a bank account on as an account made now (<paramref name="accountId"/>, the id an import planned for), inside the caller's transaction, with the currency the file states when the bank states none. The
+    /// same steps as the person's own choice "new"; the connection is due at once. A refusal (already on, no currency) writes nothing.
+    /// </summary>
+    public async Task<Error?> TurnOnAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bankAccountId, Guid accountId, string kind, string currency, Guid groupId, CancellationToken ct)
+    {
+        (Guid Connection, string Institution, string Provider)? found = null;
+        await using (var find = conn.Cmd(tx,
+            """
+            select c.id, c.institution, c.provider from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
+            where b.user_id = $1 and b.id = $2 and c.state not in ('connecting','removed') for update of c
+            """, userId, bankAccountId))
+        await using (var r = await find.ExecuteReaderAsync(ct))
+            if (await r.ReadAsync(ct)) found = (r.GetGuid(0), r.GetString(1), r.GetString(2));
+        if (found is null) return Error.NotFound();
+        var (connection, institution, provider) = found.Value;
+        if (await ApplyChoiceAsync(conn, tx, userId, connection, institution, provider, groupId, new AccountChoice(bankAccountId, "new", null, currency, accountId, kind), ct) is { } refused) return refused;
+        await conn.ExecAsync(tx, "update bank_connections set next_run_at = $3, updated_at = $3 where user_id = $1 and id = $2 and state = 'active'", ct, userId, connection, time.GetUtcNow());
+        return null;
+    }
+
     private async Task<Error?> ApplyChoiceAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid connectionId, string institution, string provider, Guid group, AccountChoice choice, CancellationToken ct)
     {
         (string Name, string? Currency, string? Type, byte[]? Token, string? Last4, Guid? Linked) bank;
@@ -299,8 +334,8 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
             // never a guess: the bank's own currency, else the one the person picked (a 3-letter upper-case code); with neither nothing is made
             var currency = bank.Currency ?? (choice.Currency is { Length: 3 } picked && picked.All(char.IsAsciiLetterUpper) ? picked : null);
             if (currency is null) return Error.Conflict("bank.currency_unknown", "The bank states no currency for this account, so no account can be made for it.");
-            target = Ids.New();
-            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), currency, bank.Token, bank.Last4, provider, ct);
+            target = choice.NewId ?? Ids.New();
+            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, choice.Kind ?? EbData.KindOf(bank.Type), currency, bank.Token, bank.Last4, provider, ct);
             if (bank.Currency is null) await conn.ExecAsync(tx, "update bank_accounts set currency = $3 where user_id = $1 and id = $2 and currency is null", ct, userId, choice.BankAccountId, currency);
         }
         else

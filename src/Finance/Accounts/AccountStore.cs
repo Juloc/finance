@@ -114,15 +114,16 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
     /// An account a file named and nobody had yet, made by the apply of its import inside the import's transaction, with the id its plan was made
     /// for (ARCHITECTURE 3.3): its file keys were computed with that id. It lands in the default group, as every new account does.
     /// </summary>
-    public async Task AddFromFileAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, Guid groupId, string name, string currency, string? ibanLast4, byte[]? ibanToken, CancellationToken ct)
+    public async Task AddFromFileAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, Guid groupId, string name, string currency, string? ibanLast4, byte[]? ibanToken, CancellationToken ct, string kind = "current", string institution = "")
     {
         var now = time.GetUtcNow();
+        if (!Kinds.Contains(kind)) kind = "current";
         await conn.ExecAsync(tx,
             """
-            insert into accounts (id, user_id, group_id, kind, name, currency, iban_last4, iban_token, source, created_at, updated_at)
-            values ($1, $2, $3, 'current', $4, $5, $6, $8, 'file', $7, $7)
-            """, ct, id, userId, groupId, name, currency, ibanLast4, now, ibanToken);
-        await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = "current", ["source"] = "file" }, ct);
+            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_last4, iban_token, source, created_at, updated_at)
+            values ($1, $2, $3, $9, $4, $10, $5, $6, $8, 'file', $7, $7)
+            """, ct, id, userId, groupId, name, currency, ibanLast4, now, ibanToken, kind, institution);
+        await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = kind, ["source"] = "file" }, ct);
     }
 
     /// <summary>

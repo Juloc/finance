@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// id) it shows its progress live and is read again when the job ends. Everything is in the address (<c>step</c>, <c>show</c>, <c>cursor</c>, <c>back</c>), so a reload or a lost connection comes back to the same place.
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts,
+public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
     StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
@@ -31,6 +31,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private ColumnsDto? _columns;
     private IReadOnlyList<ChoiceName> _accounts = [];
     private IReadOnlyList<AccountDto> _accountList = [];
+    private IReadOnlyList<Finance.Banks.BankAccountOffer> _offAccounts = [];
     private DateOnly _today;
 
     public override async ValueTask Load(PageContext c)
@@ -88,6 +89,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _accounts = [.. all.Value.Accounts.Where(a => a.Extra?.EndsWith(":hidden", StringComparison.Ordinal) != true)];
         // the accounts step names each account with its bank, its last four characters and its balance (the choices carry only the name)
         if (_state == State.Accounts && await c.Run(readAccounts, new AccountsQuery(null, 200)) is { Ok: true } list) _accountList = [.. list.Value.Accounts.Where(a => a.IsActive)];
+        // the bank accounts the person has not turned on yet can be chosen too: the apply turns one on
+        if (_state == State.Accounts && await c.Run(readBanks, new None()) is { Ok: true } banks) _offAccounts = [.. banks.Value.Where(b => b.AccountId is null)];
     }
 
     // ---- what the forms post ----
@@ -202,10 +205,11 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             var (a, i0) = (d.Accounts[i], i);
             var sub = string.Join(" · ", new[] { a.IbanLast4 is { } last ? "…" + last : null, a.Currency }.Where(x => x is not null));
             rows.Add(new HiddenField("key." + i, a.SourceKey));
-            rows.Add(new HiddenField("was." + i, a.AccountId?.ToString() ?? ""));
-            if (a.MatchedBy == AccountMatching.ByName) rows.Add(new HiddenField("sug." + i, "1"));
-            var why = a.AccountId is not null && a.MatchedBy is { } by ? "import.by." + by : null;
-            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), a.AccountId?.ToString() ?? "", sub.Length > 0 ? sub : null, why).Write(ref h)));
+            var chosen = (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
+            rows.Add(new HiddenField("was." + i, chosen));
+            if (AccountMatching.IsSuggestion(a.MatchedBy)) rows.Add(new HiddenField("sug." + i, "1"));
+            var why = chosen.Length > 0 && a.MatchedBy is { } by ? "import.by." + by : null;
+            rows.Add(new Piece((ref Html h) => new NamedSelect("map." + i0, a.Name.Length > 0 ? a.Name : a.SourceKey, Options(ref h, a), chosen, sub.Length > 0 ? sub : null, why).Write(ref h)));
         }
         page.Add(new Card("import.which_account", new Form(here, [.. rows, new El(Tag.Div,
             new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" }));
@@ -217,7 +221,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     /// </summary>
     private Choice[] Options(ref Html h, DryAccountDto file)
     {
-        var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "");
+        var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "") + MadeAs(ref h, file.NewKind, file.NewInstitution);
         var options = new List<Choice> { new("", "", Text: made) };
         Span<char> buffer = stackalloc char[Format.BufferSize];
         foreach (var x in _accounts)
@@ -227,6 +231,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             if (known is not null)
             {
                 if (known.Institution.Length > 0 && !string.Equals(known.Institution, x.Name, StringComparison.OrdinalIgnoreCase)) parts.Add(known.Institution);
+                parts.Add(h.Plain("kind." + known.Kind));
                 if (known.IbanLast4 is { } last && !x.Name.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);      // the name may carry it already (two accounts of one name)
                 if (known.Balance is { } b)
                 {
@@ -235,7 +240,23 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             }
             options.Add(new Choice(x.Id.ToString(), "", Text: string.Join(" · ", parts)));
         }
+        foreach (var off in _offAccounts)
+        {
+            List<string> parts = [off.DisplayName];
+            if (off.Institution.Length > 0 && !string.Equals(off.Institution, off.DisplayName, StringComparison.OrdinalIgnoreCase)) parts.Add(off.Institution);
+            if (off.IbanLast4 is { } last && !off.DisplayName.Contains("…" + last, StringComparison.Ordinal)) parts.Add("…" + last);
+            parts.Add(h.Plain("import.bank_off"));
+            options.Add(new Choice(off.BankAccountId.ToString(), "", Text: string.Join(" · ", parts)));
+        }
         return [.. options];
+    }
+
+    /// <summary>" · wird angelegt als Tagesgeld bei DKB": what an account made from the file is (the part that is not known left out).</summary>
+    private static string MadeAs(ref Html h, string? kind, string? institution)
+    {
+        if (kind is null) return "";
+        var text = " · " + h.Plain("import.made_as") + " " + h.Plain("kind." + kind);
+        return institution is { Length: > 0 } ? text + " " + h.Plain("import.at") + " " + institution : text;
     }
 
     private void Dry(PageBody page, string here)
@@ -270,6 +291,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             apply.Add(new HiddenField("digest." + i, d.Accounts[i].Digest));
         }
         var n = d.Counts.New + d.Counts.Enriched;
+        if (d.Accounts.Any(a => a.AccountId is null)) page.Add(new Card("import.made_title", new MadeList(d.Accounts.Where(a => a.AccountId is null).ToArray())));
         page.Add(new El(Tag.H2, new T("import.coming")).Class("section-title"));
         page.Add(Coming(d.Coming));
         List<IComponent> actions = [new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", _dry!.Format == ImportFile.Csv ? "dry" : "accounts")), "common.back", false)];
@@ -358,6 +380,32 @@ internal sealed class BalanceList(IReadOnlyList<DryAccountDto> accounts) : IComp
             else if (b.Outcome == "new") h.T("import.balance.new", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)), ("day", b.AsOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
             else if (b.Outcome == "same") h.T("import.balance.same", ("amount", b.Amount + " " + MoneyText.Sign(b.Currency)));
             else { h.T("import.balance.refused"); h.Text(" "); if (b.Reason is { } reason && h.TryT("import.reason." + reason)) { } }
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+    }
+}
+
+/// <summary>The accounts of the file that are made when it is applied, each as "Name · wird angelegt als Tagesgeld bei DKB", or as a bank account that is turned on.</summary>
+internal sealed class MadeList(IReadOnlyList<DryAccountDto> accounts) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Ul); h.Class("list"u8);
+        foreach (var a in accounts)
+        {
+            h.Open(Tag.Li); h.Class("row"u8);
+            h.Open(Tag.Span); h.Class("row-main"u8);
+            h.Open(Tag.Strong); h.Text(a.Name.Length > 0 ? a.Name : a.SourceKey); h.Close(Tag.Strong);
+            h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · ");
+            if (a.BankAccountId is not null) h.T("import.turn_on");
+            else
+            {
+                h.T("import.made_as"); h.Text(" "); h.Text(a.NewKind is { } kind ? h.Plain("kind." + kind) : "");
+                if (a.NewInstitution is { Length: > 0 } inst) { h.Text(" "); h.T("import.at"); h.Text(" " + inst); }
+            }
             h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Close(Tag.Li);
