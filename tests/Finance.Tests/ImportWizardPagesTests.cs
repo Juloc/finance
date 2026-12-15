@@ -126,4 +126,84 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.Contains("Alle entschieden.", again);
         Assert.DoesNotContain("Alle offenen sind dieselben", again);
     }
+
+    private async Task<(Person Person, Guid Account, string Upload)> WithTheSampleAsync()
+    {
+        var person = await app.NewPersonAsync("pruef" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await person.AccountAsync("Girokonto Beispiel");
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '3000' where id = $1", None, account, Convert.FromHexString(app.Services.GetRequiredService<IbanToken>().Of(FinanzguruWorkbook.SampleIban)));
+        var dry = await person.OkAsync(person.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
+        return (person, account, "/settings/import/" + dry.GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Pruefen_says_what_comes_in_per_account_and_has_the_bar_last_with_no_table_or_day_list()
+    {
+        FinanceApp.SkipIfMissing();
+        var (person, _, upload) = await WithTheSampleAsync();
+        var page = (await GetAsync(person, upload)).Html;                                   // found by its IBAN, no doubles: it opens at Prüfen
+        Assert.Matches(@"\d+ Buchungen kommen neu dazu\.", page);
+        Assert.Contains("Noch ist nichts gespeichert.", page);
+        Assert.Contains("<strong>Girokonto Beispiel</strong>", page);                          // the account of Finanzen in bold ...
+        Assert.Matches("aus „Girokonto“ · von \\d+, \\d+ schon da · erkannt per IBAN", page);  // ... and under it where it came from and how it was recognised
+        Assert.Matches(@"class=""money in"">\+\d+</span>", page);                              // "+N" at the end
+        Assert.DoesNotContain("class=\"day-list", page);                                      // the long day list is gone ...
+        Assert.DoesNotContain("<table", page);                                                // ... and so is any table
+        var bar = page.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal);
+        Assert.True(bar > 0, "the bar is on the page");
+        Assert.DoesNotContain("<table", page[bar..]);
+        Assert.DoesNotContain("class=\"card", page[bar..]);                                   // nothing but the bar comes after it
+        var barHtml = page[bar..];
+        Assert.Contains("Zurück", barHtml);
+        Assert.Matches(@"\d+ übernehmen", barHtml);
+        Assert.Single(Regex.Matches(page, "class=\"action-bar float-bar\""));
+    }
+
+    [Fact]
+    public async Task A_balance_that_would_change_the_account_is_a_line_of_its_row_in_the_number_format_of_the_person()
+    {
+        FinanceApp.SkipIfMissing();
+        var (person, _, upload) = await WithTheSampleAsync();
+        var page = (await GetAsync(person, upload)).Html;
+        Assert.Matches(@"Stand \d{1,3}(\.\d{3})*,\d\d € am \d\d\.\d\d\.\d{4} wird übernommen\.", page);
+        Assert.DoesNotMatch(@"\d\.\d\d €", page);
+        Assert.DoesNotContain("{reason}", page);
+        // the same file again: its balance is there already, so the row has no balance line
+        var first = await PostAsync(person, upload + "?back=%2Fsettings&step=dry", [("_form", "apply"), ("run.0", Field(page, "run.0")), ("digest.0", Field(page, "digest.0"))]);
+        await EndedAsync(person, first.Location!);
+        var again = await person.OkAsync(person.UploadAsync("finanzguru.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
+        var second = (await GetAsync(person, "/settings/import/" + again.GetProperty("id").GetGuid())).Html;
+        Assert.DoesNotContain("wird übernommen.", second);
+        Assert.Contains("Nichts Neues", second);
+        Assert.DoesNotMatch(@"\d+ übernehmen", second);
+    }
+
+    [Fact]
+    public async Task Tapping_an_account_row_shows_its_new_bookings()
+    {
+        FinanceApp.SkipIfMissing();
+        var (person, _, upload) = await WithTheSampleAsync();
+        var page = (await GetAsync(person, upload)).Html;
+        var link = Regex.Match(page, @"href=""(/settings/import/[0-9a-f-]{36}\?[^""]*run=[^""]*)""").Groups[1].Value;
+        Assert.NotEmpty(link);
+        var sub = (await GetAsync(person, link)).Html;
+        Assert.Contains("Wochenmarkt Beispielstadt", sub);
+        Assert.Contains("class=\"day-list", sub);
+        Assert.Contains("class=\"action-bar float-bar\"", sub);
+    }
+
+    [Fact]
+    public async Task Every_step_has_the_bar_with_Zurueck_and_its_main_action()
+    {
+        FinanceApp.SkipIfMissing();
+        var (person, _, upload) = await WithADoubleAsync();
+        var doubles = (await GetAsync(person, upload)).Html;
+        Assert.Single(Regex.Matches(doubles, "class=\"action-bar float-bar\""));
+        Assert.Contains("Zurück", doubles[doubles.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
+        Assert.Contains("Weiter", doubles[doubles.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
+        var asked = await person.OkAsync(person.UploadAsync("zwei.xlsx", FinanzguruWorkbook.Create(FinanzguruWorkbook.Row("12.09.2026", -1m, "Laden", "Kauf", "Lebensmittel", "Supermarkt", "fg-b1", reference: AccountIds.GermanIban("70080090", "5151515151"), referenceName: "Tagesgeld"))));
+        var assign = (await GetAsync(person, "/settings/import/" + asked.GetProperty("id").GetGuid())).Html;
+        Assert.Single(Regex.Matches(assign, "class=\"action-bar float-bar\""));
+        Assert.Contains("Weiter", assign[assign.IndexOf("class=\"action-bar float-bar\"", StringComparison.Ordinal)..]);
+    }
 }

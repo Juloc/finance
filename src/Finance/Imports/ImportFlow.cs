@@ -278,6 +278,15 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         return new ImportPairs(total, [.. rows.Select((r, i) => new ImportPair(skip + i, r, r.Matches.Count > 0 ? existing.GetValueOrDefault(r.Matches[0]) : null, Math.Max(0, r.Matches.Count - 1)))]);
     }
 
+    /// <summary>The bookings that come in new (or enriched) for one account of the file, a piece of them by position: what the review shows when a row of an account is opened.</summary>
+    public async Task<Result<ImportPairs>> RunRowsAsync(Guid userId, Guid uploadId, Guid runId, int skip, int take, CancellationToken ct)
+    {
+        var view = await ViewAsync(userId, uploadId, ct);
+        if (!view.Ok) return view.Error!;
+        var (total, rows) = view.Value.SliceOfRun(DryRunView.Coming, runId, skip, take);
+        return new ImportPairs(total, [.. rows.Select((r, i) => new ImportPair(skip + i, r, null, 0))]);
+    }
+
     public async Task<Result<Page<ImportRowDto>>> RowsAsync(Guid userId, Guid uploadId, string list, PageRequest page, CancellationToken ct)
     {
         var view = await ViewAsync(userId, uploadId, ct);

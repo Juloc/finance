@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// id) it shows its progress live and is read again when the job ends. Everything is in the address (<c>step</c>, <c>show</c>, <c>cursor</c>, <c>back</c>), so a reload or a lost connection comes back to the same place.
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
+public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportRunRows readRunRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
     StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
@@ -41,6 +41,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private string _digest = "";
     private int _from;
     private IReadOnlyList<ImportPair> _taken = [];
+    private Guid? _runId;
+    private ImportPairs? _runRows;
+    private const int RunRowsOfAPage = 50;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -90,11 +93,20 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 // the rows the person decided are new: they go into the apply
                 if (_decisions.Any(x => x == DupState.New) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
                     _taken = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] == DupState.New)];
-                if (_show is DryRunView.Coming or DryRunView.ProbablySame or DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
+                if (_show == DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
                 {
                     var more = await c.Run(readRows, new ImportRowsQuery(_id, _show, cursor, RowsOfAList));
                     if (!more.Ok) { c.Fail(more.Error!); return; }
                     _list = more.Value;
+                }
+                // one account of the file opened: the bookings that come in for it, a page of them
+                if (c.QueryGuid("run") is { } run && _dry.Accounts.Any(a => a.RunId == run))
+                {
+                    _runId = run;
+                    _from = int.TryParse(c.Query("from"), NumberStyles.None, CultureInfo.InvariantCulture, out var skip) ? skip : 0;
+                    var rows = await c.Run(readRunRows, new ImportRunRowsQuery(_id, run, _from, RunRowsOfAPage));
+                    if (!rows.Ok) { c.Fail(rows.Error!); return; }
+                    _runRows = rows.Value;
                 }
             }
             else
@@ -217,7 +229,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             State.Applied => ImportWizard.Review,
             _ => _step is ImportWizard.Review or ImportWizard.Dups or ImportWizard.Accounts ? _step : "file",
         };
-        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dups or State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, _dry?.Counts.ProbablySame > 0));
+        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dups or State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, _dry?.Counts.ProbablySame > 0, _dry?.Counts.ProbablySame > 0 ? DupDecisions.Encode(_digest, _decisions) : null));
         if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
         switch (_state)
         {
@@ -263,8 +275,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         IComponent account = _accounts.Count == 0
             ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false) { IconName = Ic.Plus }).Class("stack")
             : new FormSelect("account", "import.csv_account", Form, [.. accountChoices], Form.Value("account", c.AccountId?.ToString() ?? "")).Hint("import.csv_account_hint");
-        page.Add(new Card("import.columns", new Form(here, [.. fields, account, new El(Tag.Div,
-            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("import.see_dry") { IconName = Ic.Right, FormId = "columns" }).Class("form-actions")]) { Id = "columns" }));
+        page.Add(new Card("import.columns", new Form(here, [.. fields, account]) { Id = "columns" }));
+        page.Add(new WizardBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "columns" }));
     }
 
     /// <summary>
@@ -297,8 +309,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }))];
         if (questions.Count > 0) body.Add(new Card("import.ask_title", new El(Tag.Ul, [.. questions]).Class("list")));
         if (!_all && found > 0) body.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")), "import.show_all", ButtonKind.Quiet)).Class("form-actions"));
-        page.Add(new Form(here, [.. hidden, new El(Tag.Div, [.. body]).Class("stack"), new El(Tag.Div,
-            new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }).Class("form-actions")]) { Id = "accounts" });
+        page.Add(new Form(here, [.. hidden, new El(Tag.Div, [.. body]).Class("stack")]) { Id = "accounts" });
+        page.Add(new WizardBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }));
     }
 
     /// <summary>One question of Zuordnen: the file's account (name, "N Buchungen · period"), the choice list with the proposal chosen and badged "Vorschlag", why in one line, and a warning when the account chosen has another currency.</summary>
@@ -428,8 +440,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("form-actions"));
         var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
         page.Add(new Form(here, [new HiddenField("digest", _digest), new HiddenField("n", total.ToString(CultureInfo.InvariantCulture)), new HiddenField("from", _from.ToString(CultureInfo.InvariantCulture)),
-            new HiddenField("dec", DupDecisions.Encode(_digest, _decisions)), new El(Tag.Div, [.. body]).Class("stack"),
-            new El(Tag.Div, new LinkButton(_dry!.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back) : undo, "common.back", false) { IconName = Ic.Left }, next).Class("form-actions")]) { Id = "dups" });
+            new HiddenField("dec", DupDecisions.Encode(_digest, _decisions)), new El(Tag.Div, [.. body]).Class("stack")]) { Id = "dups" });
+        page.Add(new WizardBar(new Piece((ref Html h) => { if (open > 0) h.T("import.dups_open_short", ("open", Fmt.Number(ref h, open, 0))); }),
+            new LinkButton(_dry!.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back) : undo, "common.back", false) { IconName = Ic.Left }, next));
     }
 
     private static readonly (string Key, int Field)[] PairFields = [("import.pair.day", 0), ("import.pair.amount", 1), ("import.pair.who", 2), ("import.pair.purpose", 3), ("import.pair.account", 4)];
@@ -493,25 +506,28 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         h.Close(Tag.Li);
     }
 
+    /// <summary>
+    /// Prüfen: what the file does, in numbers and per account, and nothing is stored until "übernehmen". The notice says how many bookings come in new and how many are there already; each account is one row (the account in Finanzen in bold, where
+    /// the rows came from, how many were there, how it was recognised, the balance only when it would change the account, "+N" at the end) that opens the new bookings of that account. The bar at the foot has "Zurück" and "N übernehmen".
+    /// </summary>
     private void Dry(PageBody page, string here)
     {
         var d = _dry!;
         if (_changed) page.Add(new Notice("warn", new ProblemText(ImportFlow.Changed)));
         if (_changed && _job?.Result is ApplyResult { NotApplied.Count: > 0 } partial) page.Add(NotAppliedNotice(partial));
-        if (_list is not null)
+        var n = d.Counts.New + d.Counts.Enriched + _taken.Count;
+        var overview = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Review), ("dec", DupDecisions.Encode(_digest, _decisions)));
+        if (_runRows is not null && _runId is { } runId)
         {
-            // one list further on: its own page of rows, back to the dry run
-            var title = _show == DryRunView.Coming ? "import.coming" : "import.refused";
-            page.Add(new El(Tag.H2, new T(title)).Class("section-title"));
-            page.Add(_show == DryRunView.Coming ? Coming(_list) : List(_show, _list.Items, d, null, _list.Next));
-            page.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry")), "import.back_to_dry", false)).Class("form-actions"));
-            return;
+            Run(page, d.Accounts.First(a => a.RunId == runId), overview);
         }
-        var refused = d.Counts.Refused.Values.Sum();
-        page.Add(new NumberStrip("import.counts",
-            new NumberBox(Ic.Plus, d.Counts.New, "import.count.new"), new NumberBox(Ic.Edit, d.Counts.Enriched, "import.count.enriched"),
-            new NumberBox(Ic.Copy, d.Counts.ProbablySame, "import.count.probably_same"), new NumberBox(Ic.XCircle, refused, "import.count.refused")));
-        if (refused > 0) page.Add(new Card("import.refused", List(DryRunView.Refused, d.Refused.Items, d, null, d.Refused.Next)) { Flush = true });
+        else if (_list is not null)
+        {
+            // one list further on: its own page of rows, back to the review
+            page.Add(new El(Tag.H2, new T("import.refused")).Class("section-title"));
+            page.Add(Refused(_list.Items, _list.Next));
+        }
+        else Overview(page, n, overview);
         var apply = new List<IComponent>();
         // the rows that were decided "new" in Doppelte go in with the apply (a row left open there counts as the same and stays out)
         foreach (var x in _taken) apply.Add(new HiddenField("keep", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture)));
@@ -520,58 +536,115 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             apply.Add(new HiddenField("run." + i, d.Accounts[i].RunId.ToString("D")));
             apply.Add(new HiddenField("digest." + i, d.Accounts[i].Digest));
         }
-        var n = d.Counts.New + d.Counts.Enriched + _taken.Count;
-        if (d.Accounts.Any(a => a.AccountId is null)) page.Add(new Card("import.made_title", new MadeList(d.Accounts.Where(a => a.AccountId is null).ToArray())));
-        page.Add(new El(Tag.H2, new T("import.coming")).Class("section-title"));
-        page.Add(Coming(d.Coming));
-        List<IComponent> actions = [new LinkButton(BackAddress(), "common.back", false) { IconName = Ic.Left }];
-        if (n > 0) actions.Add(new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] });
-        else actions.Add(new Notice("", new T("import.none_coming.text")));
-        page.Add(new Form(here, [.. apply, new El(Tag.Div, [.. actions]).Class("form-actions")]) { Id = "apply" });
+        page.Add(new Form(here, [.. apply]) { Id = "apply" });
+        var back = new LinkButton(_runRows is not null || _list is not null ? overview : BackAddress(), "common.back", false) { IconName = Ic.Left };
+        page.Add(n > 0
+            ? new WizardBar(null, back, new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] })
+            : new WizardBar(new T("import.none_coming.title"), back));
     }
 
-    private IComponent Coming(Page<ImportRowDto> coming)
+    private void Overview(PageBody page, int n, string overview)
     {
-        var rows = coming.Items.Select(r => new ComingRow(r)).ToArray();
-        var more = coming.Next is { } next ? new DayMore(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry"), ("show", DryRunView.Coming), ("cursor", next))) : (DayMore?)null;
+        var d = _dry!;
+        var fresh = d.Counts.New + _taken.Count;
+        var refused = d.Counts.Refused.Values.Sum();
+        var there = ImportWizard.Rows(d.Counts) - fresh - refused;
+        page.Add(new Notice(n > 0 ? "ok" : "", new Piece((ref Html h) =>
+        {
+            if (n == 0) { h.Open(Tag.B); h.T("import.none_coming.title"); h.Close(Tag.B); h.Text(" "); h.T("import.none_coming.text"); return; }
+            h.Open(Tag.B); h.T("import.review_new", ("n", Fmt.Number(ref h, fresh, 0))); h.Close(Tag.B); h.Text(" ");
+            h.T("import.review_there", ("m", Fmt.Number(ref h, there, 0))); h.Text(" ");
+            if (d.Counts.Enriched > 0) { h.T("import.review_enriched", ("e", Fmt.Number(ref h, d.Counts.Enriched, 0))); h.Text(" "); }
+            h.T("import.review_nothing_saved");
+        })));
+        List<IComponent> rows = [];
+        for (var i = 0; i < d.Accounts.Count; i++)
+        {
+            var a = d.Accounts[i];
+            rows.Add(new Piece((ref Html h) => AccountRow(ref h, a, overview)));
+        }
+        page.Add(new Card("import.per_account", new El(Tag.Ul, [.. rows]).Class("list"), new El(Tag.P, new T("import.per_account_hint")).Class("muted")));
+        if (refused > 0) page.Add(new Card("import.refused", Refused(d.Refused.Items, d.Refused.Next)) { Flush = true });
+    }
+
+    /// <summary>One account of the file as a row: the account of Finanzen, where its rows came from and how it was recognised, the balance when it would change the account, and "+N"; the whole row opens the new bookings of that account.</summary>
+    private void AccountRow(ref Html h, DryAccountDto a, string overview)
+    {
+        var target = a.AccountId is { } id ? _accounts.FirstOrDefault(x => x.Id == id) : null;
+        var asNew = a.AccountId is null;
+        var fileName = a.Name.Length > 0 ? a.Name : a.SourceKey;
+        var name = target?.Name ?? (a.BankAccountId is not null ? fileName : h.Plain("import.new_account_named").Replace("{name}", fileName, StringComparison.Ordinal));
+        var taken = _taken.Count(x => x.File.RunId == a.RunId);
+        var plus = a.Counts.New + taken;
+        var refused = a.Counts.Refused.Values.Sum();
+        var total = ImportWizard.Rows(a.Counts);
+        var there = total - plus - refused;
+        var link = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Review), ("run", a.RunId.ToString("D")), ("dec", DupDecisions.Encode(_digest, _decisions)));
+        h.Open(Tag.Li);
+        h.Open(Tag.A); h.Class("row"u8); h.Class("wrap"u8); h.Set(Attr.Href, link);
+        new Lead(asNew ? Ic.Plus : Ic.Check, "c").Write(ref h);
+        h.Open(Tag.Div); h.Class("g"u8);
+        h.Open(Tag.Span); h.Class("rn"u8); h.Open(Tag.Strong); h.Text(name); h.Close(Tag.Strong); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8);
+        h.T("import.review_from", ("file", fileName), ("total", Fmt.Number(ref h, total, 0)), ("there", Fmt.Number(ref h, there, 0)));
+        if (refused > 0) { h.Text(" · "); h.T("import.review_refused", ("k", Fmt.Number(ref h, refused, 0))); }
+        if (asNew) { h.Text(" · "); if (a.BankAccountId is not null) h.T("import.turn_on"); else h.Text(h.Plain("import.made_as") + " " + (a.NewKind is { } kind ? h.Plain("kind." + kind) : "")); }
+        else if (a.MatchedBy is { } by && h.Plain("import.review.by." + by) is { Length: > 0 } how) { h.Text(" · "); h.T("import.review_found", ("how", how)); }
+        else { h.Text(" · "); h.T("import.review_found", ("how", h.Plain("import.review.by.chosen"))); }
+        h.Close(Tag.Span);
+        // the balance only when the file's figure would change the account
+        if (a.Balance is { Outcome: "new" } b)
+        {
+            h.Open(Tag.Span); h.Class("rm"u8);
+            h.T("import.balance.new", ("amount", MoneyText.Shown(ref h, ImportNumber.Parse(b.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)), ("day", Days.Shown(ref h, b.AsOf)));
+            h.Close(Tag.Span);
+        }
+        if (ImportWizard.CurrencyDiffers(a.Currency, target?.Currency))
+        {
+            h.Open(Tag.Span); h.Class("rm"u8); h.T("import.currency_differs", ("file", a.Currency ?? ""), ("account", target?.Currency ?? "")); h.Close(Tag.Span);
+        }
+        h.Close(Tag.Div);
+        h.Open(Tag.Span); h.Class("money"u8); h.Class(plus > 0 ? "in"u8 : "zero"u8); h.Text("+" + Fmt.Number(ref h, plus, 0)); h.Close(Tag.Span);
+        h.Close(Tag.A);
+        h.Close(Tag.Li);
+    }
+
+    /// <summary>One account's page: the bookings that come in new for it (those decided "new" in Doppelte first), a page of them with "Weitere".</summary>
+    private void Run(PageBody page, DryAccountDto a, string overview)
+    {
+        var rows = _runRows!;
+        var target = a.AccountId is { } id ? _accounts.FirstOrDefault(x => x.Id == id)?.Name : null;
+        page.Add(new El(Tag.H2, new Piece((ref Html h) => h.Text(target ?? (a.Name.Length > 0 ? a.Name : a.SourceKey)))).Class("section-title"));
+        var items = new List<ImportRowDto>();
+        if (_from == 0) items.AddRange(_taken.Where(x => x.File.RunId == a.RunId).Select(x => x.File));
+        items.AddRange(rows.Items.Select(x => x.File));
+        var next = _from + RunRowsOfAPage < rows.Total ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Review), ("run", a.RunId.ToString("D")), ("from", (_from + RunRowsOfAPage).ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(_digest, _decisions))) : null;
+        page.Add(Coming(items, next));
+    }
+
+    private IComponent Coming(IReadOnlyList<ImportRowDto> items, string? moreHref)
+    {
+        var rows = items.Select(r => new ComingRow(r)).ToArray();
         return new DayList<ComingRow>(rows, static r => r.Day, "import.coming", static (ref Html h, ComingRow r) => h.Text(r.Title(ref h)))
         {
             Sub = static (ref Html h, ComingRow r) => r.Sub(ref h),
             Amount = static (ref Html h, ComingRow r) => MoneyText.Write(ref h, r.Amount, r.Row.Currency ?? ""),
             Lead = static (ref Html h, ComingRow r) => new Avatar(r.Name).Write(ref h),
             Today = _today,
-            Earlier = more,
+            Earlier = moreHref is null ? null : new DayMore(moreHref),
             Empty = new EmptyState(Ic.Inbox, "import.none_coming.title", "import.none_coming.text"),
             Id = "coming",
         };
     }
 
-    /// <summary>A list of the dry run in the look of a table: the probably-same rows with a tick (taken in anyway), the refused rows with their reason.</summary>
-    private IComponent List(string kind, IReadOnlyList<ImportRowDto> rows, DryRunDto d, string? tick, string? next)
+    /// <summary>The rows the reader refused, one line each with its reason (a list, not a table: it stands on a phone, too); "Weitere" when there are more.</summary>
+    private IComponent Refused(IReadOnlyList<ImportRowDto> rows, string? next)
     {
-        Column<ImportRowDto>[] columns = kind == DryRunView.Refused
-            ?
-            [
-                new("import.col.row", static (ref Html h, ImportRowDto r) => { if (r.Line is { } line) h.T("import.line", ("n", line.ToString(CultureInfo.InvariantCulture))); else h.Text(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose); }),
-                new("import.col.reason", static (ref Html h, ImportRowDto r) => { if (r.Reason is { } reason && h.TryT("import.reason." + reason)) { } if (r.Text is { Length: > 0 } text) { h.Text(" · "); h.Text(text); } }) { OwnLine = true },
-            ]
-            :
-            [
-                new("import.col.keep", (ref Html h, ImportRowDto r) =>
-                {
-                    if (tick is null) return;
-                    h.Open(Tag.Label); h.Class("check"u8);
-                    h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, tick); h.Set(Attr.Value, r.RunId.ToString("D") + ":" + (r.Row ?? 0).ToString(CultureInfo.InvariantCulture));
-                    h.Open(Tag.Span); h.Class("sr-only"u8); h.T("import.keep"); h.Close(Tag.Span);
-                    h.Close(Tag.Label);
-                }),
-                new("import.col.row", static (ref Html h, ImportRowDto r) => h.Text(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose.Length > 0 ? r.Purpose : "")),
-                new("import.col.day", static (ref Html h, ImportRowDto r) => { if (r.Day is { } day) h.Text(ImportAddress.Day(day)); }) { PhoneHide = true },
-                new("import.col.amount", static (ref Html h, ImportRowDto r) => { if (r.Amount is { } amount) MoneyText.Write(ref h, ImportNumber.Parse(amount, ImportNumber.ThreeDigitTail.Decimal), r.Currency ?? ""); }) { End = true },
-            ];
-        var table = new Table<ImportRowDto>(rows, columns, "import.none_coming.title") { LabelKey = kind == DryRunView.Refused ? "import.refused" : "import.probably_same" };
-        if (next is null) return table;
-        return new El(Tag.Div, table, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry"), ("show", kind), ("cursor", next)), "import.more_rows", false) { Wide = true }).Class("stack");
+        var lines = rows.Select(r => (IComponent)new ListRow(new Lead(Ic.XCircle, "d"),
+            new Piece((ref Html h) => { if (r.Line is { } line) h.T("import.line", ("n", line.ToString(CultureInfo.InvariantCulture))); else h.Text(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose); }),
+            new Piece((ref Html h) => { if (r.Reason is { } reason && h.TryT("import.reason." + reason)) { } if (r.Text is { Length: > 0 } text) { h.Text(" · "); h.Text(text); } }))).ToArray();
+        var list = new RowList(lines);
+        return next is null ? list : new El(Tag.Div, list, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Review), ("show", DryRunView.Refused), ("cursor", next)), "import.more_rows", false) { Wide = true }).Class("stack");
     }
 }
 
@@ -589,32 +662,5 @@ internal sealed class ComingRow(ImportRowDto row)
     {
         if (row.Counterparty.Length > 0 && row.Purpose.Length > 0) { h.Text(row.Purpose); h.Text(" · "); }
         h.T(row.Outcome == Ingest.Enriches ? "import.count.enriched" : "import.count.new");
-    }
-}
-
-/// <summary>The accounts of the file that are made when it is applied, each as "Name · wird angelegt als Tagesgeld bei DKB", or as a bank account that is turned on.</summary>
-internal sealed class MadeList(IReadOnlyList<DryAccountDto> accounts) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("list"u8);
-        foreach (var a in accounts)
-        {
-            h.Open(Tag.Li); h.Class("row"u8);
-            h.Open(Tag.Span); h.Class("row-main"u8);
-            h.Open(Tag.Strong); h.Text(a.Name.Length > 0 ? a.Name : a.SourceKey); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · ");
-            if (a.BankAccountId is not null) h.T("import.turn_on");
-            else
-            {
-                h.T("import.made_as"); h.Text(" "); h.Text(a.NewKind is { } kind ? h.Plain("kind." + kind) : "");
-                if (a.NewInstitution is { Length: > 0 } inst) { h.Text(" "); h.T("import.at"); h.Text(" " + inst); }
-                else { h.Text(" · "); h.T("import.bank_unknown"); }
-            }
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
     }
 }

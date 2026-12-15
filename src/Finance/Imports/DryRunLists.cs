@@ -92,6 +92,13 @@ public sealed class DryRunView
     public (int Total, IReadOnlyList<ImportRowDto> Rows) Slice(string list, int skip, int take) =>
         (_lists[list].Count, [.. _lists[list].Skip(skip).Take(take).Select(r => r.Dto)]);
 
+    /// <summary>The rows of one list that belong to one run (one account of the file), from the place <paramref name="skip"/> on, at most <paramref name="take"/>, and how many the run has in the list.</summary>
+    public (int Total, IReadOnlyList<ImportRowDto> Rows) SliceOfRun(string list, Guid runId, int skip, int take)
+    {
+        var own = _lists[list].Where(r => r.Dto.RunId == runId).ToArray();
+        return (own.Length, [.. own.Skip(skip).Take(take).Select(r => r.Dto)]);
+    }
+
     /// <summary>The digest of the plans of an upload: that of their ids and digests in the order of their ids.</summary>
     public static string DigestOf(IReadOnlyList<(Guid Id, string Digest)> runs) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(string.Concat(runs.OrderBy(r => r.Id).Select(r => r.Id.ToString("N") + r.Digest)))));

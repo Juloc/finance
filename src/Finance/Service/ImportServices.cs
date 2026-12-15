@@ -266,6 +266,26 @@ public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery,
     protected override async ValueTask<Result<ImportPairs>> Run(Call<ImportPairsQuery> c) => await flow.PairsAsync(c.UserId, c.In.Upload, c.In.Skip, c.In.Take, c.In.Details, c.Ct);
 }
 
+/// <summary>The new bookings of one account of an upload's file, by position (<c>Skip</c>, <c>Take</c>).</summary>
+public sealed record ImportRunRowsQuery(Guid Upload, Guid Run, int Skip, int Take);
+
+/// <summary>The bookings that come in for one account of a file (the review opens an account to show them). Not found for an upload that is not the person's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQuery, ImportPairs>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ImportRunRowsQuery input)
+    {
+        var v = new Validator();
+        if (input.Skip < 0) v.Fail("skip", Validator.NotValid);
+        if (input.Take is < 1 or > 500) v.Fail("take", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<ImportPairs>> Run(Call<ImportRunRowsQuery> c) => await flow.RunRowsAsync(c.UserId, c.In.Upload, c.In.Run, c.In.Skip, c.In.Take, c.Ct);
+}
+
 /// <summary>One run of the person (the question before it is taken back names its file).</summary>
 [NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRun : Service<ById, ImportRun>

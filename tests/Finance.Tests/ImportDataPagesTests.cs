@@ -106,9 +106,9 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
         var answered = await PostAsync(p, posted.Location, [("_form", "columns"), .. roles.Select(r => ($"role.{r.Item1}", r.Item2)), ("account", account.ToString())]);
         Assert.Equal(HttpStatusCode.SeeOther, answered.Status);
         var dry = await EndedAsync(p, answered.Location!);
-        Assert.Contains("class=\"trio", dry);
+        Assert.Contains("kommen neu dazu", dry);                                           // Prüfen: what comes in, per account, and that nothing is saved yet
+        Assert.Contains("Noch ist nichts gespeichert.", dry);
         Assert.Contains("name=\"digest.0\"", dry);
-        Assert.Contains("class=\"day-list", dry);                                         // the coming bookings as day cards
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));      // nothing is written before "übernehmen"
         // apply: a post that redirects to a job; its result names the count and leads back to where the person came from
         var applied = await PostAsync(p, answered.Location!.Split('?')[0] + "?back=%2Faccounts&step=dry", ("_form", "apply"), ("run.0", RunId().Match(dry).Groups[1].Value), ("digest.0", Digest().Match(dry).Groups[1].Value));

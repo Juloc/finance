@@ -20,13 +20,13 @@ internal static class ImportAddress
 
     /// <summary>
     /// The four steps of the wizard: Datei, Zuordnen (Spalten for a CSV), Doppelte, Prüfen. A step that was skipped (nothing to ask, no probable doubles) comes before the current one, so it is marked done. A done step leads back to its page
-    /// when it has one: <paramref name="upload"/> is the upload's id (none on the start page), <paramref name="doubles"/> says whether there are doubles to decide.
+    /// when it has one: <paramref name="upload"/> is the upload's id (none on the start page), <paramref name="doubles"/> says whether there are doubles to decide (and <paramref name="decisions"/> what was decided, kept in the address).
     /// </summary>
-    public static FlowSteps Steps(string current, bool csv, string back, string? upload, bool doubles) =>
+    public static FlowSteps Steps(string current, bool csv, string back, string? upload, bool doubles, string? decisions = null) =>
         new("import.steps", current,
             new FlowStep("file", "import.step.file", To("/settings/import", back)),
             new FlowStep(ImportWizard.Accounts, csv ? "import.step.columns" : "import.step.accounts", upload is not null && !csv ? To("/settings/import/" + upload, back, ("step", ImportWizard.Accounts), ("all", "1")) : null),
-            new FlowStep(ImportWizard.Dups, "import.step.dups", upload is not null && doubles ? To("/settings/import/" + upload, back, ("step", ImportWizard.Dups)) : null),
+            new FlowStep(ImportWizard.Dups, "import.step.dups", upload is not null && doubles ? To("/settings/import/" + upload, back, [("step", ImportWizard.Dups), .. decisions is null ? Array.Empty<(string, string)>() : [("dec", decisions)]]) : null),
             new FlowStep(ImportWizard.Review, "import.step.dry", upload is not null ? To("/settings/import/" + upload, back, ("step", ImportWizard.Review)) : null));
 
     public static IComponent? Problem(FormState form) => form.Problem is { } p ? new Notice("danger", new ProblemText(p)) : null;
