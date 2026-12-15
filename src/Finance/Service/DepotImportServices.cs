@@ -1,4 +1,5 @@
 using Base.Core;
+using Base.Ocr;
 using Base.Service;
 using Finance.Accounts;
 using Finance.Audit;
@@ -18,7 +19,7 @@ public sealed record DepotImported(int Written, int Known);
 
 /// <summary>Reads a depot file and keeps what it said for the preview. Returns the id of the waiting read.</summary>
 [NoTool("a depot file is imported on the depot's import page, after looking at it")]
-public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending pending) : StoreWrite<DepotFileIn, Guid>
+public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending pending, IOcr ocr) : StoreWrite<DepotFileIn, Guid>
 {
     protected override Error? Validate(DepotFileIn input) =>
         input.File is not { Length: > 0 } ? Error.Invalid("import.no_file", "Choose a file.") : input.File.Length > ImportFlow.MaxFile ? Error.Invalid("import.file_too_large", "The file is too large.") : null;
@@ -26,11 +27,24 @@ public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending
     protected override async ValueTask<Result<Guid>> Write(Call<DepotFileIn> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.AccountId, c.Ct) is not { Kind: "depot" } depot) return Error.NotFound();
-        var read = DepotFileReader.Read(c.In.File!, depot.Currency);
+        var read = DepotFileReader.Detect(c.In.File!) == DepotFileReader.Pdf ? await ReadPdf(c.In.File!, depot.Currency, c.Ct) : DepotFileReader.Read(c.In.File!, depot.Currency);
         if (!read.Ok) return read.Error!;
         var id = Ids.New();
         pending.Keep(c.UserId, id, c.In.AccountId, FileName(c.In.FileName), read.Value);
         return id;
+    }
+
+    // The statement is handed to IOcr by path (it reads a file, not bytes): a private temp file, gone in every case. A digital PDF is read from its text layer in a moment; a scanned one is recognised, which takes seconds (one read at a time in the process).
+    private async ValueTask<Result<FileTrades>> ReadPdf(byte[] bytes, string currency, CancellationToken ct)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "finance-" + Guid.NewGuid().ToString("N") + ".pdf");
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes, ct);
+            var read = await ocr.ReadAsync(path, "application/pdf", ct);
+            return read.Ok ? BrokerPdf.Read(read.Value.Lines, currency) : read.Error!;
+        }
+        finally { try { File.Delete(path); } catch (IOException) { } }
     }
 
     private static string FileName(string? name) => ImportFile.Clean(Path.GetFileName(name ?? ""), 120) is { Length: > 0 } n ? n : "depot";

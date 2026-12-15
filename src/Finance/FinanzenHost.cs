@@ -1,6 +1,7 @@
 using Base.Accounts;
 using Base.Core;
 using Base.Data;
+using Base.Ocr;
 using Base.Service;
 using Base.Ui;
 using Base.Web.Settings;
@@ -205,6 +206,8 @@ public static class FinanzenHost
         services.AddSingleton<SecurityStore>();
         services.AddSingleton<DepotStore>();
         services.AddSingleton<DepotImportPending>();
+        // a broker's PDF statement: its text from the text layer (PdfPig) or by OCR when a page is a picture (OCR-01); the engine is loaded by the first read and released after two idle minutes
+        services.AddBaseOcr(o => o.MaxPdfPages = 5);
         services.AddSingleton<DepotService>();
         services.AddSingleton<PriceFeed>();
         services.AddSingleton<PriceService>();
