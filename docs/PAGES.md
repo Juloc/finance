@@ -158,6 +158,7 @@ The three drafts:
   - a card "Wahrscheinlich gleich" in which a tap ticks a row as new anyway;
   - then the bookings that come **as day cards like Buchungen** (owner, 2026-11-28), each with "neu" or "ergänzt" and what is added.
 - **The floating bar** carries the step's action: "Probelauf ansehen", then "Zurück" and "412 übernehmen".
+- **The wizard (owner, 2026-12-15; the demo he approved), built as it goes; where it differs from the drafts above, this holds:** four steps Datei · Zuordnen · Doppelte · Prüfen, phone first. **Datei** (`/settings/import`) is three cards: "Weitermachen" (the newest open upload that no newer upload of the same file name or content replaced: file, rows, accounts, the next step, "Weiter"), "Neue Datei" (the drop field) and "Frühere Dateien" (applied and rolled-back imports, and the other open uploads; one that a newer upload replaced has the badge "ersetzt"). The newest open upload is in "Weitermachen" only, never also in the list. The rules of the steps are `ImportWizard` (pure, `Imports/ImportWizard.cs`).
 - **Where Import lives** (owner, 2026-11-28):
   - not in the menu, but as a page of the **Einstellungen** ("Import aus Datei", with its history);
   - also opened from **Konten** ("Datei einlesen" in the floating bar) and from an account's ⋯.

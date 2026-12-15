@@ -235,7 +235,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_history_lists_only_the_newest_of_open_uploads_of_one_file_and_keeps_another_file_name()
+    public async Task The_start_page_continues_with_the_newest_upload_once_and_lists_the_replaced_one_with_its_badge()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonWithProfileAsync(app);
@@ -243,15 +243,19 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var first = (await DryRunAsync(person, rows)).GetProperty("id").GetGuid();
         var second = (await DryRunAsync(person, rows)).GetProperty("id").GetGuid();          // the same file again: the first is replaced
         var page = await PageAsync(person, "/settings/import");
-        Assert.DoesNotContain("href=\"/settings/import/" + first + "?", page);
-        Assert.Contains("href=\"/settings/import/" + second + "?", page);
+        Assert.Contains("Weitermachen", page);
+        Assert.Contains("Neue Datei", page);
+        Assert.Contains("Frühere Dateien", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + second + "\\?"));         // the card's button, and no row of the list
+        Assert.Contains("href=\"/settings/import/" + first + "?", page);                  // the replaced one is still in the list ...
+        Assert.Contains(">ersetzt<", page);                                                 // ... with its badge
         Assert.DoesNotContain("rel=\"next\"", page);
 
         var other = (await person.OkAsync(person.UploadAsync("anderes-konto.xlsx", FinanzguruWorkbook.Create(Row(Iban("70080090", "3434343434"), "Tagesgeld", "fg-s2"))))).GetProperty("id").GetGuid();
         page = await PageAsync(person, "/settings/import");
-        Assert.Contains("href=\"/settings/import/" + second + "?", page);                    // another name and other content stays
-        Assert.Contains("href=\"/settings/import/" + other + "?", page);
-        Assert.DoesNotContain("href=\"/settings/import/" + first + "?", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + other + "\\?"));          // another name and other content is the newest now
+        Assert.Contains("href=\"/settings/import/" + second + "?", page);                 // the one before it is listed as open, not replaced
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, ">ersetzt<"));
     }
 
     [Fact]
@@ -282,7 +286,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_history_lists_an_unapplied_upload_with_its_link_and_has_no_pager_without_more_items()
+    public async Task The_start_page_names_file_rows_accounts_and_the_next_step_of_an_open_upload_and_has_no_pager_without_more_items()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonWithProfileAsync(app);
@@ -291,9 +295,12 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var page = await PageAsync(person, "/settings/import");
         Assert.DoesNotContain("Noch kein Import", page);
-        // two accounts, one upload, one row: its file name links back (the only way on a phone, where row actions are not shown) and so does its action
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?").Count);
-        Assert.Contains("class=\"t-text\"><a href=\"/settings/import/" + upload + "?", page);
+        // two accounts, one upload, one card: the file's name, "2 Konten", what comes next, and the button that goes on
+        Assert.Contains("finanzguru.xlsx", page);
+        Assert.Contains("2 Buchungen · 2 Konten", page);
+        Assert.Contains("Nächster Schritt: Konten zuordnen.", page);                       // both accounts would be made: asked
+        Assert.Contains("href=\"/settings/import/" + upload + "?step=accounts", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?"));
         Assert.DoesNotContain("rel=\"next\"", page);
     }
 
