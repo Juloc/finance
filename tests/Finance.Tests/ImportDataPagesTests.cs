@@ -61,6 +61,25 @@ public partial class ImportDataPagesTests(FinanceApp app) : IClassFixture<Financ
     }
 
     [Fact]
+    public async Task The_accounts_step_names_each_option_with_bank_last_four_and_balance_and_says_why_an_account_was_found()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("konten" + Guid.NewGuid().ToString("N")[..6]);
+        var made = await p.OkAsync(p.Post("/api/accounts", new { name = "Girokonto Karte", kind = "current", institution = "Beispielbank", currency = "EUR", iban = FinanzguruWorkbook.SampleIban }));
+        var account = made.GetProperty("id").GetGuid();
+        await app.Db.ExecAsync("insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values (gen_random_uuid(), $1, $2, 1234.50, 'EUR', 'booked', 'manual', '2026-12-01', now())", None, p.Id, account);
+        var posted = await PostFileAsync(p, "/settings/import", "statement.mt940", Fixture("statement.mt940"));
+        var html = await EndedAsync(p, posted.Location!);
+        var option = Regex.Match(html, $@"<option value=""{account}""[^>]*>([^<]*)</option>").Groups[1].Value;
+        Assert.Contains("Girokonto Karte", option);
+        Assert.Contains("Beispielbank", option);
+        Assert.Contains("…3000", option);
+        Assert.Matches(@"1[.,]234[.,]50", option);
+        Assert.Contains(": …3000 (EUR)", html);                                            // the new account says what it would make
+        Assert.Matches("(per|by) IBAN", html);                                                  // and why this one was found
+    }
+
+    [Fact]
     public async Task A_file_is_a_post_that_redirects_to_the_page_of_its_job_and_the_steps_follow_by_address()
     {
         FinanceApp.SkipIfMissing();

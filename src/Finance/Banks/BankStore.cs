@@ -25,7 +25,7 @@ public sealed record BankConnection(Guid Id, string Provider, string Institution
 public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4);
 
 /// <summary>What the person chose for one bank account of a connection: <c>new</c> (make an account), <c>existing</c> (this account of theirs) or <c>skip</c>.</summary>
-public sealed record AccountChoice(Guid BankAccountId, string Choice, Guid? AccountId);
+public sealed record AccountChoice(Guid BankAccountId, string Choice, Guid? AccountId, string? Currency = null);
 
 /// <summary>
 /// The bank profile, the connections, their bank accounts and the states of the connect flow (ARCHITECTURE 1.2, 6.1). Every statement names the owner
@@ -296,10 +296,12 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         Guid target;
         if (choice.Choice == "new")
         {
-            // never EUR as a guess: a bank that states no currency leaves nothing to make the account with (the declared currency is not optional yet)
-            if (bank.Currency is null) return Error.Conflict("bank.currency_unknown", "The bank states no currency for this account, so no account can be made for it.");
+            // never a guess: the bank's own currency, else the one the person picked (a 3-letter upper-case code); with neither nothing is made
+            var currency = bank.Currency ?? (choice.Currency is { Length: 3 } picked && picked.All(char.IsAsciiLetterUpper) ? picked : null);
+            if (currency is null) return Error.Conflict("bank.currency_unknown", "The bank states no currency for this account, so no account can be made for it.");
             target = Ids.New();
-            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), bank.Currency, bank.Token, bank.Last4, provider, ct);
+            await accounts.AddFromBankAsync(conn, tx, userId, target, group, bank.Name, institution, EbData.KindOf(bank.Type), currency, bank.Token, bank.Last4, provider, ct);
+            if (bank.Currency is null) await conn.ExecAsync(tx, "update bank_accounts set currency = $3 where user_id = $1 and id = $2 and currency is null", ct, userId, choice.BankAccountId, currency);
         }
         else
         {

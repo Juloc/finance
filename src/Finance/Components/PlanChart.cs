@@ -4,8 +4,8 @@ using Finance.Forecast;
 
 namespace Finance.Pages;
 
-/// <summary>One day of a <see cref="PlanChart"/>: the figure (null is a gap, never a zero), the upper edge of a band when there is one, and whether the figure is only calculated (drawn lighter).</summary>
-public readonly record struct ChartPoint(DateOnly Day, double? Value, double? Upper = null, bool Faint = false);
+/// <summary>One day of a <see cref="PlanChart"/>: the figure (null is a gap, never a zero), the upper edge of a band when there is one (and its lower edge, when the band is not drawn from the line down), and whether the figure is only calculated (drawn lighter).</summary>
+public readonly record struct ChartPoint(DateOnly Day, double? Value, double? Upper = null, bool Faint = false, double? Lower = null);
 
 /// <summary>What a <see cref="PlanChart"/> says about itself: its legend (a swatch class and the key of a text each) and the key of the sentence for a screen reader, which may use {from}, {to}, {start}, {end}, {low}, {high} and {currency}.</summary>
 public sealed record ChartWords(string SummaryKey, params (string Swatch, string Key)[] Legend);
@@ -28,9 +28,12 @@ public sealed class PlanChart : IComponent
     private readonly ChartWords _words;
 
     /// <summary>The plan of Prognose: the line from zero up, the band to the upper edge, dashed after the sure days.</summary>
-    public PlanChart(IReadOnlyList<PointDto> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey)
-        : this([.. points.Select(p => new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.Fixed)))], solidDays, from, chosen, currency, labelKey, true,
-            new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_low"), ("pc-sw-band", "forecast.edge_high")))
+    public PlanChart(IReadOnlyList<PointDto> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey, bool withBehaviour = false)
+        : this([.. points.Select(p => withBehaviour
+                ? new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.High), false, (double)PlanText.Num(p.Low))
+                : new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.Fixed)))], solidDays, from, chosen, currency, labelKey, true,
+            withBehaviour ? new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_line"), ("pc-sw-band", "forecast.edge_band"))
+                : new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_low"), ("pc-sw-band", "forecast.edge_high")))
     {
     }
 
@@ -44,7 +47,7 @@ public sealed class PlanChart : IComponent
         var n = _points.Count;
         var figures = _points.Where(p => p.Value is not null).ToList();
         var any = figures.Count > 0;
-        var values = figures.Select(p => p.Value!.Value).Concat(figures.Where(p => p.Upper is not null).Select(p => p.Upper!.Value)).ToList();
+        var values = figures.Select(p => p.Value!.Value).Concat(figures.Where(p => p.Upper is not null).Select(p => p.Upper!.Value)).Concat(figures.Where(p => p.Lower is not null).Select(p => p.Lower!.Value)).ToList();
         var (lo, hi, _) = Scale(any ? (_zeroBased ? Math.Min(0, values.Min()) : values.Min()) : 0, any ? (_zeroBased ? Math.Max(0, values.Max()) : values.Max()) : 0);
         double Y(double v) => 100 - (v - lo) / (hi - lo) * 100;
         double X(int i) => n == 1 ? 50 : (double)i / (n - 1) * 100;
@@ -87,7 +90,7 @@ public sealed class PlanChart : IComponent
                 {
                     var top = new (double X, double Y)[j - i + 1];
                     var bottom = new (double X, double Y)[j - i + 1];
-                    for (var k = i; k <= j; k++) { top[k - i] = (X(k), Y(_points[k].Upper!.Value)); bottom[k - i] = (X(k), Y(_points[k].Value!.Value)); }
+                    for (var k = i; k <= j; k++) { top[k - i] = (X(k), Y(_points[k].Upper!.Value)); bottom[k - i] = (X(k), Y(_points[k].Lower ?? _points[k].Value!.Value)); }
                     h.Open(Tag.Path); h.Class("pc-band"u8); h.Set(Attr.D, ChartMath.LayerPath(top, bottom)); h.Close(Tag.Path);
                 }
                 i = j + 1;

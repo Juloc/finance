@@ -7,7 +7,7 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Buchungen: one endless timeline of day cards (PAGES.md). The first page opens at today, with the future folded above it (<see cref="BookingsFuture"/>); "Earlier" and "Later" are real links with a cursor in the address, so the page is paged
+/// Buchungen: one endless timeline of day cards (PAGES.md). The first page opens scrolled to today, with the future days as ordinary day cards above it (scroll up to see them, the owner's order of 2026-12-14 after Finanzguru; <c>AccountBookingsPage.js</c>); "Earlier" and "Later" are real links with a cursor in the address, so the page is paged
 /// without script, and with script the days are added in place (<see cref="BookingsDaysPart"/>). The bar on top is as wide as the list: a big search, Filter and the menu, and the active filters as chips below. Choosing
 /// several rows starts with "Auswählen"; the floating bar holds the actions. Two trips: the rows with their names, then the balance at the end of each day.
 /// </summary>
@@ -70,8 +70,8 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         _guest = _view.SharedMode is not null;
     }
 
-    /// <summary>The rows of the list, and (first page only) the future days that are folded above it, the nearest day first.</summary>
-    private (IReadOnlyList<BRow> Fold, IReadOnlyList<BRow> List) Rows()
+    /// <summary>The rows of the list: the future days on top (the farthest first), then today and the past.</summary>
+    private List<BRow> Rows()
     {
         var ends = _view.DayEnds.ToDictionary(e => e.Day);
         var expected = (_view.ExpectedEnds ?? []).ToDictionary(e => e.Day);
@@ -80,10 +80,6 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         var future = _view.Ahead.Select(b => (Day: b.Day ?? DateOnly.MinValue, Rank: 0, Id: b.Id, Row: new BRow(b, null, _view.Currency, !_account, false, null, b.Day is { } d && expected.TryGetValue(d, out var x) ? x : null)))
             .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !_account, expected.GetValueOrDefault(i.Day)))))
             .OrderByDescending(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).Select(x => x.Row).ToList();
-        // the first page folds what lies after today into one card above the list (the nearest day first); rows that are pending but not after today stay in the list
-        var first = _query.After is null && _query.Before is null;
-        var fold = first ? future.Where(r => r.Day > _today).GroupBy(r => r.Day).Reverse().SelectMany(g => g).ToList() : [];
-        if (fold.Count > 0) future = future.Where(r => r.Day <= _today).ToList();
         // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
         var anchored = _query.After is not null || _query.Before is not null;
         foreach (var r in future.Concat(_view.Rows.Select(b => new BRow(b, null, _view.Currency, !_account))))
@@ -92,7 +88,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             anchored |= today;
             all.Add(r with { Today = today, End = r.Day <= _today && ends.TryGetValue(r.Day, out var e) ? e : null });
         }
-        return (fold, all);
+        return all;
     }
 
     public override void Define(PageBody page)
@@ -108,14 +104,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         var empty = _query.Q is null && Filters(_query).Count == 0
             ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");
-        var (fold, list) = Rows();
-        if (fold.Count > 0)
-        {
-            // the link to the later days belongs to the fold, which is where the future is
-            page.Add(new BookingsFuture(fold, _today, newer is { } later ? new DayMore(later.Href) : null));
-            newer = null;
-        }
-        page.Add(BookingRows.List(list, _today, "bk", older, newer, false, selection, empty));
+        page.Add(BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty));
         if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
     }
 

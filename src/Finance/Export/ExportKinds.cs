@@ -151,7 +151,7 @@ public static class ExportKinds
     public static readonly IReadOnlyList<Left> ExcludedTables =
     [
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw),
-        new("import_effects", "*", Runs), new("import_sources", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
+        new("import_effects", "*", Runs), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
         new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("job_state", "*", Derived),
     ];

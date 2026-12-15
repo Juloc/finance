@@ -287,7 +287,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         var result = await c.Run(read, new ById(c.RouteGuid("chooseId") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        if (!BankConcern.Unchosen(_view.Connection)) c.Redirect("/settings/banks");
+        if (!BankConcern.Unlinked(_view.Connection)) c.Redirect("/settings/banks");
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -300,11 +300,14 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         {
             var pick = form.Get("a." + a.Id.ToString("N"));
             var (choice, account) = pick.StartsWith("existing:", StringComparison.Ordinal) ? ("existing", Guid.TryParse(pick["existing:".Length..], out var own) ? own : (Guid?)null) : (pick, null);
-            picks.Add(new ChoiceItem(a.Id, choice, account));
+            picks.Add(new ChoiceItem(a.Id, choice, account, a.Currency is null && form.Get("c." + a.Id.ToString("N")) is { Length: 3 } cur ? cur : null));
         }
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
         return done.Ok ? PageResult.Redirect("/settings/banks", "banks.choose.done") : PageResult.From(done.Error!);
     }
+
+    /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>
+    private IEnumerable<string> Currencies() => new[] { "EUR", "USD", "GBP", "CHF" }.Concat(_view.Currencies ?? []).Distinct();
 
     public override void Define(PageBody page)
     {
@@ -314,14 +317,15 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         foreach (var a in open)
         {
             List<Choice> options = [];
-            if (a.Currency is not null) options.Add(new Choice("new", "banks.choose.new"));
+            options.Add(new Choice("new", "banks.choose.new"));
             options.AddRange(_view.Own.Where(x => a.Currency is null || x.Currency == a.Currency).Select(x => new Choice("existing:" + x.Id, "", Text: x.Name)));
             options.Add(new Choice("skip", "banks.choose.skip"));
             // one row per account: its name with "...last4 · currency" as its label, the select under it; the select's own label ("Damit soll geschehen") is kept for readers but not shown
             fields.Add(new El(Tag.Div,
                 new El(Tag.H3, new Text(a.DisplayName)).Class("bank-account-name"),
                 new El(Tag.P, new Text((a.IbanLast4 is { } last ? "…" + last : "") + (a.IbanLast4 is not null && a.Currency is not null ? " · " : "") + (a.Currency ?? ""))).Class("muted bank-account-meta"),
-                new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 }).Class("bank-account-row"));
+                new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 },
+                a.Currency is null ? new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") : new Text("")).Class("bank-account-row"));
         }
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
