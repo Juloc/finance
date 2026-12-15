@@ -174,13 +174,13 @@ public class ContractTests
     }
 
     [Fact]
-    public void A_contract_covers_its_provider_whatever_the_size()
+    public void A_contract_covers_its_provider_whatever_the_size_but_a_second_plan_paid_beside_it_is_still_proposed()
     {
         List<DetectionRow> Rows() => [.. Payments("Cloud Beispiel", 9.99m, D(2026, 8, 1), 30, 31, 30), .. Payments("Cloud Beispiel", 49.99m, D(2026, 8, 3), 30, 31, 30)];
 
         var found = ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 9.99m)]);
 
-        Assert.Empty(found);                                                                                                    // the provider has a contract: no size of it is proposed again
+        Assert.Equal([49.99m], found.Select(p => p.Amount));                                                                     // two sizes paid side by side are two plans: the one without a contract is still offered
         Assert.Empty(ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 9.99m), ("CLOUD BEISPIEL", "EUR", "expense", 49.99m)]));
         Assert.Equal(2, ContractDetection.Find(Rows(), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "income", 9.99m)]).Count);      // a contract of the other direction covers nothing
         Assert.Empty(ContractDetection.Find(Payments("Cloud Beispiel", 9.99m, D(2026, 8, 1), 30, 31, 30), Today, NoDismissals, [("CLOUD BEISPIEL", "EUR", "expense", 20m)]));      // the amount of the contract does not matter
