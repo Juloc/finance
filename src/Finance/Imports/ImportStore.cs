@@ -21,7 +21,7 @@ namespace Finance.Imports;
 public sealed record ImportRun(Guid Id, Guid? UploadId, Guid? AccountId, string Format, string FileName, string State, ImportCounts Counts, DateTimeOffset CreatedAt, DateTimeOffset? AppliedAt);
 
 /// <summary>The file the runs of an upload come from: the id they share, its format, name and hash, and for a CSV the column roles the person chose.</summary>
-public sealed record ImportUpload(Guid Id, string Format, string FileName, byte[] Sha256, IReadOnlyList<string>? Roles);
+public sealed record ImportUpload(Guid Id, string Format, string FileName, byte[] Sha256, IReadOnlyList<string>? Roles, Guid? SourceId = null);
 
 /// <summary>
 /// A dry run of one account of a file: the run that keeps it, the account it goes to (null: the account the file names is made when the run is
@@ -118,11 +118,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         {
             await conn.ExecAsync(null,
                 """
-                insert into import_runs (id, user_id, upload_id, account_id, format, file_name, file_sha256, plan, plan_digest, state, counts, created_at)
-                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'previewed', $10::jsonb, $11)
+                insert into import_runs (id, user_id, upload_id, account_id, format, file_name, file_sha256, plan, plan_digest, state, counts, created_at, source_id)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'previewed', $10::jsonb, $11, $12)
                 """, ct, run.Id, userId, upload.Id, accountId, upload.Format, upload.FileName, upload.Sha256,
                 Seal(run.Id, new StoredPlan(source, plan, upload.Roles, accountId is null)), Convert.FromHexString(run.Digest),
-                JsonSerializer.Serialize(plan.Counts(), CountsJson), time.GetUtcNow());
+                JsonSerializer.Serialize(plan.Counts(), CountsJson), time.GetUtcNow(), upload.SourceId);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
         return run;
@@ -248,6 +248,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
 
             // one moment for everything this run writes: a booking whose updated_at is still this moment has not been changed by a person since
             var now = time.GetUtcNow();
+            var stamp = new Finance.Sources.OriginStamp("file", runId, null, await conn.Cmd(tx, "select source_id from import_runs where user_id = $1 and id = $2", userId, runId).ExecuteScalarAsync(ct) as Guid?);
+            var inDb = new Finance.Logic.ConnDb(conn, tx);
             // an account for a file whose every row was refused would be an empty account nobody asked for
             var makeAccount = accountId is null && (plan.Rows.Any(r => r.Outcome == Ingest.New) || plan.Balance is { Outcome: Ingest.New });
             if (makeAccount)
@@ -270,6 +272,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // a file that names its account's reference gives the account the token it is found by as the other leg of a transfer
             if (!makeAccount && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
             var fresh = new List<(Guid Id, int Row, string Key)>();
+            var confirmed = new List<Guid>();
             foreach (var row in plan.Rows)
             {
                 var c = stored.Source.Candidates[row.Row];
@@ -294,8 +297,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                           transfer_source = case when $5 and transfer_id is null and coalesce(transfer_source, '') not in ('manual', 'import', 'none') then 'import' else transfer_source end
                         where user_id = $1 and id = $2
                         """, ct, userId, id, now, Category(c.MainCategory, c.SubCategory), c.IsTransfer);
+                    await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, [id], stamp, Finance.Sources.BookingOrigins.Enriched, now, ct);
                 }
+                else if (row.Outcome == Ingest.Same && row.Matches.Count == 1) confirmed.Add(row.Matches[0]);
             }
+            foreach (var chunk in confirmed.Chunk(BatchRows)) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, chunk, stamp, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
             var writtenRows = 0;
             // the raw rows are opened one chunk at a time (the last one stays until a row of another is written), never all
@@ -317,7 +323,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                         var c = stored.Source.Candidates[f.Row];
                         return new NewBooking(f.Id, f.Key, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty, c.Purpose, null, null, null,
                             box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(RawOf(f.Row, c))), Category(c.MainCategory, c.SubCategory), c.IsTransfer);
-                    })], context, ct);
+                    })], context, ct, stamp);
                 await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
                     runId, userId, batch.Select(f => f.Id).ToArray());
                 foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, stored.Source.Candidates[f.Row], Category, ct);

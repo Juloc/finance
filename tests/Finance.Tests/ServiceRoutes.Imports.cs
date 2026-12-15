@@ -36,7 +36,7 @@ public sealed partial class ServiceRoutes
     public static readonly string[] ImportAddresses =
     [
         "GET /api/imports?limit&cursor", "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
-        "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/rollback",
+        "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/replay", "POST /api/imports/{id:guid}/rollback",
         "GET /api/jobs/{id:guid}", "GET /api/export/info", "POST /api/export", "POST /api/export/import/plan", "POST /api/export/import/apply?digest",
     ];
 
@@ -56,6 +56,7 @@ public sealed partial class ServiceRoutes
             "POST imports" => RunAsync(cookie, (scope, sp) => UploadAsync(scope, sp, body as UploadBody ?? new UploadBody("", [], []))),
             "PUT imports/{id}/accounts" => RunAsync(cookie, (scope, sp) => MapAsync(scope, sp, id!.Value, Json2<MappingBody>(body))),
             "GET imports/{id}/rows" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadImportRows>(), new ImportRowsQuery(id!.Value, query["show"], query["cursor"], int.TryParse(query["limit"], out var l) ? l : null), CancellationToken.None))),
+            "POST imports/{id}/replay" => RunAsync(cookie, (scope, sp) => ReplayAsync(scope, sp, id!.Value)),
             "POST imports/{id}/apply" => RunAsync(cookie, (scope, sp) => ApplyAsync(scope, sp, id!.Value, Json2<ApplyBody>(body))),
             "POST imports/{id}/rollback" => RunAsync(cookie, (scope, sp) => RollbackAsync(scope, sp, id!.Value)),
             "GET jobs/{id}" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadJob>(), new ById(id!.Value), CancellationToken.None), v => new { v.State, v.Step, v.Done, v.Total })),
@@ -111,6 +112,18 @@ public sealed partial class ServiceRoutes
         return view.Outcome == "columns"
             ? Answer(await scope.Run(sp.GetRequiredService<ReadImportColumns>(), new ById(started.Value), CancellationToken.None))
             : Answer(await scope.Run(sp.GetRequiredService<ReadImportDryRun>(), new ById(started.Value), CancellationToken.None));
+    }
+
+    /// <summary>"Neu einlesen": the kept file (or the run made from it) read again, and the new dry run it makes.</summary>
+    private async Task<(HttpStatusCode Status, JsonElement Body)> ReplayAsync(RequestScope scope, IServiceProvider sp, Guid kept)
+    {
+        if (scope.Caller is not { } caller) return Fail(Error.Unauthorized());
+        var started = await scope.Run(sp.GetRequiredService<StartImportReplay>(), new ById(kept), CancellationToken.None);
+        if (!started.Ok) return Fail(started.Error!);
+        var (_, failure) = await EndAsync(sp, caller.UserId, started.Value);
+        if (failure is not null) return Fail(failure);
+        var dry = Answer(await scope.Run(sp.GetRequiredService<ReadImportDryRun>(), new ById(started.Value), CancellationToken.None));
+        return (dry.Status, dry.Body);
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> MapAsync(RequestScope scope, IServiceProvider sp, Guid upload, MappingBody body)

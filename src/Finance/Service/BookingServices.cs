@@ -25,7 +25,10 @@ public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, G
 
 /// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, and the contract it pays.</summary>
 public sealed record BookingView(
-    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared);
+    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared, IReadOnlyList<OriginLine>? Origins = null);
+
+/// <summary>One source that touched a booking (<c>booking_origins</c>) with what the page names it by: the file's name of an import, the bank's name of a read. Never a value of the booking, only names of fields.</summary>
+public sealed record OriginLine(DateTimeOffset At, string Kind, string Effect, Guid? ImportRunId, string Version, string[] Fields, string Label);
 
 public sealed record ContractName(Guid Id, string Name);
 
@@ -119,10 +122,19 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var seenLines = batch.Add("select id, amount, category_id, note from shared_booking_lines where person_id = $1 and booking_id = $2 order by sort, id",
             r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
         var mode = batch.Add("select access from shared_accounts where person_id = $1 and id = (select account_id from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])) and owner_id <> all($3::uuid[])", r => r.GetString(0), c.UserId, c.In.Id, (object)hidden);
+        var origins = batch.Add(
+            """
+            select o.at, o.kind, o.effect, o.import_run_id, o.version, coalesce(o.fields, '{}'::text[]), coalesce(r.file_name, c.institution, '')
+            from booking_origins o
+              left join import_runs r on r.user_id = o.user_id and r.id = o.import_run_id
+              left join bank_sync_runs s on s.user_id = o.user_id and s.id = o.sync_run_id
+              left join bank_connections c on c.user_id = o.user_id and c.id = s.connection_id
+            where o.user_id = $1 and o.booking_id = $2 order by o.at desc, o.id limit 30
+            """, r => new OriginLine(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.GetFieldValue<string[]>(5), r.GetString(6)), c.UserId, c.In.Id);
         await batch.RunAsync(c.Ct);
         if (own.Items.Count == 0)
             return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
-        return new BookingView(BookingDto.Of(own.Items[0]), lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null);
+        return new BookingView(BookingDto.Of(own.Items[0]), lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items);
     }
 }
 

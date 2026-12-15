@@ -116,6 +116,7 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, IL
         var next = Advance(session, response);
         if (response.NeedsTan) return TanResult<IReadOnlyList<FinTsTransaction>>(response, next);
         response.ThrowOnError(lastSentShape);
+        LastStatementRaw = FinTsResponseParser.StatementsRaw(response);
         return FinTsResult<IReadOnlyList<FinTsTransaction>>.Success(FinTsResponseParser.Transactions(response), next, response.Touchdown);
     }
 
@@ -193,6 +194,9 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, IL
     /// NIRGENDWO sonst hin - sie enthaelt Namen, Kennnummern und Betraege des Eigentuemers.
     /// </summary>
     public IReadOnlyList<string> LastPortfolioRaw { get; private set; } = [];
+
+    /// <summary>The statements of the last transactions answer as they arrived (see <see cref="FinTsResponseParser.StatementsRaw"/>): for the sealed store of originals only, never for a log.</summary>
+    public string LastStatementRaw { get; private set; } = "";
 
     private IReadOnlyList<FinTsSegmentShape> lastSentShape = [];
 

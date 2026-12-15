@@ -268,12 +268,14 @@ public static class FinanzenHost
         services.AddTransient<FinTsClient>();
         services.AddSingleton<Func<FinTsClient>>(sp => () => sp.GetRequiredService<FinTsClient>());
         services.AddSingleton<FinTsStore>();
+        services.AddSingleton<Finance.Sources.SourceStore>();
         services.AddSingleton<FinTsService>();
         services.AddSingleton<FinTsSyncService>();
         services.AddSingleton<BankStore>();
         services.AddSingleton<BankService>();
         services.AddSingleton<BankSyncStore>();
         services.AddSingleton<BankSyncService>();
+        services.AddSingleton<BankReplayService>();
         // a read a person asked for runs beside the request and is followed live (ARCHITECTURE 6.5), and the wait for an approval in the bank's app is kept by the server (6.9)
         services.AddSingleton<BankReads>();
         services.AddSingleton<ApprovalWaits>();

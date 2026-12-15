@@ -34,7 +34,7 @@ public sealed class BookingWriter
     /// Inserts the rows in batches of 2 000 under the lock the caller already holds (<see cref="Accounts.AccountLock"/>), at the moment <paramref name="now"/>. The <paramref name="context"/> is
     /// needed for every row that is not <see cref="NewBooking.Restored"/>.
     /// </summary>
-    public async Task InsertAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct)
+    public async Task InsertAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct, Finance.Sources.OriginStamp? origin = null)
     {
         foreach (var batch in rows.Chunk(Batch))
         {
@@ -66,10 +66,11 @@ public sealed class BookingWriter
                 batch.Select(b => b.Restored?.ContractSource).ToArray(), batch.Select(b => b.Restored?.Note ?? "").ToArray(), batch.Select(b => b.Restored?.IsIgnored ?? false).ToArray(),
                 batch.Select(b => b.Restored?.TransferId).ToArray(), batch.Select(b => b.Restored?.FirstSeenAt).ToArray(), batch.Select(b => b.Restored?.UpdatedAt).ToArray(),
                 batch.Select(b => b.Restored?.EndedAt).ToArray());
+            if (origin is not null) await Finance.Sources.BookingOrigins.AddAsync(db, userId, batch.Select(b => b.Id).ToArray(), origin, Finance.Sources.BookingOrigins.Created, now, ct);
         }
     }
 
     /// <summary>The same on a connection and transaction a store opened itself.</summary>
-    public Task InsertAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct) =>
-        InsertAsync(new Finance.Logic.ConnDb(conn, tx), userId, accountId, now, rows, context, ct);
+    public Task InsertAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateTimeOffset now, IReadOnlyList<NewBooking> rows, AssignmentContext? context, CancellationToken ct, Finance.Sources.OriginStamp? origin = null) =>
+        InsertAsync(new Finance.Logic.ConnDb(conn, tx), userId, accountId, now, rows, context, ct, origin);
 }

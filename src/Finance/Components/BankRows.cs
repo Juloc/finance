@@ -132,6 +132,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
             if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); }
             if (a.Currency is { } currency) { h.Text(" · "); h.Text(currency); }
             if (a.AccountId is not null) h.Close(Tag.A);
+            if (write && a.AccountId is not null) { h.Text(" "); PostButton.Write(ref h, "/settings/banks/replay/", a.Id, "", "banks.replay", ButtonKind.Quiet, Ic.Refresh); }
             else
             {
                 h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped");
