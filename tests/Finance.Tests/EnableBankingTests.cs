@@ -261,7 +261,7 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_failed_call_is_logged_with_its_placeholder_path_status_and_the_providers_short_message_and_nothing_private()
     {
         FinanceApp.SkipIfMissing();
-        const string uid = "uid-secret-1234567890", iban = "DE02120300000000202051";
+        const string uid = "uid-secret-1234567890"; const string iban = FakeFinTsBank.SampleIban;
         var script = new Script(() => Status(400, $$"""{"error":"WRONG_TRANSACTIONS_PERIOD","message":"No data for {{uid}} of {{iban}} {{new string('x', 300)}}"}"""), () => Status(200));
         var settings = new SettingsStore(app.Db);
         await settings.SetInstanceAsync(BankSettings.BaseUrl, JsonSerializer.Serialize("http://localhost:8090"));
@@ -269,12 +269,13 @@ public class EbClientTests(FinanceApp app) : IClassFixture<FinanceApp>
         using var key = RSA.Create(2048);
         var before = app.Logs.Lines.Length;
         using var factory = new LoggerFactory([app.Logs]);
-        var client = new EbClient(new HttpClient(script), new EbPace(clock), new BankConfig(settings, true), clock, factory.CreateLogger<EbClient>());
+        // one client per call: the pace between two calls waits on the clock, and this clock only moves when a test moves it
+        EbClient Client() => new(new HttpClient(script), new EbPace(clock), new BankConfig(settings, true), clock, factory.CreateLogger<EbClient>());
         var a = new EbApp("app-secret-id", key.ExportPkcs8PrivateKeyPem());
         var headers = new Dictionary<string, string> { ["Psu-Ip-Address"] = "192.0.2.77" };
 
-        await client.GetTransactionsAsync(Person, a, uid, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), "continuation-secret", headers, default);
-        await client.GetBanksAsync(Person, a, "DE", default);
+        await Client().GetTransactionsAsync(Person, a, uid, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), "continuation-secret", headers, default);
+        await Client().GetBanksAsync(Person, a, "DE", default);
 
         var lines = app.Logs.Lines.Skip(before).Where(l => l.Contains("Bank: ")).ToArray();
         var failed = Assert.Single(lines, l => l.Contains("/transactions"));
