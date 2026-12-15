@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Depot: a position's name from the bank loses the "/DE/WKN" prefix (it is the WKN) and a name in capitals is shown in readable case; pieces show the decimal comma in German.
+- Konten: a depot shows the value of its positions (with the bank's day) instead of "Kein Stand", and its row and address lead to Vermögen; a depot is no cash, so it no longer makes the day balances of Buchungen "incomplete" (the warning icon on every day).
 - Depot: "Aus Datei" on the depot card reads a broker's CSV or Excel export (Trade Republic, Parqet, Finanzfluss and plain German or English headers), shows the trades as new or already there, and writes only the new ones; the performance of the depot is then computed from them. PDF statements are not read yet.
 - Contracts: "Add" on a proposal adds it and stays in the list (the next proposal is right there); an existing contract, budget or goal opens without the keyboard popping up.
 - Bookings: the coming days are ordinary day cards above today, like in Finanzguru: the page opens at "Heute" and scrolling up shows what is still to come (contracts, budgets, pending); the folded card "Kommt noch" is gone.
