@@ -100,8 +100,8 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
         {
             new("depot.col.security", static (ref Html w, PositionView p) =>
             {
-                new Avatar(p.Name) { Size = AvatarSize.Small }.Write(ref w);
-                w.Open(Tag.Span); w.Text(p.Name);
+                new Avatar(SecurityName.Readable(p.Name)) { Size = AvatarSize.Small }.Write(ref w);
+                w.Open(Tag.Span); w.Text(SecurityName.Readable(p.Name));
                 if (p.Isin is { } isin) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" " + isin); w.Close(Tag.Span); }
                 if (p.PriceError is { } e) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); if (!w.TryT("err." + e)) w.T("depot.no_price"); w.Close(Tag.Span); }
                 if (PlanText.Num(p.Unexplained) != 0) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); w.T("depot.unexplained", "n", DepotText.Pieces(w, PlanText.Num(p.Unexplained))); w.Close(Tag.Span); }
@@ -128,7 +128,7 @@ internal sealed class ProposalsCard(Guid account, IReadOnlyList<ProposalView> it
     public void Write(ref Html h)
     {
         var id = account.ToString("D");
-        var rows = items.Select(p => (IComponent)new ListRow(new Lead(Ic.Plus), new Text(p.SecurityName), new Piece((ref Html w) =>
+        var rows = items.Select(p => (IComponent)new ListRow(new Lead(Ic.Plus), new Text(SecurityName.Readable(p.SecurityName)), new Piece((ref Html w) =>
         {
             w.Text(PlanText.Day(p.Day) + " · " + p.Text + " · " + PlanText.Money(w, PlanText.Num(p.Gross), p.Currency) + " · ");
             if (p.Quantity is { } q) w.T("depot.pieces", "n", DepotText.Pieces(w, PlanText.Num(q))); else w.T("depot.quantity_needed");
@@ -161,7 +161,7 @@ internal sealed class Trades(Guid account, IReadOnlyList<TradeDto> items, IReadO
         new RowList(items.Select(t => (IComponent)new ListRow(new Lead(Icon(t.Type)), new Piece((ref Html w) =>
         {
             w.T("trade.type." + t.Type);
-            if (t.SecurityId is { } s && names.TryGetValue(s, out var name)) w.Text(" · " + name);
+            if (t.SecurityId is { } s && names.TryGetValue(s, out var name)) w.Text(" · " + SecurityName.Readable(name));
         }), new Piece((ref Html w) =>
         {
             w.Text(PlanText.Day(t.Day));

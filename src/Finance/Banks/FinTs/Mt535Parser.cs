@@ -165,15 +165,6 @@ public static class Mt535Parser
     }
 
     private static readonly Regex WknPrefix = new(@"^/[A-Z]{2}/(?<wkn>[A-Z0-9]{6})(?![A-Z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> Acronyms = new(StringComparer.Ordinal) { "MSCI", "ETF", "ETC", "UCITS", "ACC", "DIST", "SICAV", "ADR", "USD", "EUR", "EM", "WORLD" };
-
-    /// <summary>A name a bank writes in capitals only is shown in readable case ("ISHSIII-MSCI EM USD(ACC)" is "Ishsiii-MSCI EM USD(ACC)"): each run of letters is capitalised, short words and the usual fund acronyms stay as they are. A name with any lower case letter is left alone.</summary>
-    internal static string ReadableCase(string name)
-    {
-        if (name.Any(char.IsLower) || !name.Any(char.IsLetter)) return name;
-        return Regex.Replace(name, @"[A-Z]+", m => m.Length <= 3 || Acronyms.Contains(m.Value) ? m.Value : m.Value[0] + m.Value[1..].ToLowerInvariant());
-    }
-
     private static FinTsHolding? Build(Dictionary<string, List<string>> fields)
     {
         var identification = First(fields, "35B");
@@ -201,7 +192,7 @@ public static class Mt535Parser
 
         // Die WKN steht, wo sie ueberhaupt steht, im Zusatzblock - sechs Stellen, keine ISIN.
         var wkn = First(fields, "94B") is { } place && place.Length == 6 && place.All(char.IsLetterOrDigit) ? place : wknInName;
-        var name = ReadableCase(string.Join(" ", nameParts).Trim());
+        var name = string.Join(" ", nameParts).Trim();
         if (name.Length == 0 && isin is null) return null;
 
         var (quantity, _) = ReadAmount(First(fields, "93B") ?? First(fields, "93C") ?? First(fields, "93A"));

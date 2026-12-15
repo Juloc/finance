@@ -70,7 +70,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
             new("depot.import.col.trade", static (ref Html h, PlannedTrade r) =>
             {
                 h.T("trade.type." + r.Trade.Type);
-                if ((r.Trade.Name ?? r.Trade.Isin ?? r.Trade.Wkn) is { } who) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(" · " + who); h.Close(Tag.Span); }
+                if ((r.Trade.Name ?? r.Trade.Isin ?? r.Trade.Wkn) is { } who) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(" · " + SecurityName.Readable(who)); h.Close(Tag.Span); }
             }),
             new("depot.import.col.pieces", static (ref Html h, PlannedTrade r) => { if (r.Trade.Quantity is { } q) h.Text(DepotText.Pieces(h, q)); }) { End = true, PhoneHide = true },
             new("depot.import.col.amount", static (ref Html h, PlannedTrade r) => { if (r.Trade.Amount is { } a) h.Text(PlanText.Money(h, a, r.Trade.Currency)); }) { End = true },
