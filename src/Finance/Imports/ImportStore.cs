@@ -100,6 +100,16 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         new(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
             JsonSerializer.Deserialize<ImportCounts>(r.GetString(6), CountsJson)!, r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.FieldCount > 9 && r.GetBoolean(9));
 
+    /// <summary>The stored bookings with their account's name, by id (the bookings a row of the file is probably the same as); another person's id is not found.</summary>
+    public async Task<Dictionary<Guid, ExistingBooking>> ExistingAsync(Guid userId, Guid[] ids, CancellationToken ct = default)
+    {
+        if (ids.Length == 0) return [];
+        var rows = await db.QueryAsync(
+            "select b.id, b.day, b.amount, b.currency, b.counterparty, b.purpose, a.name from bookings b join accounts a on a.id = b.account_id and a.user_id = b.user_id where b.user_id = $1 and b.id = any($2)",
+            r => new ExistingBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3).Trim(), r.GetString(4), r.GetString(5), r.GetString(6)), ct, userId, ids);
+        return rows.ToDictionary(r => r.Id);
+    }
+
     /// <summary>The accounts the person chose before for these sources of a format (<c>import_sources</c>).</summary>
     public async Task<Dictionary<string, RememberedSource>> RememberedAsync(Guid userId, string format, string[] keys, CancellationToken ct = default) =>
         (await db.QueryAsync("select source_key, account_id, layout::text from import_sources where user_id = $1 and format = $2 and source_key = any($3)",

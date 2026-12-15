@@ -246,6 +246,26 @@ public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, P
         await flow.RowsAsync(c.UserId, c.In.Upload, c.In.Show ?? DryRunView.Coming, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
 }
 
+/// <summary>The rows probably there already, by position (<c>Skip</c>, <c>Take</c>): with <c>Details</c> each with the stored booking it matches (the step Doppelte), without the rows alone (the apply).</summary>
+public sealed record ImportPairsQuery(Guid Upload, int Skip, int Take, bool Details);
+
+/// <summary>The rows of an upload that are probably there already, each next to the booking it is probably the same as. Not found for an upload that is not the person's.</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery, ImportPairs>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(ImportPairsQuery input)
+    {
+        var v = new Validator();
+        if (input.Skip < 0) v.Fail("skip", Validator.NotValid);
+        if (input.Take < 1) v.Fail("take", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<ImportPairs>> Run(Call<ImportPairsQuery> c) => await flow.PairsAsync(c.UserId, c.In.Upload, c.In.Skip, c.In.Take, c.In.Details, c.Ct);
+}
+
 /// <summary>One run of the person (the question before it is taken back names its file).</summary>
 [NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRun : Service<ById, ImportRun>

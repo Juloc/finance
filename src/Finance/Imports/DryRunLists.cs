@@ -88,6 +88,10 @@ public sealed class DryRunView
         }
     }
 
+    /// <summary>The rows of one list from the place <paramref name="skip"/> on, at most <paramref name="take"/> (by position, as the decisions of the step Doppelte are kept), and how long the list is.</summary>
+    public (int Total, IReadOnlyList<ImportRowDto> Rows) Slice(string list, int skip, int take) =>
+        (_lists[list].Count, [.. _lists[list].Skip(skip).Take(take).Select(r => r.Dto)]);
+
     /// <summary>The digest of the plans of an upload: that of their ids and digests in the order of their ids.</summary>
     public static string DigestOf(IReadOnlyList<(Guid Id, string Digest)> runs) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(string.Concat(runs.OrderBy(r => r.Id).Select(r => r.Id.ToString("N") + r.Digest)))));

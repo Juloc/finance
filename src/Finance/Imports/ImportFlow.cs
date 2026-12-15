@@ -265,6 +265,19 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         return dto;
     }
 
+    /// <summary>
+    /// The rows that are probably there already, from the place <paramref name="skip"/> on, each with the stored booking it matches when <paramref name="details"/> (the first of its matches; the dry run keeps only their ids). Without details the
+    /// rows alone, however many (the apply needs every one of them to say which the person took as new).
+    /// </summary>
+    public async Task<Result<ImportPairs>> PairsAsync(Guid userId, Guid uploadId, int skip, int take, bool details, CancellationToken ct)
+    {
+        var view = await ViewAsync(userId, uploadId, ct);
+        if (!view.Ok) return view.Error!;
+        var (total, rows) = view.Value.Slice(DryRunView.ProbablySame, skip, take);
+        var existing = details ? await imports.ExistingAsync(userId, [.. rows.Select(r => r.Matches.FirstOrDefault()).Where(m => m != Guid.Empty).Distinct()], ct) : [];
+        return new ImportPairs(total, [.. rows.Select((r, i) => new ImportPair(skip + i, r, r.Matches.Count > 0 ? existing.GetValueOrDefault(r.Matches[0]) : null, Math.Max(0, r.Matches.Count - 1)))]);
+    }
+
     public async Task<Result<Page<ImportRowDto>>> RowsAsync(Guid userId, Guid uploadId, string list, PageRequest page, CancellationToken ct)
     {
         var view = await ViewAsync(userId, uploadId, ct);

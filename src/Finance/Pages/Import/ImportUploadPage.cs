@@ -15,11 +15,11 @@ namespace Finance.Pages;
 /// id) it shows its progress live and is read again when the job ends. Everything is in the address (<c>step</c>, <c>show</c>, <c>cursor</c>, <c>back</c>), so a reload or a lost connection comes back to the same place.
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
+public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
     StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
     private const int RowsOfAList = 50;
-    private enum State { Job, Gone, Columns, Accounts, Dry, Applied }
+    private enum State { Job, Gone, Columns, Accounts, Dups, Dry, Applied }
 
     private State _state = State.Gone;
     private Guid _id, _jobId;
@@ -35,6 +35,12 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private DateOnly _today;
     private IReadOnlyList<DryAccountDto> _asked = [];
     private bool _all;
+    private const int PairsOfAPage = 10;
+    private ImportPairs _pairs = new(0, []);
+    private DupState[] _decisions = [];
+    private string _digest = "";
+    private int _from;
+    private IReadOnlyList<ImportPair> _taken = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -66,9 +72,24 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             if (_step.Length == 0) _step = _changed ? ImportWizard.Review : ImportWizard.Next(_dry, _asked.Count, csv);
             if (_step == ImportWizard.Dups && _dry.Counts.ProbablySame == 0) _step = ImportWizard.Review;
             if (_step == ImportWizard.Accounts && csv) _step = ImportWizard.Review;
-            if (_step != ImportWizard.Accounts)
+            _digest = DryRunView.DigestOf([.. _dry.Accounts.Select(a => (a.RunId, a.Digest))]);
+            _decisions = DupDecisions.Decode(c.Query("dec"), _digest, _dry.Counts.ProbablySame);
+            if (_step == ImportWizard.Dups)
+            {
+                // the probable doubles, a page of them with the booking each is probably the same as
+                _state = State.Dups;
+                _from = int.TryParse(c.Query("from"), NumberStyles.None, CultureInfo.InvariantCulture, out var from) ? from : 0;
+                var pairs = await c.Run(readPairs, new ImportPairsQuery(_id, _from, PairsOfAPage, true));
+                if (!pairs.Ok) { c.Fail(pairs.Error!); return; }
+                _pairs = pairs.Value;
+                if (_decisions.Length != _pairs.Total) _decisions = new DupState[_pairs.Total];
+            }
+            else if (_step != ImportWizard.Accounts)
             {
                 _state = State.Dry;
+                // the rows the person decided are new: they go into the apply
+                if (_decisions.Any(x => x == DupState.New) && await c.Run(readPairs, new ImportPairsQuery(_id, 0, int.MaxValue, false)) is { Ok: true } every)
+                    _taken = [.. every.Value.Items.Where(x => x.Index < _decisions.Length && _decisions[x.Index] == DupState.New)];
                 if (_show is DryRunView.Coming or DryRunView.ProbablySame or DryRunView.Refused && c.Query("cursor") is { Length: > 0 } cursor)
                 {
                     var more = await c.Run(readRows, new ImportRowsQuery(_id, _show, cursor, RowsOfAList));
@@ -137,6 +158,34 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var started = await c.Run(map, new ImportMapIn(id, [.. targets]));
                 return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
             }
+            case "dups":
+            {
+                var digest = form.Get("digest") ?? "";
+                var count = int.TryParse(form.Get("n"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 1_000_000 ? n : 0;
+                var from = int.TryParse(form.Get("from"), NumberStyles.None, CultureInfo.InvariantCulture, out var f) ? f : 0;
+                var states = DupDecisions.Decode(form.Get("dec"), digest, count);
+                var pick = form.Get("pick") ?? "";
+                string Dups(int at) => ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups), ("from", at.ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(digest, states)));
+                if (pick == "all:same")
+                {
+                    for (var i = 0; i < states.Length; i++) if (states[i] == DupState.Open) states[i] = DupState.Same;
+                    return PageResult.Redirect(Dups(from));
+                }
+                if (pick == "next")
+                {
+                    // the next page of rows; after the last, Prüfen, but only when every row is decided
+                    if (from + PairsOfAPage < count) return PageResult.Redirect(Dups(from + PairsOfAPage));
+                    return DupDecisions.Open(states) > 0 ? PageResult.Again(Error.Invalid("import.dups_open", "Decide every row first.")) : PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Review), ("dec", DupDecisions.Encode(digest, states))));
+                }
+                var parts = pick.Split(':');
+                var index = -1;
+                if (parts.Length == 2 && parts[1] is "same" or "new" && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var at) && at < states.Length)
+                {
+                    index = at;
+                    states[index] = parts[1] == "same" ? DupState.Same : DupState.New;
+                }
+                return PageResult.Redirect(Dups(from) + (index >= 0 ? "#pair-" + index.ToString(CultureInfo.InvariantCulture) : ""));
+            }
             case "apply":
             {
                 var keeps = form.GetAll("keep").Select(k => k.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _)).Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture))).ToArray();
@@ -163,11 +212,12 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var current = _state switch
         {
             State.Columns or State.Accounts => ImportWizard.Accounts,
-            State.Dry => _step == ImportWizard.Dups ? ImportWizard.Dups : ImportWizard.Review,
+            State.Dups => ImportWizard.Dups,
+            State.Dry => ImportWizard.Review,
             State.Applied => ImportWizard.Review,
             _ => _step is ImportWizard.Review or ImportWizard.Dups or ImportWizard.Accounts ? _step : "file",
         };
-        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, _dry?.Counts.ProbablySame > 0));
+        page.Add(ImportAddress.Steps(current, csv, _back, _state is State.Dups or State.Dry or State.Accounts or State.Applied or State.Job && _step.Length > 0 ? _id.ToString("D") : null, _dry?.Counts.ProbablySame > 0));
         if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
         switch (_state)
         {
@@ -183,6 +233,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 break;
             case State.Columns: Columns(page, here); break;
             case State.Accounts: Accounts(page, here); break;
+            case State.Dups: Doubles(page, here); break;
             case State.Dry: Dry(page, here); break;
             default: page.Add(new Card(null, new EmptyState(Ic.Clock, "import.gone.title", "import.gone.text", ImportAddress.To("/settings/import", _back), "import.again", Ic.Refresh))); break;
         }
@@ -336,6 +387,112 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         return institution is { Length: > 0 } ? text + " " + h.Plain("import.at") + " " + institution : text + " · " + h.Plain("import.bank_unknown");
     }
 
+    /// <summary>Where "Zurück" of Prüfen leads: the doubles (with what was decided) when there are any, else Zuordnen (a CSV chose its account with its columns: the start page).</summary>
+    private string BackAddress() =>
+        _dry!.Counts.ProbablySame > 0 ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Dups), ("dec", DupDecisions.Encode(_digest, _decisions)))
+        : _dry.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back)
+        : ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
+
+    /// <summary>
+    /// Doppelte: one entry per row of the file that is probably there already, the row and the stored booking side by side (day, amount, who, purpose, account; what differs is tinted), a line that says what is equal and what is not, and the two answers
+    /// "= Dieselbe" (skip it) and "+ Neu" (take it in). The answers are submit buttons, so it works without script; each leaves the decisions in the address (<see cref="DupDecisions"/>), and the chosen sign is on the row's dot.
+    /// </summary>
+    private void Doubles(PageBody page, string here)
+    {
+        var open = DupDecisions.Open(_decisions);
+        var total = _pairs.Total;
+        List<IComponent> rows = [];
+        foreach (var pair in _pairs.Items)
+        {
+            var (p, state) = (pair, pair.Index < _decisions.Length ? _decisions[pair.Index] : DupState.Open);
+            rows.Add(new Piece((ref Html h) => WritePair(ref h, p, state)));
+        }
+        var up = _from > 0 ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Dups), ("from", Math.Max(0, _from - PairsOfAPage).ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(_digest, _decisions))) : null;
+        var down = _from + PairsOfAPage < total ? ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Dups), ("from", (_from + PairsOfAPage).ToString(CultureInfo.InvariantCulture)), ("dec", DupDecisions.Encode(_digest, _decisions))) : null;
+        var next = new Button("common.next") { IconName = Ic.Right, FormId = "dups", Name = "pick", Value = "next" };
+        List<IComponent> body =
+        [
+            new Notice(open > 0 ? "accent" : "ok", new Piece((ref Html h) =>
+            {
+                h.Open(Tag.B);
+                if (open > 0) h.T("import.dups_open_count", ("open", Fmt.Number(ref h, open, 0)), ("total", Fmt.Number(ref h, total, 0)));
+                else h.T("import.dups_all_decided");
+                h.Close(Tag.B); h.Text(" ");
+                h.T(open > 0 ? "import.dups_compare" : "import.dups_go_on");
+            })),
+            new Card("import.dups_title",
+                new El(Tag.P, new T("import.dups_hint")).Class("muted"),
+                new El(Tag.Ul, [.. rows]).Class("list"),
+                new El(Tag.Div, open > 0 ? new Button("import.dups_all_same", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "all:same" } : new Piece((ref Html h) => { })).Class("form-actions")),
+        ];
+        if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("form-actions"));
+        var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
+        page.Add(new Form(here, [new HiddenField("digest", _digest), new HiddenField("n", total.ToString(CultureInfo.InvariantCulture)), new HiddenField("from", _from.ToString(CultureInfo.InvariantCulture)),
+            new HiddenField("dec", DupDecisions.Encode(_digest, _decisions)), new El(Tag.Div, [.. body]).Class("stack"),
+            new El(Tag.Div, new LinkButton(_dry!.Format == ImportFile.Csv ? ImportAddress.To("/settings/import", _back) : undo, "common.back", false) { IconName = Ic.Left }, next).Class("form-actions")]) { Id = "dups" });
+    }
+
+    private static readonly (string Key, int Field)[] PairFields = [("import.pair.day", 0), ("import.pair.amount", 1), ("import.pair.who", 2), ("import.pair.purpose", 3), ("import.pair.account", 4)];
+
+    private void WritePair(ref Html h, ImportPair pair, DupState state)
+    {
+        var f = pair.File;
+        var run = _dry!.Accounts.FirstOrDefault(a => a.RunId == f.RunId);
+        var target = run?.AccountId is { } id ? _accounts.FirstOrDefault(a => a.Id == id)?.Name : null;
+        var file = new string[5];
+        var stored = new string?[5];
+        var amount = f.Amount is { } a0 ? ImportNumber.Parse(a0, ImportNumber.ThreeDigitTail.Decimal) : 0m;
+        file[0] = f.Day is { } day ? Days.Shown(ref h, day) : "–";
+        file[1] = MoneyText.Signed(ref h, amount, f.Currency ?? "");
+        (file[2], file[3], file[4]) = (f.Counterparty, f.Purpose, target ?? (run is not null && run.Name.Length > 0 ? run.Name : run?.SourceKey ?? ""));
+        if (pair.Existing is { } e)
+            stored = [e.Day is { } d0 ? Days.Shown(ref h, d0) : "–", MoneyText.Signed(ref h, ImportNumber.Parse(e.Amount, ImportNumber.ThreeDigitTail.Decimal), e.Currency), e.Counterparty, e.Purpose, e.Account];
+        var differs = PairFields.Select(x => !string.Equals((file[x.Field] ?? "").Trim(), (stored[x.Field] ?? "").Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+        var who = f.Counterparty.Length > 0 ? f.Counterparty : f.Purpose;
+        h.Open(Tag.Li); h.Class("stack"u8); h.Set(Attr.Id, "pair-" + pair.Index.ToString(CultureInfo.InvariantCulture));
+        h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
+        // the dot carries the answer: "=" the same, "+" new, the copy sign while it is open
+        h.Open(Tag.Span); h.Class("dot"u8); if (state != DupState.Open) h.Class("c"u8);
+        if (state == DupState.Open) Icon.Write(ref h, Ic.Copy); else { h.Open(Tag.B); h.Text(state == DupState.Same ? "=" : "+"); h.Close(Tag.B); }
+        h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("g"u8);
+        h.Open(Tag.Span); h.Class("rn"u8); h.Text(who); h.Text(" · "); h.Text(file[1]); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8);
+        var names = new string[PairFields.Length];
+        for (var i = 0; i < names.Length; i++) names[i] = h.Plain(PairFields[i].Key);
+        var same = string.Join(", ", names.Where((x, i) => !differs[i]));
+        var other = string.Join(", ", names.Where((x, i) => differs[i]));
+        if (other.Length == 0) h.T("import.pair.all_same"); else h.T("import.pair.diff", ("same", same.Length > 0 ? same : "–"), ("other", other));
+        h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("pair"u8);
+        h.Open(Tag.Span); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("pair-head"u8); h.T("import.pair.file"); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("pair-head"u8); h.T("import.pair.stored"); h.Close(Tag.Span);
+        foreach (var (key, field) in PairFields)
+        {
+            h.Open(Tag.Span); h.Class("pair-key"u8); h.T(key); h.Close(Tag.Span);
+            foreach (var text in new[] { file[field], stored[field] ?? "–" })
+            {
+                h.Open(Tag.Span); if (differs[field]) h.Class("pair-diff"u8); h.Text(text.Length > 0 ? text : "–"); h.Close(Tag.Span);
+            }
+        }
+        h.Close(Tag.Div);
+        if (pair.More > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("import.pair.more", ("n", Fmt.Number(ref h, pair.More, 0))); h.Close(Tag.P); }
+        h.Open(Tag.Div); h.Class("pair-choice"u8);
+        foreach (var (answer, glyph, label) in new[] { (DupState.Same, "=", "import.pair.same"), (DupState.New, "+", "import.pair.new") })
+        {
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class(state == answer ? "go"u8 : "outline"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.FormId, "dups");
+            h.Set(Attr.NameOf, "pick"); h.Set(Attr.Value, pair.Index.ToString(CultureInfo.InvariantCulture) + ":" + (answer == DupState.Same ? "same" : "new"));
+            h.Set(Attr.AriaPressed, state == answer ? "true" : "false");
+            h.Open(Tag.B); h.Text(glyph); h.Close(Tag.B); h.Text(" "); h.T(label);
+            h.Close(Tag.Button);
+        }
+        h.Close(Tag.Div);
+        h.Close(Tag.Li);
+    }
+
     private void Dry(PageBody page, string here)
     {
         var d = _dry!;
@@ -344,7 +501,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         if (_list is not null)
         {
             // one list further on: its own page of rows, back to the dry run
-            var title = _show == DryRunView.Coming ? "import.coming" : _show == DryRunView.ProbablySame ? "import.probably_same" : "import.refused";
+            var title = _show == DryRunView.Coming ? "import.coming" : "import.refused";
             page.Add(new El(Tag.H2, new T(title)).Class("section-title"));
             page.Add(_show == DryRunView.Coming ? Coming(_list) : List(_show, _list.Items, d, null, _list.Next));
             page.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", "dry")), "import.back_to_dry", false)).Class("form-actions"));
@@ -355,24 +512,20 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             new NumberBox(Ic.Plus, d.Counts.New, "import.count.new"), new NumberBox(Ic.Edit, d.Counts.Enriched, "import.count.enriched"),
             new NumberBox(Ic.Copy, d.Counts.ProbablySame, "import.count.probably_same"), new NumberBox(Ic.XCircle, refused, "import.count.refused")));
         if (refused > 0) page.Add(new Card("import.refused", List(DryRunView.Refused, d.Refused.Items, d, null, d.Refused.Next)) { Flush = true });
-        List<IComponent> body = [];
         var apply = new List<IComponent>();
-        if (d.Counts.ProbablySame > 0)
-        {
-            apply.Add(new El(Tag.P, new T("import.probably_same_hint")).Class("muted"));
-            apply.Add(new Card("import.probably_same", List(DryRunView.ProbablySame, d.ProbablySame.Items, d, "keep", d.ProbablySame.Next)) { Flush = true });
-        }
+        // the rows that were decided "new" in Doppelte go in with the apply (a row left open there counts as the same and stays out)
+        foreach (var x in _taken) apply.Add(new HiddenField("keep", x.File.RunId.ToString("D") + ":" + (x.File.Row ?? 0).ToString(CultureInfo.InvariantCulture)));
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             apply.Add(new HiddenField("run." + i, d.Accounts[i].RunId.ToString("D")));
             apply.Add(new HiddenField("digest." + i, d.Accounts[i].Digest));
         }
-        var n = d.Counts.New + d.Counts.Enriched;
+        var n = d.Counts.New + d.Counts.Enriched + _taken.Count;
         if (d.Accounts.Any(a => a.AccountId is null)) page.Add(new Card("import.made_title", new MadeList(d.Accounts.Where(a => a.AccountId is null).ToArray())));
         page.Add(new El(Tag.H2, new T("import.coming")).Class("section-title"));
         page.Add(Coming(d.Coming));
-        List<IComponent> actions = [new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", _dry!.Format == ImportFile.Csv ? "dry" : "accounts")), "common.back", false)];
-        if (n > 0 || d.Counts.ProbablySame > 0) actions.Add(new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] });
+        List<IComponent> actions = [new LinkButton(BackAddress(), "common.back", false) { IconName = Ic.Left }];
+        if (n > 0) actions.Add(new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] });
         else actions.Add(new Notice("", new T("import.none_coming.text")));
         page.Add(new Form(here, [.. apply, new El(Tag.Div, [.. actions]).Class("form-actions")]) { Id = "apply" });
     }

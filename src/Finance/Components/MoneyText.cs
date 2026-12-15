@@ -24,6 +24,9 @@ public static class MoneyText
         return new string(buffer[..Format.Number(buffer, (double)amount, 2, h.Texts.Format)]) + " " + Sign(currency);
     }
 
+    /// <summary>An amount with its sign as words ("+2.410,00 €", "-9,99 €").</summary>
+    public static string Signed(ref Html h, decimal amount, string currency) => (amount > 0 ? "+" : "") + Shown(ref h, amount, currency);
+
     /// <summary>The sign of a currency a person knows; the code for every other.</summary>
     public static string Sign(string currency) => currency switch { "EUR" => "€", "USD" => "$", "GBP" => "£", "JPY" => "¥", _ => currency };
 }

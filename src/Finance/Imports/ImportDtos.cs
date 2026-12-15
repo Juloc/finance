@@ -33,3 +33,12 @@ public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyLis
 
 /// <summary>The run of an account to apply: its id, the digest the person saw, and the probably-same rows (by row number) taken in anyway.</summary>
 public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);
+
+/// <summary>The stored booking a row of the file is probably the same as, as the step Doppelte shows it next to the row (<c>Amount</c> as the API writes it).</summary>
+public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account);
+
+/// <summary>One row that is probably there already: its place in the list (<c>Index</c>, what the decisions are kept by), the row of the file, the booking it matches (the first of <c>Matches</c>; null when only the keys were asked for) and how many more bookings come into question.</summary>
+public sealed record ImportPair(int Index, ImportRowDto File, ExistingBooking? Existing, int More);
+
+/// <summary>A piece of the list of probably-same rows with the length of the whole list.</summary>
+public sealed record ImportPairs(int Total, IReadOnlyList<ImportPair> Items);
