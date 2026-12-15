@@ -7,6 +7,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Base 2.0.1-dev.28. Import: each account in the choice is its name with bank, kind, …1234 and balance on a second line, in the groups "Noch frei" and "Schon zugeordnet" (the latter with a badge).
 - Import: the account choice is the base's list with search (a sheet on a phone), free accounts first and those already taken last.
 - Import: "Bisher" lists an open upload once with its time, and its file name leads back to it (on a phone the row buttons were not shown); each choice list marks the accounts another row already goes to.
+- Import: "Bisher" hides an open upload that a newer upload of the same file name or content has replaced; the accounts step says in each row what becomes of its balance (the separate card "Kontostände" is gone).
 - Import: same-named accounts match their sibling in any word order ("C24 Partner PocketZINS Smart" at the bank, "C24 PocketZINS Smart Partner" in the file).
 - Finanzguru import: an account of the same name without a bank connection (made by an earlier import or by hand) no longer stops "C24 PocketZINS Smart" and its "... Partner" from going to the PocketZINS of the connection of their Smartkonto; with no sibling evidence nothing is guessed.
 - Finanzguru import: a bank account that is not turned on yet reads "wird beim Übernehmen eingeschaltet" instead of "Bank, noch nicht eingeschaltet".

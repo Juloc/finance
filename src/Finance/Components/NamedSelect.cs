@@ -13,6 +13,9 @@ public sealed class NamedSelect(string name, string label, Choice[] choices, str
     /// <summary>The base's own list with a search field (<c>&lt;b-dropdown data-search&gt;</c>, as <c>FormSelect.Search</c> writes it): a sheet from below on a phone instead of the browser's list, for a long list.</summary>
     public bool Search { get; init; }
 
+    /// <summary>A part of the one hint line written after the hint and before the reason (it needs the texts, so it is written, not given as a string).</summary>
+    public WriteTo? HintPart { get; init; }
+
     public void Write(ref Html h)
     {
         var id = "f-" + name;
@@ -27,7 +30,7 @@ public sealed class NamedSelect(string name, string label, Choice[] choices, str
             h.AttrT(DataSearchLabel, "dropdown.search"); h.AttrT(DataNothing, "dropdown.nothing");
         }
         h.Open(Tag.Select); h.Class("select"u8); h.Set(Attr.Id, id); h.Set(Attr.NameOf, name);
-        if (hint is not null || whyKey is not null) h.Set(Attr.AriaDescribedBy, id + "-hint");
+        if (hint is not null || whyKey is not null || HintPart is not null) h.Set(Attr.AriaDescribedBy, id + "-hint");
         // as the base's FormSelect writes them (decision 764): a second line and a badge as data, consecutive equal groups as one optgroup; without script the label alone is the option
         string? group = null;
         foreach (var c in choices)
@@ -47,11 +50,12 @@ public sealed class NamedSelect(string name, string label, Choice[] choices, str
         if (group is not null) h.Close(Tag.Optgroup);
         h.Close(Tag.Select);
         if (Search) h.Close(Tag.BDropdown);
-        if (hint is not null || whyKey is not null)
+        if (hint is not null || whyKey is not null || HintPart is not null)
         {
             h.Open(Tag.P); h.Class("field-hint"u8); h.Set(Attr.Id, id + "-hint");
             if (hint is not null) h.Text(hint);
-            if (hint is not null && whyKey is not null) h.Text(" · ");
+            if (HintPart is not null) { if (hint is not null) h.Text(" · "); HintPart(ref h); }
+            if ((hint is not null || HintPart is not null) && whyKey is not null) h.Text(" · ");
             if (whyKey is not null) h.T(whyKey);
             h.Close(Tag.P);
         }

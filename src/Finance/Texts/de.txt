@@ -148,7 +148,6 @@ import.group_free = Noch frei
 import.group_taken = Schon zugeordnet
 import.badge_taken = vergeben
 import.which = Konto für {name}
-import.balances = Kontostände
 import.balance.none = Die Datei nennt keinen Kontostand.
 import.balance.new = Stand {amount} am {day} wird übernommen.
 import.balance.same = Stand {amount} ist schon da.
