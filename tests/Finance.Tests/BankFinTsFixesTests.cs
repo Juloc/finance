@@ -132,6 +132,7 @@ public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonAsync();
+        await app.Db.ExecAsync("insert into user_settings (user_id, key, value) values ($1, 'zone', '\"Europe/Berlin\"'::jsonb) on conflict (user_id, key) do update set value = excluded.value", CancellationToken.None, person.Id);
         var id = await ConnectAsync(person);
         var limiter = app.Services.GetRequiredService<Finance.Export.ExportLimiter>();
         var window = TimeSpan.FromMinutes(15);
@@ -146,6 +147,10 @@ public class BankFinTsFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var shut = await PageAsync();
         Assert.Contains("Wieder möglich ab", shut);
+        // the time is the person's own (Europe/Berlin here), not the server's UTC: 11:35 on the page was 12:35 for the owner (15 Dec)
+        var shown = TimeOnly.ParseExact(System.Text.RegularExpressions.Regex.Match(shut, @"Wieder möglich ab (\d{1,2}:\d{2})").Groups[1].Value, ["H:mm", "HH:mm"]);
+        var berlin = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")).DateTime);
+        Assert.InRange((shown - berlin).TotalMinutes, 0, 16);                     // TimeOnly subtraction wraps at midnight
         Assert.Matches(@"<button[^>]*disabled", shut);                           // the button cannot be pressed
         // a request that still arrives (a race) comes back to the form with the note, not to the bare error page
         var request = Person.Request(HttpMethod.Post, $"/settings/banks/{id}/pin", null, person.Cookie);
