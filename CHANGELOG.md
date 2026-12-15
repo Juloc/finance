@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import: same-named accounts match their sibling in any word order ("C24 Partner PocketZINS Smart" at the bank, "C24 PocketZINS Smart Partner" in the file).
 - Finanzguru import: an account of the same name without a bank connection (made by an earlier import or by hand) no longer stops "C24 PocketZINS Smart" and its "... Partner" from going to the PocketZINS of the connection of their Smartkonto; with no sibling evidence nothing is guessed.
 - Finanzguru import: a bank account that is not turned on yet reads "wird beim Übernehmen eingeschaltet" instead of "Bank, noch nicht eingeschaltet".
 - Finanzguru import: "Neues Konto anlegen" names the bank the new account gets (from an account of the file with the same bank code) or says "Bank unbekannt"; the account made carries that bank.

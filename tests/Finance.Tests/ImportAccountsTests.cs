@@ -188,6 +188,25 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_PocketZINS_rows_match_when_the_bank_puts_the_person_s_name_in_the_middle()
+    {
+        // seen live (15 Dec): the bank names the partner's accounts "C24 <name> Smartkonto" and "C24 <name> PocketZINS Smart", the file "C24 Smartkonto <name>" and "C24 PocketZINS Smart <name>"
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (ibanHis, ibanHers) = (Iban("50060070", "3333333331"), Iban("50060070", "3333333332"));
+        var (_, his) = await ConnectAsync(person, "c24-his3", true, ("C24 Smartkonto", ibanHis), ("C24 Pocket", Iban("50060070", "3333333330")), ("C24 PocketZINS Smart", null));
+        var (_, hers) = await ConnectAsync(person, "c24-hers3", true, ("C24 Partner Smartkonto", ibanHers), ("C24 Partner PocketZINS Smart", null));
+        var (zinsHis, zinsHers) = (await AccountOfAsync(his["C24 PocketZINS Smart"]), await AccountOfAsync(hers["C24 Partner PocketZINS Smart"]));
+
+        var dry = await DryRunAsync(person,
+            Row(ibanHers, "C24 Smartkonto Partner", "fg-f1"), Row("50060070" + "0000009230", "C24 PocketZINS Smart Partner", "fg-f2"),
+            Row(ibanHis, "C24 Smartkonto", "fg-f3"), Row("50060070" + "0000003131", "C24 PocketZINS Smart", "fg-f4"));
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Partner"));
+        Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));
+        Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
     public async Task Same_named_accounts_of_two_connections_without_a_sibling_in_the_file_are_never_guessed()
     {
         FinanceApp.SkipIfMissing();

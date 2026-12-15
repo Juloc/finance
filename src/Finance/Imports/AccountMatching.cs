@@ -111,13 +111,13 @@ public static class AccountMatching
             var scored = new List<(NamedAccount Account, int Score)>();
             foreach (var f in fits)
             {
-                var suffix = SuffixOf(s.Name, f.Name);
+                var suffix = Difference(s.Name, f.Name);
                 var score = 0;
-                if (suffix is not null && f.Connection is { } connection)
+                if (f.Connection is { } connection)
                     foreach (var o in sources.Where(o => o.Key != s.Key))
                     {
                         var went = targets[o.Key] ?? (result.TryGetValue(o.Key, out var made) ? made : (Guid?)null);
-                        if (went is { } t && byId.TryGetValue(t, out var acct) && acct.Connection == connection && SuffixOf(o.Name, acct.Name) is { } other
+                        if (went is { } t && byId.TryGetValue(t, out var acct) && acct.Connection == connection && Difference(o.Name, acct.Name) is { } other
                             && string.Equals(other, suffix, StringComparison.OrdinalIgnoreCase)) score++;
                     }
                 scored.Add((f, score));
@@ -129,8 +129,16 @@ public static class AccountMatching
     }
 
     /// <summary>What a file's name leaves after the account's name when it starts with it (case ignored), trimmed ("" for none); null when it does not start with it.</summary>
-    private static string? SuffixOf(string fileName, string accountName) =>
-        accountName.Length > 0 && fileName.StartsWith(accountName, StringComparison.OrdinalIgnoreCase) ? fileName[accountName.Length..].Trim() : null;
+    /// <summary>
+    /// How the file's name differs from the account's, in words and in any order: the words only the file has, and those only the account has. A bank may put the
+    /// person's name elsewhere than the file does ("C24 Partner PocketZINS Smart" at the bank, "C24 PocketZINS Smart Partner" in the file, seen live 15 Dec), so a prefix
+    /// test missed it. Siblings that differ the same way from their accounts are the evidence.
+    /// </summary>
+    private static string Difference(string fileName, string accountName)
+    {
+        var (file, account) = (Words(fileName), Words(accountName));
+        return string.Join(' ', file.Except(account).Order(StringComparer.Ordinal)) + "|" + string.Join(' ', account.Except(file).Order(StringComparer.Ordinal));
+    }
 
     private static List<NamedAccount> Fitting(string fileName, IReadOnlyList<NamedAccount> accounts)
     {
