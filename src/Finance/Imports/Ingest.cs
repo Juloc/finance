@@ -225,7 +225,7 @@ public static class Ingest
                 }
                 var rank = PurposeRank(purpose, b.PurposeNorm);
                 var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm);
-                pairs.Add(new(i, b, distance, exact ? 0 : Math.Min(rank, 2), strong));
+                pairs.Add(new(i, b, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
             }
         }
         var used = new HashSet<Guid>();
