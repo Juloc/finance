@@ -8,12 +8,17 @@ public class TransferProviderChainTests(FinanceApp app) : IClassFixture<FinanceA
     private static readonly CancellationToken None = CancellationToken.None;
 
     [Fact]
-    public async Task A_debit_to_paypal_is_linked_named_by_its_payment_and_counted_once()
+    public Task A_debit_to_paypal_is_linked_named_by_its_payment_and_counted_once() => RunAsync("PayPal");
+
+    [Fact]
+    public Task A_paypal_account_named_by_an_email_address_links_the_same_way() => RunAsync("max@example.com");
+
+    private async Task RunAsync(string paypalName)
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("pp" + Guid.NewGuid().ToString("N")[..8]);
         var bank = await p.AccountAsync("Girokonto");
-        var paypal = await p.AccountAsync("PayPal");
+        var paypal = await p.AccountAsync(paypalName);
         const string Bank = "PayPal Europe S.a.r.l. et Cie S.C.A.";
         var debit = await p.BookingAsync(bank, "2026-11-10", -19m, Bank);
         var funding = await p.BookingAsync(paypal, "2026-11-11", 19m, "Girokonto");

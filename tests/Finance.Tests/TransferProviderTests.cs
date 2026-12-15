@@ -103,6 +103,11 @@ public class TransferProviderTests
         Assert.True(PaymentProviders.IsProviderAccount("PayPal", ""));
         Assert.True(PaymentProviders.IsProviderAccount("Konto", "PayPal (Europe)"));
         Assert.False(PaymentProviders.IsProviderAccount("Girokonto", "Musterbank"));
+        Assert.True(PaymentProviders.IsProviderAccount("max@example.com", ""));
+        Assert.False(PaymentProviders.IsProviderAccount("Konto von max@example.com", ""));
+        Assert.False(PaymentProviders.IsProviderAccount("max@example", ""));
+        Assert.False(PaymentProviders.IsProviderAccount("a@@example.com", ""));
+        Assert.Contains("[:space:]", PaymentProviders.AccountSql("a"));
         Assert.True(PaymentProviders.NamesProvider("PAYPAL EUROPE S A R L"));
         Assert.False(PaymentProviders.NamesProvider("PAYPALISH SHOP"));
     }

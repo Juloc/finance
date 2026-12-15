@@ -15,13 +15,17 @@ public static class PaymentProviders
     public const int PaymentDays = 1;
 
     /// <summary>The same test in SQL for the account <paramref name="alias"/>: its name or institution says a provider (the import's PayPal account is named so, a PayPal bank connection has it as its institution).</summary>
-    public static string AccountSql(string alias) => $"position('paypal' in lower({alias}.name || ' ' || {alias}.institution)) > 0";
+    public static string AccountSql(string alias) =>
+        $"(position('paypal' in lower({alias}.name || ' ' || {alias}.institution)) > 0 or {alias}.name ~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$')";
+
+    /// <summary>The whole value is one e-mail address (x@y.z): the PayPal account of a Finanzguru export is named by its login, with no "paypal" in it.</summary>
+    public static bool IsEmail(string? value) => value is { Length: > 0 } v && System.Text.RegularExpressions.Regex.IsMatch(v, @"^[^@\s]+@[^@\s]+\.[^@\s]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     public static bool NamesProvider(string counterpartyNorm) =>
         counterpartyNorm.Length > 0 && counterpartyNorm.Split(' ').Any(t => Tokens.Contains(t, StringComparer.Ordinal));
 
     public static bool IsProviderAccount(string? name, string? institution) =>
-        Tokens.Any(t => ((name ?? "") + " " + (institution ?? "")).Contains(t, StringComparison.OrdinalIgnoreCase));
+        IsEmail(name) || Tokens.Any(t => ((name ?? "") + " " + (institution ?? "")).Contains(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The payment a funding leg covers: in the provider's account, the same amount with the opposite sign of the funding, the same day or one day apart, not a transfer itself, and exactly one. Null when none or several

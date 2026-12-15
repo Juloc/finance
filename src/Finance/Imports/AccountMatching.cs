@@ -33,6 +33,8 @@ public static class AccountMatching
     public static string InstitutionOf(SourceRows source, IEnumerable<(string? BankCode, string? Institution)> others)
     {
         if (RevolutReader.IsRevolut(source)) return RevolutReader.Institution;
+        // an account named by an e-mail address is a PayPal account (Finanzguru names it by its login), see Transfers.PaymentProviders
+        if (Finance.Transfers.PaymentProviders.IsEmail(source.Name)) return "PayPal";
         if (source.BankCode is null) return "";
         var names = others.Where(o => o.BankCode == source.BankCode && !string.IsNullOrWhiteSpace(o.Institution)).Select(o => o.Institution!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return names.Count == 1 ? names[0] : "";
