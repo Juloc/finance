@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// Which groups are folded is a setting of the person, so it is the same on every device; with script a fold is remembered at once, without it the page shows the groups as they were last saved.
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save, ReadBanks banks) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save, ReadBanks banks, ReadDepots depots) : Page
 {
     private AccountsView _view = new([], [], [], []);
     private bool _write, _later;
@@ -28,6 +28,12 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        // a depot has no cash balance: its row shows the value of its positions (not added to any sum of cash)
+        if (_view.Accounts.Any(a => a.Kind == "depot") && await c.Run(depots, new DepotsQuery()) is { Ok: true } d)
+        {
+            var values = d.Value.ToDictionary(x => x.AccountId);
+            _view = _view with { Accounts = [.. _view.Accounts.Select(a => a.Kind == "depot" && values.TryGetValue(a.Id, out var v) && v.Value.Amount is { } amount ? a with { Depot = new(PlanText.Num(amount), v.Value.Currency, v.LastReport, v.Value.Complete) } : a)] };
+        }
         // where a bank is connected: the same rule as Einstellungen › Bankverbindungen (its application, FinTS), read only for the bar of the first page
         if (_write && !_later && await c.Run(banks, new None()) is { Ok: true } b) _banks = b.Value;
     }

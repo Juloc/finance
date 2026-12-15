@@ -81,7 +81,8 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
     /// <summary>One account: the whole row leads to its bookings.</summary>
     internal static ListRow Row(AccountDto a, bool write, bool twin = false)
     {
-        var href = "/accounts/" + a.Id.ToString() + "#today";
+        // a depot has no bookings of its own: its row leads to its positions
+        var href = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
         IComponent name = twin && a.IbanLast4 is { } digits
             ? new Piece((ref Html h) => { h.Text(a.Name); h.Text(" "); h.Open(Tag.Span); h.Class("row-twin"u8); h.Text("…"); h.Text(digits); h.Close(Tag.Span); })
             : new Text(a.Name);
@@ -103,7 +104,12 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         var balances = new Piece((ref Html h) =>
         {
             h.Open(Tag.Span); h.Class("row-end"u8);
-            if (a.Balances.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T("accounts.no_balance"); h.Close(Tag.Span); }
+            if (a.Depot is { } depot)
+            {
+                MoneyText.Write(ref h, depot.Amount, depot.Currency);
+                if (depot.Day is { } day) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · "); h.T("accounts.depot_value", "day", PlanText.Day(day)); h.Close(Tag.Span); }
+            }
+            else if (a.Balances.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance"); h.Close(Tag.Span); }
             foreach (var b in a.Balances) MoneyText.Write(ref h, b.Value, b.Currency);
             h.Close(Tag.Span);
         });

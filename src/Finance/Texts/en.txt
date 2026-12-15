@@ -2251,3 +2251,5 @@ depot.import.reason.other = The row is not valid.
 err.depot_import.pdf_unavailable = Finanzen cannot read PDF statements yet. Use the broker's CSV or Excel export.
 err.depot_import.columns_missing = The file needs a column for the day and one for the kind of trade.
 err.depot_import.too_many = The file has too many rows (at most 2000).
+accounts.depot_value = value of the positions, as of {day}
+accounts.depot_none = No positions yet

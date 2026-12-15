@@ -72,7 +72,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
                 h.T("trade.type." + r.Trade.Type);
                 if ((r.Trade.Name ?? r.Trade.Isin ?? r.Trade.Wkn) is { } who) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(" · " + who); h.Close(Tag.Span); }
             }),
-            new("depot.import.col.pieces", static (ref Html h, PlannedTrade r) => { if (r.Trade.Quantity is { } q) h.Text(q.ToString("0.########", CultureInfo.InvariantCulture)); }) { End = true, PhoneHide = true },
+            new("depot.import.col.pieces", static (ref Html h, PlannedTrade r) => { if (r.Trade.Quantity is { } q) h.Text(DepotText.Pieces(h, q)); }) { End = true, PhoneHide = true },
             new("depot.import.col.amount", static (ref Html h, PlannedTrade r) => { if (r.Trade.Amount is { } a) h.Text(PlanText.Money(h, a, r.Trade.Currency)); }) { End = true },
             new("depot.import.col.state", static (ref Html h, PlannedTrade r) => { if (r.IsNew) Badge.Write(ref h, "depot.import.new", "ok"); else Badge.Write(ref h, "depot.import.known", ""); }) { OwnLine = true },
         };

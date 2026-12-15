@@ -7,6 +7,16 @@ using Finance.Wealth;
 namespace Finance.Pages;
 
 /// <summary>"Depots" on Vermögen (the approved draft, MOVE-1.0 M6b): one card per depot account that folds open. The head has the mark, the name, the bank and the day of the bank's report, and the value; inside are the performance over a window, the positions, the purchases the bookings suggest and the trades.</summary>
+/// <summary>Pieces as the person reads them: up to eight decimals, the decimal comma in German (the server has no culture data, so the comma is set by hand as the returns' is).</summary>
+internal static class DepotText
+{
+    public static string Pieces(in Html h, decimal quantity)
+    {
+        var text = quantity.ToString("0.########", CultureInfo.InvariantCulture);
+        return h.Texts.Language == "de" ? text.Replace('.', ',') : text;
+    }
+}
+
 internal sealed class DepotCardsView(DepotCards cards, bool write, string range) : IComponent
 {
     public void Write(ref Html h)
@@ -94,10 +104,10 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
                 w.Open(Tag.Span); w.Text(p.Name);
                 if (p.Isin is { } isin) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" " + isin); w.Close(Tag.Span); }
                 if (p.PriceError is { } e) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); if (!w.TryT("err." + e)) w.T("depot.no_price"); w.Close(Tag.Span); }
-                if (PlanText.Num(p.Unexplained) != 0) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); w.T("depot.unexplained", "n", p.Unexplained); w.Close(Tag.Span); }
+                if (PlanText.Num(p.Unexplained) != 0) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); w.T("depot.unexplained", "n", DepotText.Pieces(w, PlanText.Num(p.Unexplained))); w.Close(Tag.Span); }
                 w.Close(Tag.Span);
             }),
-            new("depot.col.pieces", static (ref Html w, PositionView p) => { if (p.Quantity is { } q) w.Text(PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); }) { End = true },
+            new("depot.col.pieces", static (ref Html w, PositionView p) => { if (p.Quantity is { } q) w.Text(DepotText.Pieces(w, PlanText.Num(q))); }) { End = true },
             new("depot.col.price", static (ref Html w, PositionView p) =>
             {
                 if (p.Price is not { } price) { w.T("depot.no_price"); return; }
@@ -121,7 +131,7 @@ internal sealed class ProposalsCard(Guid account, IReadOnlyList<ProposalView> it
         var rows = items.Select(p => (IComponent)new ListRow(new Lead(Ic.Plus), new Text(p.SecurityName), new Piece((ref Html w) =>
         {
             w.Text(PlanText.Day(p.Day) + " · " + p.Text + " · " + PlanText.Money(w, PlanText.Num(p.Gross), p.Currency) + " · ");
-            if (p.Quantity is { } q) w.T("depot.pieces", "n", PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); else w.T("depot.quantity_needed");
+            if (p.Quantity is { } q) w.T("depot.pieces", "n", DepotText.Pieces(w, PlanText.Num(q))); else w.T("depot.quantity_needed");
         }), write ? Buttons(p, id) : [])).ToArray();
         List<IComponent> body = [new RowList(rows)];
         if (write && items.Any(p => p.Confident && p.Quantity is not null))
@@ -155,7 +165,7 @@ internal sealed class Trades(Guid account, IReadOnlyList<TradeDto> items, IReadO
         }), new Piece((ref Html w) =>
         {
             w.Text(PlanText.Day(t.Day));
-            if (t.Quantity is { } q) { w.Text(" · "); w.T("depot.pieces", "n", PlanText.Num(q).ToString("0.########", CultureInfo.InvariantCulture)); }
+            if (t.Quantity is { } q) { w.Text(" · "); w.T("depot.pieces", "n", DepotText.Pieces(w, PlanText.Num(q))); }
             if (t.Price is { } p) { w.Text(" · "); w.T("depot.at", "price", PlanText.Money(w, PlanText.Num(p), t.Currency)); }
             if (t.BookingId is not null) { w.Text(" · "); w.T("depot.from_booking"); }
         }), [.. Amount(t), .. write ? [Menu(id, t)] : Array.Empty<IComponent>()]))).Write(ref h);

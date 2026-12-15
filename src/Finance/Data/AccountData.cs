@@ -58,7 +58,13 @@ public sealed record AccountDto(
     /// <summary>What the bank that fills the account says of it (Konten shows when it was read and what is wrong); none for an account no bank fills. Not part of the JSON.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public BankNote? Bank { get; init; }
+
+    /// <summary>The value of a depot's positions and the day it is from (the bank's report, else today), which Konten shows where a cash account shows its balance; none for any other account. Never part of a sum of cash, and not part of the JSON.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DepotNote? Depot { get; init; }
 }
+
+public sealed record DepotNote(decimal Amount, string Currency, DateOnly? Day, bool Complete);
 
 /// <summary>The bank connection that fills an account, as far as a row of Konten says it: where it stands, when it was read last, until when the access holds, why it fails.</summary>
 public sealed record BankNote(string Provider, string State, DateTimeOffset? LastOkAt, DateTimeOffset? ValidUntil, string? ErrorCode, Guid ConnectionId = default);

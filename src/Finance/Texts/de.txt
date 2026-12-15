@@ -2251,3 +2251,5 @@ depot.import.reason.other = Die Zeile ist ungültig.
 err.depot_import.pdf_unavailable = PDF-Abrechnungen kann Finanzen noch nicht lesen. Nimm den Export als CSV oder Excel.
 err.depot_import.columns_missing = Die Datei braucht eine Spalte für den Tag und eine für die Art des Geschäfts.
 err.depot_import.too_many = Die Datei hat zu viele Zeilen (höchstens 2000).
+accounts.depot_value = Wert der Positionen, Stand {day}
+accounts.depot_none = Noch keine Positionen

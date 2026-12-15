@@ -63,6 +63,23 @@ public class DayEndTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_depot_without_a_cash_balance_neither_adds_to_the_day_balance_nor_makes_it_incomplete()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        // a currency no other test uses, so that only these accounts are in the total
+        var giro = await anna.AccountAsync("Girokonto Sek", "SEK");
+        await anna.OkAsync(anna.Post($"/api/accounts/{giro}/balances", new { amount = 500m, currency = "SEK", asOf = "2026-11-10" }));
+        var depot = (await anna.OkAsync(anna.Post("/api/accounts", new { name = "Depot Sek", kind = "depot", currency = "SEK" }))).GetProperty("id").GetGuid();
+
+        var day = (await anna.OkAsync(anna.Get("/api/balances/day-ends?currency=SEK&days=2026-11-10"))).GetProperty("days").EnumerateArray().Single();
+        Assert.Equal("500", day.GetProperty("amount").GetString());
+        Assert.True(day.GetProperty("complete").GetBoolean());          // the depot has no balance and that is no gap in a cash balance
+        var alone = (await anna.OkAsync(anna.Get($"/api/balances/day-ends?accountId={depot}&days=2026-11-10"))).GetProperty("days").EnumerateArray().Single();
+        Assert.False(alone.TryGetProperty("amount", out _));
+    }
+
+    [Fact]
     public async Task An_account_without_any_figure_gives_no_amount()
     {
         FinanceApp.SkipIfMissing();
