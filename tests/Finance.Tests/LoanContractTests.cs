@@ -123,9 +123,8 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var contract = await ContractAsync(p);
 
-        // the entries: the contract's page and its row in the list
+        // the entry is the contract's page (a menu in the list's row would sit inside the row's link)
         Assert.Contains($"/wealth/loans/new?contract={contract:D}", (await GetAsync(p, $"/contracts/{contract}")).Html);
-        Assert.Contains($"/wealth/loans/new?contract={contract:D}", (await GetAsync(p, "/contracts")).Html);
 
         // the form: name, payment and first day from the contract, the contract carried along, both ways to state the debt, and a plain word that one is needed
         var form = await GetAsync(p, $"/wealth/loans/new?contract={contract}");
