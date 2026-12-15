@@ -205,7 +205,7 @@ public static class BaseApp
         return places;
     }
 
-    /// <summary>Whether a page of the base belongs to a group the app left out: by the start of its route (the door and the confirm page are in no group).</summary>
+    /// <summary>Whether a page of the base belongs to a group the app left out: by the start of its route (the door is in no group).</summary>
     internal static bool Shown(Type type, BaseAppOptions options)
     {
         if (type.Assembly != typeof(BaseApp).Assembly) return true;
@@ -350,7 +350,7 @@ public static class BaseApp
     }
 
     /// <summary>
-    /// Maps the pages of the base (the door, the account, the people, the settings, the confirm page) and of the app, the files under the build id, the contract of the family (<c>/api/health</c> and <c>/api/about</c>, CONTRACT-01, CONTRACT-02) and the installable frame (the manifest, the icons, <c>/sw.js</c>, <c>/offline.html</c>, OPS-04).
+    /// Maps the pages of the base (the door, the account, the people, the settings) and of the app, the files under the build id, the contract of the family (<c>/api/health</c> and <c>/api/about</c>, CONTRACT-01, CONTRACT-02) and the installable frame (the manifest, the icons, <c>/sw.js</c>, <c>/offline.html</c>, OPS-04).
     /// </summary>
     public static void MapBase(this WebApplication app)
     {

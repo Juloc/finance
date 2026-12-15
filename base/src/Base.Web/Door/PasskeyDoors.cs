@@ -13,7 +13,7 @@ namespace Base.Web.Door;
 /// the throttle per address and the lock after wrong answers. Every door only reads, calls its service through the request scope (permission, step-up and counting as for a page) and writes the answer; the rules are <see cref="PasskeyService"/>'s.
 /// <list type="bullet">
 /// <item><c>login/begin</c>, <c>login/finish</c>: sign in without a user name (the options with an empty list, then the answer). The answer sets the session cookie.</item>
-/// <item><c>register/begin</c>, <c>register/finish</c>: add a passkey. <c>begin</c> asks for a fresh proof (<c>stepup.needed</c> with the purpose <c>passkey.add</c>, which the script leads to the confirm page).</item>
+/// <item><c>register/begin</c>, <c>register/finish</c>: add a passkey: a plain press of the button, nobody is asked to sign in again (decision 762).</item>
 /// </list>
 /// The body of a finish is a few KiB (the attestation has no certificate chain: attestation is <c>none</c>); anything over <see cref="MaxBody"/> is refused before it is read.
 /// </summary>

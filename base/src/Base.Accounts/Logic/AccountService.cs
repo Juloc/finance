@@ -421,54 +421,6 @@ public sealed class AccountService(UserStore users, SessionStore sessions, Passw
         return plain;
     }
 
-    // ---- "Confirm it is you" before a dangerous step of an app (AUTH-15) ----
-
-    /// <summary>So long a confirmation stands for the session it was given in: a sign-in, a press of the button of <c>/confirm</c>, or a sign-in at the hub of the last five minutes.</summary>
-    public static readonly TimeSpan StepUpWindow = StepUpRule.Window;     // one rule for the logic and the service framework (1.0 step 6a)
-
-    private static readonly Error StepUpNeeded = Error.Forbidden("stepup.needed", "Confirm it is you first.");
-
-    private static string StepUpWay(UserRow user) =>
-        user.HubSub is null ? StepUpWays.Password : user.TotpConfirmed && user.TotpSecret.Length > 0 ? StepUpWays.Totp : StepUpWays.Hub;
-
-    /// <summary>How the person of this session confirms, and whether a proof of the last minutes stands. Null when the session's person is gone.</summary>
-    public async Task<StepUpState?> StepUpStateAsync(SessionIdentity who, CancellationToken ct = default)
-    {
-        if (await users.FindByIdAsync(who.UserId, ct) is not { } user) return null;
-        var at = await sessions.ConfirmedAtAsync(who.Id, ct);
-        var fresh = IsFresh(at);
-        return new StepUpState(StepUpWay(user), fresh, fresh ? at!.Value + StepUpWindow : null);
-    }
-
-    private bool IsFresh(DateTimeOffset? at)
-    {
-        return StepUpRule.IsFresh(at, clock.GetUtcNow());
-    }
-
-    /// <summary>
-    /// The person confirms a dangerous step with a press of one button (decision 418, AUTH-15): no password, no code, no passkey. The confirmation then stands for this session for <see cref="StepUpWindow"/>. The press is written to the account's history
-    /// (<c>stepup.confirmed</c>) with the purpose. The owner's choice, with its risk: a stolen session can confirm; what the press cannot do is be made by the AI, because it is a form of a page that only a session reaches (TOOL-03).
-    /// </summary>
-    /// <param name="purpose">what it is for, a short key of the app (<c>bank.key</c>); it stands in the history</param>
-    public async Task<Result> ConfirmAsync(SessionIdentity who, string ip, string? purpose = null, CancellationToken ct = default)
-    {
-        var why = CleanPurpose(purpose);
-        if (await users.FindByIdAsync(who.UserId, ct) is not { } user) return Error.Unauthorized();
-        await sessions.SetConfirmedAsync(who.Id, clock.GetUtcNow(), ct);
-        log.LogInformation("Confirmed: {User} from {Ip} for {Purpose}", user.Name, ip, why ?? "-");
-        await AuditAsync(user.Name, "stepup.confirmed", ip, why);
-        return Result.Success;
-    }
-
-    /// <summary>
-    /// The check before a dangerous step of an app (AUTH-15): it passes only while a confirmation of the last <see cref="StepUpWindow"/> stands for this session, else <c>stepup.needed</c> (403): the page leads to <c>/confirm</c>.
-    /// </summary>
-    public async Task<Result> RequireConfirmedAsync(SessionIdentity who, CancellationToken ct = default) =>
-        IsFresh(await sessions.ConfirmedAtAsync(who.Id, ct)) ? Result.Success : StepUpNeeded;
-
-    private static string? CleanPurpose(string? purpose) =>
-        purpose is null ? null : new string([.. purpose.Where(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-').Take(60)]) is { Length: > 0 } p ? p : null;
-
     // ---- Sessions (the list of devices) ----
 
     /// <summary>What the hub needs to end its own session without asking (the ID token it gave this session), or null.</summary>

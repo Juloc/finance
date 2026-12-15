@@ -17,7 +17,7 @@ public sealed record DeclaredEndpoint(string Method, string Path, Type Service, 
 /// answering the way 0.x answered under <c>/api</c>: JSON in and out by <c>System.Text.Json</c> (camel case, nothing written for a null), an error as <c>{"error": code, "message": English, "fields": ...}</c> with the status of its kind (I18N-02).
 /// Everything this maps is on the list <see cref="Declared"/> gives, which a test compares with the endpoints the host really maps, together with <see cref="RawDoors.All"/>: an endpoint nobody listed, or a listed one that is not mapped, is red.
 /// The order of a request, the same as a page's and before anything is asked of the database: the Origin and <c>X-Base: 1</c> of a changing request (a session or public endpoint), the size of the body, the session and the permission, then the body is read,
-/// the input checked, the step-up asked for (<c>stepup.needed</c> with its purpose, as 0.x), the service run. Under a door (<see cref="Area.Door"/>) neither the Origin nor the cookie plays a part: the door's own check runs first, with its limit.
+/// the input checked, a critical step refused (<c>stepup.needed</c> with its purpose: the JSON door has no button to press, so only a page confirms one, decision 762), the service run. Under a door (<see cref="Area.Door"/>) neither the Origin nor the cookie plays a part: the door's own check runs first, with its limit.
 /// </summary>
 public static class ServiceEndpoints
 {

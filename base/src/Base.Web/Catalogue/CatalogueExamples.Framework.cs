@@ -200,7 +200,7 @@ internal static partial class CatalogueExamples
         // show
         return new El(Tag.Div,
             new Passkey(PasskeyMode.SignIn) { Next = "/", DividerKey = "passkey.or_password" },
-            new Passkey(PasskeyMode.Add) { ConfirmUrl = "/confirm?purpose=passkey.add&next=%2Faccount" }).Class("stack");
+            new Passkey(PasskeyMode.Add)).Class("stack");
         // end
     }
 

@@ -5,7 +5,7 @@ namespace Base.Accounts;
 
 /// <summary>
 /// The two steps of the hand-over (decision 759): the window the frame opened asks for a code with its session (<see cref="MakeAsync"/>), the frame trades the code once for a NEW session of the same person (<see cref="RedeemAsync"/>), marked as framed, with the hub's
-/// session of the window so the hub's back-channel logout ends it too. The new session carries no proof of its own (<c>confirmed_at</c> stays empty): a step that asks for a fresh proof asks again. No token of the hub and nothing of the window's session is copied.
+/// session of the window so the hub's back-channel logout ends it too. No token of the hub and nothing of the window's session is copied.
 /// </summary>
 public sealed class FrameHandovers(FrameHandoverStore store, SessionStore sessions, UserStore users, AuditStore audit, TimeProvider clock)
 {

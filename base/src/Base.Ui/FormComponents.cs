@@ -15,7 +15,7 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
     public string? Id { get; init; }
 
     /// <summary>
-    /// The purpose of the dangerous step this form posts to (the <c>StepUp</c> of its service): then the button of the form IS the confirmation of that step (decision 465, AUTH-15) and the person presses once. The button must name the action ("Install") and the page
+    /// The purpose of the critical step this form posts to (the <c>StepUp</c> of its service): then the button of the form IS the confirmation of that step (decision 465, AUTH-15) and the person presses once. A form that does not say so is answered with "Really?" on the same page (decision 762, <see cref="ReallyStep"/>). The button must name the action ("Install") and the page
     /// must show what it does (the words <c>stepup.for.&lt;purpose&gt;</c> or the page's own question). It counts only for a service that declares this very purpose, for a person's session, with the form token and the own origin; never for another purpose.
     /// </summary>
     public string? Confirms { get; init; }
@@ -108,7 +108,6 @@ public sealed class FormControl : IComponent
     /// <param name="start">The value shown when nothing was entered yet.</param>
     public FormControl(string name, string labelKey, FormState state, ControlKind kind = ControlKind.Text, int maxLength = 0, string start = "")
     {
-        if (kind == ControlKind.Password && state.IsKept(name)) throw new InvalidOperationException($"The field '{name}' is a password and cannot be kept across a step-up (KeepOnStepUp).");
         _name = name;
         _labelKey = labelKey;
         _state = state;
@@ -196,14 +195,12 @@ public sealed class FormControl : IComponent
     /// <summary>The value is never written back into the page, even when the form is shown again (a password, a code: they must be typed anew).</summary>
     public FormControl NoEcho()
     {
-        if (_state.IsKept(_name)) throw new InvalidOperationException($"The field '{_name}' shows no value (NoEcho) and cannot be kept across a step-up (KeepOnStepUp).");
         _echo = false;
         return this;
     }
 
     public void Write(ref Html h)
     {
-        if (_state.IsKept(_name) && (_kind == ControlKind.Password || !_echo)) throw new InvalidOperationException($"The field '{_name}' cannot be kept across a step-up (KeepOnStepUp): it is a password or shows no value.");
         var error = _state.Error(_name);
         var value = _echo ? _state.ValueIn(h.FormId, _name, _start) : "";
         FieldFrame.Begin(ref h, error);
