@@ -32,8 +32,11 @@ public sealed record ColumnsDto(
 /// </summary>
 public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyList<Guid> NotApplied, Error? Stopped = null);
 
-/// <summary>The run of an account to apply: its id, the digest the person saw, and the probably-same rows (by row number) taken in anyway.</summary>
-public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);
+/// <summary>The run of an account to apply: its id, the digest the person saw, the probably-same rows (by row number) taken in anyway, and the probably-same rows the person called "Dieselbe" with the file's name as who (<see cref="SamePick"/>).</summary>
+public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep, SamePick[]? Same = null);
+
+/// <summary>A row of the file that is the same as a booking already there, whose merchant is the file's name (the booking's own bank text stays). <paramref name="Alias"/>: the bank's text also becomes another spelling of that merchant.</summary>
+public sealed record SamePick(int Row, bool Alias);
 
 /// <summary>The stored booking a row of the file is probably the same as, as the step Doppelte shows it next to the row (<c>Amount</c> as the API writes it).</summary>
 public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account, Guid? AccountId = null);
