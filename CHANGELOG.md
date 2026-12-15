@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import, Doppelte: a Finanzguru row that is plainly a booking from the bank sync is matched by itself and no longer asked about: same day or near it and the same purpose (case, spaces and punctuation ignored, or one purpose holding the other), or a similar name, or a transfer between your own accounts (the other account of the file, or an account in Finanzen, as the name). Two bookings of the same amount no longer make both unclear; rows and bookings are paired one by one, the nearest day first. Only really unclear pairs are asked. In the comparison "Konto" is not tinted when both sides are the same account, and "Wer" and "Zweck" not when they differ only in case, spaces or punctuation.
 - Import, Zuordnen: a new choice "Nicht übernehmen" at the top of every list; it is proposed when the account found has another currency than the file. Its rows are left out of the plan and the apply, Prüfen says "wird nicht übernommen" with +0, and the choice is not remembered for the account.
 - Finanzguru import: an account that Finanzguru names with its own id (a GUID, as for a currency pocket of a neobank) instead of an IBAN is no longer shown as "IBAN (…db68)"; the hint says Finanzguru gives no IBAN and that choosing the account once is remembered.
 - Import, the start page: "Frühere Dateien" lists only files that were applied at least once; uploads never applied are not listed (the newest stays in "Weitermachen"), and the badge "ersetzt" is gone.

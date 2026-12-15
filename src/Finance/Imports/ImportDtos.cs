@@ -36,7 +36,7 @@ public sealed record ApplyResult(ImportCounts Counts, int Accounts, IReadOnlyLis
 public sealed record ApplyRun(Guid RunId, string Digest, int[] Keep);
 
 /// <summary>The stored booking a row of the file is probably the same as, as the step Doppelte shows it next to the row (<c>Amount</c> as the API writes it).</summary>
-public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account);
+public sealed record ExistingBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Purpose, string Account, Guid? AccountId = null);
 
 /// <summary>One row that is probably there already: its place in the list (<c>Index</c>, what the decisions are kept by), the row of the file, the booking it matches (the first of <c>Matches</c>; null when only the keys were asked for) and how many more bookings come into question.</summary>
 public sealed record ImportPair(int Index, ImportRowDto File, ExistingBooking? Existing, int More);
