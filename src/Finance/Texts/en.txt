@@ -2401,3 +2401,4 @@ origin.effect.created = created
 origin.effect.enriched = completed
 origin.effect.confirmed = confirmed
 origin.effect.edited = edited
+err.import.kept_unreadable = The kept file cannot be opened.

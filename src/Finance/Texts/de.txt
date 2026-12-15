@@ -2401,3 +2401,4 @@ origin.effect.created = angelegt
 origin.effect.enriched = ergänzt
 origin.effect.confirmed = bestätigt
 origin.effect.edited = bearbeitet
+err.import.kept_unreadable = Die gespeicherte Datei lässt sich nicht öffnen.
