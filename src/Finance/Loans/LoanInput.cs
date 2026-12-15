@@ -3,7 +3,8 @@ using Base.Core;
 namespace Finance.Loans;
 
 public sealed record LoanRequest(string? Name, string? Kind, string? Currency, Guid? AccountId, Guid? ContractId, bool? InNetWorth, decimal? InterestRate, decimal? Payment, string? Cycle, int? Interval,
-    DateOnly? FirstPaymentOn, DateOnly? EndsOn, decimal? Fees, bool? IsActive, string? Note, decimal? Amount, DateOnly? AsOf);
+    DateOnly? FirstPaymentOn, DateOnly? EndsOn, decimal? Fees, bool? IsActive, string? Note, decimal? Amount, DateOnly? AsOf,
+    decimal? OriginalAmount = null, DateOnly? StartOn = null);
 public sealed record LoanFigureRequest(decimal? Amount, DateOnly? AsOf, string? Note);
 public sealed record ScheduleYear(int Year, string Interest, string Principal);
 public sealed record ScheduleRowDto(int Number, DateOnly Day, string Payment, string Interest, string Principal, string Remaining);
@@ -22,13 +23,25 @@ public static class LoanInput
         var v = new Validator();
         var fields = Fields(v, b);
         LoanFigure? first = null;
-        if (b.Amount is not null || b.AsOf is not null || fields?.AccountId is null)
+        // the debt is stated in one of two ways: what is owed on a day, or the original amount and the day the loan started (the plan then rolls from the start)
+        var byDebt = b.Amount is not null || b.AsOf is not null;
+        var byStart = b.OriginalAmount is not null || b.StartOn is not null;
+        if (!byDebt && !byStart && fields?.AccountId is null) v.Fail("amount", "loan.figure_required");
+        else if (byDebt || (!byStart && fields?.AccountId is null))
         {
             var money = MoneyJson.Read(v, b.Amount, b.Currency);
             if (b.Amount is < 0) v.Fail("amount", Validator.OutOfRange);
             if (b.AsOf is not { } day) v.Fail("asOf", Validator.Required);
             else if (day > today) v.Fail("asOf", "balance.future");
             if (v.Ok) first = new(b.AsOf!.Value, money!.Amount);
+        }
+        else if (byStart)
+        {
+            var money = MoneyJson.Read(v, b.OriginalAmount, b.Currency);
+            if (b.OriginalAmount is <= 0) v.Fail("originalAmount", Validator.OutOfRange);
+            if (b.StartOn is not { } start) v.Fail("startOn", Validator.Required);
+            else if (start > today) v.Fail("startOn", "balance.future");
+            if (v.Ok) first = new(b.StartOn!.Value, money!.Amount);
         }
         error = v.Error;
         return v.Ok ? (fields, first) : (null, null);
@@ -60,9 +73,13 @@ public static class LoanInput
         var name = v.Text("name", b.Name, 100);
         var kind = v.OneOf("kind", b.Kind ?? "installment", LoanStore.Kinds);
         var currency = MoneyJson.Currency(v, b.Currency);
-        var planParts = new[] { b.InterestRate is not null, b.Payment is not null, b.Cycle is not null, b.FirstPaymentOn is not null };
+        // a 0 % financing has no rate to enter: it is 0; an overdraft has a rate and no plan; every other plan needs all four parts
+        var rate = kind == "zero" ? 0m : b.InterestRate;
+        var planParts = new[] { b.Payment is not null, b.Cycle is not null, b.FirstPaymentOn is not null };
         if (planParts.Any(x => x) && !planParts.All(x => x)) v.Fail("payment", "loan.plan_incomplete");
-        if (b.InterestRate is < 0 or > 100) v.Fail("interestRate", Validator.OutOfRange);
+        if (b.Payment is not null && rate is null) v.Fail("interestRate", "loan.plan_incomplete");
+        if (rate is not null && b.Payment is null && kind is not ("overdraft" or "zero")) v.Fail("payment", "loan.plan_incomplete");
+        if (rate is < 0 or > 100) v.Fail("interestRate", Validator.OutOfRange);
         decimal? payment = null;
         if (b.Payment is not null)
         {
@@ -74,6 +91,6 @@ public static class LoanInput
         var fees = MoneyJson.Read(v, b.Fees ?? 0m, b.Currency)?.Amount ?? 0m;
         if (b.Fees is < 0) v.Fail("fees", Validator.OutOfRange);
         var note = v.OptionalText("note", b.Note, 2000, multiline: true);
-        return v.Ok ? new LoanFields(name, kind, currency, b.AccountId, b.ContractId, b.InNetWorth ?? true, b.InterestRate, payment, cycle, interval, b.FirstPaymentOn, b.EndsOn, fees, b.IsActive ?? true, note) : null;
+        return v.Ok ? new LoanFields(name, kind, currency, b.AccountId, b.ContractId, b.InNetWorth ?? true, rate, payment, cycle, interval, b.FirstPaymentOn, b.EndsOn, fees, b.IsActive ?? true, note) : null;
     }
 }

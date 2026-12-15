@@ -112,7 +112,7 @@ internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly to
             if (!c.CountsAsFixedCost) { PlanText.Dot(ref h, ref first); h.T("contract.not_fixed"); }
             if (c.Ended) { PlanText.Dot(ref h, ref first); h.T("contract.ended"); }
         }),
-        new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true))) { Href = "/contracts/" + c.Id.ToString("D") };
+        [new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true))]) { Href = "/contracts/" + c.Id.ToString("D") };      // "Ist ein Kredit" sits on the contract's page: a menu inside the row's link would be split by the browser
 }
 
 /// <summary>What detection found: a tile each with the name, the rhythm, the amount, the number of payments and a word for how sure it is (never a percentage), and "Anlegen" or "Nein".</summary>

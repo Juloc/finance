@@ -27,7 +27,7 @@ public sealed record LoanRow(Guid Id, string Name, string Kind, string Currency,
 public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceStore balances, TimeProvider time)
 {
     public const int MaxLoans = 100;
-    public static readonly string[] Kinds = ["installment", "mortgage", "private", "other"], Cycles = ["weekly", "monthly", "quarterly", "yearly"];
+    public static readonly string[] Kinds = ["installment", "mortgage", "private", "other", "overdraft", "zero"], Cycles = ["weekly", "monthly", "quarterly", "yearly"];
 
     private const string Columns = "id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note";
 
@@ -125,6 +125,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         if (await CheckAccountAsync(db, userId, f.AccountId, ct) is { } wrong) return wrong;
         if (f.AccountId is { } account && (await db.QueryAsync("select count(*) from loans where user_id = $1 and account_id = $2", r => r.GetInt64(0), ct, userId, account))[0] > 0) return AccountUsed;
         if (f.ContractId is { } contract && (await db.QueryAsync("select count(*) from contracts where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, contract))[0] == 0) return Error.NotFound();
+        if (f.ContractId is { } linked && (await db.QueryAsync("select count(*) from loans where user_id = $1 and contract_id = $2", r => r.GetInt64(0), ct, userId, linked))[0] > 0) return Error.Conflict("loan.contract_used", "That contract is the payment of another loan.");
         await db.ExecAsync(Insert, ct, id, userId, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
         if (first is { } fig) await SetFigureAsync(db, userId, id, fig, "", ct);
         return id;
@@ -175,6 +176,10 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
     /// <summary>The loan's plan as the contract it made: the one flow of the loans that needs another store, in the call's transaction.</summary>
     public async Task<Result> SetContractAsync(IWriteDb db, Guid userId, Guid id, Guid contractId, CancellationToken ct = default) =>
         await db.ExecAsync("update loans set contract_id = $3, updated_at = $4 where user_id = $1 and id = $2", ct, userId, id, contractId, time.GetUtcNow()) == 0 ? Error.NotFound() : Result.Success;
+
+    /// <summary>The loan whose payments the contract expects, if any (the id).</summary>
+    public async Task<Guid?> OfContractAsync(Guid userId, Guid contractId, CancellationToken ct) =>
+        (await db.QueryAsync("select id from loans where user_id = $1 and contract_id = $2 order by created_at limit 1", r => r.GetGuid(0), ct, userId, contractId)).Select(x => (Guid?)x).FirstOrDefault();
 
     /// <summary>The schedule from the newest figure (or from the day asked: the newest figure on or before it); null when the loan has no plan or no figure.</summary>
     public async Task<Result<Schedule>?> ScheduleAsync(Guid userId, Guid id, CancellationToken ct = default)

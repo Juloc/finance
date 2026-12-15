@@ -114,3 +114,20 @@ from generate_series(1, 3) n, (select id from users order by created_at limit 1)
 insert into security_prices (user_id, security_id, day, source, price, currency)
 select u.id, '00000000-0000-7000-8000-000000000211', d, 'manual', p, 'EUR'
 from (select id from users order by created_at limit 1) u, (values (current_date - 200, 98.00), (current_date - 100, 110.00), (current_date, 124.50)) v(d, p);
+
+-- A loan made from a contract ("Ist ein Kredit"): the contract pays 480.00 a month, the loan has a stated debt of 80 000 two months ago, a rate of 3.5 % and a mortgage's long plan; a second contract is still no loan; an overdraft (invented).
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select '00000000-0000-7000-8000-000000000d01', u.id, 'expense', 'Baukredit Beispiel', 'BAUKREDIT BEISPIEL', 480.00, 'EUR', 'monthly', 1, (current_date - 100)::date, true, true, false, false, 'none', '', '', '', now(), now(), 'Baukredit Beispiel'
+from (select id from users order by created_at limit 1) u;
+insert into loans (id, user_id, name, kind, currency, contract_id, interest_rate, payment, cycle, interval, first_payment_on, fees, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000d11', u.id, 'Baukredit Beispiel', 'mortgage', 'EUR', '00000000-0000-7000-8000-000000000d01', 3.5, 480.00, 'monthly', 1, (current_date - 100)::date, 250.00, now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into loan_balances (id, user_id, loan_id, as_of, amount, note, captured_at)
+select '00000000-0000-7000-8000-000000000d21', u.id, '00000000-0000-7000-8000-000000000d11', current_date - 130, 80000.00, '', now() from (select id from users order by created_at limit 1) u;
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select '00000000-0000-7000-8000-000000000d02', u.id, 'expense', 'Ratenkauf Beispiel', 'RATENKAUF BEISPIEL', 99.00, 'EUR', 'monthly', 1, current_date + 5, true, true, false, false, 'none', '', '', '', now(), now(), 'Ratenkauf Beispiel'
+from (select id from users order by created_at limit 1) u;
+insert into loans (id, user_id, name, kind, currency, interest_rate, fees, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000d12', u.id, 'Dispo Beispiel', 'overdraft', 'EUR', 11.9, 0, now(), now() from (select id from users order by created_at limit 1) u;
+insert into loan_balances (id, user_id, loan_id, as_of, amount, note, captured_at)
+select '00000000-0000-7000-8000-000000000d22', u.id, '00000000-0000-7000-8000-000000000d12', current_date - 3, 1450.00, '', now() from (select id from users order by created_at limit 1) u;
