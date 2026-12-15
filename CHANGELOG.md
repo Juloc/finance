@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Every message to a FinTS bank and every answer is in the log (the PIN, the TAN, the login and the system id are hidden), so a failed bank read says at once why.
+- The FinTS dialog start sends the account list version the bank gave again, as 1.0.3 did; 1.0.4 sent 0 while an account had no account kind, and ING refused every login from then on. A new account kind comes with the next list the bank sends.
 - Sicherheit: no more "confirm it is you" step before the bank key, a bank PIN, an export or restore, sharing or the tax export or deletion: the button is the confirmation, the sign-in in front is the shield. The limits that protect the bank stay (two PIN or TAN tries in 15 minutes, a refused PIN is never tried again by itself) and now count per bank (connect) and per connection (PIN, TAN), not per person. The PIN, FinTS-connect and TAN forms say before sending how many tries are left, and when none is, from when it is possible again (the button is shut); a request that still hits the limit returns to the form.
 - Verträge: a salary paid in two months that follow each other is already proposed, as "wahrscheinlich" (a bank that gives 90 days holds only two or three); every other rhythm still needs three payments.
 - Konten: a bank problem stands in a few words under each account it fills ("Bank lehnt die PIN ab: unter Bankverbindungen neu setzen"); the whole sentence and its button stay on Bankverbindungen.
