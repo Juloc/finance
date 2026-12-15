@@ -38,6 +38,23 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         if (_view.Shared is null && await c.Run(overview, new OverviewQuery(new BookingsQuery(), id, c.Query("after"), _all)) is { Ok: true } seen) _overview = seen.Value;
     }
 
+    /// <summary>"Herkunft": one line a source: how it came (an import's file, a bank read, by hand, read again), when, the Finanzen version that wrote it, and the state (new, completed, confirmed, edited with the names of the fields).</summary>
+    private static ListRow Origin(OriginLine o)
+    {
+        var title = new Piece((ref Html h) =>
+        {
+            h.T("origin.kind." + o.Kind, "name", o.Label);
+            h.Text(" "); h.Text(o.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture));
+        });
+        var sub = new Piece((ref Html h) =>
+        {
+            if (o.Version.Length > 0) { h.T("origin.version", "version", o.Version); h.Text(" · "); }
+            if (o.Effect == "edited" && o.Fields.Length > 0) h.T("origin.edited_fields", "fields", string.Join(", ", o.Fields));
+            else h.T("origin.effect." + o.Effect);
+        });
+        return new ListRow(null, title, sub, []) { Href = o.ImportRunId is not null ? "/settings/import" : null };
+    }
+
     public override void Define(PageBody page)
     {
         var b = _view.Booking;
@@ -52,6 +69,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         if (b.Status == "pending" && b.EndedAt is not null) facts.Add(new Notice("warn", new T("booking.gone_hint")));
         if (editor) facts.Add(new LinkButton("/bookings/" + b.Id + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit });
         page.Title("booking.title").Back("/bookings").Add(new Card(null, [.. facts]));
+        if (_view.Origins is { Count: > 0 } origins) page.Add(new Card("booking.origin", new RowList([.. origins.Select(Origin)])));
         if (_overview is { } seen)
         {
             page.Add(new Piece((ref Html h) =>
