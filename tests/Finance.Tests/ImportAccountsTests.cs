@@ -70,11 +70,14 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
         var made = await person.OkAsync(person.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
         var connection = made.GetProperty("id").GetGuid();
-        var bank = made.GetProperty("accounts").EnumerateArray().ToDictionary(a => a.GetProperty("displayName").GetString()!, a => a.GetProperty("id").GetGuid());
+        var bank = made.GetProperty("accounts").EnumerateArray().GroupBy(a => a.GetProperty("displayName").GetString()!).ToDictionary(g => g.Key, g => g.First().GetProperty("id").GetGuid());
         if (choose)
             await person.OkAsync(person.Put($"/api/bank/connections/{connection}/accounts", new { accounts = bank.Values.Select(id => new { bankAccountId = id, choice = "new" }).ToArray() }));
         return (connection, bank);
     }
+
+    private static async Task<string> PageAsync(Person p, string path) =>
+        System.Net.WebUtility.HtmlDecode(await (await p.SendRawAsync(Person.Request(HttpMethod.Get, path, null, p.Cookie))).Content.ReadAsStringAsync());
 
     private Task<Guid> AccountOfAsync(Guid bankAccount) => app.Db.ScalarAsync<Guid>("select account_id from bank_accounts where id = $1", None, bankAccount);
 
@@ -94,6 +97,9 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("provider", account.GetProperty("matchedBy").GetString());          // a suggestion, marked
         Assert.Equal("wallet", account.GetProperty("newKind").GetString());
         Assert.Null(await app.Db.ScalarAsync<Guid?>("select account_id from bank_accounts where id = $1", None, bank["PayPal"]));   // nothing turned on by looking
+        var accountsStep = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
+        Assert.Contains("PayPal · wird beim Übernehmen eingeschaltet", accountsStep);
+        Assert.DoesNotContain("noch nicht eingeschaltet", accountsStep);
 
         await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
         var made = await AccountOfAsync(bank["PayPal"]);
@@ -162,6 +168,68 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Two_C24_connections_with_pockets_send_each_PocketZINS_to_the_connection_of_its_Smartkonto_with_the_reason_shown()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var (ibanHis, ibanHers) = (Iban("50060070", "1111111111"), Iban("50060070", "2222222222"));
+        var pockets = new[] { Iban("50060070", "1111111130"), Iban("50060070", "1111111132"), Iban("50060070", "1111111133") };
+        var (_, his) = await ConnectAsync(person, "c24-his2", true, ("C24 Smartkonto", ibanHis), ("C24 Pocket", pockets[0]), ("C24 Pocket", pockets[1]), ("C24 Pocket", pockets[2]), ("C24 PocketZINS Smart", null));
+        var (_, hers) = await ConnectAsync(person, "c24-hers2", true, ("C24 Smartkonto", ibanHers), ("C24 PocketZINS Smart", null));
+        var (zinsHis, zinsHers) = (await AccountOfAsync(his["C24 PocketZINS Smart"]), await AccountOfAsync(hers["C24 PocketZINS Smart"]));
+
+        await person.AccountAsync("C24 PocketZINS Smart");   // an account of that name without a bank connection (made by an earlier import or by hand) must not block the sibling rule
+        var dry = await DryRunAsync(person,
+            Row(ibanHis, "C24 Smartkonto", "fg-d1"), Row(ibanHers, "C24 Smartkonto Partner", "fg-d2"),
+            Row("50060070" + "0000003131", "C24 PocketZINS Smart", "fg-d3"), Row("50060070" + "0000009230", "C24 PocketZINS Smart Partner", "fg-d4"));
+        var (a, b) = (Account(dry, "C24 PocketZINS Smart"), Account(dry, "C24 PocketZINS Smart Partner"));
+        Assert.Equal((zinsHis, "name"), (a.GetProperty("accountId").GetGuid(), a.GetProperty("matchedBy").GetString()));
+        Assert.Equal((zinsHers, "name"), (b.GetProperty("accountId").GetGuid(), b.GetProperty("matchedBy").GetString()));
+    }
+
+    [Fact]
+    public async Task Same_named_accounts_of_two_connections_without_a_sibling_in_the_file_are_never_guessed()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        await ConnectAsync(person, "nos-1", true, ("C24 Smartkonto", Iban("50060070", "5555555551")), ("C24 PocketZINS Smart", null));
+        await ConnectAsync(person, "nos-2", true, ("C24 Smartkonto", Iban("50060070", "5555555552")), ("C24 PocketZINS Smart", null));
+        await person.AccountAsync("C24 PocketZINS Smart");
+
+        var dry = await DryRunAsync(person, Row("50060070" + "0000000007", "C24 PocketZINS Smart", "fg-e1"), Row("50060070" + "0000000008", "C24 PocketZINS Smart Partner", "fg-e2"));
+        foreach (var name in new[] { "C24 PocketZINS Smart", "C24 PocketZINS Smart Partner" })
+            Assert.False(Account(dry, name).TryGetProperty("accountId", out _));
+    }
+
+    [Fact]
+    public async Task A_new_account_with_no_known_bank_says_so_and_is_made_without_one()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var dry = await DryRunAsync(person, Row(Iban("70080090", "6666666666"), "Euro-Konto", "fg-u1"));
+        var account = Account(dry, "Euro-Konto");
+        Assert.False(account.TryGetProperty("newInstitution", out _));
+        var step = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts");
+        Assert.Contains("Neues Konto anlegen: Euro-Konto (EUR) · wird angelegt als Girokonto · Bank unbekannt", step);
+        await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
+        Assert.Equal("", await app.Db.ScalarAsync<string>("select institution from accounts where user_id = $1 and name = 'Euro-Konto'", None, person.Id));
+    }
+
+    [Fact]
+    public async Task The_history_lists_an_unapplied_upload_with_its_link_and_has_no_pager_without_more_items()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var dry = await DryRunAsync(person, Row(Iban("70080090", "7777777777"), "Euro-Konto", "fg-h1"), Row(Iban("70080090", "8888888888"), "Tagesgeld", "fg-h2"));
+        var upload = dry.GetProperty("id").GetGuid();
+
+        var page = await PageAsync(person, "/settings/import");
+        Assert.DoesNotContain("Noch kein Import", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + upload + "\\?"));   // two accounts, one upload, one row
+        Assert.DoesNotContain("rel=\"next\"", page);
+    }
+
+    [Fact]
     public async Task A_Tagesgeld_made_from_a_file_is_savings_at_the_bank_of_the_account_with_the_same_bank_code()
     {
         FinanceApp.SkipIfMissing();
@@ -175,6 +243,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var saving = Account(dry, "Tagesgeld");
         Assert.False(saving.TryGetProperty("accountId", out _));
         Assert.Equal(("savings", "Beispielbank"), (saving.GetProperty("newKind").GetString(), saving.GetProperty("newInstitution").GetString()));
+        Assert.Contains("Neues Konto anlegen: Tagesgeld (EUR) · wird angelegt als Sparkonto bei Beispielbank", await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid() + "?step=accounts"));
         await person.OkAsync(person.Post($"/api/imports/{saving.GetProperty("runId").GetGuid()}/apply", new { digest = saving.GetProperty("digest").GetString() }));
         var made = (await app.Db.QueryAsync("select kind, institution, iban_last4 from accounts where user_id = $1 and name = 'Tagesgeld'", r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), None, person.Id)).Single();
         Assert.Equal(("savings", "Beispielbank", "4444"), made);

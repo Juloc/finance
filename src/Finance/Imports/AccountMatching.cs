@@ -105,19 +105,24 @@ public static class AccountMatching
             var all = fitsOf[s.Key];
             var fits = all.Where(a => !taken.Contains(a.Id)).ToList();
             // only a name several accounts share is decided here (one that fits one account was taken above); an account another source took is not given again
-            if (all.Count < 2 || fits.Count == 0 || all.Any(f => f.Connection is null)) continue;
-            var suffix = SuffixOf(s.Name, fits[0].Name);
-            if (suffix is null) continue;
-            // the connections the siblings (same suffix after the name of the account they went to) are in
-            if (all.Any(f => !string.Equals(f.Name, fits[0].Name, StringComparison.OrdinalIgnoreCase))) continue;
-            var siblings = new List<Guid>();
-            foreach (var o in sources.Where(o => o.Key != s.Key))
+            if (all.Count < 2 || fits.Count == 0) continue;
+            // per candidate: the file's name leaves a suffix after the account's name (" Partner", or none); the siblings are the other sources, matched already, that leave the same suffix after the name of the account they went to,
+            // in the same bank connection as the candidate. An account without a connection (made by an earlier import, by hand) has no sibling evidence, so it is never picked, and it does not block the others.
+            var scored = new List<(NamedAccount Account, int Score)>();
+            foreach (var f in fits)
             {
-                var went = targets[o.Key] ?? (result.TryGetValue(o.Key, out var made) ? made : (Guid?)null);
-                if (went is { } t && byId.TryGetValue(t, out var acct) && acct.Connection is { } connection && SuffixOf(o.Name, acct.Name) is { } other
-                    && string.Equals(other, suffix, StringComparison.OrdinalIgnoreCase)) siblings.Add(connection);
+                var suffix = SuffixOf(s.Name, f.Name);
+                var score = 0;
+                if (suffix is not null && f.Connection is { } connection)
+                    foreach (var o in sources.Where(o => o.Key != s.Key))
+                    {
+                        var went = targets[o.Key] ?? (result.TryGetValue(o.Key, out var made) ? made : (Guid?)null);
+                        if (went is { } t && byId.TryGetValue(t, out var acct) && acct.Connection == connection && SuffixOf(o.Name, acct.Name) is { } other
+                            && string.Equals(other, suffix, StringComparison.OrdinalIgnoreCase)) score++;
+                    }
+                scored.Add((f, score));
             }
-            var scored = fits.Select(f => (Account: f, Score: siblings.Count(c => c == f.Connection))).OrderByDescending(x => x.Score).ToList();
+            scored = [.. scored.OrderByDescending(x => x.Score)];
             if (scored[0].Score > 0 && (scored.Count == 1 || scored[0].Score > scored[1].Score)) { result[s.Key] = scored[0].Account.Id; taken.Add(scored[0].Account.Id); }
         }
         return result;

@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Finanzguru import: an account of the same name without a bank connection (made by an earlier import or by hand) no longer stops "C24 PocketZINS Smart" and its "... Partner" from going to the PocketZINS of the connection of their Smartkonto; with no sibling evidence nothing is guessed.
+- Finanzguru import: a bank account that is not turned on yet reads "wird beim Übernehmen eingeschaltet" instead of "Bank, noch nicht eingeschaltet".
+- Finanzguru import: "Neues Konto anlegen" names the bank the new account gets (from an account of the file with the same bank code) or says "Bank unbekannt"; the account made carries that bank.
+- Einstellungen › Import aus Datei: "Bisher" lists uploads that are not applied (open or expired) with a link back to their page; "Weiter" shows only when more entries exist.
 - FinTS: "Neu anmelden" no longer starts with the one-step synchronisation that ING refuses (9942): a two-step connection opens its dialog from the stored data with HKTAN, so the bank asks for the approval in its app; a dialog start with nothing announced about TAN also sends HKTAN#6, and every dialog start writes one diagnostic line (TAN methods, versions, whether HKTAN goes out; no login, PIN or system id) to the log.
 - FinTS: one tap on "Neu anmelden" (or a doubled submit of the PIN or connect form) reaches the bank once: the same PIN of the same connection is not sent again within a minute of the bank's answer, nor while the first call runs, and uses no second try.
 - The FinTS forms say "again from H:mm" in the person's time zone, not the server's; the button is called "Neu anmelden" and fits a phone.
