@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Finance.Banks.FinTs;
 
@@ -6,7 +9,7 @@ namespace Finance.Banks.FinTs;
 /// The dialogs with the bank. One instance serves one read at a time: it remembers the shape of the last message it sent and of the last depot
 /// answer for the log (never a value), so it is created for a read and not shared. The clock is only for the time the two message headers carry.
 /// </summary>
-public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time)
+public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time, ILogger<FinTsClient>? log = null)
 {
     public async Task<FinTsBankParameters> SynchronizeAsync(
         FinTsBankProfile bank,
@@ -202,9 +205,51 @@ public sealed class FinTsClient(IFinTsTransport transport, TimeProvider time)
         // "9010 Ungueltiger Signaturaufbau" zeigte er auf alles ausser die Stelle, um die es ging.
         // Werte stehen nicht drin: Art, Version und Zahl der Datenelemente, sonst nichts - im
         // PIN/TAN-Verfahren traegt der Signaturabschluss die PIN.
-        lastSentShape = [.. FinTsResponseParser.Parse(message).Segments.Select(Shape)];
+        var parsed = FinTsResponseParser.Parse(message);
+        lastSentShape = [.. parsed.Segments.Select(Shape)];
+        var logger = log ?? NullLogger<FinTsClient>.Instance;
+        // the owner's order (15 Dec): every message to the bank and every answer in the log, so a failed read says at once why; the PIN, the TAN and
+        // the login are never written (Redacted), the rest is the bank's own words
+        if (logger.IsEnabled(LogLevel.Information))
+            logger.LogInformation("FinTS sent to {Bank}, message {Number}: {Segments}", bank.Blz, session.MessageNumber, string.Join(" | ", parsed.Segments.Select(x => Redacted(x, credentials.UserId, session.Parameters.SystemId))));
         var bytes = await transport.SendAsync(bank.Endpoint, message, cancellationToken);
-        return FinTsResponseParser.Parse(bytes);
+        var answer = FinTsResponseParser.Parse(bytes);
+        if (logger.IsEnabled(LogLevel.Information))
+            logger.LogInformation("FinTS answer from {Bank}, message {Number}: segments {Segments}; codes {Codes}", bank.Blz, session.MessageNumber,
+                string.Join(" ", answer.Segments.Select(x => Shape(x) is var h ? h.Type + ":v" + h.Version : "?")),
+                string.Join("; ", answer.Codes.Select(c => c.Code + (c.SegmentNumber is { } n ? "@" + n.ToString(CultureInfo.InvariantCulture) : "") + " " + c.Text + (c.Parameters.Count > 0 ? " [" + string.Join(",", c.Parameters) + "]" : ""))));
+        return answer;
+    }
+
+    /// <summary>
+    /// A segment as it went out, readable for the log: type, version and every value, except what identifies the person or opens the access.
+    /// The signature footer (HNSHA) carries the PIN and the TAN and is left out; the login, wherever it stands (HKIDN, HNSHK, HNVSK), shows only
+    /// its length and last two characters; the system id the bank gave this app shows as &lt;system id&gt; (it stands for this app at the bank);
+    /// binary parts show only their length.
+    /// </summary>
+    private static string Redacted(FinTsSegment segment, string login, string systemId)
+    {
+        var head = Shape(segment);
+        var b = new StringBuilder().Append(head.Type).Append(":v").Append(head.Version.ToString(CultureInfo.InvariantCulture));
+        if (head.Type == "HNSHA") return b.Append(" [PIN/TAN hidden]").ToString();
+        for (var g = 1; g < segment.Groups.Count; g++)
+        {
+            b.Append(g == 1 ? " " : "+");
+            var values = segment.Groups[g].Values;
+            for (var v = 0; v < values.Count; v++)
+            {
+                if (v > 0) b.Append(':');
+                var text = values[v] switch
+                {
+                    FinTsValue.Text t => t.Value,
+                    FinTsValue.Binary bin => "<" + bin.Value.Length.ToString(CultureInfo.InvariantCulture) + " bytes>",
+                    _ => ""
+                };
+                b.Append(text.Length > 0 && text == login ? new string('*', Math.Max(0, text.Length - 2)) + text[Math.Max(0, text.Length - 2)..]
+                    : text.Length > 1 && text == systemId ? "<system id>" : text);
+            }
+        }
+        return b.ToString();
     }
 
     /// <summary>

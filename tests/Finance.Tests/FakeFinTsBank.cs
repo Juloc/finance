@@ -12,7 +12,7 @@ namespace Finance.Tests;
 /// </summary>
 public sealed class FakeFinTsBank : IFinTsTransport
 {
-    public const string Login = "testlogin", FirstPin = "12345", TanCode = "654321", SampleIban = "DE89370400440532013000";
+    public const string Login = "testlogin", FirstPin = "97531", TanCode = "802468", SampleIban = "DE89370400440532013000";
 
     private readonly object _gate = new();
     private int _dialogs;
@@ -25,6 +25,8 @@ public sealed class FakeFinTsBank : IFinTsTransport
     public string CashKind { get; set; } = "1";
     /// <summary>The bank leaves the Kontoart out of HIUPD, as what a connection stored before 1.0.3 knows.</summary>
     public bool OmitKinds { get; set; }
+    /// <summary>The version of the account list (UPD): a client that names an older one gets the list again at the dialog start, as a real bank does.</summary>
+    public int UpdVersion { get; set; } = 3;
     public bool Locked { get; set; }
     /// <summary>The first dialog of a login wants a TAN (an HKTAN for the identification), until one was given.</summary>
     public bool TanAtOpen { get; set; }
@@ -120,7 +122,11 @@ public sealed class FakeFinTsBank : IFinTsTransport
 
             codes.Add(Code("0010", "Nachricht entgegengenommen."));
             if (request.Find("HKSYN") is not null) body.AddRange(Announcement(codes));
-            else if (request.Find("HKVVB")?.GetText(2, 0) == "0") body.AddRange(AccountSegments());      // UPD version 0: the bank sends the accounts again
+            else if (int.TryParse(request.Find("HKVVB")?.GetText(2, 0), out var upd) && upd < UpdVersion)   // an older UPD: the bank sends the accounts again
+            {
+                body.Add(new([Header("HIUPA", 3), G(UpdVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))]));
+                body.AddRange(AccountSegments());
+            }
 
             var hktan = request.Find("HKTAN");
             var asksForTan = hktan?.GetText(1, 0) == "4" && !ScaValid && (hktan.GetText(2, 0) == "HKIDN" ? TanAtOpen : hktan.GetText(2, 0) == "HKKAZ" && TanAtTransactions);
@@ -198,7 +204,7 @@ public sealed class FakeFinTsBank : IFinTsTransport
     {
         codes.Add(FinTsGroup.Of(FinTsValue.T("3920"), FinTsValue.T("-"), FinTsValue.T("Zugelassene Verfahren"), FinTsValue.T("942")));
         yield return new([Header("HIBPA", 3), G("5")]);
-        yield return new([Header("HIUPA", 3), G("3")]);
+        yield return new([Header("HIUPA", 3), G(UpdVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
         yield return new([Header("HISYN", 4), G("SYSTEM-ID-1")]);
         foreach (var account in AccountSegments()) yield return account;
         yield return new([Header("HIPINS", 1), G("1"), G("2"), G("HKKAZ", TanAtTransactions ? "J" : "N", "HKSAL", "N", "HKWPD", "N")]);
