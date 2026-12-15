@@ -1,0 +1,39 @@
+namespace Finance.Transfers;
+
+/// <summary>A payment in a provider's own account (PayPal) that might be what a bank debit paid for: the booking, its day, its amount, its merchant and whether it is a transfer itself.</summary>
+public sealed record ProviderPayment(Guid Id, decimal Amount, DateOnly Day, Guid? MerchantId, bool IsTransfer);
+
+/// <summary>
+/// Payment providers (ARCHITECTURE 13.2, "A payment provider"), pure. A bank debit to PayPal and the funding row in the person's PayPal account are the two legs of one transfer, and what the debit paid for
+/// is the payment in the PayPal account that the funding covers. The one list of providers stands here; a second provider is one more entry.
+/// </summary>
+public static class PaymentProviders
+{
+    /// <summary>The words (normalised, whole tokens) a counterparty names a provider by, and the words an account's name or institution names it by (lower case).</summary>
+    private static readonly string[] Tokens = ["PAYPAL"];
+
+    public const int PaymentDays = 1;
+
+    /// <summary>The same test in SQL for the account <paramref name="alias"/>: its name or institution says a provider (the import's PayPal account is named so, a PayPal bank connection has it as its institution).</summary>
+    public static string AccountSql(string alias) => $"position('paypal' in lower({alias}.name || ' ' || {alias}.institution)) > 0";
+
+    public static bool NamesProvider(string counterpartyNorm) =>
+        counterpartyNorm.Length > 0 && counterpartyNorm.Split(' ').Any(t => Tokens.Contains(t, StringComparer.Ordinal));
+
+    public static bool IsProviderAccount(string? name, string? institution) =>
+        Tokens.Any(t => ((name ?? "") + " " + (institution ?? "")).Contains(t, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The payment a funding leg covers: in the provider's account, the same amount with the opposite sign of the funding, the same day or one day apart, not a transfer itself, and exactly one. Null when none or several
+    /// (two payments of one amount on one day cannot be told apart, so nothing is assigned).
+    /// </summary>
+    public static ProviderPayment? Covered(decimal fundingAmount, DateOnly fundingDay, IEnumerable<ProviderPayment> payments)
+    {
+        var found = payments.Where(p => !p.IsTransfer && p.Amount == -fundingAmount && Math.Abs(p.Day.DayNumber - fundingDay.DayNumber) <= PaymentDays).Take(2).ToList();
+        return found.Count == 1 ? found[0] : null;
+    }
+
+    /// <summary>The merchant to give the bank booking: the covered payment's, unless the bank booking has one already (a person's, or an earlier one of this rule); null: nothing to write.</summary>
+    public static Guid? MerchantFor(Guid? current, decimal fundingAmount, DateOnly fundingDay, IEnumerable<ProviderPayment> payments) =>
+        current is not null ? null : Covered(fundingAmount, fundingDay, payments)?.MerchantId;
+}

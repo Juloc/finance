@@ -2,9 +2,10 @@ namespace Finance.Transfers;
 
 /// <summary>A booking that could be one leg of a transfer: booked, not paired, not ignored, with a day and an amount (the loader's job, ARCHITECTURE 13.2).</summary>
 /// <param name="CounterToken">The token of the account reference the bank or the file named as the counterparty's, if it named one.</param>
+/// <param name="ProviderAccount">This booking's own account is a payment provider's (the person's PayPal account, <see cref="PaymentProviders"/>).</param>
 /// <param name="AccountToken">The token of this booking's own account's reference, if the account has one.</param>
 public sealed record TransferCandidate(
-    Guid Id, Guid AccountId, decimal Amount, string Currency, DateOnly Day, string CounterpartyNorm = "", byte[]? CounterToken = null, byte[]? AccountToken = null, string? CounterLast4 = null, string? AccountLast4 = null);
+    Guid Id, Guid AccountId, decimal Amount, string Currency, DateOnly Day, string CounterpartyNorm = "", byte[]? CounterToken = null, byte[]? AccountToken = null, string? CounterLast4 = null, string? AccountLast4 = null, bool ProviderAccount = false);
 
 /// <summary>Two legs and how sure the pairing is: <see cref="Auto"/> is linked by itself, the rest is only offered for review.</summary>
 public sealed record TransferPair(Guid First, Guid Second, string Confidence)
@@ -16,7 +17,7 @@ public sealed record TransferPair(Guid First, Guid Second, string Confidence)
 /// Which bookings are the two legs of a transfer between a person's own accounts (ARCHITECTURE 13.2), pure; ported from FullWorth's
 /// <c>TransferDetectionService</c> with its tests. Two candidates are counterparts when their accounts differ, the currency is the same, the amounts are exactly
 /// opposite and the days are at most <see cref="Window"/> apart. The evidence is the account reference: the counterparty reference of one equals the other's own
-/// account (one point each way). A pair is <b>linked by itself</b> only when there is evidence (or the person confirmed this pair of accounts before, and then
+/// account (one point each way), or a counterparty that names a payment provider against the person's account at it (<see cref="PaymentProviders"/>, one point). A pair is <b>linked by itself</b> only when there is evidence (or the person confirmed this pair of accounts before, and then
 /// the days may be up to <see cref="ConfirmedWindow"/> apart: the case FullWorth's #146 wrote down and its code never reached), both sides name each other as
 /// their best, and each has exactly one best. A pair without evidence that is mutual and unique is only offered, as <c>high</c> (the person confirmed it
 /// before), <c>medium</c> (the last four characters agree) or <c>suggested</c> (amount, currency and days only).
@@ -105,9 +106,13 @@ public static class TransferDetection
         a.AccountId != b.AccountId && a.Amount == -b.Amount && string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase)
         && Math.Abs(a.Day.DayNumber - b.Day.DayNumber) <= (Confirmed(a, b, rules) ? ConfirmedWindow : Window);
 
-    /// <summary>The evidence of the account reference (up to 2), and one more when the person confirmed this pair before: nothing means "only amount, currency and days".</summary>
+    /// <summary>The evidence of the account reference (up to 2), one for a payment provider, and one more when the person confirmed this pair before: nothing means "only amount, currency and days".</summary>
     private static int Score(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
-        (Same(a.CounterToken, b.AccountToken) ? 1 : 0) + (Same(b.CounterToken, a.AccountToken) ? 1 : 0) + (Confirmed(a, b, rules) ? 1 : 0);
+        (Same(a.CounterToken, b.AccountToken) ? 1 : 0) + (Same(b.CounterToken, a.AccountToken) ? 1 : 0) + (Confirmed(a, b, rules) ? 1 : 0) + ProviderEvidence(a, b);
+
+    /// <summary>One point when one leg's counterparty names a payment provider and the other leg is in the person's account at that provider (a debit to PayPal and the funding row in the PayPal account): each names the other.</summary>
+    private static int ProviderEvidence(TransferCandidate a, TransferCandidate b) =>
+        (a.ProviderAccount && PaymentProviders.NamesProvider(b.CounterpartyNorm)) || (b.ProviderAccount && PaymentProviders.NamesProvider(a.CounterpartyNorm)) ? 1 : 0;
 
     private static bool Same(byte[]? x, byte[]? y) => x is { Length: > 0 } && y is { Length: > 0 } && x.AsSpan().SequenceEqual(y);
 
