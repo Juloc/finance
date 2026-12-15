@@ -319,6 +319,7 @@ import.reason.duplicate_id = This booking id stands twice in the file.
 import.reason.split_mismatch = The split lines do not add up to the amount.
 import.reason.ambiguous = Several bookings match. You decide which one is meant.
 import.reason.edge_day = On the first or last day of the file there is such a booking already.
+import.reason.near_day = A booking with the same amount lies within these days, but under a different name.
 import.reason.balance_mismatch = The balance in the file does not add up with the bookings.
 import.reason.balance_single = A single balance cannot be recomputed.
 import.reason.balance_future = The balance in the file lies in the future.

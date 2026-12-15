@@ -415,13 +415,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     {
         var keys = Ingest.Keys(accountId, format, candidates).OfType<string>().ToArray();
         var days = candidates.Select(c => c.Day).OfType<DateOnly>().Distinct().ToArray();
+        // a Finanzguru file also meets the bank's bookings of the days around its own (Ingest.WindowBefore/After); an empty range for any other format
+        var (from, to) = format == Ingest.Finanzguru && days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
         var bookings = await QueryAsync(conn, tx,
             """
             select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id)
-            from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or ($5 and b.day is null))
+            from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or ($5 and b.day is null) or b.day between $6 and $7)
             """,
             r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)),
-            ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null));
+            ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null), from, to);
         var balances = await QueryAsync(conn, tx,
             "select amount, currency, as_of from balances where user_id = $1 and account_id = $2 and source = 'file' and as_of = any($3)",
             r => new StoredBalance(r.GetDecimal(0), r.GetString(1), r.GetFieldValue<DateOnly>(2)),
