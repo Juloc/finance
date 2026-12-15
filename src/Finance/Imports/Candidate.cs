@@ -43,6 +43,7 @@ public sealed record RefusedRow(int Line, string Reason, string Text);
 /// <param name="BankCode">The German bank code (8 digits, public) the file's reference holds, to find the bank of an account made from it.</param>
 /// <param name="MadeKind">The kind an account made from this source gets (from its name); <paramref name="MadeInstitution"/> its bank, when one account of the person with the same bank code says it.</param>
 /// <param name="ReferenceToken">The token (hex) of the IBAN the reference is or stands for (an 18-digit reference is turned into its IBAN), which an account made from the source carries.</param>
+/// <param name="Skipped">The person chose "Nicht übernehmen" for this account: its rows are left out of the plan (they stay in the file's source, so the choice can be undone) and nothing is written or remembered for it.</param>
 /// <param name="TurnOn">The bank account (not turned on yet) the person chose for this source: the apply turns it on as the account of the run, with the file's currency.</param>
 public sealed record SourceRows(string Key, string Name, string? Currency, string? IbanLast4, IReadOnlyList<Candidate> Candidates, ReportedBalance? Opening, IReadOnlyList<RefusedRow> Refused,
-    IReadOnlyList<Finance.Accounts.MatchKey>? Matches = null, string? MatchedBy = null, string? BankCode = null, string? MadeKind = null, string? MadeInstitution = null, Guid? TurnOn = null, string? ReferenceToken = null);
+    IReadOnlyList<Finance.Accounts.MatchKey>? Matches = null, string? MatchedBy = null, string? BankCode = null, string? MadeKind = null, string? MadeInstitution = null, Guid? TurnOn = null, string? ReferenceToken = null, bool Skipped = false);

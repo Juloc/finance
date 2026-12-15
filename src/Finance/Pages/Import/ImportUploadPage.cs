@@ -18,6 +18,8 @@ namespace Finance.Pages;
 public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportRunRows readRunRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
     StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
 {
+    /// <summary>The value of "Nicht übernehmen" in the choice list of Zuordnen: none of the file account's rows are taken in.</summary>
+    private const string SkipChoice = "skip";
     private const int RowsOfAList = 50;
     private enum State { Job, Gone, Columns, Accounts, Dups, Dry, Applied }
 
@@ -161,10 +163,11 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var changedAny = false;
                 for (var i = 0; form.Get("key." + i) is { Length: > 0 } key; i++)
                 {
-                    var chosen = Guid.TryParse(form.Get("map." + i), out var g) ? g : (Guid?)null;
-                    targets.Add(new SourceMapping(key, chosen));
+                    var skip = form.Get("map." + i) == SkipChoice;
+                    var chosen = !skip && Guid.TryParse(form.Get("map." + i), out var g) ? g : (Guid?)null;
+                    targets.Add(new SourceMapping(key, chosen, skip));
                     // a suggestion by name is only a suggestion: posting the step confirms it (the plan is made again without the mark)
-                    changedAny |= chosen != (Guid.TryParse(form.Get("was." + i), out var was) ? was : null) || form.Get("sug." + i) == "1";
+                    changedAny |= skip != (form.Get("was." + i) == SkipChoice) || chosen != (Guid.TryParse(form.Get("was." + i), out var was) ? was : null) || form.Get("sug." + i) == "1";
                 }
                 if (!changedAny) return PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", ImportWizard.Dups)));
                 var started = await c.Run(map, new ImportMapIn(id, [.. targets]));
@@ -290,10 +293,10 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         for (var i = 0; i < d.Accounts.Count; i++)
         {
             var (a, i0) = (d.Accounts[i], i);
-            var stored = (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
+            var stored = a.Skipped ? SkipChoice : (a.AccountId ?? a.BankAccountId)?.ToString() ?? "";
             var chosen = stored;
-            // a match whose account keeps another currency is never proposed: the amounts would be wrong (seen live, 15 Dec 2026: a EUR file account matched by its identifier to an IDR account); a new account is the proposal then
-            if (Guid.TryParse(chosen, out var proposed) && ImportWizard.CurrencyDiffers(a.Currency, _accounts.FirstOrDefault(x => x.Id == proposed)?.Currency)) chosen = "";
+            // a match whose account keeps another currency is never proposed: the amounts would be wrong (seen live, 15 Dec 2026: a EUR file account matched by its identifier to an IDR account); "Nicht übernehmen" is the proposal then
+            if (Guid.TryParse(chosen, out var proposed) && ImportWizard.CurrencyDiffers(a.Currency, _accounts.FirstOrDefault(x => x.Id == proposed)?.Currency)) chosen = SkipChoice;
             hidden.Add(new HiddenField("key." + i, a.SourceKey));
             hidden.Add(new HiddenField("was." + i, stored));
             if (AccountMatching.IsSuggestion(a.MatchedBy)) hidden.Add(new HiddenField("sug." + i, "1"));
@@ -335,7 +338,8 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         h.Close(Tag.Div);
         var found = (a.AccountId ?? a.BankAccountId) is { } fid ? _accounts.FirstOrDefault(x => x.Id == fid)?.Currency : null;
         var reason = differs ? h.Plain("import.why.currency")
-            : chosen.Length == 0 && ImportWizard.CurrencyDiffers(a.Currency, found) ? h.Plain("import.why.currency_new").Replace("{account}", found, StringComparison.Ordinal)
+            : chosen is "" or SkipChoice && ImportWizard.CurrencyDiffers(a.Currency, found) ? h.Plain("import.why.currency_new").Replace("{account}", found, StringComparison.Ordinal)
+            : chosen == SkipChoice ? h.Plain("import.why.skip")
             : chosen.Length == 0 ? (a.IbanLast4 is { } last ? h.Plain("import.why.new_iban").Replace("{last4}", last, StringComparison.Ordinal) : h.Plain("import.why.new"))
             : a.MatchedBy == AccountMatching.ByName ? h.Plain("import.why.name")
             : a.MatchedBy is { } by && h.Plain("import.by." + by) is { Length: > 0 } how ? h.Plain("import.why.found").Replace("{how}", how, StringComparison.Ordinal) : null;
@@ -353,7 +357,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var made = h.Plain("import.new_account") + ": " + (file.Name.Length > 0 ? file.Name : "…") + (file.Currency is { } cur ? " (" + cur + ")" : "");
         var madeAs = MadeAs(ref h, file.NewKind, file.NewInstitution);
         var proposal = h.Plain("import.badge_proposal");
-        var options = new List<Choice> { new("", "", Text: made, Sub: madeAs.Length > 3 ? madeAs[3..] : null, Badge: chosen.Length == 0 ? proposal : null) };
+        var options = new List<Choice> { new(SkipChoice, "", Text: h.Plain("import.skip"), Sub: h.Plain("import.skip_sub"), Badge: chosen == SkipChoice ? proposal : null), new("", "", Text: made, Sub: madeAs.Length > 3 ? madeAs[3..] : null, Badge: chosen.Length == 0 ? proposal : null) };
         var takenBy = new Dictionary<Guid, string>();
         foreach (var other in _dry!.Accounts)
             if (!ReferenceEquals(other, file) && (other.AccountId ?? other.BankAccountId) is { } id) takenBy.TryAdd(id, other.Name.Length > 0 ? other.Name : other.SourceKey);
@@ -576,8 +580,23 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
     private void AccountRow(ref Html h, DryAccountDto a, string overview)
     {
         var target = a.AccountId is { } id ? _accounts.FirstOrDefault(x => x.Id == id) : null;
-        var asNew = a.AccountId is null;
+        var asNew = a.AccountId is null && !a.Skipped;
         var fileName = a.Name.Length > 0 ? a.Name : a.SourceKey;
+        if (a.Skipped)
+        {
+            // "Nicht übernehmen": the account stays in the list with +0 so it is plain that its rows are left out
+            h.Open(Tag.Li);
+            h.Open(Tag.A); h.Class("row"u8); h.Class("wrap"u8); h.Set(Attr.Href, ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")));
+            new Lead(Ic.XCircle, "d").Write(ref h);
+            h.Open(Tag.Div); h.Class("g"u8);
+            h.Open(Tag.Span); h.Class("rn"u8); h.Open(Tag.Strong); h.Text(fileName); h.Close(Tag.Strong); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("rm"u8); h.T("import.review_skipped"); h.Close(Tag.Span);
+            h.Close(Tag.Div);
+            h.Open(Tag.Span); h.Class("money"u8); h.Class("zero"u8); h.Text("+0"); h.Close(Tag.Span);
+            h.Close(Tag.A);
+            h.Close(Tag.Li);
+            return;
+        }
         var name = target?.Name ?? (a.BankAccountId is not null ? fileName : h.Plain("import.new_account_named").Replace("{name}", fileName, StringComparison.Ordinal));
         var taken = _taken.Count(x => x.File.RunId == a.RunId);
         var plus = a.Counts.New + taken;

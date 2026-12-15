@@ -235,7 +235,7 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_start_page_continues_with_the_newest_upload_once_and_lists_the_replaced_one_with_its_badge()
+    public async Task The_start_page_continues_with_the_newest_upload_once_and_does_not_list_the_ones_never_applied()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonWithProfileAsync(app);
@@ -245,17 +245,16 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var page = await PageAsync(person, "/settings/import");
         Assert.Contains("Weitermachen", page);
         Assert.Contains("Neue Datei", page);
-        Assert.Contains("Frühere Dateien", page);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + second + "\\?"));         // the card's button, and no row of the list
-        Assert.Contains("href=\"/settings/import/" + first + "?", page);                  // the replaced one is still in the list ...
-        Assert.Contains(">ersetzt<", page);                                                 // ... with its badge
-        Assert.DoesNotContain("rel=\"next\"", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + second + "\\?"));         // the card's button, and no row of a list
+        Assert.DoesNotContain("href=\"/settings/import/" + first + "?", page);              // the replaced one is not listed ...
+        Assert.DoesNotContain("Frühere Dateien", page);                                     // ... and with nothing applied there is no such list at all
+        Assert.DoesNotContain(">ersetzt<", page);
 
         var other = (await person.OkAsync(person.UploadAsync("anderes-konto.xlsx", FinanzguruWorkbook.Create(Row(Iban("70080090", "3434343434"), "Tagesgeld", "fg-s2"))))).GetProperty("id").GetGuid();
         page = await PageAsync(person, "/settings/import");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "href=\"/settings/import/" + other + "\\?"));          // another name and other content is the newest now
-        Assert.Contains("href=\"/settings/import/" + second + "?", page);                 // the one before it is listed as open, not replaced
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, ">ersetzt<"));
+        Assert.DoesNotContain("href=\"/settings/import/" + second + "?", page);            // the one before it is gone from the page
+        Assert.DoesNotContain("Frühere Dateien", page);
     }
 
     [Fact]
@@ -278,16 +277,25 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_file_is_one_row_of_Fruehere_Dateien_with_its_replay_and_count_and_there_is_no_second_list()
+    public async Task Fruehere_Dateien_lists_only_a_file_that_was_applied_and_it_is_one_row_with_its_replay_and_count()
     {
         FinanceApp.SkipIfMissing();
         var person = await PersonWithProfileAsync(app);
-        await DryRunAsync(person, Row(Iban("70080090", "1313131313"), "Euro-Konto", "fg-k9"));
-        await DryRunAsync(person, Row(Iban("70080090", "1313131313"), "Euro-Konto", "fg-k9"));       // the same file again
+        var rows = new[] { Row(Iban("70080090", "1313131313"), "Euro-Konto", "fg-k9") };
+        var dry = await DryRunAsync(person, rows);
+        await DryRunAsync(person, rows);
+        await DryRunAsync(person, rows);                                                    // the same file three times, none applied
         var page = await PageAsync(person, "/settings/import");
+        Assert.DoesNotContain("Frühere Dateien", page);
         Assert.DoesNotContain("Gespeicherte Dateien", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "Weitermachen"));
+
+        var account = Account(dry, "Euro-Konto");
+        await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
+        page = await PageAsync(person, "/settings/import");
         Assert.Contains("Frühere Dateien", page);
-        Assert.Contains("0 Mal übernommen", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "action=\"/settings/import/replay/"));        // exactly one row: the file once
+        Assert.Contains("1 Mal übernommen", page);
         Assert.Contains("/settings/import/replay/", page);                                  // the replay is a post form: it works without script
     }
 
@@ -387,8 +395,8 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
         var dry = await DryRunAsync(person, Row(iban, "Euro-Konto aus der Datei", "fg-c1"));
         var page = await PageAsync(person, "/settings/import/" + dry.GetProperty("id").GetGuid());                           // found by its IBAN, but the currency is another: asked
         Assert.Contains("0 von 1 Konten hat Finanzen selbst erkannt.", page);
-        Assert.Contains("Das gefundene Konto führt IDR, die Datei eine andere Währung. Vorschlag: ein neues Konto.", page);   // the account in another currency is not proposed (seen live, 15 Dec 2026)
-        Assert.Matches("<option value=\"\" selected", page);                                                            // a new account is
+        Assert.Contains("Das gefundene Konto führt IDR, die Datei eine andere Währung. Vorschlag: nicht übernehmen.", page);   // the account in another currency is not proposed (seen live, 15 Dec 2026)
+        Assert.Matches("<option value=\"skip\" selected", page);                                                       // "Nicht übernehmen" is
         Assert.Contains("Währung IDR", page);                                                                               // the list says it, too, for the account that is not chosen
     }
 

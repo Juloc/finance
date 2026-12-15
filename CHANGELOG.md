@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 
+- Import, Zuordnen: a new choice "Nicht übernehmen" at the top of every list; it is proposed when the account found has another currency than the file. Its rows are left out of the plan and the apply, Prüfen says "wird nicht übernommen" with +0, and the choice is not remembered for the account.
+- Finanzguru import: an account that Finanzguru names with its own id (a GUID, as for a currency pocket of a neobank) instead of an IBAN is no longer shown as "IBAN (…db68)"; the hint says Finanzguru gives no IBAN and that choosing the account once is remembered.
+- Import, the start page: "Frühere Dateien" lists only files that were applied at least once; uploads never applied are not listed (the newest stays in "Weitermachen"), and the badge "ersetzt" is gone.
 - Import: an account found in another currency than the file is no longer proposed; a new account is, and the line says why.
 - Base 2.0.1-dev.31: the step bar fits one line on a phone; the import wizard's bar is the base's FootBar.
 - Import, start page: "Gespeicherte Dateien" is folded into "Frühere Dateien": one row per file, with "N Mal übernommen" as its second line and "Neu einlesen" among its row actions; the second list is gone.

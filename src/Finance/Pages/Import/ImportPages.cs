@@ -56,7 +56,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
 
     private Column<ImportRun>[] Columns =>
     [
-        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } else if (r.State is "previewed" or "expired") { h.Text(" "); Badge.Write(ref h, r.Superseded ? "import.superseded" : r.State == "previewed" ? "import.state_open" : "import.state_expired", ""); } }) { Link = (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired" && r.UploadId is { } upload) h.SetUrl(Attr.Href, "/settings/import/", upload, "?back=" + Uri.EscapeDataString("/settings")); } },
+        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } else if (r.State is "previewed" or "expired") { h.Text(" "); Badge.Write(ref h, r.State == "previewed" ? "import.state_open" : "import.state_expired", ""); } }) { Link = (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired" && r.UploadId is { } upload) h.SetUrl(Attr.Href, "/settings/import/", upload, "?back=" + Uri.EscapeDataString("/settings")); } },
         // an open upload shows its time too, so two uploads of one file are told apart (on a phone as well)
         new("import.col.when", static (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired") h.At(r.CreatedAt); else h.On(r.AppliedAt ?? r.CreatedAt); }),
         // the second line: what the run did, and how many times the kept original of this file was applied (the former card "Gespeicherte Dateien" is folded in here)
@@ -133,13 +133,12 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         page.Add(new Card("import.new_file",
             new El(Tag.P, new T("import.new_file_text")).Class("muted"),
             new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
-        // every run of the person's uploads: an upload that is not applied (open or expired) once, however many accounts its file has, with the link back to its page
-        var seen = new HashSet<Guid>();
+        // "Frühere Dateien": only what was applied at least once (an applied or taken back run; a kept file that was applied). An upload that was never applied is not listed: the newest is "Weitermachen" above, the others are of no use
         string? c0 = _afterCursor;
-        var shown = _runs.Items.Where(r => r != _resume && (r.State is "applied" or "rolled_back" || r.UploadId is not { } u || seen.Add(u))).ToArray();
-        // a kept file with no entry of its own above is a row too (one row per file): its state is "kept", its id the kept file's
+        var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back").ToArray();
+        // a kept file that was applied but has no entry of its own above is a row too (one row per file): its state is "kept", its id the kept file's
         if (_runs.Next is null && c0 is null)
-            shown = [.. shown, .. _kept.Where(k => !shown.Any(r => r.FileName == k.Name)).Select(k => new ImportRun(k.Id, null, null, k.Format, k.Name, "kept", new ImportCounts(0, 0, 0, 0, 0, 0, new Dictionary<string, int>()), k.ReceivedAt, null))];
+            shown = [.. shown, .. _kept.Where(k => k.RunsApplied > 0 && !shown.Any(r => r.FileName == k.Name)).Select(k => new ImportRun(k.Id, null, null, k.Format, k.Name, "kept", new ImportCounts(0, 0, 0, 0, 0, 0, new Dictionary<string, int>()), k.ReceivedAt, null))];
         if (shown.Length > 0 || _runs.Next is not null)
         {
             page.Add(new Card("import.history", new Table<ImportRun>(shown, Columns, "import.history_empty")

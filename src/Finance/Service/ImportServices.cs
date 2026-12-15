@@ -91,9 +91,10 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zone
     {
         var (userId, input) = (c.UserId, c.In);
         var today = PersonDay.Of(zones, time, c.Caller);
-        var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.AccountId, StringComparer.Ordinal);
+        var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.Skip ? null : m.AccountId, StringComparer.Ordinal);
+        var skips = input.Accounts!.Where(m => m.Skip).Select(m => m.SourceKey!).ToHashSet(StringComparer.Ordinal);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, today, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.MapAsync(userId, input.Upload, targets, skips, today, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 
@@ -189,7 +190,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
         var rows = await c.Sql.QueryAsync(
             """
             select id, upload_id, account_id, format, file_name, case when state = 'previewed' and created_at < $4 then 'expired' else state end, counts, created_at, applied_at,
-              -- an open upload is replaced when a newer upload of the person (any state) has the same file name or the same content: the start page marks it "ersetzt" and offers only the newest to go on with
+              -- an open upload is replaced when a newer upload of the person (any state) has the same file name or the same content: the start page does not offer it to go on with
               (state not in ('applied', 'rolled_back') and exists (select 1 from import_runs n where n.user_id = r.user_id and n.id > r.id and n.upload_id is distinct from r.upload_id and (n.file_name = r.file_name or n.file_sha256 = r.file_sha256)))
             from import_runs r where user_id = $1 and ($2::uuid is null or id < $2)
               -- an upload not applied yet is one entry, however many accounts its file has (its newest run stands for it); paging stays on these entries (seen live 15 Dec)
