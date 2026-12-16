@@ -36,6 +36,8 @@ internal static class CategoryLook
 }
 
 /// <summary>Kategorien (PAGES.md): every root is a card that folds, its children are the rows inside; the menu of a row holds what changes it. The default set is made as the page first opens. One trip (two on the very first visit).</summary>
+// the first open seeds and reads again; the fourth call asks what a file import left to tidy up (the notice at the top)
+[Budget(Calls = 4, Trips = 4)]
 [Page("/categories", FinanzenHost.Perm.Read)]
 public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy) : Page
 {
