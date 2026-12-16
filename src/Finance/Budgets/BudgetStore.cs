@@ -566,6 +566,45 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         return new(MoneyJson.Text(proposal.Average), MoneyJson.Text(proposal.Suggested), proposal.PeriodsUsed, proposal.OutliersDamped, [.. periods.Select((p, i) => new PeriodSpend(p.Start, p.End, MoneyJson.Text(spends[i])))]);
     }
 
+    // ---- the proposals of the Budgets page
+
+    /// <summary>
+    /// The budgets Budgets offers (<see cref="BudgetProposals"/>): one trip. The spend per category and closed month reads <c>counted_rows</c> (transfers and ignored rows are not in it), without the bookings linked to a contract
+    /// (fixed costs have their own page); the categories a budget counts and the ones the person said no to are left out.
+    /// </summary>
+    public async Task<List<BudgetOffer>> ProposalsAsync(SqlScope sql, Guid userId, CancellationToken ct = default)
+    {
+        var months = BudgetProposals.ClosedMonths(Today);
+        var (from, to) = (months[0], months[^1].AddMonths(1).AddDays(-1));
+        var batch = sql.Batch();
+        var rows = batch.Add(
+            """
+            select cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)::date, -sum(cr.amount)
+            from counted_rows cr
+            join categories c on c.id = cr.category_id and c.user_id = cr.user_id
+            join bookings b on b.id = cr.booking_id and b.user_id = cr.user_id
+            where cr.user_id = $1 and cr.status = 'booked' and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null)
+              and b.contract_id is null and c.archived_at is null
+            group by cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)
+            """, r => new CategorySpend(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetDecimal(4)), userId, from, to);
+        var covered = batch.Add("select category_id, include_children from budget_categories where user_id = $1", r => new ScopeCategory(r.GetGuid(0), r.GetBoolean(1)), userId);
+        var tree = batch.Add("select id, parent_id from categories where user_id = $1 and parent_id is not null", r => (Id: r.GetGuid(0), Parent: r.GetGuid(1)), userId);
+        var dismissed = batch.Add("select category_id from budget_proposal_dismissals where user_id = $1", r => r.GetGuid(0), userId);
+        await batch.RunAsync(ct);
+        return BudgetProposals.Pick(rows.Items, Today, BudgetProposals.Covered(covered.Items, tree.Items.ToLookup(p => p.Parent, p => p.Id)), dismissed.Items.ToHashSet());
+    }
+
+    /// <summary>"Nein" to the proposal of one category; the same answer twice is the same answer, a category of somebody else is "not found".</summary>
+    public async Task<Result> DismissProposalAsync(IWriteDb db, Guid userId, Guid categoryId, CancellationToken ct = default)
+    {
+        try
+        {
+            await db.ExecAsync("insert into budget_proposal_dismissals (user_id, category_id, dismissed_at) values ($1, $2, $3) on conflict do nothing", ct, userId, categoryId, time.GetUtcNow());
+            return Result.Success;
+        }
+        catch (PostgresException e) when (Owned(e)) { return Error.NotFound(); }
+    }
+
     // ---- what a booking counts toward
 
     /// <summary>The active budgets a booking counts toward, with the period that holds its day ("Zählt zu: Lebensmittel, Dezember 2026"); only a booked outgoing row or a refund counts. Two trips.</summary>

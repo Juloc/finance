@@ -196,6 +196,9 @@ public static class CategoriesLogic
         // what an import run recorded as a booking's category before it enriched it follows, so a rollback puts back the category the person still has
         await tx.ExecAsync("update import_effects set before = jsonb_set(before, '{category_id}', to_jsonb($3::text)) where user_id = $1 and before ->> 'category_id' = $2::text", ct, userId, source, target);
         await tx.ExecAsync("delete from budget_categories where user_id = $1 and category_id = $2", ct, userId, source);
+        // a "Nein" to a budget proposal goes with the category: the merged one stays dismissed when either was
+        await tx.ExecAsync("insert into budget_proposal_dismissals (user_id, category_id, dismissed_at) select user_id, $3, dismissed_at from budget_proposal_dismissals where user_id = $1 and category_id = $2 on conflict do nothing", ct, userId, source, target);
+        await tx.ExecAsync("delete from budget_proposal_dismissals where user_id = $1 and category_id = $2", ct, userId, source);
         // what the tax sorter learned about the source's category goes to the target; where the target has its own, that stays (ARCHITECTURE 20.2)
         await tx.ExecAsync("delete from tax_mappings where user_id = $1 and category_id = $2 and exists (select 1 from tax_mappings t where t.user_id = $1 and t.category_id = $3)", ct, userId, source, target);
         await tx.ExecAsync("update tax_mappings set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target);

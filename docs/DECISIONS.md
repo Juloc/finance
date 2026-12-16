@@ -299,3 +299,7 @@ Every import file and every answer of a bank is kept sealed in `source_dumps`, a
 ## The guided setup runs on the base frame (owner, 2026-12-16)
 
 Finanzen's guided setup is the base's frame at `/setup/steps` with Finanzen's steps declared per person, and its own step bar, navigation, resume, reminder on Start and skip/confirm/dismiss state are gone, because one setup frame for all apps is built once and kept once; the old marks were copied into the person setting `base.setup` by migration 048.
+
+## Budget proposals count what contracts do not (owner, 2026-12-16)
+
+Budgets offers a budget for a category with spending in at least 4 of the last 6 closed months, and leaves out bookings linked to a contract, because those are fixed costs that Verträge already carries and counting them twice would offer a budget for the rent.
