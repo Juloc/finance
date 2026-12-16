@@ -76,4 +76,18 @@ public class ErrorTextTests
             Assert.True(missing.Length == 0, $"bank codes without a text in {language}: {string.Join(", ", missing)}");
         }
     }
+
+    /// <summary>Every way an import can find an account (the <c>By…</c> constants of the matching) has its "per …" text in both languages: Prüfen shows it, and a missing text breaks the page.</summary>
+    [Fact]
+    public void Every_way_an_account_is_found_has_a_text_in_both_languages()
+    {
+        var ways = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "Finance", "Imports"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\bBy[A-Z][a-z]+ = ""([a-z]+)""").Select(m => m.Groups[1].Value)).ToHashSet();
+        Assert.Contains("bank", ways);
+        foreach (var language in new[] { "de", "en" })
+        {
+            var keys = Keys(language);
+            Assert.Empty(ways.Where(w => !keys.Contains("import.review.by." + w)).Order());
+        }
+    }
 }

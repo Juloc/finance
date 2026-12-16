@@ -275,6 +275,7 @@ import.review.by.depot = per Depotnummer
 import.review.by.other = per Kennung
 import.review.by.name = per Name
 import.review.by.provider = per Anbieter
+import.review.by.bank = per Bank
 import.review.by.chosen = nach deiner Wahl
 import.dups_title = Vielleicht schon da
 import.dups_hint = Gleicher Betrag auf demselben Konto, Datum nah beieinander.
