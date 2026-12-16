@@ -13,8 +13,9 @@ namespace Finance.Pages;
 /// several rows starts with "Auswählen"; the floating bar holds the actions. Two trips: the rows with their names, then the balance at the end of each day.
 /// </summary>
 // the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
+// 4 trips: the two of the list and the one that asks for the notice of the fill (the notice is on the plain list only, not on an account's)
 [Page("/bookings", FinanzenHost.Perm.Read)]
-[Budget(Ms = 200)]
+[Budget(Ms = 200, Trips = 4)]
 public sealed class BookingsPage(ReadBookings read, TimeProvider time, ReadFillNotice fill) : BookingsListPage(read, time, fill)
 {
     protected override Guid? Account(PageContext c) => null;
