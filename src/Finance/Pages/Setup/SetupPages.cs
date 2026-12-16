@@ -405,6 +405,8 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
 
 /// <summary>Einstellungen › Einrichtung: where the guided setup stands and the way back into it, also after it was dismissed (the reminder on Start comes back with "Erinnerung wieder zeigen").</summary>
 [Page("/settings/setup", FinanzenHost.Perm.Write, MaxBody = 4096)]
+// ReadSetup is one statement batch plus the reads of the installation settings (the address, rates, the product id) and the legal links: 5 trips
+[Budget(Calls = 3, Trips = 8, Kb = 100)]
 public sealed class SetupSettingsPage(ReadSetup read, SaveSetup save) : Page
 {
     private SetupView _v = null!;
