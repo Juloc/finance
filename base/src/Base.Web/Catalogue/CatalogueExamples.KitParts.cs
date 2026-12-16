@@ -23,7 +23,7 @@ internal static partial class CatalogueExamples
                     tags: [new CountdownTag(now.AddMinutes(12)) { Now = now }]),
                 new ListRow(new Lead(Ic.Check, "c"), new Text("report"), new StartedText(false, null), new Badge("catalog.badge.done", "ok")),
                 new ListRow(new Lead(Ic.Lock, ""), new Text("files.example.com"), new T("catalog.kp.cert.left"), new Badge("catalog.kp.state.soon", "wait"),
-                    new LinkButton("/base/catalog", "catalog.kp.cert.renew", ButtonKind.Quiet) { IconName = Ic.Refresh }),
+                    new PostButton("/base/catalog", "catalog.kp.cert.renew") { Kind = ButtonKind.Quiet, IconName = Ic.Refresh }),
                 new AddRow("/base/catalog", "catalog.list.add")));
         // end
     }
