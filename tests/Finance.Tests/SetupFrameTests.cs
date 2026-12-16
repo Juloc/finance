@@ -41,13 +41,17 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await NewAsync();
-        await GetAsync(p, "/setup/steps");                              // the first look of a fresh process is slow (the checks have 2 seconds)
-        var (status, html, _) = await GetAsync(p, "/setup/steps");
+        await GetAsync(p, "/setup/steps?overview=1");                   // the first look of a fresh process is slow (the checks have 2 seconds)
+        // one tap per step (base decision 803): the frame leads straight to the open step's page, the card stays at ?overview=1
+        var first = await GetAsync(p, "/setup/steps");
+        Assert.Equal(HttpStatusCode.SeeOther, first.Status);
+        Assert.Equal("/einrichtung/hi?setup=hi", first.Location);
+        var (status, html, _) = await GetAsync(p, "/setup/steps?overview=1");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.True(html.Contains("Schritt 1 von 7"), System.Text.RegularExpressions.Regex.Match(html, "Schritt \\d+ von \\d+").Value);                       // no way chosen yet: Enable Banking is the suggestion, FinTS is not shown
         Assert.Contains("Bevor es losgeht", html);
         var banner = (await GetAsync(p, "/accounts")).Html;
-        Assert.Contains("Einrichtung: 0 von 7 erledigt", banner);
+        Assert.Contains("Einrichtung: Schritt 1 von 7", banner);          // the banner counts like the step pages: the open step
     }
 
     [Fact]
@@ -69,7 +73,8 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PostAsync(p, "/setup/steps", ("do", "done"), ("key", "hi"));
         // the next step after the way, asked through the frame, is Datenschutz for the way Enable Banking
         await PostAsync(p, "/einrichtung/way?setup=way", ("do", "way"), ("way", "eb"));
-        Assert.Contains("Datenschutz und Bedingungen", (await GetAsync(p, "/setup/steps?after=way")).Html);
+        Assert.Equal("/settings/legal?setup=legal", (await GetAsync(p, "/setup/steps?after=way")).Location);
+        Assert.Contains("Datenschutz und Bedingungen", (await GetAsync(p, "/setup/steps?overview=1")).Html);
         // a wrong way is refused and changes nothing
         Assert.NotEqual(HttpStatusCode.SeeOther, (await PostAsync(p, "/einrichtung/way?setup=way", ("do", "way"), ("way", "nothing"))).Status);
     }
@@ -97,14 +102,15 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PostAsync(p, "/setup/steps", ("do", "done"), ("key", "hi"));        // the two steps without a check are confirmed by a press
         await PostAsync(p, "/setup/steps", ("do", "done"), ("key", "accounts"));
         // the setup is not finished while the import is open ...
-        var open = await GetAsync(p, "/setup/steps");
+        Assert.Equal("/settings/import?setup=import", (await GetAsync(p, "/setup/steps")).Location);      // the frame leads to the open step, not to the end page
+        var open = await GetAsync(p, "/setup/steps?overview=1");
         Assert.Contains("Ältere Buchungen", open.Html);
-        Assert.DoesNotContain("Alle Schritte sind erledigt", open.Html);
+        Assert.DoesNotContain("Übersprungen:", open.Html);
         // ... a step that may not be skipped refuses, the import is put off
         Assert.NotEqual(HttpStatusCode.SeeOther, (await PostAsync(p, "/setup/steps", ("do", "skip"), ("key", "legal"))).Status);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/setup/steps", ("do", "skip"), ("key", "import"))).Status);
         var end = (await GetAsync(p, "/setup/steps")).Html;
-        Assert.Contains("Diese Schritte hast du übersprungen", end);
+        Assert.Contains("Übersprungen: Ältere Buchungen", end);
         Assert.Contains("Ältere Buchungen", end);
         Assert.Contains("/settings/import?setup=import", end);
     }
@@ -127,7 +133,7 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(["accounts", "hi"], state.GetProperty("confirmed").EnumerateArray().Select(e => e.GetString()!).Order());
         Assert.Equal(["import"], state.GetProperty("skipped").EnumerateArray().Select(e => e.GetString()!));
         // finished: no step open, the end card; and the dismissed banner stays away
-        Assert.Contains("Diese Schritte hast du übersprungen", (await GetAsync(p, "/setup/steps")).Html);
+        Assert.Contains("Übersprungen: Ältere Buchungen", (await GetAsync(p, "/setup/steps")).Html);
         Assert.DoesNotContain("setup-banner", (await GetAsync(p, "/accounts")).Html);
         // running it again changes nothing (a person's own state is never overwritten)
         await app.Db.ExecAsync(sql, None);

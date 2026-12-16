@@ -36,6 +36,9 @@ public class FinanzenHostTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var place in FinanzenHost.Options().Places)
         {
             var page = await app.Ben.RawGetAsync(place.Path, withCookie: true);
+            // the guided setup leads straight to the open step's page (base decision 803): that page answers in the frame
+            if (place.Path == Base.Web.SetupFrame.Address && page.StatusCode == HttpStatusCode.SeeOther && page.Headers.Location?.OriginalString is { } step && step.StartsWith('/'))
+                page = await app.Ben.RawGetAsync(step, withCookie: true);
             Assert.True(page.StatusCode == HttpStatusCode.OK, $"{place.Path}: {(int)page.StatusCode}");
             Assert.Contains("<nav", await page.Content.ReadAsStringAsync());
             var door = await app.Ben.RawGetAsync(place.Path, withCookie: false);
