@@ -138,7 +138,7 @@ public class UploadApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var anna = app.Anna;
         var giro = await anna.AccountAsync("Giro für CAMT");
-        await anna.BookingAsync(giro, "2026-09-02", -37.80m, "Wochenmarkt Beispielstadt");
+        await anna.BookingAsync(giro, "2026-08-30", -37.80m, "Anderer Laden");
         // an account of its own for this test (not the sample IBAN the other tests import), so what it remembers stays here
         var camt = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Fixture("statement.camt053.xml")).Replace("<IBAN>DE89370400440532013000</IBAN>", "<Othr><Id>KONTO-4711</Id></Othr>"));
         var dryRun = await DryRunAsync(anna, "auszug.xml", camt);
@@ -149,9 +149,9 @@ public class UploadApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = mapped.GetProperty("accounts")[0];
         Assert.Equal(giro, account.GetProperty("accountId").GetGuid());
         Assert.Equal(dryRun.GetProperty("accounts")[0].GetProperty("runId").GetGuid(), account.GetProperty("runId").GetGuid());
-        // on this account the market payment is there already, on the file's first day: probably the same, shown with its reason
+        // on this account a payment of that amount is there already, three days earlier under another name: probably the same, shown with its reason
         Assert.Equal((1, 1), (Count(mapped, "new"), Count(mapped, "probablySame")));
-        Assert.Equal("edge_day", mapped.GetProperty("probablySame").GetProperty("items")[0].GetProperty("reason").GetString());
+        Assert.Equal("near_day", mapped.GetProperty("probablySame").GetProperty("items")[0].GetProperty("reason").GetString());
         await ApplyAllAsync(anna, mapped);
         var again = await DryRunAsync(anna, "auszug.xml", camt);
         Assert.Equal(giro, again.GetProperty("accounts")[0].GetProperty("accountId").GetGuid());

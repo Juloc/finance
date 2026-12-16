@@ -512,8 +512,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     {
         var keys = Ingest.Keys(accountId, format, candidates).OfType<string>().ToArray();
         var days = candidates.Select(c => c.Day).OfType<DateOnly>().Distinct().ToArray();
-        // a Finanzguru file also meets the bank's bookings of the days around its own (Ingest.WindowBefore/After); an empty range for any other format
-        var (from, to) = format == Ingest.Finanzguru && days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
+        // every file meets the account's bookings of the days around its own (Ingest.WindowBefore/After): one pairing rule for every format
+        var (from, to) = days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
         var bookings = await QueryAsync(conn, tx,
             """
             select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose

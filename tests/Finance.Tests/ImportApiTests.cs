@@ -88,8 +88,8 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = await anna.AccountAsync("Geändert");
         var run = await PlanAsync(anna, account, "csv", Row("2026-10-01", -3m, "Kiosk Beispiel"), Row("2026-10-02", -7m), Row("2026-10-03", -9m));
         var empty = await AccountStateAsync(anna.Id, account);
-        // meanwhile a booking of the same meaning appears on the file's first day: that row is now only probably new
-        await anna.BookingAsync(account, "2026-10-01", -3m, "Kiosk Beispiel");
+        // meanwhile a booking of the same amount appears three days before the file's first row, under another name: that row is now only probably new
+        await anna.BookingAsync(account, "2026-09-28", -3m, "Anderer Laden");
         var withManual = await AccountStateAsync(anna.Id, account);
 
         var (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest });
@@ -99,7 +99,7 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var plan = body.GetProperty("plan");
         // the answer is the new dry run of the file, with its first pages
         Assert.Equal(["new", "new"], plan.GetProperty("coming").GetProperty("items").EnumerateArray().Select(r => r.GetProperty("outcome").GetString()));
-        Assert.Equal(["edge_day"], plan.GetProperty("probablySame").GetProperty("items").EnumerateArray().Select(r => r.GetProperty("reason").GetString()));
+        Assert.Equal(["near_day"], plan.GetProperty("probablySame").GetProperty("items").EnumerateArray().Select(r => r.GetProperty("reason").GetString()));
         var digest = plan.GetProperty("accounts")[0].GetProperty("digest").GetString();
         Assert.NotEqual(empty, withManual);
         Assert.Equal(withManual, await AccountStateAsync(anna.Id, account));          // nothing was written
@@ -331,7 +331,7 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var anna = app.Anna;
         var account = await anna.AccountAsync("Auswahl");
-        await anna.BookingAsync(account, "2026-10-01", -3m, "Kiosk Beispiel");
+        await anna.BookingAsync(account, "2026-09-28", -3m, "Anderer Laden");
         var run = await PlanAsync(anna, account, "csv", Row("2026-10-01", -3m, "Kiosk Beispiel", "anders geschrieben"), Row("2026-10-02", -4m));
 
         var missing = await anna.Post($"/api/imports/{run.Id}/apply", new { keep = new[] { 0 } });
