@@ -188,7 +188,16 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
                 if (b.Names?.ViaProvider == true) { w.T("booking.via_provider"); w.Text(" · "); }
                 if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
                 if (b.PurposeShown.Length > 0) { w.Text(b.PurposeShown); w.Text(" · "); }
-                if ((b.ShownDay ?? b.Day) is { } day) w.Text(day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)); else w.T("bookings.no_day");
+                string Shown(DateOnly d) => d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+                if (b.ShownDay is { } label) w.Text(Shown(label));
+                else if (b.BookingDay is { } paid)
+                {
+                    // the day of the payment, and the day the bank booked it when that is another
+                    w.T("booking.paid_on", ("day", Shown(paid)));
+                    if (b.ValueDay is { } booked && booked != paid) { w.Text(" · "); w.T("booking.booked_on", ("day", Shown(booked))); }
+                }
+                else if (b.ValueDay is { } onlyBooked) w.T("booking.booked_on", ("day", Shown(onlyBooked)));
+                else w.T("bookings.no_day");
                 // what the person shows instead of the bank's day or purpose: the bank's own stays under it
                 if (b.ShownDay is not null || b.ShownPurpose is not null)
                 { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }

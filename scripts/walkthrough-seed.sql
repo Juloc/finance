@@ -15,6 +15,8 @@ select ('00000000-0000-7000-8000-0000000003' || lpad(n::text, 2, '0'))::uuid, u.
        upper((array['Bäckerei Beispiel', 'Stadtwerke Musterstadt', 'Markthalle', 'Arbeitgeber Beispiel GmbH', 'Buchhandlung am Eck'])[1 + n % 5]),
        'Einkauf Nr. ' || n, now(), now()
 from generate_series(1, 24) n, (select id from users order by created_at limit 1) u;
+-- one booking the bank booked three days after the payment: its page shows both days
+update bookings set value_day = booking_day + 3 where key = 'walk2';
 
 -- M1: categories on most bookings, a balance for each account and two pending rows of the days to come (Konten, Buchungen and the page of a booking).
 insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
