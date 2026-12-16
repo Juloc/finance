@@ -37,6 +37,7 @@ settings.sub.appearance = Hell oder dunkel, Farbe, Sprache
 settings.sub.account = Anmeldung, Geräte, Passkeys
 settings.sub.ai = Werkzeuge, Verlauf und Zugangsschlüssel der KI
 settings.sub.install = Proxys, Zeitzone, Adresse der App
+settings.sub.people = Wer die App nutzt, Einladungen, Rollen
 settings.sub.connections = Anbieter und Dienste
 settings.sub.linkto = Diese App mit einer anderen verbinden
 settings.sub.connected_apps = Apps, die sich verbunden haben

@@ -104,6 +104,8 @@ public static class FinanzenHost
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
             new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
         ],
+        // what a hosting platform reads and may change (CONTRACT-05): installation numbers, two links, the bank and rate settings
+        Platform = Finance.Platform.FinancePlatform.Options,
         Roles =
         [
             new(Roles.Admin, new Localized("Administrator", "Administration")),

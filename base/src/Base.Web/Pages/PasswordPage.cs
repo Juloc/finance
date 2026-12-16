@@ -14,7 +14,7 @@ internal sealed class PasswordPage(ChangePassword change) : Page
 {
     public override ValueTask Load(PageContext c)
     {
-        if (c.Caller!.ViaHub) c.Redirect("/account");
+        if (c.Caller!.ViaHub || c.Caller.ViaOidc) c.Redirect("/account");
         return ValueTask.CompletedTask;
     }
 
