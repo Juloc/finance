@@ -41,7 +41,7 @@ internal static class ImportAddress
 [Page("/settings/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
 public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account, ReadKeptFiles keptFiles, ReadImportDryRun readDry, ReadBookingChoices choices) : Page
 {
-    private const int Rows = 100;   // runs, not files: an upload makes one run per account, and the list below shows one row per upload
+    private const int Rows = 40;   // runs, not files: an upload makes one run per account, and the list below shows one row per upload
     private readonly Dictionary<Guid, int> _runsOf = [];   // a row of the list that stands for an upload of several runs: how many
     private string _back = "/settings";
     private Guid? _jobId;
