@@ -11,9 +11,10 @@ namespace Finance.Categories;
 /// (<see cref="Categorizer"/>), the merchant spellings, the transfer rules that mark a booking by themselves and the active contracts it may be a payment of. A page of 2 000 rows costs a few small
 /// queries, not 2 000.
 /// </summary>
-public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts, Dictionary<string, Guid>? brands = null)
+public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts, Dictionary<string, Guid>? brands = null, OwnAccountTokens? ownAccounts = null)
 {
     private readonly Dictionary<string, Guid> _brands = brands ?? new(StringComparer.Ordinal);
+    private readonly OwnAccountTokens own = ownAccounts ?? OwnAccountTokens.Empty;
 
     public Categorizer Categorizer { get; } = categorizer;
     public MerchantIndex Merchants { get; } = merchants;
@@ -44,6 +45,8 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
         if (merchant is null && MerchantBrands.Find(f.CounterpartyNorm) is { } brand && _brands.TryGetValue(brand, out var brandId)) (merchant, merchantSource) = (brandId, "rule");
         // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
+        // the counterparty is another account of the person (its IBAN token): money moved between their own accounts is an Umbuchung, not spending
+        byMemory |= f.Amount != 0 && own.IsOther(accountId, f.IbanToken);
         // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
         Guid? contractCategory = null;
         if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day)) is { } paid) contractCategory = contracts.CategoryOf(paid);
@@ -100,7 +103,7 @@ public sealed class Assigner(CategoryStore categories)
         var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
         var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
             .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
-        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands);
+        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>

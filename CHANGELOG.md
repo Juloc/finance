@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Umbuchungen: a booking whose counterparty's IBAN is another of your accounts in Finanzen (also one you keep for somebody else) is marked as an Umbuchung at once, so it is not counted as spending.
 - Kategorien, Verträge: a booking that pays a contract with a category gets that category (source "Vertrag", shown as a guess you can confirm), after your own rules and before what the app learned.
 - Kategorien: a merchant (else a counterparty) with at least three bookings that you or a file categorised, all in the same category, gives that category to its new bookings (shown as a guess you can confirm); nothing is guessed when the earlier ones disagree, and a category you set is never changed.
 - Einrichtung: the guided setup runs on the base's frame (`/setup/steps`): Finanzen declares its steps per person and the step bar, "Erledigt, weiter", "Überspringen", the banner on every page and the end card are the base's; the reminder on Start and Einstellungen › Einrichtung's own state are gone, and what a person marked before (done, put off, hidden) was copied, so nobody starts again; a person who used Finanzen before and never opened the old setup is not led there now either (begun and hidden). A step with a form (Wie, Datenschutz, Enable Banking, FinTS, Bank) has one button: its save reads "Speichern und weiter" and leads to the next step; the frame's own "Erledigt, weiter" stays only on steps without a form. Base 2.0.1-dev.51.
