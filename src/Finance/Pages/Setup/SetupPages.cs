@@ -298,11 +298,9 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
                 new FileDrop("/einrichtung/eb", "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = "guide.eb.upload", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
             });
 
-        yield return new Card("guide.eb.steps",
-            new TextSteps(
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.eb.s1")).Write(ref h); Quiet("guide.eb.s1_text").Write(ref h); Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true).Write(ref h); h.Close(Tag.Div); }),
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.eb.s2")).Write(ref h); Quiet("guide.eb.s2_text").Write(ref h); fields.Write(ref h); Quiet("guide.eb.s2_after").Write(ref h); h.Close(Tag.Div); }),
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.eb.s3")).Write(ref h); drop.Write(ref h); new QuietLine(Ic.Shield, new T("guide.eb.sealed")).Write(ref h); h.Close(Tag.Div); })));
+        yield return new Card("guide.eb.s1", Quiet("guide.eb.s1_text"), Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true));
+        yield return new Card("guide.eb.s2", Quiet("guide.eb.s2_text"), fields, Quiet("guide.eb.s2_after"));
+        yield return new Card("guide.eb.s3", drop, new QuietLine(Ic.Shield, new T("guide.eb.sealed")));
 
         // the live checks: what the provider said at the last save or check, each failure with the plain way out
         var active = Facts.EbActive;
@@ -338,11 +336,9 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             pid = new Form("/einrichtung/fints", new HiddenField("do", "pid"), new FormControl("productId", "guide.fints.pid_label", Form, maxLength: 64).Required().Raw(), new Button("guide.fints.pid_save", ButtonKind.Tonal) { IconName = Ic.Check }) { Id = "setup-pid" };
         else pid = new Notice("warn", new T("guide.fints.ask_admin"));
         var connect = product ? Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock) : new Muted("guide.fints.connect_wait");
-        yield return new Card("guide.fints.steps",
-            new TextSteps(
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.fints.s1")).Write(ref h); Quiet("guide.fints.s1_text").Write(ref h); Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true).Write(ref h); h.Close(Tag.Div); }),
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.fints.s2")).Write(ref h); pid.Write(ref h); h.Close(Tag.Div); }),
-                new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("stack"u8); new El(Tag.Strong, new T("guide.fints.s3")).Write(ref h); connect.Write(ref h); h.Close(Tag.Div); })));
+        yield return new Card("guide.fints.s1", Quiet("guide.fints.s1_text"), Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true));
+        yield return new Card("guide.fints.s2", pid);
+        yield return new Card("guide.fints.s3", connect);
         yield return new Card("guide.fints.checks", new ApplySteps("guide.fints.checks", [Check(product, "guide.fints.chk_pid", "guide.fints.chk_pid_wait"), Check(Facts.FintsConnection, "guide.fints.chk_conn", "guide.fints.chk_conn_wait")]), Main());
     }
 
