@@ -19,6 +19,15 @@ public sealed record ConnectScope(string Key, string TextKey)
 
     /// <summary>The scope <see cref="NotifyKey"/> with the base's own text for the consent page.</summary>
     public static ConnectScope Notify { get; } = new(NotifyKey, "connect.scope.notify");
+
+    /// <summary>
+    /// The scope <c>jobs</c> (decision 785): a hub that holds it may follow the jobs with steps this app reports (<c>GET /api/jobs/v1</c>, the events of a run and the list of runs), to show an update of this app in its own page. It reads, it never starts or stops a job.
+    /// An app that wants to be followed lists it in <see cref="ConnectOptions.Scopes"/>; without it the door answers 401 to everybody.
+    /// </summary>
+    public const string JobsKey = "jobs";
+
+    /// <summary>The scope <see cref="JobsKey"/> with the base's own text for the consent page.</summary>
+    public static ConnectScope Jobs { get; } = new(JobsKey, "connect.scope.jobs");
 }
 
 /// <summary>How an extra request parameter of connect is checked (decision 405): an address on the same origin as <c>return</c> (https, http only to this machine, no fragment), or a comma list of role keys.</summary>

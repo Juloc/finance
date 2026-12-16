@@ -63,7 +63,7 @@ internal sealed class SignInPage(OpenerPaths openerPaths, ReadDoorState doorStat
         if (!result.Ok) return PageResult.Again(result.Error!);
         var next = RequestChecks.LocalOrNull(form.Get("next"));
         // the password was right and this person's remembered device came with it (AUTH-18): the session is made, the code is not asked again
-        if (result.Value.Done is { } done) return PageResult.SignedIn(next ?? "/", done.Token, done.RecoveryLeft <= 3 ? "auth.recovery_few" : null);
+        if (result.Value.Done is { } done) return PageResult.SignedIn(next ?? "/", done.Token, done.AdminNotice ? "account.admin_hint" : done.RecoveryLeft <= 3 ? "auth.recovery_few" : null);
         // an imported person (decision 757): the old password was right, so the second factor is set up in this very sign-in. The key and the recovery codes are shown once, as the answer to this post, with the form of the invitation's setup;
         // the step's token goes into its cookie, and the session comes only with the first code (SignInSetupPage)
         if (result.Value.Setup is { } setup)
@@ -121,6 +121,8 @@ internal sealed class SignInPage(OpenerPaths openerPaths, ReadDoorState doorStat
         if (_hub.Length > 0 || _oidc.Length > 0) body.Add(new El(Tag.Div, new T("auth.or")).Class("auth-or").Set(Attr.Role, "separator"));
         body.Add(new Form("/sign-in", [.. fields]) { Layout = "auth-form" });
         if (_canRegister) body.Add(new El(Tag.Div, new QuietLink("/register", "auth.register")).Class("auth-aside"));
+        // a person with a passkey alone who lost it (AUTH-07, AUTH-17): the link leads to the form with the name and a recovery code; it is there for everyone, so it tells nothing about any person
+        if (passkeys.Available) body.Add(new El(Tag.Div, new QuietLink(PasskeyLostPage.Path, "auth.lost_link")).Class("auth-aside"));
         var card = new AuthCard(brand.Mark, "auth.title", new LocalizedText(brand.Line), problem, 0, 0, [.. body]);
         // the line under the card: a fixed text, the host written encoded (the app's own server made it for this visit)
         page.Door().Title("auth.title").Add(WithGoOn(card));

@@ -87,7 +87,7 @@ public static class BaseApp
         services.AddSingleton<NpgsqlDataSource>(sp => sp.GetRequiredService<DataSources>().Write);
         services.AddSingleton(sp => new Migrator(sp.GetRequiredService<DataSources>().Write, [AccountsModule.Migrations, BaseApp.Migrations, .. options.Migrations], options.MigrationTable, options.Schema, options.BeforeMigrations));
         services.TryAddSingleton(TimeProvider.System);   // time from one place (CODE-05); a test registers its own clock before these calls
-        services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration, options.ImportValidFor, options.PasswordOnly);
+        services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration, options.ImportValidFor, options.SecondFactor);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
         services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false, options.Desk?.OwnPlaces ?? false));
@@ -106,7 +106,7 @@ public static class BaseApp
         services.AddSingleton(sp => new Base.Web.Desk.SearchSources(sp.GetServices<Base.Web.Desk.ISearchSource>()));
         services.AddSingleton(new SettingRules([.. SettingRules.OfTheBaseFor(options.Languages), .. (options.Files is null ? [] : SettingRules.OfFiles), .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
         services.AddSingleton<SettingsStore>();
-        services.AddServices<SessionAccess>(options.Id, PermissionTable(options.Roles), typeof(AccountsModule).Assembly, typeof(BaseApp).Assembly, options.Assembly);
+        services.AddServices<SessionAccess>(options.Id, PermissionTable(options.Roles), [typeof(AccountsModule).Assembly, typeof(BaseApp).Assembly, .. AppAssemblies(options)]);
         services.AddSingleton<IClientReader, WebClientReader>();
         services.AddSingleton<ProxyTrust>();
         services.AddSingleton<LiveHub>();                // the live channel (step 7d): topics in this process
@@ -143,6 +143,8 @@ public static class BaseApp
         services.AddSingleton<HubMessages>();            // the outbox for the hub's message door (CONTRACT-04, decision 404): an app's code queues in its own write
         services.AddSingleton<HubMessageFlusher>();
         if (options.SendsHubMessages) services.AddHostedService(sp => sp.GetRequiredService<HubMessageFlusher>());      // the sending runs only for an app that says it sends
+        services.AddSingleton(sp => new JobRuns(sp.GetRequiredService<NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ActivityList>()));       // jobs with steps (decision 785)
+        services.AddHostedService<JobRunsWorker>();       // removes old ended runs at the start and daily, ends runs whose gap nobody came back to (decision 785)
         services.AddSingleton(sp => new Jobs(options.UsesJobs, sp.GetRequiredService<TimeProvider>()));       // the durable job queue (decision 739): an app's code queues in its own write
         if (options.UsesJobs)
         {
@@ -157,7 +159,7 @@ public static class BaseApp
         services.AddSingleton<AiChangeJob>();
         services.AddHostedService(sp => sp.GetRequiredService<AiChangeJob>());           // the batched notices and the purge of the archive (decision 375)
         services.AddHostedService<IdleTrim>();   // memory back after work, once the app is quiet: the hash of a sign-in needs 64 MiB (LESSONS, 0.4.7)
-        services.AddUi(options.Languages, typeof(BaseApp).Assembly, options.Assembly);
+        services.AddUi(options.Languages, [typeof(BaseApp).Assembly, .. AppAssemblies(options)]);
         if (options.IconPack is not ("outline" or "filled")) throw new ArgumentException($"The icon pack '{options.IconPack}' is not one of outline and filled.", nameof(options));
         // the shell: the app's name, its mark (the same drawing as at the door), the places of its menu and its icon pack; a place with an icon the base does not have stops the start
         services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame, Activity = sp.GetRequiredService<ActivityList>(), Dock = options.Dock, DesignedIcons = options.AppIcon is not null });
@@ -214,6 +216,20 @@ public static class BaseApp
         return places;
     }
 
+    /// <summary>The assemblies of the app in the order they are scanned: its part assemblies in list order, then the app's own (decision 791). A part that is the app, a base assembly or listed twice stops the start.</summary>
+    internal static System.Reflection.Assembly[] AppAssemblies(BaseAppOptions options)
+    {
+        var baseAssemblies = new[] { typeof(AccountsModule).Assembly, typeof(BaseApp).Assembly, typeof(Base.Ui.Page).Assembly, typeof(Base.Service.IService).Assembly };
+        var seen = new HashSet<System.Reflection.Assembly> { options.Assembly };
+        foreach (var part in options.PartAssemblies)
+        {
+            if (part == options.Assembly) throw new InvalidOperationException($"PartAssemblies lists {part.GetName().Name}, which is the app's own assembly: it is scanned anyway.");
+            if (baseAssemblies.Contains(part)) throw new InvalidOperationException($"PartAssemblies lists {part.GetName().Name}, which is an assembly of the base: it is scanned anyway.");
+            if (!seen.Add(part)) throw new InvalidOperationException($"PartAssemblies lists {part.GetName().Name} twice.");
+        }
+        return [.. options.PartAssemblies, options.Assembly];
+    }
+
     /// <summary>Whether a page of the base belongs to a group the app left out: by the start of its route (the door is in no group).</summary>
     internal static bool Shown(Type type, BaseAppOptions options)
     {
@@ -260,10 +276,10 @@ public static class BaseApp
             log.LogInformation("Platform: key {Key}, frame ancestors {Frames}, messages {Notify}, AI {Ai}.", OnOff(platform.HasApiKey), platform.FrameAncestors.Count, OnOff(platform.NotifyOn), OnOff(platform.AiOn));
         foreach (var problem in platform.Problems) log.LogWarning("{Name} is not usable (an http or https address, or an origin) and is left out.", problem);
         await Database.MigrateWithRetryAsync(app.Services.GetRequiredService<Migrator>(), log);
-        // a person without an authenticator can sign in only while BaseAppOptions.PasswordOnly is on: the rows follow the option at every start (decision 769)
-        var passwordOnly = app.Services.GetRequiredService<AccountOptions>().PasswordOnly;
-        var passwordOnlyChanged = await app.Services.GetRequiredService<UserStore>().ApplyPasswordOnlyAsync(passwordOnly);
-        if (passwordOnlyChanged > 0) log.LogWarning("PasswordOnly is {State}: {Count} person(s) without an authenticator changed (they can sign in only while it is on).", passwordOnly, passwordOnlyChanged);
+        // a person without an authenticator (and without a passkey) can sign in only while BaseAppOptions.SecondFactor is Optional: the rows follow the option at every start (AUTH-06, decision 789)
+        var optional = app.Services.GetRequiredService<AccountOptions>().SecondFactorOptional;
+        var rowsChanged = await app.Services.GetRequiredService<UserStore>().ApplySecondFactorAsync(optional);
+        if (rowsChanged > 0) log.LogWarning("SecondFactor is {State}: {Count} person(s) without an authenticator changed (they can sign in with a password alone only while it is Optional).", optional ? "Optional" : "Required", rowsChanged);
         await app.Services.GetRequiredService<InstallLink>().RunAsync();         // install.json of the data folder, once and deleted at once (decision 370); it never throws
         await app.Services.GetRequiredService<EmergencyOpener>().RunAsync();        // a file "emergency" of the data folder opens the emergency access for 30 minutes and is deleted at once (decision 384); it never throws
 
@@ -378,10 +394,11 @@ public static class BaseApp
     {
         var options = app.Services.GetRequiredService<BaseAppOptions>();
         var info = app.Services.GetRequiredService<AppInfo>();
-        app.MapPages(t => Shown(t, options), typeof(BaseApp).Assembly, options.Assembly);
+        app.MapPages(t => Shown(t, options), [typeof(BaseApp).Assembly, .. AppAssemblies(options)]);
         CheckToolTexts(app);
         CheckLanguageNames(app);
         _ = app.Services.GetRequiredService<ToolCatalog>();      // the descriptions, the schemas: a tool with no description (Texts/tools.en.txt) stops the start here, not at the first call
+        app.MapJobDoor();                // GET /api/jobs/v1 in every app: a hub with the scope jobs follows the jobs with steps (decision 785, RawDoors.All)
         app.MapToolDoor();               // POST /api/mcp/v1 in every app: the tools as one person, by an access token (RawDoors.All)
         app.MapHealth(info);
         app.MapAbout(info, options);

@@ -28,7 +28,7 @@ public static class PersonState
     public const string Pending = "pending";
 }
 
-/// <param name="NoTotp">The person has set no authenticator up (<c>BaseAppOptions.PasswordOnly</c>, decision 769): <c>TotpConfirmed</c> stays true (the person can sign in), the key is a placeholder nobody knows and there are no recovery codes. Such a person is let in by the right password alone when the app says so, and by nothing otherwise.</param>
+/// <param name="NoTotp">The person has set no authenticator up (<c>BaseAppOptions.SecondFactor</c>, decision 769): <c>TotpConfirmed</c> stays true (the person can sign in), the key is a placeholder nobody knows and there are no recovery codes. Such a person is let in by the right password alone when the app says so, and by nothing otherwise.</param>
 public sealed record UserRow(Guid Id, string Name, string PasswordHash, string TotpSecret, bool TotpConfirmed, long TotpLastStep, string[] Roles, string State = PersonState.Active, string? HubSub = null, bool Imported = false, DateTimeOffset? ImportedAt = null, bool NoTotp = false, string? OidcSub = null)
 {
     /// <summary>The person has no password and no authenticator here: they come in through the hub or through the outside provider (AUTH-13, AUTH-19).</summary>

@@ -50,7 +50,7 @@ public sealed class FinishAuthenticator(AccountService accounts) : Service<Finis
 }
 
 /// <summary>
-/// Takes the authenticator away, with the current password (<c>BaseAppOptions.PasswordOnly</c>, decision 769, AUTH-06, AUTH-10): only an app that signs in with a password alone allows it, any other answers "totp.required" and the last factor stays. The recovery codes go,
+/// Takes the authenticator away, with the current password (<c>BaseAppOptions.SecondFactor</c>, decision 769, AUTH-06, AUTH-10): only an app that signs in with a password alone allows it, any other answers "totp.required" and the last factor stays. The recovery codes go,
 /// the other devices are signed out and the remembered devices forgotten. Execute: the current password is checked here (AUTH-01).
 /// </summary>
 [NoTool("a service of the accounts is never a tool (TOOL-04)")]

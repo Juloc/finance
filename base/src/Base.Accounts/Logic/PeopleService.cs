@@ -1,4 +1,5 @@
 using Base.Core;
+using Base.Data;
 using Base.Service;
 using Microsoft.Extensions.Logging;
 
@@ -134,7 +135,8 @@ public sealed class PeopleService(UserStore users, SessionStore sessions, Rememb
 
     // ---- The invited person: three steps behind the link (the link is the only proof, so every step is limited) ----
 
-    private async Task<Result<(InviteRow Invite, UserRow Person)>> OpenAsync(string? token, string ip, CancellationToken ct)
+    /// <summary>The open invitation of a link and its person, or the one answer of a dead link; every try counts per address (AUTH-11). The passkey ceremony of an invitation opens its link the same way.</summary>
+    internal async Task<Result<(InviteRow Invite, UserRow Person)>> OpenAsync(string? token, string ip, CancellationToken ct)
     {
         var key = "invite:" + ip;
         if (limiter.WaitSeconds(key) is > 0 and var wait) return Error.TooMany(wait);
@@ -167,49 +169,56 @@ public sealed class PeopleService(UserStore users, SessionStore sessions, Rememb
     }
 
     /// <summary>
-    /// The whole invitation in one step for an app that signs in with a password alone (<c>BaseAppOptions.PasswordOnly</c>, decision 769): the invited person chooses a password, the link is used up, the person is active WITHOUT an authenticator (it can be added in the account)
-    /// and signed in. The same link, the same limit per address and the same hook as <see cref="FinishInviteAsync"/>; an app that does not set the option refuses.
+    /// Step 2: the first code of the authenticator, or (<paramref name="later"/>, only while the second factor is optional, decision 789) the person leaves the authenticator for later: no code is asked and the person is active without one. The link is used up and the person is signed in.
+    /// With <c>Required</c> the step cannot be left out ("invite.order").
     /// </summary>
-    public async Task<Result<SignedIn>> JoinInviteAsync(string? token, string? password, string ip, string? userAgent, CancellationToken ct = default)
+    public async Task<Result<SignedIn>> FinishInviteAsync(string? token, string? totp, string ip, string? userAgent, CancellationToken ct = default, bool later = false)
     {
-        if (!options.PasswordOnly) return Error.Conflict("invite.order", "This app asks for an authenticator with the invitation.");
+        if (later && !options.SecondFactorOptional) return Error.Conflict("invite.order", "This app asks for an authenticator with the invitation.");
         var open = await OpenAsync(token, ip, ct);
         if (!open.Ok) return open.Error!;
         var (invite, person) = open.Value;
-        if (PasswordPolicy.Problem(password, person.Name) is { } problem) return Field("password", problem, "The password is not strong enough.");
-        var hash = await hasher.HashAsync(password!);
-        var joined = new PersonJoined(person.Id, person.Name, person.Role ?? "", JoinKind.InviteFinished, invite.CreatedBy, null, false);
-        var redeemed = await invites.RedeemAsync(invite, 0, hook is null ? null : tx => hook.JoinedAsync(tx, joined, ct), ct, hash);
-        if (!redeemed.Ok) return redeemed.Error!;
-        if (!redeemed.Value) return BadLink;
-        var session = await sessions.CreateAsync(person.Id, ip, userAgent, ct);
-        await AuditAsync(person.Name, "invite.used", ip, "password only");
-        log.LogInformation("People: {User} finished an invitation with a password alone", person.Name);
-        return new SignedIn(person.Name, person.Roles, session, RecoveryCodes.Count);
-    }
-
-    /// <summary>Step 2: the first code of the authenticator. The link is used up and the person is signed in.</summary>
-    public async Task<Result<SignedIn>> FinishInviteAsync(string? token, string? totp, string ip, string? userAgent, CancellationToken ct = default)
-    {
-        var open = await OpenAsync(token, ip, ct);
-        if (!open.Ok) return open.Error!;
-        var (invite, person) = open.Value;
-        var step = Totp.Check(person.TotpSecret, (totp ?? "").Replace(" ", ""), 0, clock.GetUtcNow());
         if (person.PasswordHash.Length == 0) return Error.Invalid("setup.order", "Choose a password first.");
-        if (step is null)
-        {
-            limiter.Fail("invite:" + ip);
-            return WrongCode;
-        }
         // the app's hook (decision 401) runs inside the transaction that makes the person active: its rows and the person commit together, or neither does
         var joined = new PersonJoined(person.Id, person.Name, person.Role ?? "", JoinKind.InviteFinished, invite.CreatedBy, null, false);
-        var redeemed = await invites.RedeemAsync(invite, step.Value, hook is null ? null : tx => hook.JoinedAsync(tx, joined, ct), ct);
+        Func<SqlTx, ValueTask<Error?>>? inside = hook is null ? null : tx => hook.JoinedAsync(tx, joined, ct);
+        Result<bool> redeemed;
+        if (later) redeemed = await invites.RedeemWithoutAuthenticatorAsync(invite, inside, ct);
+        else
+        {
+            var step = Totp.Check(person.TotpSecret, (totp ?? "").Replace(" ", ""), 0, clock.GetUtcNow());
+            if (step is null)
+            {
+                limiter.Fail("invite:" + ip);
+                return WrongCode;
+            }
+            redeemed = await invites.RedeemAsync(invite, step.Value, inside, ct);
+        }
         if (!redeemed.Ok) return redeemed.Error!;
         if (!redeemed.Value) return BadLink;
         var session = await sessions.CreateAsync(person.Id, ip, userAgent, ct);
-        await AuditAsync(person.Name, "invite.used", ip);
-        log.LogInformation("People: {User} finished the setup from an invitation", person.Name);
-        return new SignedIn(person.Name, person.Roles, session, RecoveryCodes.Count);
+        await AuditAsync(person.Name, "invite.used", ip, later ? "authenticator later" : null);
+        log.LogInformation("People: {User} finished the setup from an invitation{Later}", person.Name, later ? " without an authenticator" : "");
+        return new SignedIn(person.Name, person.Roles, session, later ? 0 : RecoveryCodes.Count);
+    }
+
+    /// <summary>
+    /// The invitation finished with a passkey (decision 788): the link is used up, the person is active (without a password unless step 1 set one, without an authenticator), the passkey is stored and the recovery codes are made, in one transaction and with the same hook as the other ways.
+    /// The session is a passkey session (the proof of the person is fresh, so a password can be added at once, AUTH-17). The plain codes go back to be shown once (AUTH-07); only their hashes are stored. The ceremony itself is <see cref="PasskeyService"/>'s.
+    /// </summary>
+    internal async Task<Result<(SignedIn Done, string[] Recovery)>> FinishInviteWithPasskeyAsync(InviteRow invite, UserRow person, PasskeyNew key, string name, string ip, string? userAgent, CancellationToken ct)
+    {
+        var (plain, hashes) = RecoveryCodes.Generate();
+        var joined = new PersonJoined(person.Id, person.Name, person.Role ?? "", JoinKind.InviteFinished, invite.CreatedBy, null, false);
+        var now = clock.GetUtcNow();
+        var redeemed = await invites.RedeemWithPasskeyAsync(invite, key, name, hashes, now, hook is null ? null : tx => hook.JoinedAsync(tx, joined, ct), ct);
+        if (!redeemed.Ok) return redeemed.Error!;
+        if (!redeemed.Value) return BadLink;
+        var session = await sessions.CreateAsync(person.Id, ip, userAgent, ct, confirmedAt: now, strength: PasskeyRules.Passkey);
+        await AuditAsync(person.Name, "invite.used", ip, "passkey");
+        await AuditAsync(person.Name, "passkey.added", ip, name);
+        log.LogInformation("People: {User} finished an invitation with a passkey", person.Name);
+        return (new SignedIn(person.Name, person.Roles, session, plain.Length), plain);
     }
 
     private async Task AuditAsync(string user, string evt, string? ip, string? detail = null)

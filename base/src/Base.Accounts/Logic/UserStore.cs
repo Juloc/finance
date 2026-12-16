@@ -51,7 +51,7 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         return new UserRow(id, name, passwordHash, totpSecret, confirmed, 0, roles);
     }
 
-    private static async Task InsertRecoveryAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid id, IEnumerable<string> hashes, CancellationToken ct)
+    internal static async Task InsertRecoveryAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid id, IEnumerable<string> hashes, CancellationToken ct)
     {
         foreach (var h in hashes) await conn.ExecAsync(tx, "insert into recovery_codes (user_id, code_hash) values ($1, $2)", ct, id, h);
     }
@@ -63,6 +63,13 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
     /// <summary>Spends a recovery code: the row is deleted, so it works once.</summary>
     public async Task<bool> ConsumeRecoveryCodeAsync(Guid id, string hash, CancellationToken ct = default) =>
         await db.ExecAsync("delete from recovery_codes where user_id = $1 and code_hash = $2", ct, id, hash) == 1;
+
+    /// <summary>
+    /// Spends a recovery code of a person who has NO password (the way in of a lost passkey, AUTH-07, AUTH-17): the code and the check that there is no password are one statement, so a password added at the same moment closes the way
+    /// and the same code works once. False: no such code, or the person has a password.
+    /// </summary>
+    public async Task<bool> ConsumeRecoveryCodeOfPasswordlessAsync(Guid id, string hash, CancellationToken ct = default) =>
+        await db.ExecAsync("delete from recovery_codes where user_id = $1 and code_hash = $2 and exists (select 1 from users where id = $1 and password_hash = '')", ct, id, hash) == 1;
 
     public async Task<int> RecoveryLeftAsync(Guid id, CancellationToken ct = default) =>
         (int)await db.ScalarAsync<long>(RecoveryLeftSql, ct, id);
@@ -139,22 +146,23 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         }, ct);
 
     /// <summary>
-    /// Makes the rows say what the app's option says, once at every start (<c>BaseAppOptions.PasswordOnly</c>, decision 769; the one place the option meets the data, so every query that asks <c>totp_confirmed</c> follows it): a person without an authenticator
-    /// (<c>no_totp</c>) is one who can sign in only while the option is on. With it OFF their <c>totp_confirmed</c> goes false: they no longer count as able to sign in (not for the first setup, not as an administrator, AUTH-09, AUTH-12), their sessions and tokens end, and
-    /// the setup code or the emergency access (AUTH-16) opens when nobody else is left. With it ON again the rows come back as they were (their sessions and tokens do not). The passkey path is not touched, but it asks the same flag (<see cref="UserRow.CanSignInLocally"/>), so such a person has no passkey sign-in while the option is off. Returns how many rows changed.
+    /// Makes the rows say what the app's option says, once at every start (<c>BaseAppOptions.SecondFactor</c>, AUTH-06, decisions 769 and 789; the one place the option meets the data, so every query that asks <c>totp_confirmed</c> follows it): a person without an authenticator
+    /// (<c>no_totp</c>) is one who can sign in with a password alone only while the option is <see cref="SecondFactorMode.Optional"/>. With <see cref="SecondFactorMode.Required"/> their <c>totp_confirmed</c> goes false: they no longer count as able to sign in (not for the first setup, not as an administrator,
+    /// AUTH-09, AUTH-12), their sessions and tokens end, and the setup code or the emergency access (AUTH-16) opens when nobody else is left. A person who has a passkey is left as they are: the passkey is their way in and satisfies the rule, and the password alone opens nothing for them either way.
+    /// With Optional again the rows come back as they were (their sessions and tokens do not). Returns how many rows changed.
     /// </summary>
-    public Task<int> ApplyPasswordOnlyAsync(bool on, CancellationToken ct = default) =>
+    public Task<int> ApplySecondFactorAsync(bool optional, CancellationToken ct = default) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
-            if (on) return await conn.ExecAsync(tx, "update users set totp_confirmed = true where no_totp and not totp_confirmed and state in ('active', 'blocked')", ct);
-            const string Who = "select id from users where no_totp and totp_confirmed";
+            if (optional) return await conn.ExecAsync(tx, "update users set totp_confirmed = true where no_totp and not totp_confirmed and state in ('active', 'blocked')", ct);
+            const string Who = "select id from users where no_totp and totp_confirmed and not exists (select 1 from passkeys p where p.user_id = users.id)";
             await conn.ExecAsync(tx, $"delete from sessions where user_id in ({Who})", ct);
             await conn.ExecAsync(tx, $"update access_tokens set revoked_at = now() where revoked_at is null and user_id in ({Who})", ct);
-            return await conn.ExecAsync(tx, "update users set totp_confirmed = false where no_totp and totp_confirmed", ct);
+            return await conn.ExecAsync(tx, $"update users set totp_confirmed = false where id in ({Who})", ct);
         }, ct);
 
     /// <summary>
-    /// Takes the authenticator away (<c>BaseAppOptions.PasswordOnly</c>, decision 769): the key becomes a new placeholder nobody knows, the recovery codes go, every session except <paramref name="keepSession"/> ends and every remembered device and open step is forgotten (AUTH-10, AUTH-18).
+    /// Takes the authenticator away (<c>BaseAppOptions.SecondFactor</c>, decisions 769 and 789): the key becomes a new placeholder nobody knows, the recovery codes go, every session except <paramref name="keepSession"/> ends and every remembered device and open step is forgotten (AUTH-10, AUTH-18).
     /// False when the person is not a local, active one (any more) or has none.
     /// </summary>
     public Task<bool> RemoveTotpAsync(Guid id, Guid? keepSession, CancellationToken ct = default) =>
@@ -167,6 +175,10 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
             await conn.ExecAsync(tx, "delete from sign_in_steps where user_id = $1", ct, id);
             return true;
         }, ct);
+
+    /// <summary>Whether the person has at least one passkey.</summary>
+    public async Task<bool> HasPasskeyAsync(Guid id, CancellationToken ct = default) =>
+        await db.ScalarAsync<bool>("select exists (select 1 from passkeys where user_id = $1)", ct, id);
 
     // ---- Managing people (PeopleService decides; these are the statements) ----
 
@@ -222,6 +234,13 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         return new UserRow(id, name, "", "", false, 0, [role], PersonState.Active, hubSub);
     }
 
+    /// <summary>Gives an active person of the central sign-in another name, only while it is free (decision 786). Never touches a local account (no hub id) and never a blocked person. False when nothing changed: the name is taken, or the row is not such a person.</summary>
+    public async Task<bool> TryRenameHubPersonAsync(Guid id, string name, CancellationToken ct = default)
+    {
+        try { return await db.ExecAsync("update users set name = $2 where id = $1 and hub_sub is not null and state = 'active'", ct, id, name) == 1; }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return false; }
+    }
+
     /// <summary>
     /// A person who comes over from another system with the old password hash (decision 757): <paramref name="legacyHash"/> is the text <see cref="LegacyHashes.Store"/> made. The person is active (or blocked) with the flag "imported" and a placeholder authenticator key nobody can use;
     /// the first sign-in with the old password replaces the hash by Argon2id and sets the second factor up. Null when the name is taken (the unique index decides). Only <see cref="PeopleImport"/> calls it: the name, the role and the hash are checked there.
@@ -265,7 +284,7 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
     public async Task<bool> ConfirmImportedAsync(Guid id, long totpStep, CancellationToken ct = default) =>
         await db.ExecAsync("update users set totp_confirmed = true, imported = false, imported_at = null, totp_last_step = $2 where id = $1 and imported and not totp_confirmed and state = 'active' and totp_last_step < $2", ct, id, totpStep) == 1;
 
-    /// <summary>The first right password of an imported person in an app that signs in with a password alone (<c>BaseAppOptions.PasswordOnly</c>, decision 769): the person is a normal one without an authenticator (the flag goes, no codes). False when somebody was faster or the person is not an imported one in setup.</summary>
+    /// <summary>The first right password of an imported person in an app that signs in with a password alone (<c>BaseAppOptions.SecondFactor</c>, decisions 769 and 789): the person is a normal one without an authenticator (the flag goes, no codes). False when somebody was faster or the person is not an imported one in setup.</summary>
     public Task<bool> ConfirmImportedPasswordOnlyAsync(Guid id, CancellationToken ct = default) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
