@@ -1015,6 +1015,7 @@ contracts.filter = Verträge filtern
 contracts.state.active = Aktiv
 contracts.state.ended = Beendet
 contracts.state.income = Einnahmen
+contracts.ended_fold = Beendet ({n})
 contracts.empty.title = Noch kein Vertrag
 contracts.empty.text = Verträge sind Zahlungen, die wiederkommen: Miete, Abos, Versicherungen, ein Gehalt. Die App schlägt sie vor, sobald sie in deinen Buchungen auftauchen.
 contract.new_short = Vertrag

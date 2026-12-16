@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Planung, Verträge: without a filter the list shows only running contracts; ended ones are in a closed fold "Beendet (N)" below it, and the chip "Beendet" still shows only them.
 - Buchung: the details show "Bezahlt am" (the day of the payment) and, when it is another day, "Gebucht am" (the bank's value day); the lists keep showing the booking day.
 - Import, pairing: a row and a stored booking are compared by their nearest days, over the booking day and the value day of both; a booking made days before its value day is found as the same by a file that has the value day. The windows are unchanged.
 - Import, Revolut: a statement row is read as the bank books it: its day is the day of the payment (started), and an amount with its fee is one booking (amount minus fee, the purpose names the fee), so rows the bank connection already delivered are found as the same; a file imported before stays the same.

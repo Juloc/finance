@@ -68,10 +68,22 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         if (_view.Summary.Count > 0) page.Add(new Piece((ref Html w) => Strip(w).Write(ref w)));
         if (_write && _view.Proposals.Count > 0) page.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
         if (_write && _view.PriceChanges.Count > 0) page.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
-        var items = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
-        if (items.Count == 0 && _view.Shared.Count == 0)
+        var found = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
+        // without a filter the running contracts are the list and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
+        var items = _state is null ? [.. found.Where(c => !c.Ended)] : found;
+        var ended = _state is null ? [.. found.Where(c => c.Ended)] : (IReadOnlyList<ContractRow>)[];
+        if (items.Count == 0 && ended.Count == 0 && _view.Shared.Count == 0)
             page.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
-        else page.Add(new ContractList(items, _today));
+        else
+        {
+            page.Add(new ContractList(items, _today));
+            if (ended.Count > 0)
+                page.Add(new Piece((ref Html w) =>
+                {
+                    var title = w.Plain("contracts.ended_fold").Replace("{n}", ended.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                    new FoldCard("contracts.ended_fold", new ContractList(ended, _today)) { TitleText = title, Open = false }.Write(ref w);
+                }));
+        }
         if (_view.Shared.Count > 0) page.Add(new SharedContracts(_view.Shared));
         if (_write)
             page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));

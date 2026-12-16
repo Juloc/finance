@@ -65,6 +65,28 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Vertraege_keeps_ended_contracts_in_a_closed_fold_and_the_numbers_ignore_them()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await ContractAsync(p, "Laufend Seite", 10m, Ahead(3));
+        await ContractAsync(p, "Vorbei Seite", 777m, Ago(40), new { name = "Vorbei Seite", amount = 777m, currency = "EUR", cycle = "monthly", anchorOn = Ago(40), isActive = false });
+        var all = (await GetAsync(p, "/contracts")).Html;
+        var fold = all.IndexOf("fold-card", StringComparison.Ordinal);
+        Assert.True(fold > 0);
+        Assert.True(all.IndexOf("Laufend Seite", StringComparison.Ordinal) is > 0 and var running && running < fold);       // the running one is in the list above the fold
+        Assert.True(all.IndexOf("Vorbei Seite", StringComparison.Ordinal) > fold);                                          // the ended one only inside it
+        Assert.Contains("Beendet (1)", all);
+        Assert.DoesNotMatch(@"<details[^>]*fold-card[^>]*\bopen\b", all[fold..]);
+        Assert.DoesNotContain("777", all[..fold]);                                                                          // the numbers strip does not count it
+        Assert.Contains("120,00", all[..fold]);                                                                              // 10 a month, 120 a year: the running one only
+        var ended = (await GetAsync(p, "/contracts?state=ended")).Html;
+        Assert.Contains("Vorbei Seite", ended);
+        Assert.DoesNotContain("Laufend Seite", ended);
+        Assert.DoesNotContain("Beendet (", ended);
+    }
+
+    [Fact]
     public async Task A_proposal_is_made_a_contract_with_one_click_and_a_no_is_remembered()
     {
         FinanceApp.SkipIfMissing();
