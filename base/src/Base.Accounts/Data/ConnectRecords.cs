@@ -177,6 +177,9 @@ public sealed record ConnectGrantInput(ConnectRequest Request, string[] Scopes, 
 /// <summary>What the install exchange needs: the code the granter made and the origin the app says it is (<c>POST /api/connect/token</c> with <c>grant: "install"</c>), and this app's own address as the request came to it (the fallback of <see cref="ConnectInstallGrant.Base"/>).</summary>
 public sealed record ConnectInstallInput(string Code, string Origin, string RequestBase);
 
+/// <summary>The rights a granter adds to a live link (<c>WidenConnect</c>): the origin of the connected app and the rights to add.</summary>
+public sealed record ConnectWidenInput(string Origin, string[] Scopes);
+
 /// <summary>The one-time code of a grant, and whether the origin was connected before.</summary>
 public sealed record ConnectGranted(string Code, bool Reconnect);
 

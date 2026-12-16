@@ -66,3 +66,23 @@ public sealed class FinishInvite(PeopleService people) : Service<FinishInviteInp
     protected override async ValueTask<Result<SignedIn>> Run(Call<FinishInviteInput> c) =>
         await people.FinishInviteAsync(c.In.Token, c.In.Code, c.Client.Address, c.Client.UserAgent, c.Ct);
 }
+
+/// <summary>
+/// The whole invitation in one step for an app that signs in with a password alone (<c>BaseAppOptions.PasswordOnly</c>, decision 769): the invited person chooses a password and is signed in, with no authenticator forced (the account adds one later). The same link and limit as
+/// <see cref="BeginInvite"/>; an app that does not set the option answers "invite.order". Execute: the password is hashed here (AUTH-01).
+/// </summary>
+public sealed class JoinInvite(PeopleService people) : Service<BeginInviteInput, SignedIn>
+{
+    public override ServiceInfo Info => ServiceInfo.Public(Op.Execute);
+
+    protected override Error? Validate(BeginInviteInput input)
+    {
+        if (InviteToken.Check(input.Token) is { } dead) return dead;
+        var v = new Validator();
+        DoorInput.Password(v, "password", input.Password);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<SignedIn>> Run(Call<BeginInviteInput> c) =>
+        await people.JoinInviteAsync(c.In.Token, c.In.Password, c.Client.Address, c.Client.UserAgent, c.Ct);
+}

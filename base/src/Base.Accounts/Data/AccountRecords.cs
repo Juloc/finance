@@ -4,8 +4,8 @@ namespace Base.Accounts;
 
 // What the account and people logic takes and gives (layer Data). Moved here from the services in 1.0 step 3.
 
-/// <summary>The name of the app as an authenticator app shows it next to the code.</summary>
-public sealed record AccountOptions(string Issuer, TimeSpan? ImportValidFor = null)
+/// <summary>The name of the app as an authenticator app shows it next to the code, and whether a right password alone signs a person without an authenticator in (<c>BaseAppOptions.PasswordOnly</c>, AUTH-06).</summary>
+public sealed record AccountOptions(string Issuer, TimeSpan? ImportValidFor = null, bool PasswordOnly = false)
 {
     /// <summary>So long after its import a person can still move over with the old password (decision 757); then an invitation is needed.</summary>
     public TimeSpan ImportWindow => ImportValidFor ?? TimeSpan.FromDays(30);

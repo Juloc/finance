@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Base 2.0.1-dev.41: the platform contract (Finanzen names its numbers, two links and its bank and rate settings for a hosting platform) and sign-in through any OpenID Connect provider, both off until the environment sets them.
 - Import: every file goes through the same one-to-one pairing as Finanzguru; a statement of one account (CSV, MT940, CAMT, Revolut) pairs the same amount up to two days apart whatever the names, so the bank sync's bookings are not doubled (the old first-and-last-day rule is gone).
 - Planung: the search for contracts no longer breaks on equal incomes spread over the month.
 - Einstellungen › Rechtstexte: every person has a privacy text and a terms text for private, non-commercial use, prepared in German and English and editable (name, postal address and e-mail fill the placeholders; "Auf Vorlage zurücksetzen" puts a text back). Both are readable without signing in at `/legal/{id}/privacy` and `/legal/{id}/terms` (a random public id per person, no other data on the page), with a copy button and a preview on the settings page, so they can be named in an application at Enable Banking. `/legal/privacy` and `/legal/terms` go on to the page of the one person when the installation has only one.

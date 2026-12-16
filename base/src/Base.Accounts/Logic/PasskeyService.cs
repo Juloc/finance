@@ -39,7 +39,7 @@ public sealed class PasskeyService(IPasskeys keys, PasskeyStore store, UserStore
 
     /// <summary>Whether the person has a local account (not of the hub): only those have passkeys here.</summary>
     private async Task<UserRow?> LocalPersonAsync(Guid userId, CancellationToken ct) =>
-        await users.FindByIdAsync(userId, ct) is { CanSignInLocally: true, HubSub: null } user ? user : null;
+        await users.FindByIdAsync(userId, ct) is { CanSignInLocally: true, Outside: false } user ? user : null;
 
     // ---- rename and remove ----
 

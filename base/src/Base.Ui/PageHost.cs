@@ -190,7 +190,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
     /// <summary>The security headers of the answer (SEC-01). A page that is <see cref="PageAttribute.NeverFramed"/> drops the frame ancestor the middleware may have allowed, so it is never framed by anybody.</summary>
     private void Headers(HttpContext ctx)
     {
-        if (info.NeverFramed) ctx.Items.Remove(Base.Service.SecurityHeaders.FrameKey);
+        if (info.NeverFramed) { ctx.Items.Remove(Base.Service.SecurityHeaders.FrameKey); ctx.Items.Remove(Base.Service.SecurityHeaders.PlatformFrameKey); }
         if (isWidget) ctx.Items[Base.Service.SecurityHeaders.WidgetPageKey] = true;
         // a place of an app whose desk shows its places as windows may be framed by its own origin (decision 502); never the desk itself (it names the workspace), a page that is never framed, a part
         if (!isPart && !info.NeverFramed && !info.IsWorkspace && OwnPlaces(ctx)) { ctx.Items[Base.Service.SecurityHeaders.OwnPlaceKey] = true; ctx.Response.Headers.Append("Vary", "Sec-Fetch-Dest, Sec-Fetch-Site"); }       // the page differs in a window of the desk (decision 507)
@@ -555,7 +555,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         b.Close(Tag.Body);
         b.Close(Tag.Html);
         PageDocument.WriteHead(new Html(head, set), body.TitleKey, body.TitleText, shell?.AppName, set, caller, assets, uses, shell?.Installable ?? false, shell?.Look, ctx.Items[Base.Service.SecurityHeaders.StyleNonceKey] as string,
-            shell is { Dock: true } && caller is not null ? ctx.Items[Base.Service.SecurityHeaders.FrameKey] as string : null);
+            shell is { Dock: true } && caller is not null ? ctx.Items[Base.Service.SecurityHeaders.FrameKey] as string : null, shell?.DesignedIcons ?? false);
         var t3 = Stopwatch.GetTimestamp();
 
         var bytes = head.WrittenCount + content.WrittenCount;

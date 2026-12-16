@@ -42,15 +42,24 @@ public sealed class InviteStore(NpgsqlDataSource db, TimeProvider clock)
 
     /// <summary>
     /// The same, with the app's hook run inside the transaction after the person became active (decision 401): an error it returns undoes the redeeming and is the result's error; a throw undoes it and goes on as it is. The value is false when somebody was faster.
+    /// With <paramref name="passwordOnlyHash"/> (<c>BaseAppOptions.PasswordOnly</c>, decision 769) the person's password is set in the same step and no authenticator is made: the person is active without one (<c>no_totp</c>) and no recovery code is left over.
     /// </summary>
-    public async Task<Result<bool>> RedeemAsync(InviteRow invite, long totpStep, Func<SqlTx, ValueTask<Error?>>? inside, CancellationToken ct = default)
+    public async Task<Result<bool>> RedeemAsync(InviteRow invite, long totpStep, Func<SqlTx, ValueTask<Error?>>? inside, CancellationToken ct = default, string? passwordOnlyHash = null)
     {
         try
         {
             return await db.InTransactionAsync(async (conn, tx) =>
             {
                 if (await conn.ExecAsync(tx, "update invites set used_at = $2 where id = $1 and used_at is null and expires_at > $2", ct, invite.Id, clock.GetUtcNow()) != 1) return false;
-                if (await conn.ExecAsync(tx, "update users set state = 'active', totp_confirmed = true, totp_last_step = $2 where id = $1 and state = 'invited'", ct, invite.UserId, totpStep) != 1) return false;
+                if (passwordOnlyHash is null)
+                {
+                    if (await conn.ExecAsync(tx, "update users set state = 'active', totp_confirmed = true, totp_last_step = $2 where id = $1 and state = 'invited'", ct, invite.UserId, totpStep) != 1) return false;
+                }
+                else
+                {
+                    if (await conn.ExecAsync(tx, "update users set state = 'active', totp_confirmed = true, no_totp = true, password_hash = $2, totp_last_step = 0 where id = $1 and state = 'invited'", ct, invite.UserId, passwordOnlyHash) != 1) return false;
+                    await conn.ExecAsync(tx, "delete from recovery_codes where user_id = $1", ct, invite.UserId);
+                }
                 if (inside is not null && await inside(SqlTx.Over(conn, tx)) is { } refused) throw new HookRefused(refused);
                 return true;
             }, ct);

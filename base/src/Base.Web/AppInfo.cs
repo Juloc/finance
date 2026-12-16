@@ -69,6 +69,13 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public TimeSpan? ImportValidFor { get; init; }
 
     /// <summary>
+    /// A right name and password alone sign a person in, with no second factor (AUTH-06, the owner's decision of 15 Dec, decision 769). Default false: the second factor is always required. For an app that must work without a hub or another central sign-in and whose owner chose a password alone.
+    /// With it on, a person who has no authenticator is signed in by the right password at once (AUTH-05 limits, AUTH-08 alike answers and the history stay); a person who set an authenticator up is still asked for its code; an invitation and the first sign-in of an imported person do not force an
+    /// authenticator; a person can add one later and remove it again in the account. Every other way in (the first setup, the emergency access, a registration) still sets an authenticator up. Remembered devices (AUTH-18) are unchanged. An app that sets this accepts that a stolen password opens an account that has no authenticator.
+    /// </summary>
+    public bool PasswordOnly { get; init; }
+
+    /// <summary>
     /// Own doors: path prefixes under /api that the app protects itself, for a device or another app with a key instead of a person with a session (SEC-07).
     /// Empty for most apps.
     /// </summary>
@@ -136,6 +143,15 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public string Icon { get; init; } = "grid";
 
     /// <summary>
+    /// Opt-in to the designed JulOS icons: the id of the app's set (for example <c>"finance"</c>; ids: julos, ai, to-do, school, mail, calendar, caddy, docker, pages, jularr, remote, nas, receipts,
+    /// salary, purchases, products, photos, cookbook, health, life, meter, home, renovate, piano, kata, finance, files, paper, icon-studio). Default null: the icon is drawn from <see cref="Icon"/> as before.
+    /// With an id the base serves that set at <c>/icon.svg</c>, <c>/icon-maskable.svg</c>, <c>/icon-192.png</c>, <c>/icon-512.png</c>, <c>/icon-maskable-512.png</c> and <c>/apple-touch-icon.png</c>, plus the small favicons
+    /// <c>/favicon.svg</c>, <c>/favicon-32.png</c> and <c>/favicon.ico</c>, and the pages link them. Only the app's own set is embedded: the app's <c>Directory.Build.props</c> must name the same id,
+    /// <c>&lt;BaseAppIcon&gt;finance&lt;/BaseAppIcon&gt;</c>; an id that is not embedded stops the start. A file of the same name in the app's <c>wwwroot</c> still wins.
+    /// </summary>
+    public string? AppIcon { get; init; }
+
+    /// <summary>
     /// The places of the app's menu (SHELL-01): path, text key, icon, permission. A place the signed-in person may not open is not shown; the place with <c>Foot</c> is the
     /// settings (in the person menu and at the bottom of the side list). Empty means a shell without places.
     /// </summary>
@@ -195,10 +211,11 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public bool Dock { get; init; }
 
     /// <summary>
-    /// The app may be shown inside a window of the connected hub (contract: <c>about.embed.hub</c>). Only while a hub is connected and switched on does the base then
-    /// allow that one origin as frame ancestor (SEC-01, SEC-02); otherwise nobody may frame the app. Declared in code, so the answer belongs to a version.
+    /// The app may be shown inside a window of the connected hub (contract: <c>about.embed.hub</c>). On by default: every app opens in the hub's window without a code change. Only while a hub is connected and switched on does the base
+    /// allow that one origin as frame ancestor (SEC-01, SEC-02); with no hub linked, or with the hub switched off, nobody may frame the app, and the pages that are never framed (sign-in, connect) stay <c>DENY</c> either way. An app that must never be shown in a frame sets
+    /// <c>false</c>. Declared in code, so the answer belongs to a version.
     /// </summary>
-    public bool Embeddable { get; init; }
+    public bool Embeddable { get; init; } = true;
 
     /// <summary>
     /// The app runs vendored WebAssembly in the browser (an Argon2 library, say, also inside a Web Worker its own server serves): every answer of the app then has <c>script-src 'self' 'wasm-unsafe-eval'</c> (SEC-02, decision 450). Nothing else changes: never
@@ -255,6 +272,12 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// <c>/f/&lt;token&gt;</c>, the pages <c>/files...</c>, the two settings and the worker that purges are not there at all; the services and the tables are in every app. <see cref="FilesOptions.Share"/> switches the link and its public door off for an app that wants files only inside.
     /// </summary>
     public FilesOptions? Files { get; init; }
+
+    /// <summary>
+    /// What the app tells a hosting platform (decision 782, CONTRACT-05): its numbers (<see cref="PlatformOptions.State"/>), its buttons (<see cref="PlatformOptions.Actions"/>) and the settings the platform may change (<see cref="PlatformOptions.Configure"/>). Every app answers <c>GET /api</c> and, with the platform's key in
+    /// <c>MAT_API_KEY</c>, <c>/api/state</c>, <c>/api/connections</c> and <c>/api/actions/{id}</c> from what it already declares; this adds the rest. Null (the default): empty lists. <c>/api/configure</c> is there only while <see cref="PlatformOptions.Configure"/> has entries.
+    /// </summary>
+    public PlatformOptions? Platform { get; init; }
 }
 
 /// <summary>What an app that uses the file part says about it (<see cref="BaseAppOptions.Files"/>).</summary>
@@ -287,7 +310,7 @@ public sealed record ApiDoor(string Prefix, Func<HttpContext, ValueTask<bool>> C
     /// <summary>The first segment under /api that the base itself serves; a door cannot sit on any of them.</summary>
     public static readonly IReadOnlySet<string> ReservedFirstSegments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings", "hub-connection", "connect",
+        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings", "hub-connection", "connect", "state", "connections", "configure", "actions",
     };
 
     /// <summary>

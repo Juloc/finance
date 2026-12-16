@@ -37,6 +37,7 @@ settings.sub.appearance = Light or dark, colour, language
 settings.sub.account = Sign-in, devices, passkeys
 settings.sub.ai = Tools, history and access tokens of the AI
 settings.sub.install = Proxies, time zone, address of the app
+settings.sub.people = Who may use the app, invitations, roles
 settings.sub.connections = Providers and services
 settings.sub.linkto = Connect this app to another one
 settings.sub.connected_apps = Apps that have connected

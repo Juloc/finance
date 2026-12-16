@@ -9,13 +9,13 @@ namespace Base.Web.Pages;
 /// <summary>
 /// The page behind an invitation link, <c>/invite/&lt;token&gt;</c> (AUTH-11; the token is in the path, so the link works without script; the owner's decision D5). It is public: the link is the only proof, and every try is limited
 /// per address by the logic. Step 1 (the visit) says who is invited and asks for a password; its post answers with step 2, never a redirect: the key of the authenticator as text and as a QR code, the recovery codes (shown once, AUTH-07)
-/// and the form for the first code. Step 2 signs the person in. A link that is wrong, used, out of date or replaced shows ONE calm card, with the same words and the same status (404), so nothing says which it was. Too many tries say how long
+/// and the form for the first code. Step 2 signs the person in. In an app that signs in with a password alone (<c>BaseAppOptions.PasswordOnly</c>, decision 769) the password finishes the invitation at step 1: the person is signed in and no authenticator is forced. A link that is wrong, used, out of date or replaced shows ONE calm card, with the same words and the same status (404), so nothing says which it was. Too many tries say how long
 /// to wait (429). The page is never cached (SEC-01), and the token is never written to the log by the base (the route stands in the log, never the path; see <c>PagesErrorBoundary</c>).
 /// </summary>
 // Budget: the check of the link is an Execute service whose logic owns its connections (2 trips to look, 14 to take the password, create the person, the session and the audit line), PERF-02.
 [Budget(Calls = 3, Trips = 14)]
 [Page("/invite/{token}", PageAttribute.Public, MaxBody = DoorPage.MaxBody)]
-internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInvite finish, DoorBrand brand, AppInfo app, AppRoles roles, TimeProvider clock) : Page
+internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInvite finish, JoinInvite join, BaseAppOptions options, DoorBrand brand, AppInfo app, AppRoles roles, TimeProvider clock) : Page
 {
     private InviteInfo? _info;
     private SetupStart? _started;
@@ -39,6 +39,12 @@ internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInv
         var token = _token = TokenOf(c);
         if (form.Get("step") != "2")
         {
+            // an app that signs in with a password alone (BaseAppOptions.PasswordOnly, decision 769): the password finishes the invitation, no authenticator is forced (the account adds one later)
+            if (options.PasswordOnly)
+            {
+                var joined = await c.Run(join, new BeginInviteInput(token, form.Get("password")));
+                return joined.Ok ? PageResult.SignedIn("/", joined.Value.Token) : Failed(joined.Error!);
+            }
             var started = await c.Run(begin, new BeginInviteInput(token, form.Get("password")));
             if (!started.Ok) return Failed(started.Error!);
             _started = started.Value;
@@ -65,9 +71,14 @@ internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInv
     }
 
     /// <summary>"Ada was invited to the app (role: Member). Choose a password...": the words of the page's language, the data of the invitation encoded.</summary>
-    private sealed class Intro(string user, string appName, AppRoles roles, string? role) : IComponent
+    private sealed class Intro(string user, string appName, AppRoles roles, string? role, bool passwordOnly) : IComponent
     {
-        public void Write(ref Html h) => h.T("invite.intro", ("user", user), ("app", appName), ("role", Words.Role(roles, role, h.Texts.Language)));
+        public void Write(ref Html h)
+        {
+            var words = Words.Role(roles, role, h.Texts.Language);
+            if (passwordOnly) h.T("invite.intro_password", ("user", user), ("app", appName), ("role", words));
+            else h.T("invite.intro", ("user", user), ("app", appName), ("role", words));
+        }
     }
 
     public override void Define(PageBody page)
@@ -82,7 +93,7 @@ internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInv
         }
         if (_started is null && !_retry)
         {
-            page.Add(new AuthCard(brand.Mark, "invite.title", new Intro(_info?.User ?? "", app.Name, roles, _info?.Role), Form.Problem, 1, 2,
+            page.Add(new AuthCard(brand.Mark, "invite.title", new Intro(_info?.User ?? "", app.Name, roles, _info?.Role, options.PasswordOnly), Form.Problem, options.PasswordOnly ? 0 : 1, options.PasswordOnly ? 0 : 2,
                 new Form(Address, new FormControl("password", "auth.password", Form, ControlKind.Password).LabelHidden("invite.password_placeholder").Hints("new-password").Reveal().Required().NoEcho().Autofocus(),
                     new Button("common.next") { Wide = true }) { Layout = "auth-form" }));
             return;
