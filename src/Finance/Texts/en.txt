@@ -280,6 +280,7 @@ import.review.by.depot = by depot number
 import.review.by.other = by id
 import.review.by.name = by name
 import.review.by.provider = by provider
+import.review.by.bank = by bank
 import.review.by.chosen = by your choice
 import.dups_title = Maybe there already
 import.dups_hint = The same amount on the same account, the date close.
