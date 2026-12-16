@@ -185,7 +185,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             });
             return (IComponent)new ListRow(lead, new T("guide.s." + s), sub) { Href = "/einrichtung/" + s };
         });
-        return new Card(null,
+        return SetupBox.Of(null,
             new El(Tag.P, new Say("guide.step_of", ("n", at.ToString(CultureInfo.InvariantCulture)), ("m", counted.Count.ToString(CultureInfo.InvariantCulture)))).Class("rn"),
             new Meter(done, counted.Count) { TextKey = "guide.done_of", LabelKey = "guide.progress" },
             new FoldCard("guide.all", new RowList(rows)) { SubKey = "guide.s." + _step });
@@ -244,13 +244,13 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
     private IEnumerable<IComponent> Hi()
     {
         var i = _v.Install;
-        yield return new Card("guide.hi.need", Quiet("guide.hi.time"),
+        yield return SetupBox.Of("guide.hi.need", Quiet("guide.hi.time"),
             new RowList([
                 new ListRow(new Lead(Ic.Lock), new T("guide.hi.need_login"), new T("guide.hi.need_login_sub")),
                 new ListRow(new Lead(Ic.Send), new T("guide.hi.need_mail"), new T("guide.hi.need_mail_sub")),
             ]));
         var https = i.RedirectUrl.Length == 0 ? Failed("guide.install.https", "guide.install.https_none") : !i.Https ? Failed("guide.install.https", "guide.install.https_plain") : Check(true, "guide.install.https", okNote: "guide.install.https_ok");
-        yield return new Card("guide.hi.install",
+        yield return SetupBox.Of("guide.hi.install",
             new ApplySteps("guide.hi.install", [https, Check(i.RatesOn, "guide.install.rates", "guide.install.rates_off"), Check(i.FintsProduct, "guide.install.fints", "guide.install.fints_missing")]),
             new QuietLine(Ic.Info, new T("guide.hi.install_note")),
             Main());
@@ -258,14 +258,14 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
 
     // ---- Wie Finanzen deine Bank abruft
 
-    private IComponent Way() => new Card(null, Quiet("guide.way.lead"), Main(
+    private IComponent Way() => SetupBox.Of(null, Quiet("guide.way.lead"), Main(
         new ChoiceTiles("way", "guide.way.label", Form,
             [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], Marks.Way ?? "eb"),
         new QuietLine(Ic.Info, new T("guide.way.later"))));
 
     // ---- Datenschutz und Bedingungen
 
-    private IComponent Legal() => new Card(null, Quiet("guide.legal.lead"),
+    private IComponent Legal() => SetupBox.Of(null, Quiet("guide.legal.lead"),
         _v.Legal is { } urls
             ? new ValuesBox(new ValueLine(new T("guide.f.privacy"), new CopyText(urls.Privacy)), new ValueLine(new T("guide.f.terms"), new CopyText(urls.Terms)))
             : new Notice("warn", new T("guide.legal.missing")),
@@ -280,7 +280,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
     {
         var i = _v.Install;
         var saved = Facts.EbSaved;
-        yield return new Card(null, Quiet("guide.eb.lead"));
+        yield return SetupBox.Of(null, Quiet("guide.eb.lead"));
 
         IComponent redirect = i.RedirectUrl.Length > 0 ? new CopyText(i.RedirectUrl) : new Notice("warn", new T("guide.install.https_none"));
         IComponent privacy = _v.Legal is { } l ? new CopyText(l.Privacy) : Link("/settings/legal", "guide.legal.open", Ic.Edit, kind: ButtonKind.Quiet);
@@ -298,9 +298,9 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
                 new FileDrop("/einrichtung/eb", "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = "guide.eb.upload", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
             });
 
-        yield return new Card("guide.eb.s1", Quiet("guide.eb.s1_text"), Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true));
-        yield return new Card("guide.eb.s2", Quiet("guide.eb.s2_text"), fields, Quiet("guide.eb.s2_after"));
-        yield return new Card("guide.eb.s3", drop, new QuietLine(Ic.Shield, new T("guide.eb.sealed")));
+        yield return SetupBox.Of("guide.eb.s1", Quiet("guide.eb.s1_text"), Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true));
+        yield return SetupBox.Of("guide.eb.s2", Quiet("guide.eb.s2_text"), fields, Quiet("guide.eb.s2_after"));
+        yield return SetupBox.Of("guide.eb.s3", drop, new QuietLine(Ic.Shield, new T("guide.eb.sealed")));
 
         // the live checks: what the provider said at the last save or check, each failure with the plain way out
         var active = Facts.EbActive;
@@ -312,7 +312,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             p == "redirect" ? Failed("guide.chk.redirect", saved ? "guide.fix.redirect" : "guide.fix.redirect_new") : p == "missing" ? Failed("guide.chk.redirect", "guide.fix.missing") : Check(saved, "guide.chk.redirect", "guide.chk.redirect_wait"),
             active ? Check(true, "guide.chk.active") : saved ? Check(false, "guide.chk.active", "guide.fix.inactive") : Check(false, "guide.chk.active", "guide.chk.active_wait"),
         ]);
-        yield return new Card("guide.eb.checks_title", new Piece((ref Html h) =>
+        yield return SetupBox.Of("guide.eb.checks_title", new Piece((ref Html h) =>
         {
             h.Use("p/SetupPage.js");
             h.Open(Tag.Div); h.Class("stack"u8); h.Set(Attr.Data("setup-live"), active ? "ok" : "wait");
@@ -329,17 +329,17 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
     private IEnumerable<IComponent> Fints()
     {
         var product = _v.Install.FintsProduct;
-        yield return new Card(null, Quiet("guide.fints.lead"));
+        yield return SetupBox.Of(null, Quiet("guide.fints.lead"));
         IComponent pid;
         if (product) pid = new ApplySteps("guide.fints.s2", [Check(true, "guide.fints.pid_ok", okNote: "guide.fints.pid_ok_note")]);
         else if (_admin)
             pid = new Form("/einrichtung/fints", new HiddenField("do", "pid"), new FormControl("productId", "guide.fints.pid_label", Form, maxLength: 64).Required().Raw(), new Button("guide.fints.pid_save", ButtonKind.Tonal) { IconName = Ic.Check }) { Id = "setup-pid" };
         else pid = new Notice("warn", new T("guide.fints.ask_admin"));
         var connect = product ? Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock) : new Muted("guide.fints.connect_wait");
-        yield return new Card("guide.fints.s1", Quiet("guide.fints.s1_text"), Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true));
-        yield return new Card("guide.fints.s2", pid);
-        yield return new Card("guide.fints.s3", connect);
-        yield return new Card("guide.fints.checks", new ApplySteps("guide.fints.checks", [Check(product, "guide.fints.chk_pid", "guide.fints.chk_pid_wait"), Check(Facts.FintsConnection, "guide.fints.chk_conn", "guide.fints.chk_conn_wait")]), Main());
+        yield return SetupBox.Of("guide.fints.s1", Quiet("guide.fints.s1_text"), Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true));
+        yield return SetupBox.Of("guide.fints.s2", pid);
+        yield return SetupBox.Of("guide.fints.s3", connect);
+        yield return SetupBox.Of("guide.fints.checks", new ApplySteps("guide.fints.checks", [Check(product, "guide.fints.chk_pid", "guide.fints.chk_pid_wait"), Check(Facts.FintsConnection, "guide.fints.chk_conn", "guide.fints.chk_conn_wait")]), Main());
     }
 
     // ---- Bank verbinden
@@ -356,7 +356,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
         body.Add(new ApplySteps("guide.bank.checks",
             [Check(connections.Count > 0, "guide.bank.chk_conn", "guide.bank.chk_conn_wait"), Check(Facts.BankConnected, "guide.bank.chk_acc", "guide.bank.chk_acc_wait")]));
         body.Add(new QuietLine(Ic.Info, new T("guide.bank.note")));
-        yield return new Card(null, [.. body]);
+        yield return SetupBox.Of(null, [.. body]);
         yield return Main();
     }
 
@@ -372,13 +372,13 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
                 new Piece((ref Html h) => { h.Text(a.Institution); if (a.IbanLast4 is { Length: > 0 } last) h.Text(" · …" + last); }),
                 new Piece(static (ref Html h) => Icon.Write(ref h, Ic.Right, "chev"))) { Href = "/accounts/" + a.Id.ToString("D") + "/edit" + back })));
         body.Add(Link("/accounts/new" + back, "guide.accounts.add", Ic.Plus));
-        yield return new Card(null, [.. body]);
+        yield return SetupBox.Of(null, [.. body]);
         yield return Main();
     }
 
     // ---- Ältere Buchungen
 
-    private IComponent Import() => new Card(null, Quiet("guide.import.lead"),
+    private IComponent Import() => SetupBox.Of(null, Quiet("guide.import.lead"),
         Link("/settings/import?back=%2Feinrichtung%2Fimport", "guide.import.open", Ic.Right),
         new ApplySteps("guide.import.checks", [Check(Facts.ImportApplied, "guide.import.chk", "guide.import.chk_wait")]),
         new QuietLine(Ic.Info, new T("guide.import.note")));
@@ -394,7 +394,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
         }).ToArray();
         List<IComponent> body = [new ApplySteps("guide.end.summary", steps), new QuietLine(Ic.Info, new T("guide.end.note"))];
         if (!SetupPlan.Finished(Marks, Facts)) body.Add(new PostButton("/einrichtung/end", "guide.end.dismiss") { Fields = [("do", "dismiss")], Mini = false, IconName = Ic.X });
-        yield return new Card(null, [.. body]);
+        yield return SetupBox.Of(null, [.. body]);
         yield return Main();
     }
 }
@@ -432,6 +432,12 @@ public sealed class SetupSettingsPage(ReadSetup read, SaveSetup save) : Page
         ];
         if (_v.Marks.Dismissed && !finished) body.Add(new PostButton("/settings/setup", "guide.settings.reopen") { Mini = false, IconName = Ic.Bell });
         page.Title("settings.setup").Back("/settings").Layout("narrow stack");
-        page.Add(new Card(null, [.. body]));
+        page.Add(SetupBox.Of(null, [.. body]));
     }
+}
+
+/// <summary>A card of the setup whose parts stand in one stack with the kit's gap (a <c>.card.stack</c> has none: LESSONS, text glued under a control).</summary>
+internal static class SetupBox
+{
+    public static Card Of(string? titleKey, params IComponent[] parts) => new(titleKey, new El(Tag.Div, parts).Class("stack"));
 }
