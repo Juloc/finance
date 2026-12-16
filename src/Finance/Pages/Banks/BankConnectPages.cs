@@ -4,6 +4,7 @@ using Base.Ui;
 using Finance.Banks;
 using Finance.Banks.EnableBanking;
 using Finance.Services;
+using Base.Web;
 using Finance.Setup;
 
 namespace Finance.Pages;
@@ -279,7 +280,7 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 
 /// <summary>What happens to each account of a bank, once it is connected (PAGES.md): a new account here, one of the person's own that is still empty, or not this one. Applies at once, all or nothing.</summary>
 [Page("/settings/banks/choose/{chooseId:guid}", FinanzenHost.Perm.Write, MaxBody = 16 * 1024)]
-public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, ReadSetup setup) : Page
+public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, Base.Web.Settings.SettingsStore settings) : Page
 {
     private BankChoiceView _view = null!;
 
@@ -305,9 +306,9 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
         if (!done.Ok) return PageResult.From(done.Error!);
-        // a person in the middle of the guided setup goes back to it (the one place both ways, Enable Banking and FinTS, end in)
-        var inSetup = await c.Run(setup, new None()) is { Ok: true } s && s.Value.Marks is { Started: true, Dismissed: false };
-        return PageResult.Redirect(inSetup ? "/einrichtung/bank" : "/settings/banks", "banks.choose.done");
+        // a person in the middle of the guided setup goes back to the frame (the one place both ways, Enable Banking and FinTS, end in): it asks the step Bank verbinden again and shows the next one
+        var inSetup = (await settings.GetAllAsync(c.Caller!.UserId, c.Ct)).TryGetValue(SetupPlan.SettingKey, out var json) && SetupPlan.Parse(json, FinanceSetup.Declared) is { Started: true, Dismissed: false };
+        return PageResult.Redirect(inSetup ? SetupFrame.AfterStep(SetupSteps.Bank) : "/settings/banks", "banks.choose.done");
     }
 
     /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>

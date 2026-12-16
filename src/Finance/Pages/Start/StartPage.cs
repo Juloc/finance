@@ -14,16 +14,14 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
 // measured with budget-seed.sql: 2 calls, 47 trips (StartService opens its own connections, 0.x stores), under 100 kB; 55 trips is the measure plus a margin. Stopgap: the reads move onto the request's connection in M7
-// the setup reminder is one more read of its own (ReadSetup, one statement and the installation settings): 3 calls
-[Budget(Calls = 3, Trips = 60, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartLayout edit, ReadSetup setup, TimeProvider time) : Page
+[Budget(Calls = 2, Trips = 60, Kb = 100, Ms = 150)]
+public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartScreen _screen = null!;
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
     private DateOnly _today;
     private bool _write, _editing;
-    private SetupView? _setup;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -33,8 +31,6 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         var a = await c.Run(start, new None());
         if (!a.Ok) { c.Fail(a.Error!); return; }
         (_screen, _answer) = (a.Value, a.Value.Answer);
-        // the reminder of the guided setup: only for a person who began it and has not finished or hidden it (a failure of this read leaves the page without the reminder)
-        if (_write && !_editing && _answer.HasAccounts && await c.Run(setup, new None()) is { Ok: true } s && s.Value.Marks is { Started: true, Dismissed: false } && !SetupPlan.Finished(s.Value.Marks, s.Value.Facts)) _setup = s.Value;
         if (!_answer.HasAccounts || _editing) return;
         // the newest booked rows. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
         var most = _screen.Layout.Where(w => w.Kind == "recent").Select(w => int.Parse(StartLayout.Setting(w, "rows"), System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max();
@@ -60,7 +56,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         if (!a.HasAccounts)
         {
             // a person who can write is led into the guided setup first; the two ways without it (an account by hand, a file) stay beside it
-            List<IComponent> parts = [_write ? new EmptyState(Ic.Inbox, "guide.start.empty_title", "guide.start.empty_text", "/einrichtung", "guide.start.empty_action", Ic.Right) : new EmptyState(Ic.Inbox, "start.none.title", "start.none.text")];
+            List<IComponent> parts = [_write ? new EmptyState(Ic.Inbox, "guide.start.empty_title", "guide.start.empty_text", "/setup/steps", "guide.start.empty_action", Ic.Right) : new EmptyState(Ic.Inbox, "start.none.title", "start.none.text")];
             if (_write) { parts.Add(new LinkButton("/accounts/new", "account.new", ButtonKind.Tonal) { IconName = Ic.Plus }); parts.Add(new LinkButton("/settings/import", "start.import", ButtonKind.Tonal) { IconName = Sym.Upload }); }
             page.Add(new Card(null, [.. parts]));
             return;
@@ -69,12 +65,6 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         {
             DefineEdit(page);
             return;
-        }
-        if (_setup is { } open)
-        {
-            var counted = SetupPlan.Counted(open.Marks.Way);
-            page.Add(new Notice("", new Say("guide.start.notice", ("n", SetupPlan.DoneCount(open.Marks, open.Facts).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("m", counted.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))), new Text(" "),
-                new LinkButton("/einrichtung", "guide.start.go", ButtonKind.Tonal) { IconName = Ic.Right, Mini = true }));
         }
         page.Add(new Piece((ref Html h) =>
         {

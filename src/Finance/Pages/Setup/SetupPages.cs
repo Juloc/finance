@@ -1,3 +1,4 @@
+using Base.Web;
 using System.Globalization;
 using Base.Accounts;
 using Base.Core;
@@ -11,128 +12,113 @@ using Finance.Setup;
 
 namespace Finance.Pages;
 
-/// <summary>"Weitermachen": /einrichtung leads to the step the person left open (the first open one, else the first they put off, else the last), so the setup is resumable from the start page and from Einstellungen › Einrichtung.</summary>
+/// <summary>The old addresses of the setup (the start page, the end page, the settings page) lead to the base's frame, <c>/setup/steps</c>.</summary>
 [Page("/einrichtung", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class SetupStartPage(ReadSetup read) : Page
+public sealed class SetupStartPage : Page
 {
-    public override async ValueTask Load(PageContext c)
+    public override ValueTask Load(PageContext c)
     {
-        var view = await c.Run(read, new None());
-        if (!view.Ok) { c.Fail(view.Error!); return; }
-        c.Redirect("/einrichtung/" + SetupPlan.Resume(view.Value.Marks, view.Value.Facts));
+        c.Redirect(SetupFrame.Address);
+        return ValueTask.CompletedTask;
+    }
+
+    public override void Define(PageBody page) => page.Title("guide.title");
+}
+
+/// <summary>The end of the old setup: the base's end card says what is left.</summary>
+[Page("/einrichtung/end", FinanzenHost.Perm.Write, MaxBody = 4096)]
+public sealed class SetupEndPage : Page
+{
+    public override ValueTask Load(PageContext c)
+    {
+        c.Redirect(SetupFrame.Address);
+        return ValueTask.CompletedTask;
     }
 
     public override void Define(PageBody page) => page.Title("guide.title");
 }
 
 /// <summary>
-/// The guided setup (docs/PAGES.md, Einrichtung): one page per step, <c>/einrichtung/{step}</c>, the same card in every step: the progress, the folded list of all steps, the step, and the foot bar (Zurück, Später, Weiter). A step is done by its live check (what exists), never by a press;
-/// Weiter works when the check is ok, Später marks the step put off. Every step works without script (forms post); the script only asks the Enable Banking checks again every ten seconds. The parts it joins are the existing pages (Enable Banking's key, the connect flow, FinTS, the import).
+/// The pages the steps of the guided setup link to (docs/PAGES.md, Einrichtung): <c>/einrichtung/{step}</c> for Bevor es losgeht, Wie, Datenschutz, Enable Banking, FinTS and Bank verbinden. The frame (step bar, Weiter, Später, resume, the end) is the base's at <c>/setup/steps</c>:
+/// a page opened from it (<c>?setup=key</c>) carries the base's banner with "Erledigt, weiter", and a form that succeeded leaves with <see cref="SetupFrame.AfterStep"/>. A step is done by its live check (what exists), never by a press. Every form works without script; the script only asks the Enable Banking checks again every ten seconds.
 /// </summary>
 [Page("/einrichtung/{step}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile saveProfile, VerifyBankProfile verify, ReadBanks readBanks, ReadAccounts readAccounts, SaveInstallationSettings saveInstance) : Page
+public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProfile saveProfile, VerifyBankProfile verify, ReadBanks readBanks, SaveInstallationSettings saveInstance) : Page
 {
-    private const string FormId = "setup";
     private const int MaxKeyFile = 32 * 1024;
 
+    private static readonly string[] Known = [SetupSteps.Hi, SetupSteps.Way, SetupSteps.Legal, SetupSteps.Eb, SetupSteps.Fints, SetupSteps.Bank];
+
     private string _step = SetupSteps.Hi;
+    private string? _key;      // the step of the frame this page was opened from (?setup=), kept in the address of every form
     private SetupView _v = null!;
     private BanksView? _banks;
-    private IReadOnlyList<AccountDto> _accounts = [];
     private bool _admin;
     private string? _problem;   // what the check of Enable Banking said last: mismatch, redirect, missing, provider (a word, never a text of the provider)
 
-    private SetupMarks Marks => _v.Marks;
     private SetupFacts Facts => _v.Facts;
+
+    /// <summary>The address of this page with the setup key kept, and optionally one more query part.</summary>
+    private string Here(string? extra = null)
+    {
+        var query = new List<string>();
+        if (_key is not null) query.Add("setup=" + Uri.EscapeDataString(_key));
+        if (extra is not null) query.Add(extra);
+        return "/einrichtung/" + _step + (query.Count > 0 ? "?" + string.Join('&', query) : "");
+    }
 
     public override async ValueTask Load(PageContext c)
     {
         _step = c.Route("step") ?? "";
-        if (!SetupSteps.Known(_step)) { c.Fail(Error.NotFound()); return; }
+        if (!Known.Contains(_step)) { c.Fail(Error.NotFound()); return; }
+        _key = SetupFrame.From(c);
         _admin = c.Allows(BasePermissions.Settings);
-        var view = await c.Run(read, new None());
+        var view = await c.Run(read, true);
         if (!view.Ok) { c.Fail(view.Error!); return; }
         _v = view.Value;
-        // a step the way does not show leads on to the next one that is shown (the list never links to it)
-        if (!SetupPlan.Visible(Marks.Way).Contains(_step)) { c.Redirect("/einrichtung"); return; }
         _problem ??= c.Query("e") is "mismatch" or "redirect" or "missing" or "provider" ? c.Query("e") : null;
         if (_step is SetupSteps.Bank or SetupSteps.Fints)
         {
             var banks = await c.Run(readBanks, new None());
             if (banks.Ok) _banks = banks.Value;
         }
-        if (_step == SetupSteps.Accounts)
-        {
-            var accounts = await c.Run(readAccounts, new AccountsQuery(Limit: 50));
-            if (accounts.Ok) _accounts = accounts.Value.Accounts;
-        }
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         _step = c.Route("step") ?? "";
-        if (!SetupSteps.Known(_step)) return PageResult.Fail(Error.NotFound());
+        if (!Known.Contains(_step)) return PageResult.Fail(Error.NotFound());
+        _key = SetupFrame.From(c);
         _admin = c.Allows(BasePermissions.Settings);
-        var view = await c.Run(read, new None());
+        var view = await c.Run(read, true);
         if (!view.Ok) return PageResult.Fail(view.Error!);
         _v = view.Value;
-        var here = "/einrichtung/" + _step;
 
         switch (form.Get("do"))
         {
-            case "next":
+            case "way" when _step == SetupSteps.Way:
             {
-                // the check is asked again here, so a press that came before the check was ok (a stale page) does nothing
-                if (SetupPlan.HasCheck(_step) && SetupPlan.State(_step, Marks, Facts) != StepState.Done) return PageResult.Redirect(here, "guide.not_ready");
-                if (_step == SetupSteps.End) return PageResult.Redirect("/");
-                var marks = Marks;
-                if (_step == SetupSteps.Way)
-                {
-                    var way = form.Get("way");
-                    var done = await c.Run(save, new SetupChange("way", Way: way));
-                    if (!done.Ok) return PageResult.From(done.Error!);
-                    marks = marks with { Way = way, Started = true };
-                }
-                else if (_step is SetupSteps.Hi or SetupSteps.Accounts)
-                {
-                    var done = await c.Run(save, new SetupChange("confirm", _step));
-                    if (!done.Ok) return PageResult.From(done.Error!);
-                    marks = With(marks, _step, "confirmed");
-                }
-                return PageResult.Redirect("/einrichtung/" + SetupPlan.Next(_step, marks, Facts));
-            }
-            case "skip":
-            {
-                if (_step is SetupSteps.Hi or SetupSteps.Way or SetupSteps.End) return PageResult.Redirect(here);
-                var done = await c.Run(save, new SetupChange("skip", _step));
+                var done = await c.Run(saveWay, form.Get("way"));
                 if (!done.Ok) return PageResult.From(done.Error!);
-                return PageResult.Redirect("/einrichtung/" + SetupPlan.Next(_step, With(Marks, _step, "skipped"), Facts));
-            }
-            case "dismiss" or "reopen":
-            {
-                var done = await c.Run(save, new SetupChange(form.Get("do")));
-                return done.Ok ? PageResult.Redirect(form.Get("do") == "dismiss" ? "/" : here, form.Get("do") == "dismiss" ? "guide.dismissed" : null) : PageResult.From(done.Error!);
+                return PageResult.Redirect(_key is null ? "/setup/steps" : SetupFrame.AfterStep(_key));
             }
             case "upload" when _step == SetupSteps.Eb:
                 return await Upload(c);
             case "recheck" when _step == SetupSteps.Eb:
             {
                 var checkedAgain = await c.Run(verify, new None());
-                if (checkedAgain.Ok || checkedAgain.Error!.Code == "not_found") return PageResult.Redirect(here);
-                return PageResult.Redirect(here + "?e=" + ProblemWord(checkedAgain.Error));
+                if (checkedAgain.Ok || checkedAgain.Error!.Code == "not_found") return PageResult.Redirect(Here());
+                return PageResult.Redirect(Here("e=" + ProblemWord(checkedAgain.Error)));
             }
             case "pid" when _step == SetupSteps.Fints && _admin:
             {
                 var saved = await c.Run(saveInstance, new SaveSettingsInput([SettingChange.Text(BankSettings.FintsProductId, form.Get("productId").Trim())]));
-                return saved.Ok ? PageResult.Redirect(here, "guide.fints.pid_saved") : PageResult.From(saved.Error!);
+                return saved.Ok ? PageResult.Redirect(Here(), "guide.fints.pid_saved") : PageResult.From(saved.Error!);
             }
             default:
-                return PageResult.Redirect(here);
+                return PageResult.Redirect(Here());
         }
     }
-
-    private static SetupMarks With(SetupMarks marks, string step, string mark) =>
-        marks with { Marks = new Dictionary<string, string>(marks.Marks) { [step] = mark }, Started = true };
 
     /// <summary>The word the page keeps of what the provider's check said, so the address carries a word and never a message.</summary>
     private static string ProblemWord(Error error) => error.Code switch
@@ -147,12 +133,12 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
     private async ValueTask<PageResult> Upload(PageContext c)
     {
         if (c.Request.Form.Files.GetFile("file") is not { Length: > 0 } file) return PageResult.Again(Error.Invalid("guide.no_file", "Choose the key file."));
-        var appId = SetupPlan.AppIdOfFile(file.FileName);
+        var appId = FinanceSetup.AppIdOfFile(file.FileName);
         if (appId is null || file.Length > MaxKeyFile) return PageResult.Again(Error.Invalid("guide.not_pem", "This is not a key file."));
         string pem;
         await using (var stream = file.OpenReadStream()) using (var reader = new StreamReader(stream, System.Text.Encoding.UTF8)) pem = await reader.ReadToEndAsync(c.Ct);
         var saved = await c.Run(saveProfile, new ProfileRequest(appId, pem, "production"));
-        if (saved.Ok) return PageResult.Redirect("/einrichtung/eb", "guide.eb.saved");
+        if (saved.Ok) return PageResult.Redirect(_key is null ? Here() : SetupFrame.AfterStep(_key), "guide.eb.saved");
         if (saved.Error!.Fields is { } fields && fields.ContainsKey("privateKey")) return PageResult.Again(Error.Invalid("guide.not_key", "This file holds no private key."));
         _problem = ProblemWord(saved.Error);
         return PageResult.Again(saved.Error);
@@ -162,56 +148,9 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
 
     public override void Define(PageBody page)
     {
-        var order = SetupPlan.Visible(Marks.Way);
         page.Title("guide.s." + _step).Back("/").Layout("narrow stack");
-        page.Add(Progress(order));
         foreach (var part in Body()) page.Add(part);
-        page.Add(Foot(order));
     }
-
-    private IComponent Progress(IReadOnlyList<string> order)
-    {
-        var counted = SetupPlan.Counted(Marks.Way);
-        var at = Math.Min(order.ToList().IndexOf(_step) + 1, counted.Count);
-        var done = SetupPlan.DoneCount(Marks, Facts);
-        var rows = order.Select(s =>
-        {
-            var state = SetupPlan.State(s, Marks, Facts);
-            var lead = new Lead(state == StepState.Done ? Ic.Check : state == StepState.Skipped ? Ic.Clock : Ic.Right, state == StepState.Done ? "c" : null);
-            var sub = new Piece((ref Html h) =>
-            {
-                h.T("guide.state." + (s == _step ? "now" : state.ToString().ToLowerInvariant()));
-                if (SetupPlan.Optional(s)) { h.Text(" · "); h.T("guide.optional"); }
-            });
-            return (IComponent)new ListRow(lead, new T("guide.s." + s), sub) { Href = "/einrichtung/" + s };
-        });
-        return SetupBox.Of(null,
-            new El(Tag.P, new Say("guide.step_of", ("n", at.ToString(CultureInfo.InvariantCulture)), ("m", counted.Count.ToString(CultureInfo.InvariantCulture)))).Class("rn"),
-            new Meter(done, counted.Count) { TextKey = "guide.done_of", LabelKey = "guide.progress" },
-            new FoldCard("guide.all", new RowList(rows)) { SubKey = "guide.s." + _step });
-    }
-
-    private IComponent Foot(IReadOnlyList<string> order)
-    {
-        var ready = !SetupPlan.HasCheck(_step) || SetupPlan.State(_step, Marks, Facts) == StepState.Done;
-        var first = order[0] == _step;
-        List<IComponent> actions = [first ? new Piece(static (ref Html _) => { }) : new LinkButton("/einrichtung/" + SetupPlan.Previous(_step, Marks.Way), "common.back", ButtonKind.Quiet) { IconName = Ic.Left }];
-        if (_step is not (SetupSteps.Hi or SetupSteps.Way or SetupSteps.End))
-            actions.Add(new Button("guide.later", ButtonKind.Quiet) { FormId = FormId, Name = "do", Value = "skip", IconName = Ic.Clock });
-        var key = _step == SetupSteps.End ? "guide.close" : "common.next";
-        var icon = _step == SetupSteps.End ? Ic.Check : Ic.Right;
-        actions.Add(ready ? new Button(key, ButtonKind.Primary) { FormId = FormId, Name = "do", Value = "next", IconName = icon } : new Piece((ref Html h) =>
-        {
-            // a button that cannot be pressed yet: the base's Button has no disabled state (reported); the same classes, the browser's own disabled
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.FormId, FormId); h.Flag(Attr.Disabled);
-            Icon.Write(ref h, icon); h.T(key);
-            h.Close(Tag.Button);
-        }));
-        return new FootBar(null, [.. actions]);
-    }
-
-    /// <summary>The form every step button belongs to (the buttons of the foot bar name it): its fields are the step's own (the choice of the way), the press says what to do.</summary>
-    private Form Main(params IComponent[] fields) => new("/einrichtung/" + _step, fields) { Id = FormId, Layout = "stack" };
 
     private IEnumerable<IComponent> Body()
     {
@@ -219,13 +158,10 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
         {
             case SetupSteps.Hi: return Hi();
             case SetupSteps.Way: return [Way()];
-            case SetupSteps.Legal: return [Legal(), Main()];
+            case SetupSteps.Legal: return [Legal()];
             case SetupSteps.Eb: return Eb();
             case SetupSteps.Fints: return Fints();
-            case SetupSteps.Bank: return Bank();
-            case SetupSteps.Accounts: return Accounts();
-            case SetupSteps.Import: return [Import(), Main()];
-            default: return End();
+            default: return Bank();
         }
     }
 
@@ -252,16 +188,16 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
         var https = i.RedirectUrl.Length == 0 ? Failed("guide.install.https", "guide.install.https_none") : !i.Https ? Failed("guide.install.https", "guide.install.https_plain") : Check(true, "guide.install.https", okNote: "guide.install.https_ok");
         yield return SetupBox.Of("guide.hi.install",
             new ApplySteps("guide.hi.install", [https, Check(i.RatesOn, "guide.install.rates", "guide.install.rates_off"), Check(i.FintsProduct, "guide.install.fints", "guide.install.fints_missing")]),
-            new QuietLine(Ic.Info, new T("guide.hi.install_note")),
-            Main());
+            new QuietLine(Ic.Info, new T("guide.hi.install_note")));
     }
 
     // ---- Wie Finanzen deine Bank abruft
 
-    private IComponent Way() => SetupBox.Of(null, Quiet("guide.way.lead"), Main(
+    private IComponent Way() => SetupBox.Of(null, Quiet("guide.way.lead"), new Form(Here(), new HiddenField("do", "way"),
         new ChoiceTiles("way", "guide.way.label", Form,
-            [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], Marks.Way ?? "eb"),
-        new QuietLine(Ic.Info, new T("guide.way.later"))));
+            [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], _v.Way ?? "eb"),
+        new QuietLine(Ic.Info, new T("guide.way.later")),
+        new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }) { Layout = "stack" });
 
     // ---- Datenschutz und Bedingungen
 
@@ -295,7 +231,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             : new Piece((ref Html h) =>
             {
                 if (Form.Problem is { } problem) new Notice("danger", new ProblemText(problem)).Write(ref h);
-                new FileDrop("/einrichtung/eb", "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = "guide.eb.upload", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
+                new FileDrop(Here(), "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = "guide.eb.upload", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
             });
 
         yield return SetupBox.Of("guide.eb.s1", Quiet("guide.eb.s1_text"), Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true));
@@ -318,10 +254,10 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             h.Open(Tag.Div); h.Class("stack"u8); h.Set(Attr.Data("setup-live"), active ? "ok" : "wait");
             checks.Write(ref h);
             if (p == "provider") new Notice("warn", new T("guide.fix.provider")).Write(ref h);
-            if (saved) new PostButton("/einrichtung/eb", "guide.eb.recheck") { Fields = [("do", "recheck")], Mini = false, IconName = Ic.Refresh, Kind = ButtonKind.Tonal }.Write(ref h);
+            if (saved) new PostButton(Here(), "guide.eb.recheck") { Fields = [("do", "recheck")], Mini = false, IconName = Ic.Refresh, Kind = ButtonKind.Tonal }.Write(ref h);
             if (saved && !active) new QuietLine(Ic.Clock, new T("guide.eb.auto")).Write(ref h);
             h.Close(Tag.Div);
-        }), Main());
+        }));
     }
 
     // ---- FinTS einrichten
@@ -333,23 +269,23 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
         IComponent pid;
         if (product) pid = new ApplySteps("guide.fints.s2", [Check(true, "guide.fints.pid_ok", okNote: "guide.fints.pid_ok_note")]);
         else if (_admin)
-            pid = new Form("/einrichtung/fints", new HiddenField("do", "pid"), new FormControl("productId", "guide.fints.pid_label", Form, maxLength: 64).Required().Raw(), new Button("guide.fints.pid_save", ButtonKind.Tonal) { IconName = Ic.Check }) { Id = "setup-pid" };
+            pid = new Form(Here(), new HiddenField("do", "pid"), new FormControl("productId", "guide.fints.pid_label", Form, maxLength: 64).Required().Raw(), new Button("guide.fints.pid_save", ButtonKind.Tonal) { IconName = Ic.Check }) { Id = "setup-pid" };
         else pid = new Notice("warn", new T("guide.fints.ask_admin"));
         var connect = product ? Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock) : new Muted("guide.fints.connect_wait");
         yield return SetupBox.Of("guide.fints.s1", Quiet("guide.fints.s1_text"), Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true));
         yield return SetupBox.Of("guide.fints.s2", pid);
         yield return SetupBox.Of("guide.fints.s3", connect);
-        yield return SetupBox.Of("guide.fints.checks", new ApplySteps("guide.fints.checks", [Check(product, "guide.fints.chk_pid", "guide.fints.chk_pid_wait"), Check(Facts.FintsConnection, "guide.fints.chk_conn", "guide.fints.chk_conn_wait")]), Main());
+        yield return SetupBox.Of("guide.fints.checks", new ApplySteps("guide.fints.checks", [Check(product, "guide.fints.chk_pid", "guide.fints.chk_pid_wait"), Check(Facts.FintsConnection, "guide.fints.chk_conn", "guide.fints.chk_conn_wait")]));
     }
 
     // ---- Bank verbinden
 
     private IEnumerable<IComponent> Bank()
     {
-        var useEb = Marks.Way is not "fints";
-        var useFints = Marks.Way is "fints" or "both";
+        var useEb = _v.Way is not "fints";
+        var useFints = _v.Way is "fints" or "both";
         List<IComponent> body = [Quiet("guide.bank.lead")];
-        if (useEb && !(Facts.EbSaved && Facts.EbActive)) body.Add(new Notice("warn", new T("guide.bank.need_eb"), new Text(" "), Link("/einrichtung/eb", "guide.bank.go_eb", Ic.Right, kind: ButtonKind.Quiet)));
+        if (useEb && !(Facts.EbSaved && Facts.EbActive)) body.Add(new Notice("warn", new T("guide.bank.need_eb"), new Text(" "), Link("/einrichtung/eb" + (_key is null ? "" : "?setup=eb"), "guide.bank.go_eb", Ic.Right, kind: ButtonKind.Quiet)));
         else if (useEb) body.Add(Link("/settings/banks/connect", "guide.bank.connect", Ic.External));
         if (useFints && Facts.FintsConnection is false && _v.Install.FintsProduct) body.Add(Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock));
         var connections = _banks?.Connections ?? [];
@@ -357,82 +293,6 @@ public sealed class SetupPage(ReadSetup read, SaveSetup save, SaveBankProfile sa
             [Check(connections.Count > 0, "guide.bank.chk_conn", "guide.bank.chk_conn_wait"), Check(Facts.BankConnected, "guide.bank.chk_acc", "guide.bank.chk_acc_wait")]));
         body.Add(new QuietLine(Ic.Info, new T("guide.bank.note")));
         yield return SetupBox.Of(null, [.. body]);
-        yield return Main();
-    }
-
-    // ---- Konten prüfen
-
-    private IEnumerable<IComponent> Accounts()
-    {
-        const string back = "?back=%2Feinrichtung%2Faccounts";
-        List<IComponent> body = [Quiet("guide.accounts.lead")];
-        if (_accounts.Count == 0) body.Add(new Notice("", new T("guide.accounts.none")));
-        else
-            body.Add(new RowList(_accounts.Select(a => (IComponent)new ListRow(new Lead(Ic.Edit), new Text(a.Name),
-                new Piece((ref Html h) => { h.Text(a.Institution); if (a.IbanLast4 is { Length: > 0 } last) h.Text(" · …" + last); }),
-                new Piece(static (ref Html h) => Icon.Write(ref h, Ic.Right, "chev"))) { Href = "/accounts/" + a.Id.ToString("D") + "/edit" + back })));
-        body.Add(Link("/accounts/new" + back, "guide.accounts.add", Ic.Plus));
-        yield return SetupBox.Of(null, [.. body]);
-        yield return Main();
-    }
-
-    // ---- Ältere Buchungen
-
-    private IComponent Import() => SetupBox.Of(null, Quiet("guide.import.lead"),
-        Link("/settings/import?back=%2Feinrichtung%2Fimport", "guide.import.open", Ic.Right),
-        new ApplySteps("guide.import.checks", [Check(Facts.ImportApplied, "guide.import.chk", "guide.import.chk_wait")]),
-        new QuietLine(Ic.Info, new T("guide.import.note")));
-
-    // ---- Fertig
-
-    private IEnumerable<IComponent> End()
-    {
-        var steps = SetupPlan.Counted(Marks.Way).Where(s => s is not (SetupSteps.Hi or SetupSteps.Way)).Select(s =>
-        {
-            var done = SetupPlan.State(s, Marks, Facts) == StepState.Done;
-            return new ApplyStep("guide.s." + s, done ? ApplyState.Done : ApplyState.Waiting, done ? null : "guide.end.later");
-        }).ToArray();
-        List<IComponent> body = [new ApplySteps("guide.end.summary", steps), new QuietLine(Ic.Info, new T("guide.end.note"))];
-        if (!SetupPlan.Finished(Marks, Facts)) body.Add(new PostButton("/einrichtung/end", "guide.end.dismiss") { Fields = [("do", "dismiss")], Mini = false, IconName = Ic.X });
-        yield return SetupBox.Of(null, [.. body]);
-        yield return Main();
-    }
-}
-
-/// <summary>Einstellungen › Einrichtung: where the guided setup stands and the way back into it, also after it was dismissed (the reminder on Start comes back with "Erinnerung wieder zeigen").</summary>
-[Page("/settings/setup", FinanzenHost.Perm.Write, MaxBody = 4096)]
-// ReadSetup is one statement batch plus the reads of the installation settings (the address, rates, the product id) and the legal links: 5 trips
-[Budget(Calls = 3, Trips = 8, Kb = 100)]
-public sealed class SetupSettingsPage(ReadSetup read, SaveSetup save) : Page
-{
-    private SetupView _v = null!;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        var view = await c.Run(read, new None());
-        if (!view.Ok) { c.Fail(view.Error!); return; }
-        _v = view.Value;
-    }
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var done = await c.Run(save, new SetupChange("reopen"));
-        return done.Ok ? PageResult.Redirect("/settings/setup", "guide.reopened") : PageResult.From(done.Error!);
-    }
-
-    public override void Define(PageBody page)
-    {
-        var counted = SetupPlan.Counted(_v.Marks.Way);
-        var finished = SetupPlan.Finished(_v.Marks, _v.Facts);
-        List<IComponent> body =
-        [
-            new Muted(finished ? "guide.settings.finished" : "guide.settings.lead"),
-            new Meter(SetupPlan.DoneCount(_v.Marks, _v.Facts), counted.Count) { TextKey = "guide.done_of", LabelKey = "guide.progress" },
-            new LinkButton("/einrichtung", finished ? "guide.settings.again" : "guide.resume", ButtonKind.Primary) { IconName = Ic.Right },
-        ];
-        if (_v.Marks.Dismissed && !finished) body.Add(new PostButton("/settings/setup", "guide.settings.reopen") { Mini = false, IconName = Ic.Bell });
-        page.Title("settings.setup").Back("/settings").Layout("narrow stack");
-        page.Add(SetupBox.Of(null, [.. body]));
     }
 }
 
