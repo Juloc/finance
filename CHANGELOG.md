@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Import, pairing: a row and a stored booking are compared by their nearest days, over the booking day and the value day of both; a booking made days before its value day is found as the same by a file that has the value day. The windows are unchanged.
 - Import, Revolut: a statement row is read as the bank books it: its day is the day of the payment (started), and an amount with its fee is one booking (amount minus fee, the purpose names the fee), so rows the bank connection already delivered are found as the same; a file imported before stays the same.
 - Base 2.0.1-dev.41: the platform contract (Finanzen names its numbers, two links and its bank and rate settings for a hosting platform) and sign-in through any OpenID Connect provider, both off until the environment sets them.
 - Import: every file goes through the same one-to-one pairing as Finanzguru; a statement of one account (CSV, MT940, CAMT, Revolut) pairs the same amount up to two days apart whatever the names, so the bank sync's bookings are not doubled (the old first-and-last-day rule is gone).

@@ -7,7 +7,7 @@ using Finance.Bookings;
 namespace Finance.Imports;
 
 /// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty), whether it is split, and its purpose as <see cref="Ingest.PurposeNorm"/> writes it.</summary>
-public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "");
+public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "", DateOnly? ValueDay = null);
 
 /// <summary>A balance of the account that came from a file.</summary>
 public sealed record StoredBalance(decimal Amount, string Currency, DateOnly AsOf);
@@ -215,13 +215,20 @@ public static class Ingest
             var isOwn = own.Contains(cp);
             foreach (var b in same)
             {
-                var exact = b.Day == c.Day && b.CounterpartyNorm == cp;
+                // the distance is the smallest over every pair of known days (the booking day and the value day of each side), the window applies to that pair
+                var near = int.MaxValue;
+                foreach (var day in Days(c.BookingDay, c.ValueDay))
+                    foreach (var bookDay in Days(b.Day, b.ValueDay))
+                    {
+                        var gap = bookDay.DayNumber - day.DayNumber;
+                        if (gap >= -WindowBefore && gap <= WindowAfter) near = Math.Min(near, Math.Abs(gap));
+                    }
+                var exact = (b.Day == c.Day || near == 0) && b.CounterpartyNorm == cp;
                 var distance = 0;
                 if (!exact)
                 {
-                    if (c.Day is not { } day || b.Day is not { } bookDay || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
-                    if (bookDay.DayNumber < day.DayNumber - WindowBefore || bookDay.DayNumber > day.DayNumber + WindowAfter) continue;
-                    distance = Math.Abs(bookDay.DayNumber - day.DayNumber);
+                    if (near == int.MaxValue || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
+                    distance = near;
                 }
                 var rank = PurposeRank(purpose, b.PurposeNorm);
                 var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
@@ -245,6 +252,8 @@ public static class Ingest
                 : near.Length == 1 && rowsOf[near[0]] == 1 ? new(i, keys[i], ProbablySame, NearDay, near)
                 : new(i, keys[i], ProbablySame, Ambiguous, near);
     }
+
+    private static IEnumerable<DateOnly> Days(DateOnly? first, DateOnly? second) => new[] { first, second }.OfType<DateOnly>().Distinct();
 
     /// <summary>Two normalised counterparties are alike when one contains the other (at least 3 characters) or their first words of at least 3 letters are equal.</summary>
     private static bool Similar(string a, string b)

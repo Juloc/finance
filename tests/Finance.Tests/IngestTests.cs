@@ -9,8 +9,9 @@ public class IngestTests
 {
     private static readonly Guid Account = Guid.Parse("0190a000-0000-7000-8000-000000000001");
 
-    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false, string purpose = "") =>
-        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines, Ingest.PurposeNorm(purpose));
+    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false, string purpose = "", string? valueDay = null) =>
+        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines, Ingest.PurposeNorm(purpose),
+            valueDay is null ? null : DateOnly.Parse(valueDay, System.Globalization.CultureInfo.InvariantCulture));
 
     private static IngestSnapshot Snapshot(params StoredBooking[] bookings) => new(bookings, []);
 
@@ -376,6 +377,24 @@ public class IngestTests
 
         var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(now), Snapshot(Stored(oldKey, "2026-11-07", -40m, "Grab", purpose: "Kartenbezahlung")), Today);
         Assert.Equal(["same"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void The_day_distance_is_the_smallest_over_the_booking_and_the_value_day_of_both_sides()
+    {
+        // a stored booking made four days before the file row, whose value day is the file row's day: out of the window by its booking day, the same by its value day
+        var withValueDay = Stored("er:sync-3", "2026-11-03", -40m, "A-7b3mfxjwwj9t", valueDay: "2026-11-07");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-07", -40m, "Grab", "")), Snapshot(withValueDay), Today);
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([withValueDay.Id], plan.Rows[0].Matches);
+
+        // without the value day the same booking is too far away
+        var without = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-07", -40m, "Grab", "")), Snapshot(Stored("er:sync-4", "2026-11-03", -40m, "A-7b3mfxjwwj9t")), Today);
+        Assert.Equal(["new"], Outcomes(without));
+
+        // the value day of the file row counts too
+        var fileValue = Revolut("2026-11-07", "2026-11-03", -40m, "Grab");
+        Assert.Equal(["same"], Outcomes(Ingest.Plan(Account, ImportFile.Revolut, Source(fileValue), Snapshot(Stored("er:sync-5", "2026-11-03", -40m, "A-7b3mfxjwwj9t")), Today)));
     }
 
     [Fact]
