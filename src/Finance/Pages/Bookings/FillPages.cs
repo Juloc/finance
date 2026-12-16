@@ -16,14 +16,15 @@ internal sealed class FillNoticePart(FillNotice notice, bool write, string back)
     {
         var id = notice.RunId;
         var line = new Say(notice.Count == 1 ? "fill.notice_one" : "fill.notice", ("n", notice.Count.ToString(CultureInfo.InvariantCulture)));
-        List<IComponent> parts = [line, new LinkButton("/bookings/filled/" + id, "fill.view", ButtonKind.Quiet) { IconName = Ic.List }];
+        // the text, then its buttons on a row of their own under it (a button inside the line of text read as broken on a phone)
+        List<IComponent> buttons = [new LinkButton("/bookings/filled/" + id, "fill.view", ButtonKind.Tonal) { IconName = Ic.List }];
         if (write)
         {
-            parts.Add(new LinkButton("/bookings/filled/" + id + "/undo", "fill.undo", ButtonKind.Quiet) { IconName = Ic.Refresh });
-            parts.Add(new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X });
+            buttons.Add(new LinkButton("/bookings/filled/" + id + "/undo", "fill.undo", ButtonKind.Quiet) { IconName = Ic.Refresh });
+            buttons.Add(new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X });
         }
         h.Open(Tag.Div); h.Set(Attr.Id, "fill-notice");
-        new Notice("", parts.ToArray()).Write(ref h);
+        new Notice("", line, new El(Tag.Div, buttons.ToArray()).Class("cluster")).Write(ref h);
         h.Close(Tag.Div);
     }
 }
@@ -61,7 +62,7 @@ public sealed class FillListPage(ReadFillList read) : Page
     {
         var sub = new Piece((ref Html h) =>
         {
-            h.Text((r.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + r.Amount + " " + r.Currency + " · ");
+            h.Text((r.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + PlanText.Money(h, decimal.Parse(r.Amount, CultureInfo.InvariantCulture), r.Currency) + " · ");
             if (r.Category is not null) h.Text(r.Category);
             if (r.Category is not null && r.Transfer) h.Text(", ");
             if (r.Transfer) h.T("fill.transfer");
