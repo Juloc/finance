@@ -28,6 +28,9 @@ public static partial class CounterpartyName
     /// <summary>What a page shows: the merchant's name when there is one, else <see cref="Display"/> of the bank's text.</summary>
     public static string Shown(string? merchant, string? counterparty) => !string.IsNullOrWhiteSpace(merchant) ? merchant.Trim() : Display(counterparty);
 
+    /// <summary>True when a shown name tells nothing: empty, or only reference tokens (a digit in every word, or the pattern "A-1a2b3c4d5e6f").</summary>
+    public static bool IsCode(string? shown) => string.IsNullOrWhiteSpace(shown) || !IsName(shown.Trim());
+
     public static string Display(string? raw)
     {
         var text = Collapse(raw);
@@ -38,9 +41,15 @@ public static partial class CounterpartyName
         if (slash > 0) s = s[..slash];
         var dots = s.IndexOf("..", StringComparison.Ordinal);
         if (dots > 0) s = s[..dots];
-        // "PAYPAL *SPOTIFY": the processor's star
+        // the processor's star: "PAYPAL *SPOTIFY" is Spotify (a short processor before it, a name after it); "Beispielgrab* A-1a2b3c4d5e6f" is Beispielgrab (what follows is the processor's reference, not a name)
         var star = s.IndexOf('*', StringComparison.Ordinal);
-        if (star >= 0 && star < s.Length - 1 && s[..star].Trim().Length <= 6) s = s[(star + 1)..];
+        if (star >= 0 && star < s.Length - 1)
+        {
+            var before = s[..star].Trim();
+            var after = s[(star + 1)..].Trim();
+            if (after.Length > 0 && before.Length > 0 && !IsName(after)) s = before;
+            else if (before.Length <= 6 && after.Length > 0) s = after;
+        }
         s = s.Replace('*', ' ');
         var words = Collapse(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         while (words.Count > 1 && CardWords.Contains(words[0])) words.RemoveAt(0);
@@ -74,6 +83,14 @@ public static partial class CounterpartyName
         }
         return string.Equals(Display(text), shown, StringComparison.OrdinalIgnoreCase) ? (false, null, "") : (false, null, text);
     }
+
+    // "A-1a2b3c4d5e6f": a letter, a dash, a run of letters and digits
+    [GeneratedRegex(@"^[A-Za-z]-[A-Za-z0-9]{4,}$", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex ReferencePattern();
+
+    /// <summary>The text after a star is a name when at least one of its words is a word: no digit in it and not the pattern of a reference. One reference token ("A-1a2b3c4d5e6f", "2X3Y4Z") is the processor's, not a name.</summary>
+    public static bool IsName(string after) =>
+        after.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(t => !t.Any(char.IsDigit) && !ReferencePattern().IsMatch(t));
 
     private static string Key(string word) => word.Trim(',', ';', '.', '-');
 
