@@ -21,7 +21,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
     public const int MaxDepth = 4, MaxCategories = 1000;
 
     /// <summary>The columns that point at a category, which <see cref="MergeAsync"/> moves; a test asks the database and fails when another one exists.</summary>
-    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "budget_categories.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id", "tax_mappings.category_id"];
+    public static readonly string[] MovedColumns = ["booking_lines.category_id", "bookings.category_id", "budget_categories.category_id", "budget_proposal_dismissals.category_id", "categories.parent_id", "category_rules.category_id", "contracts.category_id", "tax_mappings.category_id"];
 
     /// <summary>
     /// Makes the person's default set, once: the marker goes in first (<c>on conflict do nothing</c>) and only the caller whose marker it was inserts the
