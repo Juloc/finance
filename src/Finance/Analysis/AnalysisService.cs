@@ -1,5 +1,7 @@
 using Finance.Accounts;
+using Base.Web.Settings;
 using Finance.Categories;
+using Finance.Loans;
 using Finance.Rates;
 
 namespace Finance.Analysis;
@@ -18,8 +20,12 @@ public sealed record AnalysisAnswer(PeriodDto Period, PeriodDto? PreviousPeriod,
 /// <summary>The figures of a period without its tables: what the start page needs (two reads of the cells, none of the categories, merchants or pending rows).</summary>
 public sealed record PeriodFigures(PeriodDto Period, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, IncompleteDto Incomplete);
 
-public sealed class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, TimeProvider time)
+public sealed class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, LoanStore loans, SettingsStore settings, TimeProvider time)
 {
+    /// <summary>The splits of the person's loan payments when their switch "Kreditraten aufteilen" is on (the default), else null: the sums then count a payment whole (ARCHITECTURE 15.12).</summary>
+    public async Task<LoanSplitBook?> LoanSplitsAsync(Guid userId, CancellationToken ct) =>
+        await LoanSettings.OnAsync(settings, userId, ct) && await loans.SplitBookAsync(userId, ct) is { Any: true } book ? book : null;
+
     public const int DayBucketsUpTo = 62;
 
     public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
@@ -49,9 +55,10 @@ public sealed class AnalysisService(AnalysisStore store, CategoryStore categorie
         var filter = new AnalysisFilter(q.Accounts, q.CollectionId);
         var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
         var savingsIds = savings.ToArray();
+        var split = await LoanSplitsAsync(userId, ct);
 
-        var (buckets, byCategory, byMerchant) = await store.CellsAllAsync(userId, unit, range.From, range.Through, filter, currency, savingsIds, ct);
-        List<Cell>? before = q.Compare && range.PreviousFrom is { } pf && range.PreviousThrough is { } pt ? await store.CellsAsync(userId, unit, pf, pt, filter, currency, savingsIds, ct) : null;
+        var (buckets, byCategory, byMerchant) = await store.CellsAllAsync(userId, unit, range.From, range.Through, filter, currency, savingsIds, ct, split);
+        List<Cell>? before = q.Compare && range.PreviousFrom is { } pf && range.PreviousThrough is { } pt ? await store.CellsAsync(userId, unit, pf, pt, filter, currency, savingsIds, ct, split) : null;
         var pending = await store.PendingAsync(userId, range.From, range.Through, filter, ct);
 
         var currencies = buckets.Concat(byCategory).Concat(before ?? []).Select(c => c.Currency).Append(currency);

@@ -50,6 +50,15 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         await db.QueryAsync("select loan_id, as_of, amount, id, note from loan_balances where user_id = $1 and loan_id = any($2) order by as_of",
             r => (r.GetGuid(0), new LoanFigure(r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), r.GetGuid(3), r.GetString(4)), ct, userId, loanIds);
 
+    /// <summary>The splits of the person's loans that have a plan and a contract (the analysis and Start read it once when the switch is on); empty when there is none.</summary>
+    public async Task<LoanSplitBook> SplitBookAsync(Guid userId, CancellationToken ct)
+    {
+        var raws = (await RawsAsync(userId, ct)).Where(r => r.Fields.ContractId is not null && r.Plan is not null).ToList();
+        if (raws.Count == 0) return LoanSplitBook.Empty;
+        var figures = (await FiguresAsync(userId, [.. raws.Select(r => r.Id)], ct)).ToLookup(x => x.LoanId, x => x.Figure);
+        return new(raws.ToDictionary(r => r.Fields.ContractId!.Value, r => new LoanSplit(figures[r.Id], r.Plan, Money.Digits(r.Fields.Currency))));
+    }
+
     /// <summary>The magnitude of a linked loan account's current balance in the loan's currency; null when it has none in that currency.</summary>
     private async Task<(decimal Amount, DateOnly AsOf)?> AccountDebtAsync(Guid userId, Guid accountId, string currency, CancellationToken ct)
     {

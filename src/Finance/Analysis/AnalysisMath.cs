@@ -6,14 +6,15 @@ namespace Finance.Analysis;
 /// <summary>
 /// One cell of the analysis (ARCHITECTURE 16.1): what <c>counted_rows</c> holds for one key (a bucket, a category, a merchant), one currency and, for a foreign currency, one day (so each day
 /// converts at its own rate). <see cref="Spend"/> is the outgoing net of rows that are not set aside (an expense with the refunds that reduce it: negative while it is spending), <see cref="Saved"/> the same for
-/// the category tree <c>savings</c>, <see cref="Incoming"/> the positive rows that are no refund.
+/// the category tree <c>savings</c>, <see cref="Incoming"/> the positive rows that are no refund. <see cref="Debt"/> is the principal of loan payments that <see cref="LoanSplitBook"/> took out of <see cref="Spend"/> (15.12): positive, 0 when the split is off.
 /// </summary>
-public sealed record Cell(string? Key, string Currency, DateOnly? RateDay, decimal Spend, decimal Saved, decimal Incoming, long N);
+public sealed record Cell(string? Key, string Currency, DateOnly? RateDay, decimal Spend, decimal Saved, decimal Incoming, long N, decimal Debt = 0);
 
 /// <summary>Income, spending and what is set aside for a set of cells, each a <see cref="Total"/> that says what it leaves out; <see cref="Rate"/> is null when income is 0 or anything is incomplete.</summary>
-public sealed record Figures(Total Income, Total Spending, Total Saved, Total SetAside, decimal? Rate);
+/// <see cref="Debt"/> is what loan payments paid the debt down by (null without any, or with the split off): it is already part of <see cref="Saved"/> (income minus spending), shown on its own.
+public sealed record Figures(Total Income, Total Spending, Total Saved, Total SetAside, decimal? Rate, Total? Debt = null);
 
-public sealed record FigureDto(TotalDto Income, TotalDto Spending, TotalDto Saved, TotalDto SetAside, string? SavingsRate);
+public sealed record FigureDto(TotalDto Income, TotalDto Spending, TotalDto Saved, TotalDto SetAside, string? SavingsRate, TotalDto? Debt = null);
 public sealed record ChangeDto(string? Income, string? Spending, string? Saved, string? SetAside, string? SavingsRate);
 public sealed record BucketDto(string Bucket, TotalDto Income, TotalDto Spending, long N);
 public sealed record CategoryNode(Guid? Id, Guid? Parent, TotalDto Total, string? Share, long N, IReadOnlyList<CategoryNode> Children);
@@ -32,9 +33,11 @@ public static class AnalysisMath
     /// </summary>
     public static Figures Totals(IEnumerable<Cell> cells, RateBook book, string currency, DateOnly through)
     {
-        var (income, spending, setAside) = (new Sum(currency), new Sum(currency), new Sum(currency));
+        var (income, spending, setAside, debt) = (new Sum(currency), new Sum(currency), new Sum(currency), new Sum(currency));
+        var anyDebt = false;
         foreach (var c in cells)
         {
+            if (c.Debt != 0) { debt.Add(book.Convert(c.Debt, c.Currency, currency, c.RateDay ?? through)); anyDebt = true; }
             var day = c.RateDay ?? through;
             // a part that is 0 needs no rate: a currency that only spent is not missing from the income
             if (c.Incoming != 0) income.Add(book.Convert(c.Incoming, c.Currency, currency, day));
@@ -46,10 +49,10 @@ public static class AnalysisMath
         var missing = i.Missing.Concat(s.Missing).GroupBy(m => m.Key).ToDictionary(g => g.Key, g => g.Max(m => m.Value));
         var saved = new Total(i.Amount - s.Amount, currency, complete, new SortedDictionary<string, int>(missing, StringComparer.Ordinal), i.OldestFixing, i.Stale || s.Stale, [.. i.Fixings.Concat(s.Fixings)]);
         decimal? rate = complete && a.Complete && i.Amount != 0 ? (i.Amount - s.Amount) / i.Amount : null;
-        return new(i, s, saved, a, rate);
+        return new(i, s, saved, a, rate, anyDebt ? debt.Total() : null);
     }
 
-    public static FigureDto Dto(Figures f) => new(TotalDto.From(f.Income), TotalDto.From(f.Spending), TotalDto.From(f.Saved), TotalDto.From(f.SetAside), f.Rate is { } r ? Ratio(r) : null);
+    public static FigureDto Dto(Figures f) => new(TotalDto.From(f.Income), TotalDto.From(f.Spending), TotalDto.From(f.Saved), TotalDto.From(f.SetAside), f.Rate is { } r ? Ratio(r) : null, f.Debt is { } d ? TotalDto.From(d) : null);
 
     public static string Ratio(decimal r) => MoneyJson.Text(decimal.Round(r, 4, MidpointRounding.AwayFromZero));
 
