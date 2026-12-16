@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: a hint wraps on a phone instead of ending in "…"; no hint about a category whose usual is under 10 (it read "üblich 2,00 €"); two accounts of one name without a balance are told apart by their last digits. Budgets: no proposal under 10 a month.
 - Base 2.0.1-dev.56 (a setup check whose name wraps keeps a normal line distance); look: the app icon is the FullWorth icon everywhere (installed app, tab, the mark beside the name); a failed setup check shows a short note and folds the explanation under "Mehr dazu"; a notice's link stands as a button under its text; Start says "Mehr ausgegeben als eingenommen" instead of a percent above 100, never starts a line with "·", and its hints wrap on a phone.
 - Planung, Budgets: a card "Vorschläge" at the top offers a budget for categories you spend in regularly (at least 4 of the last 6 months, no budget yet, not fixed costs of a contract): "Anlegen" makes the monthly budget with the suggested amount, "Nein" hides it for good. Only for people who may write.
 - Kategorien, einmalig für ältere Buchungen: a daily job gives bookings without a category the one that is certain (your rules, a contract's category, what you chose for the same merchant at least three times, the catalogue, and Umbuchung for your own accounts) and leaves the unsure ones alone. Start and Buchungen show "n Buchungen kategorisiert" with "Ansehen" (the list), "Rückgängig" (takes back exactly those that are still unchanged) and "Ausblenden".
