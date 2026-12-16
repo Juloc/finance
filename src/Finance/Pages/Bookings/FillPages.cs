@@ -62,7 +62,7 @@ public sealed class FillListPage(ReadFillList read) : Page
     {
         var sub = new Piece((ref Html h) =>
         {
-            h.Text((r.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + PlanText.Money(h, decimal.Parse(r.Amount, CultureInfo.InvariantCulture), r.Currency) + " · ");
+            h.Text((r.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + PlanText.Money(h, PlanText.Num(r.Amount), r.Currency) + " · ");
             if (r.Category is not null) h.Text(r.Category);
             if (r.Category is not null && r.Transfer) h.Text(", ");
             if (r.Transfer) h.T("fill.transfer");
