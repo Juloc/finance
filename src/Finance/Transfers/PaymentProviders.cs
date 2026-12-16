@@ -31,7 +31,17 @@ public static class PaymentProviders
     /// <summary>The provider's name as it is written ("PayPal"), or empty.</summary>
     public static string NameOf(string counterparty) => FindPayee(counterparty)?.Shown ?? "";
 
-    public const int PaymentDays = 1;
+    /// <summary>The window of the covered payment around the funding day: the payment lies up to this many days before the funding (PayPal books the payment first, the bank funds later) ...</summary>
+    public const int PaymentDaysBefore = 5;
+
+    /// <summary>... and up to this many days after it. The SQL of the booking list uses the same two numbers.</summary>
+    public const int PaymentDaysAfter = 1;
+
+    /// <summary>
+    /// The name a funding row in the provider's account gives when no payment is covered (Finanzguru writes the shop there): its counterparty, unless it is empty, names a provider, or is one of the person's own accounts. Null otherwise.
+    /// </summary>
+    public static string? FundingName(string? counterparty, bool ownAccount) =>
+        ownAccount || string.IsNullOrWhiteSpace(counterparty) || IsProviderText(counterparty) || IsEmail(counterparty.Trim()) ? null : counterparty.Trim();
 
     /// <summary>The same test in SQL for the account <paramref name="alias"/>: its name or institution says a provider (the import's PayPal account is named so, a PayPal bank connection has it as its institution).</summary>
     public static string AccountSql(string alias) =>
@@ -47,12 +57,12 @@ public static class PaymentProviders
         IsEmail(name) || Tokens.Any(t => ((name ?? "") + " " + (institution ?? "")).Contains(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The payment a funding leg covers: in the provider's account, the same amount with the opposite sign of the funding, the same day or one day apart, not a transfer itself, and exactly one. Null when none or several
+    /// The payment a funding leg covers: in the provider's account, the same amount with the opposite sign of the funding, from five days before to one day after the funding, not a transfer itself, and exactly one. Null when none or several
     /// (two payments of one amount on one day cannot be told apart, so nothing is assigned).
     /// </summary>
     public static ProviderPayment? Covered(decimal fundingAmount, DateOnly fundingDay, IEnumerable<ProviderPayment> payments)
     {
-        var found = payments.Where(p => !p.IsTransfer && p.Amount == -fundingAmount && Math.Abs(p.Day.DayNumber - fundingDay.DayNumber) <= PaymentDays).Take(2).ToList();
+        var found = payments.Where(p => !p.IsTransfer && p.Amount == -fundingAmount && p.Day.DayNumber - fundingDay.DayNumber >= -PaymentDaysBefore && p.Day.DayNumber - fundingDay.DayNumber <= PaymentDaysAfter).Take(2).ToList();
         return found.Count == 1 ? found[0] : null;
     }
 
