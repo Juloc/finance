@@ -497,6 +497,7 @@ Until these exist, **Finanzen draws the history as the stacked area of one serie
 ### Beleg in the booking and in the list (when Belege is bound)
 
 - **The booking dialog** gets a **"Beleg"** card when Belege has one: the shop, the total, the lines as a quiet `table()` (name, quantity, price) **read-only**, and **"In Belege öffnen"**; for a booking without one, nothing. **The list** shows a small round **"Beleg"** mark in a row that has one (one batch call per page); no mark and no error when Belege is silent. Nothing is filtered by it (ARCHITECTURE 19.3).
+- **The booking dialog shows both days** in the second line of its facts: "Bezahlt am" (the booking day, the day of the payment) and, when the bank's value day is another one, "Gebucht am"; a booking with only a value day shows "Gebucht am"; a day the person shows instead (`shown_day`) stays as it was, with the bank's own under it. The lists show the booking day only.
 
 ### Analyse › Steuern (`#/tax`, `#/tax/<year>`)
 

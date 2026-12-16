@@ -7,7 +7,7 @@ using Finance.Bookings;
 namespace Finance.Imports;
 
 /// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty), whether it is split, and its purpose as <see cref="Ingest.PurposeNorm"/> writes it.</summary>
-public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "");
+public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "", DateOnly? ValueDay = null);
 
 /// <summary>A balance of the account that came from a file.</summary>
 public sealed record StoredBalance(decimal Amount, string Currency, DateOnly AsOf);
@@ -78,7 +78,8 @@ public static class Ingest
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         return [.. candidates.Select(c =>
         {
-            var hash = ContentHash(accountId, c);
+            // a Revolut row is keyed by its completed day, as before its booking day became the started one (a file already imported stays the same)
+            var hash = ContentHash(accountId, c, format == ImportFile.Revolut ? c.ValueDay ?? c.Day : c.Day);
             var n = seen[hash] = seen.GetValueOrDefault(hash) + 1;
             return $"file:{hash}#{n}";
         })];
@@ -89,11 +90,11 @@ public static class Ingest
     /// the purpose with every run of white space as one space, the amount without trailing zeros (a file writing 1,50 and one writing 1,5 mean the
     /// same), one field per line. Pinned by a test.
     /// </summary>
-    private static string ContentHash(Guid accountId, Candidate c)
+    private static string ContentHash(Guid accountId, Candidate c, DateOnly? day)
     {
         string[] material =
         [
-            accountId.ToString("D"), c.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Plain(c.Money.Amount), c.Money.Currency,
+            accountId.ToString("D"), day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Plain(c.Money.Amount), c.Money.Currency,
             Counterparty.Normalise(c.Counterparty), string.Join(' ', c.Purpose.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
         ];
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', material))));
@@ -214,13 +215,20 @@ public static class Ingest
             var isOwn = own.Contains(cp);
             foreach (var b in same)
             {
-                var exact = b.Day == c.Day && b.CounterpartyNorm == cp;
+                // the distance is the smallest over every pair of known days (the booking day and the value day of each side), the window applies to that pair
+                var near = int.MaxValue;
+                foreach (var day in Days(c.BookingDay, c.ValueDay))
+                    foreach (var bookDay in Days(b.Day, b.ValueDay))
+                    {
+                        var gap = bookDay.DayNumber - day.DayNumber;
+                        if (gap >= -WindowBefore && gap <= WindowAfter) near = Math.Min(near, Math.Abs(gap));
+                    }
+                var exact = (b.Day == c.Day || near == 0) && b.CounterpartyNorm == cp;
                 var distance = 0;
                 if (!exact)
                 {
-                    if (c.Day is not { } day || b.Day is not { } bookDay || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
-                    if (bookDay.DayNumber < day.DayNumber - WindowBefore || bookDay.DayNumber > day.DayNumber + WindowAfter) continue;
-                    distance = Math.Abs(bookDay.DayNumber - day.DayNumber);
+                    if (near == int.MaxValue || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
+                    distance = near;
                 }
                 var rank = PurposeRank(purpose, b.PurposeNorm);
                 var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
@@ -244,6 +252,8 @@ public static class Ingest
                 : near.Length == 1 && rowsOf[near[0]] == 1 ? new(i, keys[i], ProbablySame, NearDay, near)
                 : new(i, keys[i], ProbablySame, Ambiguous, near);
     }
+
+    private static IEnumerable<DateOnly> Days(DateOnly? first, DateOnly? second) => new[] { first, second }.OfType<DateOnly>().Distinct();
 
     /// <summary>Two normalised counterparties are alike when one contains the other (at least 3 characters) or their first words of at least 3 letters are equal.</summary>
     private static bool Similar(string a, string b)

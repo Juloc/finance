@@ -46,7 +46,10 @@ public static class PlanText
     private static readonly NumberFormatInfo German = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "." }, English = NumberFormatInfo.InvariantInfo;
 
     /// <summary>An amount as a sentence says it ("1.234,56 €"): two decimals, the sign of the currency after it, in the language of the request (written by hand: the app may run without globalization data).</summary>
-    public static string Money(in Html h, decimal amount, string currency) => amount.ToString("#,##0.00", h.Texts.Language == "de" ? German : English) + " " + MoneyText.Sign(currency);
+    public static string Money(in Html h, decimal amount, string currency) => Money(h.Texts.Language == "de", amount, currency);
+
+    /// <summary>The same for a text written outside a request (a reader's purpose): German or English by the flag.</summary>
+    public static string Money(bool german, decimal amount, string currency) => amount.ToString("#,##0.00", german ? German : English) + " " + MoneyText.Sign(currency);
 
     /// <summary>An amount in whole units ("142.350 €"): the headline of a net worth, rounded only here, at the display.</summary>
     public static string Whole(in Html h, decimal amount, string currency) => Whole(h.Texts.Language, amount, currency);
