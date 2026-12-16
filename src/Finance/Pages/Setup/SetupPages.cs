@@ -47,7 +47,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
 {
     private const int MaxKeyFile = 32 * 1024;
 
-    private static readonly string[] Known = [SetupSteps.Hi, SetupSteps.Way, SetupSteps.Legal, SetupSteps.Eb, SetupSteps.Fints, SetupSteps.Bank];
+    private static readonly string[] Known = [SetupSteps.Hi, SetupSteps.Way, SetupSteps.Eb, SetupSteps.Fints, SetupSteps.Bank];
 
     private string _step = SetupSteps.Hi;
     private string? _key;      // the step of the frame this page was opened from (?setup=), kept in the address of every form
@@ -55,6 +55,8 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
     private BanksView? _banks;
     private bool _admin;
     private string? _problem;   // what the check of Enable Banking said last: mismatch, redirect, missing, provider (a word, never a text of the provider)
+
+    private string SetupQuery => _key is null ? "" : "?setup=" + Uri.EscapeDataString(_key);
 
     private SetupFacts Facts => _v.Facts;
 
@@ -100,7 +102,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
             {
                 var done = await c.Run(saveWay, form.Get("way"));
                 if (!done.Ok) return PageResult.From(done.Error!);
-                return PageResult.Redirect(_key is null ? "/setup/steps" : SetupFrame.AfterStep(_key));
+                return PageResult.Redirect(_key is null ? Here() : SetupFrame.AfterStep(_key));
             }
             case "upload" when _step == SetupSteps.Eb:
                 return await Upload(c);
@@ -158,7 +160,6 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         {
             case SetupSteps.Hi: return Hi();
             case SetupSteps.Way: return [Way()];
-            case SetupSteps.Legal: return [Legal()];
             case SetupSteps.Eb: return Eb();
             case SetupSteps.Fints: return Fints();
             default: return Bank();
@@ -197,16 +198,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         new ChoiceTiles("way", "guide.way.label", Form,
             [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], _v.Way ?? "eb"),
         new QuietLine(Ic.Info, new T("guide.way.later")),
-        new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }) { Layout = "stack" });
-
-    // ---- Datenschutz und Bedingungen
-
-    private IComponent Legal() => SetupBox.Of(null, Quiet("guide.legal.lead"),
-        _v.Legal is { } urls
-            ? new ValuesBox(new ValueLine(new T("guide.f.privacy"), new CopyText(urls.Privacy)), new ValueLine(new T("guide.f.terms"), new CopyText(urls.Terms)))
-            : new Notice("warn", new T("guide.legal.missing")),
-        Link("/settings/legal", "guide.legal.open", Ic.Edit),
-        new ApplySteps("guide.s.legal", [Check(Facts.LegalDone, "guide.legal.check", "guide.legal.check_wait")]));
+        new Button(_key is null ? "common.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check }) { Layout = "stack" });
 
     // ---- Enable Banking einrichten
 
@@ -231,7 +223,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
             : new Piece((ref Html h) =>
             {
                 if (Form.Problem is { } problem) new Notice("danger", new ProblemText(problem)).Write(ref h);
-                new FileDrop(Here(), "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = "guide.eb.upload", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
+                new FileDrop(Here(), "file") { Id = "setup-key", Accept = ".pem", TitleKey = "guide.eb.drop_title", HintKey = "guide.eb.drop_hint", SubmitKey = _key is null ? "guide.eb.upload" : "guide.save_next", SendOnChoose = true, Hidden = [("do", "upload")] }.Write(ref h);
             });
 
         yield return SetupBox.Of("guide.eb.s1", Quiet("guide.eb.s1_text"), Link("https://enablebanking.com/cp/applications", "guide.eb.open", Ic.External, newTab: true));
@@ -271,7 +263,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         else if (_admin)
             pid = new Form(Here(), new HiddenField("do", "pid"), new FormControl("productId", "guide.fints.pid_label", Form, maxLength: 64).Required().Raw(), new Button("guide.fints.pid_save", ButtonKind.Tonal) { IconName = Ic.Check }) { Id = "setup-pid" };
         else pid = new Notice("warn", new T("guide.fints.ask_admin"));
-        var connect = product ? Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock) : new Muted("guide.fints.connect_wait");
+        var connect = product ? Link("/settings/banks/fints" + SetupQuery, "guide.fints.connect", Ic.Lock) : new Muted("guide.fints.connect_wait");
         yield return SetupBox.Of("guide.fints.s1", Quiet("guide.fints.s1_text"), Link("https://www.hbci-zka.de/register/prod_register.htm", "guide.fints.open", Ic.External, newTab: true));
         yield return SetupBox.Of("guide.fints.s2", pid);
         yield return SetupBox.Of("guide.fints.s3", connect);
@@ -286,8 +278,8 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         var useFints = _v.Way is "fints" or "both";
         List<IComponent> body = [Quiet("guide.bank.lead")];
         if (useEb && !(Facts.EbSaved && Facts.EbActive)) body.Add(new Notice("warn", new T("guide.bank.need_eb"), new Text(" "), Link("/einrichtung/eb" + (_key is null ? "" : "?setup=eb"), "guide.bank.go_eb", Ic.Right, kind: ButtonKind.Quiet)));
-        else if (useEb) body.Add(Link("/settings/banks/connect", "guide.bank.connect", Ic.External));
-        if (useFints && Facts.FintsConnection is false && _v.Install.FintsProduct) body.Add(Link("/settings/banks/fints", "guide.fints.connect", Ic.Lock));
+        else if (useEb) body.Add(Link("/settings/banks/connect" + SetupQuery, "guide.bank.connect", Ic.External));
+        if (useFints && Facts.FintsConnection is false && _v.Install.FintsProduct) body.Add(Link("/settings/banks/fints" + SetupQuery, "guide.fints.connect", Ic.Lock));
         var connections = _banks?.Connections ?? [];
         body.Add(new ApplySteps("guide.bank.checks",
             [Check(connections.Count > 0, "guide.bank.chk_conn", "guide.bank.chk_conn_wait"), Check(Facts.BankConnected, "guide.bank.chk_acc", "guide.bank.chk_acc_wait")]));

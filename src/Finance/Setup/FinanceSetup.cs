@@ -36,10 +36,15 @@ public static class FinanceSetup
     public static IReadOnlyList<SetupStep> Declared { get; } =
     [
         Step(SetupSteps.Hi, "Before we start", "Bevor es losgeht", "What you need, and what this installation already has.", "Was du brauchst und was diese Installation schon hat.", "/einrichtung/hi", false, null),
+        // HasForm = true once base 2.0.1-dev.51 is synced
         Step(SetupSteps.Way, "How Finanzen fetches your bank", "Wie Finanzen deine Bank abruft", "Choose Enable Banking, FinTS or both.", "Wähle Enable Banking, FinTS oder beides.", "/einrichtung/way", false, Asks(v => v.Way is not null)),
-        Step(SetupSteps.Legal, "Privacy and terms", "Datenschutz und Bedingungen", "Enable Banking wants a privacy policy and terms of service for your application.", "Enable Banking will für deine Anwendung Datenschutz und Nutzungsbedingungen sehen.", "/einrichtung/legal", false, Asks(v => v.Facts.LegalDone), Asks(v => UsesEb(v.Way))),
+        // HasForm = true once base 2.0.1-dev.51 is synced
+        Step(SetupSteps.Legal, "Privacy and terms", "Datenschutz und Bedingungen", "Enable Banking wants a privacy policy and terms of service for your application.", "Enable Banking will für deine Anwendung Datenschutz und Nutzungsbedingungen sehen.", "/settings/legal", false, Asks(v => v.Facts.LegalDone), Asks(v => UsesEb(v.Way))),
+        // HasForm = true once base 2.0.1-dev.51 is synced
         Step(SetupSteps.Eb, "Set up Enable Banking", "Enable Banking einrichten", "Create your own application there and store its key file here.", "Lege dort eine eigene Anwendung an und lege ihre Schlüsseldatei hier ab.", "/einrichtung/eb", false, Asks(v => v.Facts.EbSaved && v.Facts.EbActive), Asks(v => UsesEb(v.Way))),
+        // HasForm = true once base 2.0.1-dev.51 is synced
         Step(SetupSteps.Fints, "Set up FinTS", "FinTS einrichten", "The product number and the connection to your bank.", "Die Produktnummer und die Verbindung zu deiner Bank.", "/einrichtung/fints", false, Asks(v => v.Facts.FintsConnection), Asks(v => UsesFints(v.Way))),
+        // HasForm = true once base 2.0.1-dev.51 is synced
         Step(SetupSteps.Bank, "Connect your bank", "Bank verbinden", "Sign in at your bank and choose which accounts Finanzen fetches.", "Melde dich bei deiner Bank an und wähle die Konten, die Finanzen abruft.", "/einrichtung/bank", false, Asks(v => v.Facts.BankConnected)),
         Step(SetupSteps.Accounts, "Check your accounts", "Konten prüfen", "Look at the names of your accounts and change them if you like.", "Sieh dir die Namen deiner Konten an und ändere sie, wenn du magst.", "/accounts", false, null),
         Step(SetupSteps.Import, "Older bookings", "Ältere Buchungen", "Your bank often delivers only the last months. Older bookings come from a file (optional).", "Deine Bank liefert oft nur die letzten Monate. Ältere Buchungen kommen aus einer Datei (freiwillig).", "/settings/import", true, Asks(v => v.Facts.ImportApplied)),

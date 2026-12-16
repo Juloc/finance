@@ -283,9 +283,15 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, Base.Web.Settings.SettingsStore settings) : Page
 {
     private BankChoiceView _view = null!;
+    private string? _key;      // the guided setup's step this goes on through: ?setup=, else "bank" for a person in the middle of the setup (the bank's way back loses the address)
+
+    /// <summary>A person in the middle of the guided setup (begun, not hidden) goes on through the frame: it asks the step again and shows the next one.</summary>
+    private async ValueTask<string?> StepAsync(PageContext c) =>
+        SetupFrame.From(c) ?? ((await settings.GetAllAsync(c.Caller!.UserId, c.Ct)).TryGetValue(SetupPlan.SettingKey, out var json) && SetupPlan.Parse(json, FinanceSetup.Declared) is { Started: true, Dismissed: false } ? SetupSteps.Bank : null);
 
     public override async ValueTask Load(PageContext c)
     {
+        _key = await StepAsync(c);
         var result = await c.Run(read, new ById(c.RouteGuid("chooseId") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -306,9 +312,8 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
         if (!done.Ok) return PageResult.From(done.Error!);
-        // a person in the middle of the guided setup goes back to the frame (the one place both ways, Enable Banking and FinTS, end in): it asks the step Bank verbinden again and shows the next one
-        var inSetup = (await settings.GetAllAsync(c.Caller!.UserId, c.Ct)).TryGetValue(SetupPlan.SettingKey, out var json) && SetupPlan.Parse(json, FinanceSetup.Declared) is { Started: true, Dismissed: false };
-        return PageResult.Redirect(inSetup ? SetupFrame.AfterStep(SetupSteps.Bank) : "/settings/banks", "banks.choose.done");
+        var key = await StepAsync(c);
+        return PageResult.Redirect(key is null ? "/settings/banks" : SetupFrame.AfterStep(key), "banks.choose.done");
     }
 
     /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>
@@ -334,8 +339,8 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
-            [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}", [.. fields]) { Id = id }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.choose.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
+            [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
     }
 }
 

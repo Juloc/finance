@@ -82,7 +82,7 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("/setup/steps", (await GetAsync(p, "/einrichtung")).Location);
         Assert.Equal("/setup/steps", (await GetAsync(p, "/einrichtung/end")).Location);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, "/einrichtung/nothing")).Status);
-        foreach (var step in new[] { "hi", "way", "legal", "eb", "bank" }) Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/einrichtung/" + step + "?setup=" + step)).Status);
+        foreach (var step in new[] { "hi", "way", "eb", "bank" }) Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/einrichtung/" + step + "?setup=" + step)).Status);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/einrichtung/fints")).Status);
     }
 
@@ -132,5 +132,78 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         // running it again changes nothing (a person's own state is never overwritten)
         await app.Db.ExecAsync(sql, None);
         Assert.Single(await app.Db.QueryAsync("select 1 from user_settings where user_id = $1 and key = 'base.setup'", r => r.GetInt32(0), None, p.Id));
+    }
+
+    private static readonly Lazy<Task<string>> PasswordHash = new(() => new Base.Accounts.PasswordHasher().HashAsync(FinanceApp.Password));
+
+    private static async Task<(HttpStatusCode Status, string? Location)> PostFileAsync(Person p, string url, string fileName, byte[] bytes)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new MultipartFormDataContent { { new StringContent("upload"), "do" }, { new ByteArrayContent(bytes), "file", fileName } };
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, r.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task The_save_of_the_way_and_of_the_legal_texts_leads_on_through_the_frame_only_when_opened_from_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await NewAsync();
+        Assert.Equal("/setup/steps?after=way", (await PostAsync(p, "/einrichtung/way?setup=way", ("do", "way"), ("way", "eb"))).Location);
+        Assert.Equal("/einrichtung/way", (await PostAsync(p, "/einrichtung/way", ("do", "way"), ("way", "eb"))).Location);
+        Assert.Contains("Speichern und weiter", (await GetAsync(p, "/einrichtung/way?setup=way")).Html);
+        Assert.DoesNotContain("Speichern und weiter", (await GetAsync(p, "/einrichtung/way")).Html);
+
+        var legal = new (string, string)[] { ("lang", "de"), ("name", "Max Beispiel"), ("address", "Beispielweg 1"), ("email", "max@example.com"), ("privacy", ""), ("terms", "") };
+        Assert.Contains("action=\"/settings/legal?setup=legal\"", (await GetAsync(p, "/settings/legal?setup=legal")).Html);
+        Assert.Contains("Speichern und weiter", (await GetAsync(p, "/settings/legal?setup=legal")).Html);
+        Assert.Equal("/setup/steps?after=legal", (await PostAsync(p, "/settings/legal?setup=legal", legal)).Location);
+        Assert.Equal("/settings/legal", (await PostAsync(p, "/settings/legal", legal)).Location);
+    }
+
+    [Fact]
+    public async Task The_key_file_of_Enable_Banking_leads_on_through_the_frame_only_when_opened_from_it()
+    {
+        FinanceApp.SkipIfMissing();
+        app.Bank.Reset();
+        app.Bank.Redirect = "http://localhost/bank/callback";
+        app.Bank.Environment = "PRODUCTION";
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.redirect_url", new { value = app.Bank.Redirect })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.base_url", new { value = "http://fake-bank:8090" })).Status);
+        var pem = System.Text.Encoding.UTF8.GetBytes(app.Bank.PrivateKeyPem);
+        var (a, b) = (await NewAsync(), await NewAsync());
+        Assert.Equal("/setup/steps?after=eb", (await PostFileAsync(a, "/einrichtung/eb?setup=eb", app.Bank.AppId + ".pem", pem)).Location);
+        Assert.Equal("/einrichtung/eb", (await PostFileAsync(b, "/einrichtung/eb", app.Bank.AppId + ".pem", pem)).Location);
+        Assert.Contains("Speichern und weiter", (await GetAsync(await NewAsync(), "/einrichtung/eb?setup=eb")).Html);
+    }
+
+    [Fact]
+    public async Task The_FinTS_connection_and_the_choice_of_accounts_lead_on_through_the_frame_only_when_opened_from_it()
+    {
+        FinanceApp.SkipIfMissing();
+        app.FinTs.Reset();
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/bank.fints_product_id", new { value = "TEST-PRODUCT-ID" })).Status);
+        var p = await NewAsync();
+        await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", None, p.Id, await PasswordHash.Value);
+        var connect = await PostAsync(p, "/settings/banks/fints?setup=fints", ("login", FakeFinTsBank.Login), ("pin", FakeFinTsBank.FirstPin), ("tanMedium", ""));
+        Assert.Matches(@"^/settings/banks/choose/[0-9a-f-]{36}\?setup=fints$", connect.Location);
+        var page = (await GetAsync(p, connect.Location!)).Html;
+        Assert.Contains("Speichern und weiter", page);
+
+        // the choice of accounts (the last page of the FinTS and of the Enable Banking connection): from the frame it goes back to it, else to the list
+        var mine = await PersonWithProfileAsync(app);
+        app.Bank.SessionBody = Session(FakeBank.SessionId);
+        await mine.OkAsync(mine.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var made = await mine.OkAsync(mine.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var (id, bankAccount) = (made.GetProperty("id").GetGuid(), made.GetProperty("accounts")[0].GetProperty("id").GetGuid());
+        var chosen = await PostAsync(mine, $"/settings/banks/choose/{id}?setup=bank", ($"a.{bankAccount:N}", "new"));
+        Assert.Equal("/setup/steps?after=bank", chosen.Location);
+
+        var other = await PersonWithProfileAsync(app);
+        app.Bank.SessionBody = Session(FakeBank.SessionId);
+        await other.OkAsync(other.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        var made2 = await other.OkAsync(other.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
+        var plain = await PostAsync(other, $"/settings/banks/choose/{made2.GetProperty("id").GetGuid()}", ($"a.{made2.GetProperty("accounts")[0].GetProperty("id").GetGuid():N}", "new"));
+        Assert.Equal("/settings/banks", plain.Location);
     }
 }

@@ -2554,6 +2554,7 @@ guide.s.bank = Bank verbinden
 guide.start.empty_title = Richte Finanzen Schritt für Schritt ein
 guide.start.empty_text = Die Einrichtung führt dich bis zu deinen abgerufenen Konten und prüft jeden Schritt selbst.
 guide.start.empty_action = Einrichtung starten
+guide.save_next = Speichern und weiter
 guide.hi.need = Das brauchst du
 guide.hi.time = Plane etwa eine Viertelstunde ein. Du kannst jederzeit aufhören und später weitermachen.
 guide.hi.need_login = Deine Zugangsdaten fürs Online-Banking

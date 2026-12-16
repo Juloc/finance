@@ -2554,6 +2554,7 @@ guide.s.bank = Connect a bank
 guide.start.empty_title = Set up Finanzen step by step
 guide.start.empty_text = The setup takes you to accounts that are fetched and checks every step by itself.
 guide.start.empty_action = Start the setup
+guide.save_next = Save and continue
 guide.hi.need = What you need
 guide.hi.time = Plan about a quarter of an hour. You can stop at any time and continue later.
 guide.hi.need_login = Your online banking login
