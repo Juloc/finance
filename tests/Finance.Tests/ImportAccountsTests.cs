@@ -300,6 +300,33 @@ public class ImportAccountsTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_file_with_two_accounts_applied_is_not_open_and_is_one_row_with_the_sums_and_its_details()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await PersonWithProfileAsync(app);
+        var dry = await DryRunAsync(person, Row(Iban("70080090", "1414141414"), "Euro-Konto", "fg-m1"), Row(Iban("70080090", "1515151515"), "Tagesgeld", "fg-m2"));
+        var upload = dry.GetProperty("id").GetGuid();
+        foreach (var name in new[] { "Euro-Konto", "Tagesgeld" })
+        {
+            var account = Account(dry, name);
+            await person.OkAsync(person.Post($"/api/imports/{account.GetProperty("runId").GetGuid()}/apply", new { digest = account.GetProperty("digest").GetString() }));
+        }
+        // one more open run of the same upload stays (an account not applied): the upload is still not open, it has applied runs
+        var page = await PageAsync(person, "/settings/import");
+        Assert.DoesNotContain("Weitermachen", page);
+        Assert.DoesNotContain("Noch nichts übernommen", page);
+        Assert.Contains("Frühere Dateien", page);
+        Assert.Contains("2 neu, 0 ergänzt", page);                                           // the sums over both runs, in one row
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "action=\"/settings/import/replay/"));
+        Assert.Contains("href=\"/settings/import/files/" + upload + "?", page);              // taking back is per run: the row has "Details"
+        Assert.DoesNotContain("/rollback", page);
+        var details = await PageAsync(person, "/settings/import/files/" + upload);
+        Assert.Contains("Euro-Konto", details);
+        Assert.Contains("Tagesgeld", details);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(details, "/rollback").Count);
+    }
+
+    [Fact]
     public async Task Each_choice_list_marks_the_accounts_another_row_already_goes_to()
     {
         FinanceApp.SkipIfMissing();

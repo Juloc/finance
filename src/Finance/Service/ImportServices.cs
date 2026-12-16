@@ -288,6 +288,28 @@ public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQu
 }
 
 /// <summary>One run of the person (the question before it is taken back names its file).</summary>
+/// <summary>One run of an upload with the name of its account.</summary>
+public sealed record UploadRun(ImportRun Run, string Account);
+
+/// <summary>The runs of one upload (one per account of its file), oldest first, each with its account's name: the details of a row of "Frühere Dateien".</summary>
+[NoTool("import, export and restore are done on their own pages")]
+public sealed class ReadUploadRuns : Service<ById, UploadRun[]>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<UploadRun[]>> Run(Call<ById> c)
+    {
+        var rows = await c.Sql.QueryAsync(
+            """
+            select r.id, r.upload_id, r.account_id, r.format, r.file_name, r.state, r.counts, r.created_at, r.applied_at, false, coalesce(a.name, '')
+            from import_runs r left join accounts a on a.user_id = r.user_id and a.id = r.account_id
+            where r.user_id = $1 and r.upload_id = $2 and r.state in ('applied', 'rolled_back') order by r.id
+            """, r => new UploadRun(ImportStore.RunRow(r), r.GetString(10)), c.Ct, c.UserId, c.In.Id);
+        if (rows.Count == 0) return Error.NotFound();
+        return rows.ToArray();
+    }
+}
+
 [NoTool("import, export and restore are done on their own pages")]
 public sealed class ReadImportRun : Service<ById, ImportRun>
 {
