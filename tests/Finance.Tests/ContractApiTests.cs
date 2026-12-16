@@ -80,8 +80,8 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         // by hand
         var byHand = await p.BookingAsync(account, Ago(3), -9.99m, "STREAMING BEISPIEL GMBH");
         var other = await p.BookingAsync(account, Ago(3), -9.99m, "Bäckerei Beispiel");
-        // by a file
-        var run = (await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(p.Id, new(Guid.CreateVersion7(), "csv", "konto.csv", new byte[32], null), Rows.Source(Rows.Row(Ago(2), -9.99m, "Streaming Beispiel")), account)).Value;
+        // by a file (a payment of another month: a row near the one by hand would be that same booking)
+        var run = (await app.Services.GetRequiredService<Finance.Imports.ImportStore>().PlanAsync(p.Id, new(Guid.CreateVersion7(), "csv", "konto.csv", new byte[32], null), Rows.Source(Rows.Row(Ago(33), -9.99m, "Streaming Beispiel")), account)).Value;
         await p.OkAsync(p.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest }));
         var imported = await app.Db.ScalarAsync<Guid>("select id from bookings where account_id = $1 and counterparty = 'Streaming Beispiel'", None, account);
         // by the bank, a pending row as well as a booked one

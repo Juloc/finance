@@ -101,7 +101,7 @@ public class ReviewApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(page3.TryGetProperty("next", out _));
 
         // another plan (a booking of the same meaning on the first day, planned again through the mapping): the old cursor does not belong to it any more
-        await anna.BookingAsync(account, "2026-10-01", -1m, "Laden 0");
+        await anna.BookingAsync(account, "2026-09-28", -1m, "Anderer Laden");
         await anna.OkAsync(anna.Put($"/api/imports/{upload}/accounts", new { accounts = new[] { new { sourceKey = FinanzguruSampleKey, accountId = account } } }));
         var (status, body) = await anna.Get($"/api/imports/{upload}/rows?limit=25&cursor={Uri.EscapeDataString(page1.GetProperty("next").GetString()!)}");
         Assert.Equal((HttpStatusCode.Conflict, "import.cursor_stale"), (status, body.GetProperty("error").GetString()));
@@ -123,7 +123,7 @@ public class ReviewApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var anna = app.Anna;
         var account = await anna.AccountAsync("Geändert und lang");
         var (upload, run) = await PlanUploadAsync(anna, account, [.. Enumerable.Range(0, 120).Select(i => Row($"2026-10-{1 + i / 6:D2}", -1m - i, $"Laden {i}"))]);
-        await anna.BookingAsync(account, "2026-10-01", -1m, "Laden 0");
+        await anna.BookingAsync(account, "2026-09-28", -1m, "Anderer Laden");
 
         var (status, body) = await anna.Post($"/api/imports/{run.Id}/apply", new { digest = run.Digest }) is var answer ? answer : default;
 

@@ -100,6 +100,7 @@ public static class ContractDetection
     {
         if (rows.Count < MinIncomePayments) return null;
         var median = UpperMedian(rows.Select(r => Math.Abs(r.Amount)));
+        if (median <= 0) return null;
         var near = rows.Where(r => Math.Abs(Math.Abs(r.Amount) - median) <= median * IncomeVariation).ToList();
         if (near.Count < MinIncomePayments) return null;
 
@@ -115,6 +116,7 @@ public static class ContractDetection
         var perMonth = inWindow.GroupBy(r => PayMonth(r.Day))
             .Select(g => (Month: g.Key, Row: g.OrderBy(r => Math.Abs(Math.Abs(r.Amount) - median)).ThenByDescending(r => r.Day).ThenBy(r => r.Id).First()))
             .OrderBy(m => m.Month).ToList();
+        if (perMonth.Count == 0) return null;                                                      // no payment near the usual day (amounts spread over the month)
         var span = perMonth[^1].Month - perMonth[0].Month + 1;
         // two payments only when they are in months that follow each other and the second is recent (a pay that has stopped is no proposal)
         if (perMonth.Count < MinIncomePayments || perMonth.Count < MinPayments && span != 2) return null;
