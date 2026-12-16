@@ -45,7 +45,7 @@ public sealed class FakeBank : HttpMessageHandler
     public string? LastState { get; private set; }
     public JsonElement LastAuth { get; private set; }
 
-    public void Reset() { lock (_gate) _calls.Clear(); Override = null; AuthUrl = "http://127.0.0.1:9/authorize?ref=1"; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
+    public void Reset() { lock (_gate) _calls.Clear(); Override = null; AuthUrl = "http://127.0.0.1:9/authorize?ref=1"; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; Redirect = "http://localhost/bank/callback"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
 
     private static HttpResponseMessage Json(HttpStatusCode status, object body, params (string, string)[] headers)
     {
