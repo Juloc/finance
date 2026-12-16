@@ -5,7 +5,7 @@ using Base.Web;
 namespace Finance.Jobs;
 
 /// <summary>What the page reads of a job: running, done or failed; the step it is on and how far it is (done of total; total 0 when it cannot say); how it ended (a word the page knows) and what it made (memory only), or the code of its error.</summary>
-public sealed record JobView(string State, string? Step, long Done, long Total, string? Outcome = null, string? Error = null, object? Result = null);
+public sealed record JobView(string State, string? Step, long Done, long Total, string? Outcome = null, string? Error = null, object? Result = null, long Extra = 0);
 
 /// <summary>How a job ended: a word the page that started it knows ("dry", "applied", "file"), and what it made (kept in memory with the job, never stored); or the error that stopped it.</summary>
 public sealed record JobEnd(string Outcome, object? Result = null, Error? Failure = null)
@@ -112,7 +112,7 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     private static readonly TimeSpan Moved = TimeSpan.FromMilliseconds(250);
     private readonly Lock gate = new();
     private string? step, outcome, error;
-    private long done, total;
+    private long done, total, extra;
     private bool ended;
     private object? made;
     private Error? failure;
@@ -125,13 +125,13 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     internal object? Made { get { lock (gate) return made; } }
     internal Error? Failure { get { lock (gate) return failure; } }
 
-    public void Step(string name, long doneNow = 0, long totalNow = 0)
+    public void Step(string name, long doneNow = 0, long totalNow = 0, long extraNow = 0)
     {
         if (time is null) return;
         bool tell;
         lock (gate)
         {
-            (step, done, total, touched) = (name, doneNow, totalNow, time.GetUtcNow());
+            (step, done, total, extra, touched) = (name, doneNow, totalNow, extraNow, time.GetUtcNow());
             // a step that moves a thousand times a second tells the page a few times a second, and a new step at once
             tell = told is not null && (touched - told_at > Moved || doneNow == 0);
             if (tell) told_at = touched;
@@ -161,7 +161,7 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
         told?.Invoke();
     }
 
-    internal JobView View() { lock (gate) return new(error is not null ? "failed" : ended ? "done" : "running", step, done, total, outcome, error, made); }
+    internal JobView View() { lock (gate) return new(error is not null ? "failed" : ended ? "done" : "running", step, done, total, outcome, error, made, extra); }
 
     internal bool IsOld(DateTimeOffset now, TimeSpan endedFor, TimeSpan runningFor) { lock (gate) return now - touched > (ended ? endedFor : runningFor); }
 

@@ -225,7 +225,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// split lines, a recomputing balance becomes an anchor, and every effect is recorded for the rollback. An account the file named and nobody had
     /// is made first, unless nothing would be written on it; the account a source ended on is remembered for the next file of that source.
     /// </summary>
-    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null, IReadOnlyList<SamePick>? same = null)
+    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null, IReadOnlyList<SamePick>? same = null, ApplyProgress? applying = null)
     {
         await ExpireAsync(userId, ct);
         Guid? written = null;
@@ -358,7 +358,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             }
             foreach (var batch in fresh.Chunk(BatchRows))
             {
-                progress?.Step("writing", writtenRows, fresh.Count);
+                if (applying is not null) applying.Rows(writtenRows, fresh.Count); else progress?.Step("writing", writtenRows, fresh.Count);
                 writtenRows += batch.Length;
                 await writer.InsertAsync(conn, tx, userId, account, now,
                     [.. batch.Select(f =>

@@ -233,6 +233,7 @@ job.leave = You can leave this page open or come back later: the job keeps runni
 job.step.reading = Reading the file
 job.step.planning = Checking the file
 job.step.planning.n = Checking account {done} of {total} of the file
+job.step.apply = Account {account} of {accounts} · {rows} bookings
 job.step.accounts = Taking the accounts in
 job.step.accounts.n = Taking account {done} of {total} in
 job.step.writing = Writing the bookings

@@ -202,11 +202,13 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         lists.Forget(userId, uploadId);
         ImportCounts total = new(0, 0, 0, 0, 0, 0, new Dictionary<string, int>());
         var applied = 0;
+        // one source says what is shown: "Konto X von Y · N Buchungen" and a bar that only grows (the rows of an account start again at 0 with the next one)
+        var progress = new ApplyProgress(job, runs.Count);
         for (var i = 0; i < runs.Count; i++)
         {
-            if (runs.Count > 1) job.Step("accounts", i + 1, runs.Count);
+            progress.StartAccount(i);
             var run = runs[i];
-            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today, run.Same);
+            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today, run.Same, progress);
             // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
             if (!outcome.Ok) log.LogWarning("Import: applying run {Number} of {Runs} failed: {Code} ({Applied} applied before)", i + 1, runs.Count, outcome.Error!.Code, applied);
             if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));
@@ -219,6 +221,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
                 return new JobEnd("changed", applied == 0 ? null : new ApplyResult(total, applied, Rest(i)));
             }
             var counts = ((Applied)outcome.Value).Counts;
+            progress.EndAccount(counts.New);
             total = new ImportCounts(total.New + counts.New, total.Enriched + counts.Enriched, total.Same + counts.Same, total.ProbablySame + counts.ProbablySame, total.Kept + counts.Kept, total.Balances + counts.Balances,
                 total.Refused.Concat(counts.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
             applied++;

@@ -233,6 +233,7 @@ job.leave = Du kannst die Seite offen lassen oder später wiederkommen: der Vorg
 job.step.reading = Die Datei wird gelesen
 job.step.planning = Die Datei wird geprüft
 job.step.planning.n = Konto {done} von {total} der Datei wird geprüft
+job.step.apply = Konto {account} von {accounts} · {rows} Buchungen
 job.step.accounts = Konten werden übernommen
 job.step.accounts.n = Konto {done} von {total} wird übernommen
 job.step.writing = Buchungen werden geschrieben
