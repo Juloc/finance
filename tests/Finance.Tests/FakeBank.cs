@@ -22,7 +22,7 @@ public sealed class FakeBank : HttpMessageHandler
     private readonly object _gate = new();
     private readonly List<BankCall> _calls = [];
 
-    public string AppId { get; } = "app-" + Guid.NewGuid().ToString("N")[..12];
+    public string AppId { get; } = Guid.NewGuid().ToString("D");   // the id of an application is a UUID; the setup reads it from the key file's name
     public RSA Key { get; } = RSA.Create(2048);
     public string PrivateKeyPem => Key.ExportPkcs8PrivateKeyPem();
     public string Redirect { get; set; } = "http://localhost/bank/callback";

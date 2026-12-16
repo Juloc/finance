@@ -2973,6 +2973,10 @@ Each person has a row in `legal_texts` (migration 046): a random public id (`slu
    - Push comes in milestone 7, capabilities in milestone 8, passkeys before the switch.
 3. **The fake Enable Banking:** in `dev/` here, from a development-only Compose override (section 9).
 
+## 22. The guided setup
+
+What a person chose and marked is one row of `setup_progress` (`047_setup.sql`): `way` (`eb`, `fints`, `both`), `marks` (step key to `skipped` or `confirmed`, only for steps without a check of their own) and `dismissed` (the reminder on Start). Nothing that can be computed is stored: whether a step is done is read live in one call (`ReadSetup`): the application saved and active (`bank_profiles`), a FinTS connection, a connection with a chosen bank account, an applied import run, and the person's legal texts through `ILegalLinks`. `SetupPlan` is pure (which steps a way shows, `State`, `Next`, `Resume`, the application id of a key file's name). Every statement names the person (DATA-03). `ILegalLinks` has the stub `NoLegalLinks` until the pages of the branch legal-pages are joined. The FinTS product id is an instance setting, written through the base's `SaveInstallationSettings`, so only an administrator can.
+
 ## Still open
 
 1. ~~Balance types~~ closed in B0: Finanzen stores the bank's ISO codes verbatim (6.7), FinTS writes `CLBD`, and FullWorth's real data is not read (nothing is taken over). B4 sees the types the sandbox sends.
