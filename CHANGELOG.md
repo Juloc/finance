@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Einrichtung: a guided setup at `/einrichtung` takes a new person from nothing to synced accounts, step by step (Bevor es losgeht, Abrufweg, Datenschutz und Bedingungen, Enable Banking, FinTS, Bank verbinden, Konten prüfen, Ältere Buchungen, Fertig). Each step is checked live and is done by what exists, can be put off and resumed; Start shows "Einrichtung · N von M erledigt" while it is open, and Einstellungen › Einrichtung brings it back. The Enable Banking key file is dropped (its name is the application id) and checked with the plain fix for each error.
 - Import, Doppelte: the hint lines under the tiles keep the kit's stack gap, the tiles are lighter (less padding, the line under the title in normal weight), and in the undecided list the label stands above its value everywhere.
 - Import, applying: the wait shows one steady line, "Konto X von Y · N Buchungen", and a bar over the accounts that only grows; before, the rows of each account started again at 0 and the line and bar jumped between accounts. The live region is asked again by the page only when its stream has been silent for a while, so an older answer never lands on a newer one.
 - Umbuchungen, PayPal: the payment a funding covers may lie from five days before to one day after it, so a debit to PayPal gets the payment's name when PayPal booked it days earlier; with no payment covered, the shop the funding row in the PayPal account names (not a provider, not an own account) is the name.
