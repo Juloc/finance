@@ -3,7 +3,7 @@ using Finance.Bookings;
 namespace Finance.Contracts;
 
 /// <summary>An active contract as the matcher needs it. <see cref="ProviderKey"/> is <see cref="Counterparty.ProviderKey"/> of its match text; a contract with aliases ("Gehört zu") has one ref per key.</summary>
-public sealed record ContractRef(Guid Id, string ProviderKey, string Direction, string Currency, decimal Amount, DateOnly? EndsOn);
+public sealed record ContractRef(Guid Id, string ProviderKey, string Direction, string Currency, decimal Amount, DateOnly? EndsOn, Guid? CategoryId = null);
 
 /// <summary>
 /// Which contract a booking is a payment of (ARCHITECTURE 14.2): the active contracts of the same currency and direction whose provider matches and whose end is not
@@ -16,6 +16,10 @@ public sealed class ContractIndex(IReadOnlyList<ContractRef> contracts)
     public static readonly ContractIndex Empty = new([]);
 
     private readonly HashSet<Guid> ids = [.. contracts.Select(c => c.Id)];
+    private readonly Dictionary<Guid, Guid?> categories = contracts.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().CategoryId);
+
+    /// <summary>The category of an active contract (null: it has none, or it is not one of those the index knows).</summary>
+    public Guid? CategoryOf(Guid contractId) => categories.GetValueOrDefault(contractId);
 
     public bool IsEmpty => contracts.Count == 0;
 

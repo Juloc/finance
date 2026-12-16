@@ -33,16 +33,21 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
     public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
 
-    public Assigned Assign(Guid accountId, Facts f)
+    /// <param name="currency">The booking's currency, with <paramref name="day"/> what the contract matcher needs; null: no contract is looked at.</param>
+    /// <param name="linkedContract">A contract the person linked the booking to (its category counts); <paramref name="contractRefused"/>: the person said it pays none.</param>
+    public Assigned Assign(Guid accountId, Facts f, string? currency = null, DateOnly? day = null, Guid? linkedContract = null, bool contractRefused = false)
     {
         if (_none) return default;
         var merchant = Merchants.Find(f.CounterpartyNorm);
         // no spelling of the person matches: a built-in brand (Amazon) names the merchant, as a rule's work
         string? merchantSource = null;
         if (merchant is null && MerchantBrands.Find(f.CounterpartyNorm) is { } brand && _brands.TryGetValue(brand, out var brandId)) (merchant, merchantSource) = (brandId, "rule");
-        var decision = Categorizer.Decide(f with { MerchantId = merchant });
         // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
+        // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
+        Guid? contractCategory = null;
+        if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day)) is { } paid) contractCategory = contracts.CategoryOf(paid);
+        var decision = Categorizer.Decide(f with { MerchantId = merchant, ContractCategoryId = contractCategory });
         return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory, merchantSource);
     }
 
@@ -133,7 +138,8 @@ public sealed class Assigner(CategoryStore categories)
             var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource, Guid? Contract, string? ContractSource)>();
             foreach (var row in rows)
             {
-                var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
+                var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null), row.Currency, row.Day,
+                    row.ContractSource == "manual" ? row.ContractId : null, row.ContractSource == "none");
                 // a merchant the person or a file's name chose is theirs (a provider's only while the debit is linked to the provider account), like a category set by hand: the spellings do not decide it again (while the merchant exists)
                 if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId, MerchantSource = null };
                 // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins

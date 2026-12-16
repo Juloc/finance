@@ -1,7 +1,7 @@
 namespace Finance.Categories;
 
 /// <summary>What a rule looks at: the booking as it stands (never its raw row).</summary>
-public sealed record Facts(decimal Amount, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, Guid? MerchantId);
+public sealed record Facts(decimal Amount, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, Guid? MerchantId, Guid? ContractCategoryId = null);
 
 /// <summary>
 /// One rule of a person, or what the app learned from a correction (<c>origin = learned</c>): one table, one engine (ARCHITECTURE 13.1).
@@ -64,13 +64,13 @@ public readonly record struct Decision(Guid? CategoryId, string? Source, bool Ma
 /// <summary>
 /// The one order in which the app assigns a category (ARCHITECTURE 13.2), pure, called by the writer, the recategorising and the preview so the three can
 /// never differ. The gate in front of it (a category the person set or a file brought is never changed by anything automatic) is the caller's
-/// (<see cref="IsProtected"/>): this decides only for a booking that may be decided. Then: the person's rules in their order, the learned ones (the
+/// (<see cref="IsProtected"/>): this decides only for a booking that may be decided. Then: the person's rules in their order, the category of the contract the booking pays, the learned ones (the
 /// merchant first, then the counterparty, each for its direction), what the person's own history shows (<see cref="LearnedHistory"/>: the merchant, else the counterparty, with at least three
 /// decided bookings, all the same category), the built-in catalogue; nothing matched is no category.
 /// </summary>
 public sealed class Categorizer
 {
-    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog";
+    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog", ContractSource = "contract";
 
     private readonly CategoryRule[] _own;
     private readonly Dictionary<(Guid, bool), Guid> _byMerchant = [];
@@ -111,6 +111,9 @@ public sealed class Categorizer
             if (rule.Stop) break;
         }
         if (chosen is { } byRule) return new(byRule, Rule, mark);
+
+        // a booking that pays a contract with a category has it (a transfer rule's mark means it pays nothing); a category archived since is no answer
+        if (!mark && f.ContractCategoryId is { } byContract && _active.Contains(byContract)) return new(byContract, ContractSource, false);
 
         if (f.Amount != 0)
         {

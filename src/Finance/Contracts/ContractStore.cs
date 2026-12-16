@@ -298,10 +298,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     public static async Task<ContractIndex> LoadIndexAsync(IWriteDb db, Guid userId, CancellationToken ct) =>
         new(await db.QueryAsync(
             """
-            select id, provider_key, direction, currency, amount, ends_on from contracts where user_id = $1 and is_active
+            select id, provider_key, direction, currency, amount, ends_on, category_id from contracts where user_id = $1 and is_active
             union all
-            select c.id, a.provider_key, c.direction, c.currency, c.amount, c.ends_on from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and c.is_active
-            """, r => new ContractRef(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5)), ct, userId));
+            select c.id, a.provider_key, c.direction, c.currency, c.amount, c.ends_on, c.category_id from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and c.is_active
+            """, r => new ContractRef(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetGuid(6)), ct, userId));
 
     /// <summary>The active contracts as the matcher reads them, for a writer that has its own connection and transaction (the assigner of a page of rows).</summary>
     public static Task<ContractIndex> LoadIndexAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => LoadIndexAsync(new ConnDb(conn, tx), userId, ct);
