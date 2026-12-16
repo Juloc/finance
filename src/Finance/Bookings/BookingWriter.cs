@@ -39,6 +39,7 @@ public sealed class BookingWriter
         foreach (var batch in rows.Chunk(Batch))
         {
             var norm = batch.Select(b => Counterparty.Normalise(b.Counterparty)).ToArray();
+            if (context is not null) await context.EnsureBrandsAsync(db, userId, norm, now, ct);
             var assigned = batch.Select((b, i) => b.Restored is null ? context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null)) : default).ToArray();
             var contracts = batch.Select((b, i) => b.Restored is { } r ? r.ContractId : context!.MatchContract(b.Counterparty, b.Amount, b.Currency, b.BookingDay ?? b.ValueDay, b.FileTransfer || assigned[i].Transfer)).ToArray();
             await db.ExecAsync(
@@ -65,7 +66,7 @@ public sealed class BookingWriter
                 batch.Select((b, i) => b.Restored is { } r ? r.TransferSource : b.FileTransfer ? "import" : assigned[i].Transfer ? "rule" : null).ToArray(), contracts,
                 batch.Select(b => b.Restored?.ContractSource).ToArray(), batch.Select(b => b.Restored?.Note ?? "").ToArray(), batch.Select(b => b.Restored?.IsIgnored ?? false).ToArray(),
                 batch.Select(b => b.Restored?.TransferId).ToArray(), batch.Select(b => b.Restored?.FirstSeenAt).ToArray(), batch.Select(b => b.Restored?.UpdatedAt).ToArray(),
-                batch.Select(b => b.Restored?.EndedAt).ToArray(), batch.Select(b => b.Restored?.MerchantSource).ToArray(), batch.Select(b => b.Restored?.ShownDay).ToArray(), batch.Select(b => b.Restored?.ShownPurpose).ToArray());
+                batch.Select(b => b.Restored?.EndedAt).ToArray(), batch.Select((b, i) => b.Restored is { } r ? r.MerchantSource : assigned[i].MerchantSource).ToArray(), batch.Select(b => b.Restored?.ShownDay).ToArray(), batch.Select(b => b.Restored?.ShownPurpose).ToArray());
             if (origin is not null) await Finance.Sources.BookingOrigins.AddAsync(db, userId, batch.Select(b => b.Id).ToArray(), origin, Finance.Sources.BookingOrigins.Created, now, ct);
         }
     }
