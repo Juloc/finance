@@ -255,6 +255,13 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - **Floating bar:** "+ Kategorie".
 - **First visit:** the seed is made as the page opens (ARCHITECTURE 13.2), in the person's language, and nothing says so; an empty tree cannot happen.
 
+### Kategorien aufräumen (`/categories/tidy`, from Kategorien and a Start hint; only for people who may write)
+
+- **Why:** a file import made categories of its own that the catalogue has already (Finanzguru's "Shopping", "Kredit", "Tanken" …, `FileCategoryMap`). Later imports map such names to the catalogue and do not make them again.
+- **Page "Kategorien aufräumen"** with the back arrow: one sentence ("Diese Kategorien kamen aus einer Datei. Finanzen hat dieselben schon. Zusammenlegen verschiebt alles in die neue Kategorie; an den Buchungen ändert sich sonst nichts."), a card of rows "Shopping → Einkaufen · 732 Buchungen" (the target as its path, "Einkaufen › Kleidung"), each with a check box, **all ticked**, and one primary button **"Zusammenlegen"**. It merges the ticked rows in one step (the source categories are deleted, their bookings, lines, rules, budgets and contracts move), then goes to Kategorien with "n Kategorien zusammengelegt".
+- **Nothing to do:** "Nichts aufzuräumen."
+- **Entry points:** a notice at the top of Kategorien ("n Kategorien aus einer Datei lassen sich zusammenlegen", button "Ansehen" under the text) and a hint on Start (the same text, one more of the "data" kind).
+
 ### Regeln (`#/rules`, Einstellungen › Ordnen)
 
 - **A page with its name and the back arrow.** A toolbar: search and a chip "Aus", to show disabled rules.

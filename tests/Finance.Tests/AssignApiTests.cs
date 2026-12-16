@@ -396,9 +396,9 @@ public class AssignApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(("Lebensmittel", "import"), (rows["Wochenmarkt Beispielstadt"].Item2, rows["Wochenmarkt Beispielstadt"].Item3));
         Assert.Equal((true, "import"), (rows["Tagesgeld"].Item4, rows["Tagesgeld"].Item5));
         var lines = await app.Db.QueryAsync("select c.name from booking_lines l join categories c on c.id = l.category_id where l.user_id = $1 order by c.name", r => r.GetString(0), None, p.Id);
-        Assert.Equal(["Haushalt", "Shopping"], lines);                                    // a line's categories came from the file too: the unknown ones are the person's own now
+        Assert.Equal(["Einkaufen", "Haushalt"], lines);                                    // a line's categories came from the file too: Finanzguru's "Shopping" is the catalogue's "Einkaufen" (FileCategoryMap)
         var made = await app.Db.QueryAsync("select name, is_default from categories where name in ('Shopping', 'Haushalt', 'Umbuchung') and user_id = $1 order by name", r => (r.GetString(0), r.GetBoolean(1)), None, p.Id);
-        Assert.Equal([("Haushalt", true), ("Shopping", false), ("Umbuchung", false)], made);
+        Assert.Equal([("Haushalt", true)], made);      // "Sparen › Umbuchung": the sub is unknown, the main is the catalogue's "Sparen & Anlegen" (FileCategoryMap), so no own category is made
 
         await p.OkAsync(p.Post($"/api/imports/{run.GetProperty("runId").GetGuid()}/rollback"));
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1", None, p.Id));

@@ -146,6 +146,8 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     private async Task<List<Hint>> DataAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
         var hints = new List<Hint>();
+        if ((await categories.ReadTidyAsync(userId, ct)).Count is > 0 and var tidy)
+            hints.Add(new("categories:tidy", HintRules.Data, "hint.tidy", HintRules.Args(("n", tidy.ToString())), "/categories/tidy"));
         var covered = (await rates.CoveredAsync(today, ct)).ToHashSet();
         foreach (var c in await rates.HeldAsync(userId, ct))
             if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "/wealth"));

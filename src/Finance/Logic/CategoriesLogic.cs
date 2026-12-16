@@ -208,4 +208,26 @@ public static class CategoriesLogic
         await AuditLog.AddAsync(tx, time, userId, "category.merged", source, counts, ct);
         return Result.Success;
     }
+
+    /// <summary>What the person's file imports left that the catalogue has already (<see cref="FileCategoryMap.Propose"/>). One trip.</summary>
+    public static async Task<List<TidyProposal>> TidyAsync(ISqlRead sql, Guid userId, CancellationToken ct) =>
+        FileCategoryMap.Propose(await sql.QueryAsync(CategoryStore.TidySql, CategoryStore.ReadTidy, ct, userId));
+
+    /// <summary>
+    /// Merges the proposals the person ticked, each into its catalogue category, the source deleted, in the call's one transaction: all or none. A source that is no proposal (any more) is left as it is; the answer is how many were merged.
+    /// The target is always the one the server works out, never one the request names.
+    /// </summary>
+    public static async Task<Result<int>> MergeProposalsAsync(SqlTx tx, TimeProvider time, Guid userId, IReadOnlyCollection<Guid> sources, CancellationToken ct)
+    {
+        await tx.ExecAsync(PersonLock.Sql, ct, userId);
+        var wanted = sources.ToHashSet();
+        var merged = 0;
+        foreach (var p in (await TidyAsync(tx, userId, ct)).Where(p => wanted.Contains(p.SourceId)))
+        {
+            var done = await MergeAsync(tx, time, userId, p.SourceId, p.TargetId, false, ct);
+            if (!done.Ok) return done.Error!;
+            merged++;
+        }
+        return merged;
+    }
 }
