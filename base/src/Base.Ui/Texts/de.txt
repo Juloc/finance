@@ -357,6 +357,7 @@ apply.waiting = Wartet
 apply.running = Läuft
 apply.done = Fertig
 apply.failed = Fehlgeschlagen
+apply.more = Mehr dazu
 strip.due.one = {n} Aufgabe fällig
 strip.due.other = {n} Aufgaben fällig
 file.actions = Aktionen

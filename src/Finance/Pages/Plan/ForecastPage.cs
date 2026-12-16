@@ -76,7 +76,7 @@ public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : P
             w.Open(Tag.Div); w.Class("plan-numbers"u8); numbers.Write(ref w); w.Close(Tag.Div);
         }));
         if (answer.FirstNegative is { } negative)
-            page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -PlanText.Num(negative.Plan), answer.Currency), new Gap(), new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Quiet) { IconName = Ic.Search }));
+            page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -PlanText.Num(negative.Plan), answer.Currency), new El(Tag.Div, new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Tonal) { IconName = Ic.Search }).Class("cluster")));
         page.Add(new Moves(_view, _address));
         page.Add(new ActionBar(null, null, new LinkButton("/forecast/choose/whatif?q=" + Uri.EscapeDataString(_address.Segment()), "forecast.what_if", ButtonKind.Primary) { IconName = Ic.Plus }));
     }

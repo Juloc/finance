@@ -56,10 +56,10 @@ internal sealed class StartHero(StartAnswer a) : IComponent
             var first = true;
             if (available is { EndOfMonth: { } end }) { first = false; w.T("start.until_month_end", "amount", PlanText.Money(w, PlanText.Num(end), available.Currency)); }
             // the whole card is the link; the word says where it leads (a link inside a link is not allowed, so it is a look, not a second anchor)
-            if (available is not null) { if (!first) w.Text(" · "); first = false; w.Open(Tag.Span); w.Class("start-hero-link"u8); w.T("start.outlook"); Icon.Write(ref w, Ic.Right); w.Close(Tag.Span); }
+            if (available is not null) { if (!first) w.Text("\u00a0· "); first = false; w.Open(Tag.Span); w.Class("start-hero-link"u8); w.T("start.outlook"); Icon.Write(ref w, Ic.Right); w.Close(Tag.Span); }
             if (available is not null && wealth is not null)
             {
-                if (!first) w.Text(" · ");
+                if (!first) w.Text("\u00a0· ");
                 w.T("start.wealth_short", "amount", PlanText.Whole(w, PlanText.Num(wealth.Today.Total.Amount), wealth.Today.Currency));
             }
         });
@@ -85,7 +85,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
     {
         if (hints.Items.Count > 0)
         {
-            h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8); h.Class("start-chips"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");
+            h.Open(Tag.Div); h.Class("chips"u8); h.Class("start-chips"u8);      // no swipe: a hint is read, and a strip cut its words off at the edge of a phone h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");
             foreach (var hint in hints.Items.Take(rows))
             {
                 var args = Args(h, hint);
@@ -135,7 +135,9 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
             {
                 LabelKey = "start.month_bar", Tone = spending > income ? "danger" : "",
                 // the bar says in words what it is: the share of the income that is spent (it was bare, and full as soon as the spending reached the income)
-                Text = h.Plain("start.month_bar_text").Replace("{percent}", decimal.Round(spending / income * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal),
+                // more spent than came in: a percent far above 100 says nothing (a small income in mid-month gave "3723 %"), the words do
+                Text = spending > income ? h.Plain("start.month_bar_over")
+                    : h.Plain("start.month_bar_text").Replace("{percent}", decimal.Round(spending / income * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal),
             }.Write(ref h);
             h.Close(Tag.Div);
         }

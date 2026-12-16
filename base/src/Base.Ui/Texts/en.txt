@@ -357,6 +357,7 @@ apply.waiting = Waiting
 apply.running = Running
 apply.done = Done
 apply.failed = Failed
+apply.more = More
 strip.due.one = {n} thing due
 strip.due.other = {n} things due
 file.actions = Actions
