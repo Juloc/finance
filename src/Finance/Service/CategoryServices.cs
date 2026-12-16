@@ -22,6 +22,8 @@ public sealed record CategoryInput(string? Name, Guid? ParentId, int? Color, str
 public sealed record CategoryUpdate(Guid Id, CategoryInput Fields);
 public sealed record CategoryMerge(Guid Id, Guid? TargetId, bool? Archive);
 public sealed record CategoryMove(Guid Id, string? Direction);
+public sealed record CategoriesMerge(Guid[]? Ids);
+public sealed record CategoriesMerged(int Count);
 public sealed record LearnQuery(Guid Id, Guid? CategoryId);
 
 /// <summary>The category tree with the bookings and rules each holds, and whether the default set exists yet. One trip.</summary>
@@ -151,5 +153,35 @@ public sealed class ReadLearnPreview : Service<LearnQuery, long>
             """, r => r.GetInt64(0), c.UserId, c.In.Id, c.In.CategoryId);
         await batch.RunAsync(c.Ct);
         return find.Items.Count == 0 ? Error.NotFound() : count.Items[0];
+    }
+}
+
+/// <summary>The categories a file import made that the catalogue has already, each with the one it would go into (FileCategoryMap); nothing is changed.</summary>
+[NoTool("the person tidies on the page; the notice and the start hint read the count")]
+public sealed class ReadCategoryTidy : Service<None, IReadOnlyList<TidyProposal>>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<IReadOnlyList<TidyProposal>>> Run(Call<None> c) => await CategoriesLogic.TidyAsync(c.Sql, c.UserId, c.Ct);
+}
+
+/// <summary>Merges the ticked proposals of <see cref="ReadCategoryTidy"/> into their catalogue categories, all in one transaction; the sources are deleted.</summary>
+[NoTool("deletes data")]
+public sealed class MergeCategories(TimeProvider time) : Service<CategoriesMerge, CategoriesMerged>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+
+    protected override Error? Validate(CategoriesMerge input)
+    {
+        if (input.Ids is { Length: > 0 and <= CategoryStore.MaxCategories }) return null;
+        var v = new Validator();
+        v.Fail("ids", Validator.Required);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<CategoriesMerged>> Run(Call<CategoriesMerge> c)
+    {
+        var done = await CategoriesLogic.MergeProposalsAsync(c.Tx, time, c.UserId, c.In.Ids!, c.Ct);
+        return done.Ok ? new CategoriesMerged(done.Value) : done.Error!;
     }
 }

@@ -101,6 +101,20 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
 
     public static Task<bool> AllActiveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] ids, CancellationToken ct) => AllActiveAsync(new Finance.Logic.ConnDb(conn, tx), userId, ids, ct);
 
+    /// <summary>The rows <see cref="FileCategoryMap.Propose"/> reads: every category of the person, with the number of bookings and split lines for their own (<c>custom.</c>) ones only.</summary>
+    public const string TidySql =
+        """
+        select c.id, c.key, c.parent_id, c.name, c.archived_at is not null,
+          case when c.key like 'custom.%' then (select count(*) from bookings b where b.user_id = c.user_id and b.category_id = c.id) + (select count(*) from booking_lines l where l.user_id = c.user_id and l.category_id = c.id) else 0 end
+        from categories c where c.user_id = $1
+        """;
+
+    public static TidyRow ReadTidy(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetBoolean(4), r.GetInt64(5));
+
+    /// <summary>What a person's file imports left that the catalogue has already (one trip, no seeding: a person without categories has none).</summary>
+    public async Task<List<TidyProposal>> ReadTidyAsync(Guid userId, CancellationToken ct = default) =>
+        FileCategoryMap.Propose(await db.QueryAsync(TidySql, ReadTidy, ct, userId));
+
     private static async Task<long> CountAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct) =>
         Convert.ToInt64(await conn.Cmd(tx, "select count(*) from categories where user_id = $1", userId).ExecuteScalarAsync(ct));
 
@@ -114,8 +128,12 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
         var result = new Dictionary<(string?, string?), Guid>();
         if (pairs.Count == 0) return result;
         var known = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, id) in await QueryAsync(conn, tx, "select name, id from categories where user_id = $1 and archived_at is null order by is_default desc, sort, id", r => (r.GetString(0), r.GetGuid(1)), userId))
+        var byKey = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var (name, id, key) in await QueryAsync(conn, tx, "select name, id, key from categories where user_id = $1 and archived_at is null order by is_default desc, sort, id", r => (r.GetString(0), r.GetGuid(1), r.GetString(2)), userId))
+        {
             known.TryAdd(name, id);
+            byKey.TryAdd(key, id);
+        }
         var now = time.GetUtcNow();
         // a file may name any number of categories: past the cap the rest stay unassigned rather than fill the tree (the import itself is never refused for it)
         var room = MaxCategories - await CountAsync(conn, tx, userId, ct);
@@ -124,6 +142,9 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
             var (main, sub) = pair;
             if (sub is not null && known.TryGetValue(sub, out var bySub)) { result[pair] = bySub; continue; }
             if (main is not null && known.TryGetValue(main, out var byMain)) { result[pair] = byMain; continue; }
+            // a name the catalogue has already (Finanzguru's "Shopping", "Kredit") is the person's catalogue category, not a new one
+            if (FileCategoryMap.KeyOf(sub) is { } subKey && byKey.TryGetValue(subKey, out var mappedSub)) { result[pair] = mappedSub; continue; }
+            if (FileCategoryMap.KeyOf(main) is { } mainKey && byKey.TryGetValue(mainKey, out var mappedMain)) { result[pair] = mappedMain; continue; }
             var name = sub ?? main;
             if (name is null || room <= 0) continue;
             room--;

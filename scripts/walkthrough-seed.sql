@@ -26,6 +26,12 @@ from generate_series(1, 3) n, (select id from users order by created_at limit 1)
 update bookings set category_id = ('00000000-0000-7000-8000-0000000004' || lpad((1 + (substr(key, 5)::int % 3))::text, 2, '0'))::uuid, category_source = case when substr(key, 5)::int % 2 = 0 then 'manual' else 'rule' end
 where key like 'walk%' and amount < 0;
 
+-- two categories a file import made that the catalogue has already (Kategorien aufräumen): "Shopping" and "Bekleidung", with a few bookings each
+insert into categories (id, user_id, key, name, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-0000000004c' || n)::uuid, u.id, 'custom.00000000000' || n, (array['Shopping', 'Bekleidung'])[n], 100 + n, false, now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+update bookings set category_id = ('00000000-0000-7000-8000-0000000004c' || (1 + (substr(key, 5)::int % 4) / 2))::uuid, category_source = 'import' where key in ('walk1', 'walk3', 'walk5', 'walk7', 'walk9', 'walk11');
+
 insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at)
 select ('00000000-0000-7000-8000-0000000005' || lpad(n::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-00000000020' || n)::uuid, (array[2431.18, 10250.00, -312.45])[n], 'EUR', 'entered', 'manual', date '2026-11-30', now()
 from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;

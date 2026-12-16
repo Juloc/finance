@@ -37,10 +37,11 @@ internal static class CategoryLook
 
 /// <summary>Kategorien (PAGES.md): every root is a card that folds, its children are the rows inside; the menu of a row holds what changes it. The default set is made as the page first opens. One trip (two on the very first visit).</summary>
 [Page("/categories", FinanzenHost.Perm.Read)]
-public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move) : Page
+public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy) : Page
 {
     private IReadOnlyList<Category> _all = [];
     private bool _write, _archived;
+    private int _tidy;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -54,6 +55,7 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         }
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _all = r.Value.Items;
+        if (_write && await c.Run(tidy, default) is { Ok: true } found) _tidy = found.Value.Count;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -83,6 +85,9 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
     public override void Define(PageBody page)
     {
         page.Title("categories.title").Back("/settings").Layout("narrow stack");
+        // what a file import made that the catalogue has already: the text, then its button on a row of its own under it (as the notice of the fill)
+        if (_tidy > 0)
+            page.Add(new Notice("", new Say(_tidy == 1 ? "tidy.notice_one" : "tidy.notice", ("n", _tidy.ToString(CultureInfo.InvariantCulture))), new El(Tag.Div, new LinkButton("/categories/tidy", "tidy.view", ButtonKind.Tonal) { IconName = Ic.List }).Class("cluster")));
         var byId = _all.ToDictionary(x => x.Id);
         var shown = _all.Where(x => _archived || x.ArchivedAt is null).ToList();
         page.Add(new Chips("categories.more", new Chip(_archived ? "/categories" : "/categories?archived=1", _archived ? "categories.hide_archived" : "categories.show_archived", _archived)));
@@ -104,6 +109,48 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
             page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
         }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+    }
+}
+
+/// <summary>"Kategorien aufräumen": what a file import made that the catalogue has already, one row each ("Shopping → Einkaufen · 732 Buchungen") with a check box (ticked), and one button that merges the ticked ones.</summary>
+[Page("/categories/tidy", FinanzenHost.Perm.Write)]
+public sealed class CategoryTidyPage(ReadCategoryTidy read, MergeCategories merge) : Page
+{
+    private IReadOnlyList<TidyProposal> _rows = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, default);
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _rows = r.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var ids = form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
+        if (ids.Length == 0) return PageResult.Redirect("/categories/tidy");
+        var done = await c.Run(merge, new CategoriesMerge(ids));
+        return done.Ok ? PageResult.Redirect("/categories", done.Value.Count == 1 ? "tidy.done_one" : "tidy.done", [("n", done.Value.Count)]) : done.Error!.Code is "category.cycle" or "category.too_deep" ? PageResult.Redirect("/categories/tidy", "err." + done.Error.Code) : PageResult.Fail(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("tidy.title").Back("/categories").Layout("narrow stack");
+        if (_rows.Count == 0) { page.Add(new EmptyState(Ic.Check, "tidy.none")); return; }
+        page.Add(new El(Tag.P, new T("tidy.text")));
+        page.Add(new Form("/categories/tidy", new Card(null, [.. _rows.Select(x => (IComponent)new TidyRowCheck(x))]), new Button("tidy.merge", ButtonKind.Primary) { IconName = Ic.Check }));
+    }
+
+    /// <summary>One row: the check box (ticked), "Shopping → Einkaufen" and how many bookings go with it.</summary>
+    private sealed class TidyRowCheck(TidyProposal row) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Label); h.Class("check"u8);
+            h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "ids"); h.Set(Attr.Value, row.SourceId.ToString()); h.Flag(Attr.Checked);
+            h.Open(Tag.Span); h.Text(row.SourceName + " → " + row.TargetPath + " · "); h.Plural("categories.bookings", (int)Math.Min(row.Bookings, int.MaxValue)); h.Close(Tag.Span);
+            h.Close(Tag.Label);
+        }
     }
 }
 
