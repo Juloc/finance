@@ -295,3 +295,7 @@ Every import file and every answer of a bank is kept sealed in `source_dumps`, a
 ## The guided setup runs on the base frame (owner, 2026-12-16)
 
 Finanzen's guided setup is the base's frame at `/setup/steps` with Finanzen's steps declared per person, and its own step bar, navigation, resume, reminder on Start and skip/confirm/dismiss state are gone, because one setup frame for all apps is built once and kept once; the old marks were copied into the person setting `base.setup` by migration 048.
+
+## A loan payment is interest and principal (owner, 2026-12-16)
+
+A loan payment counts as its interest (spending, in the booking's category) and its principal (saving, shown as "Schulden abgebaut"), not as one spending, with a personal switch "Kreditraten aufteilen" (default on), because a principal payment lowers the debt: it is saving, not cost; the split is computed from the loan's plan and never stored.

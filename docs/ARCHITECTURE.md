@@ -1918,6 +1918,14 @@ An independent review found eighteen things; each has a test that fails without 
 - **Development.** `rates.enabled` and `depot.price_source` are off by default in development (docs/DEVELOPMENT.md); `dev/smoke-wealth.sh` points them at the fake before it switches them on. `depot_snapshots.report_id` is a composite key; a symbol may not contain `..`.
 - **Left as it was, on purpose.** A depot's history before the first trade is not a gap (nothing exists then); the "Mehr" of the page does not show `gaps.noBalance` yet.
 
+### 15.12 Loan payments as interest and principal (owner, 2026-12-16)
+
+A loan payment is two things: the **interest**, a cost, and the **principal**, which lowers the debt and is saving, not spending. `LoanSplit` (pure, `Loans/LoanSplit.cs`) gives the two for one payment; **nothing is stored, it is computed** from the loan's figures and plan whenever it is needed, so a corrected figure or rate is in the next answer.
+
+- **The plan at the booking's day.** The booking must be linked to a contract (`bookings.contract_id`) that is a loan's `contract_id`. The plan is the one `LoanTimeline` rolls from the newest stated figure on or before the booking's day (a newer figure re-bases it, 15.5), and **the payment of the plan nearest to the booking's day** gives the interest; a payment more than half a period from every plan day is no payment of the plan and has no split.
+- **The two numbers.** `interest = min(interest of that plan payment, |amount|)` and `principal = |amount| - interest`, never negative: a payment below the plan's interest is all interest, a special repayment is the plan's interest and the rest principal. Both are rounded to the currency's minor unit.
+- **No split (null):** no loan for the contract, a loan without a plan, a booking before the first figure, a plan that cannot run from the figure (the payment does not cover the interest), an amount of 0. The booking then counts as one spending as before.
+
 ## 16. Milestone 6: analysis, forecast, start page
 
 Designed in F0 (2026-11-30, under the owner's mandate) from FullWorth #209 and #223 (#209 is questions only; #223 has seven open questions and **no proposal of its own, so each is answered here with this design's proposal and listed in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"**), inventory data 2.4, 2.8, 3.2 (P1-9, P1-10, P2 "forecast balance", P2 "allocation donut") and pages 2.1, 2.2 and 2.10, and FullWorth's code at 0.90.0 (`Analytics`, `Reconciliation/ForecastDedup`). The one new script is `024_hints.sql`; the sums and the forecast need no table (section 0). Code lives in `src/Finance/Analysis/`, `Forecast/` and `Start/`. It builds on section 13 (`counted_rows`: the one view every sum reads), 14 (the generator `Expected`) and 15 (`Sum`, `RateBook`, the report currency, `NetWorth.Today`, the booked balance).
