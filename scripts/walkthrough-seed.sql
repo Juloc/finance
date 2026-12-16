@@ -139,3 +139,8 @@ insert into loans (id, user_id, name, kind, currency, interest_rate, fees, creat
 select '00000000-0000-7000-8000-000000000d12', u.id, 'Dispo Beispiel', 'overdraft', 'EUR', 11.9, 0, now(), now() from (select id from users order by created_at limit 1) u;
 insert into loan_balances (id, user_id, loan_id, as_of, amount, note, captured_at)
 select '00000000-0000-7000-8000-000000000d22', u.id, '00000000-0000-7000-8000-000000000d12', current_date - 3, 1450.00, '', now() from (select id from users order by created_at limit 1) u;
+-- Two payments of that loan (Kreditraten aufteilen): booked a few days after the plan's days and linked to its contract, in the category Wohnen; their pages say "davon Zinsen … · Tilgung …", the analysis counts the interest as spending and the principal as debt paid down (invented).
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, contract_id, contract_source, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-00000000d3' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkl' || n, 'booked', current_date - (array[68, 38])[n], -480.00, 'EUR',
+       'Baukredit Beispiel', 'BAUKREDIT BEISPIEL', 'Kreditrate ' || n, '00000000-0000-7000-8000-000000000d01', 'auto', '00000000-0000-7000-8000-000000000402', 'manual', now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;

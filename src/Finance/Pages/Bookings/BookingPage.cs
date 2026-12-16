@@ -62,7 +62,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         var editor = !guest ? _write : _view.Shared == "editor";
         var account = (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name;
         var category = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
-        List<IComponent> facts = [new BookingEditPage.Facts(b, account, b.Value)];
+        List<IComponent> facts = [new BookingEditPage.Facts(b, account, b.Value, _view.Split)];
         if (category is not null) facts.Add(new LinkRow("booking.category", category, null));
         if (_view.Contract is { } contract) facts.Add(new LinkRow("booking.contract_label", contract.Name, "/contracts/" + contract.Id));
         if (b.Note.Length > 0) facts.Add(new LinkRow("booking.note", b.Note, null));
@@ -149,7 +149,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var amount = b.Value;
         List<IComponent> body =
         [
-            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount),
+            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split),
             new Form("/bookings/" + b.Id + "/edit",
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
@@ -178,7 +178,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
-    internal sealed class Facts(BookingDto b, string? account, decimal amount) : IComponent
+    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null) : IComponent
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
@@ -203,7 +203,17 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
                 { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }
                 if (account is not null) { w.Text(" · "); w.Text(account); }
             }),
-            new Piece((ref Html w) => MoneyText.Write(ref w, amount, b.Currency)))).Write(ref h);
+            new Piece((ref Html w) =>
+            {
+                MoneyText.Write(ref w, amount, b.Currency);
+                // a loan payment is its interest and its principal (ARCHITECTURE 15.12): shown whatever the switch for the sums says
+                if (split is not null)
+                {
+                    w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
+                    w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
+                    w.Close(Tag.Span);
+                }
+            }))).Write(ref h);
     }
 }
 

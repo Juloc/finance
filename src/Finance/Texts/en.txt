@@ -2669,3 +2669,4 @@ figures.loans.title = Loans
 figures.loans.label = Split loan payments
 figures.loans.hint = A loan payment counts as interest (spending) and principal (the debt falls, so it is saved), not as one spending. Off: as before.
 figures.saved = Saved.
+booking.loan_split = of which interest {interest} · principal {principal}

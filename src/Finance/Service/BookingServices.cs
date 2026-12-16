@@ -25,7 +25,7 @@ public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, G
 
 /// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, and the contract it pays.</summary>
 public sealed record BookingView(
-    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared, IReadOnlyList<OriginLine>? Origins = null);
+    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared, IReadOnlyList<OriginLine>? Origins = null, Finance.Loans.PaymentSplit? Split = null);
 
 /// <summary>One source that touched a booking (<c>booking_origins</c>) with what the page names it by: the file's name of an import, the bank's name of a read. Never a value of the booking, only names of fields.</summary>
 public sealed record OriginLine(DateTimeOffset At, string Kind, string Effect, Guid? ImportRunId, string Version, string[] Fields, string Label);
@@ -105,6 +105,9 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 
     private const string Linked = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and ";
 
+    /// <summary>The owner of the booking <c>$2</c> for the loan read: the person themselves, else the owner of the shared account it is on (<c>$3</c> the owners hidden from the person).</summary>
+    private const string LoanOwner = "coalesce((select o.user_id from bookings o where o.user_id = $1 and o.id = $2), (select s.owner_id from shared_bookings s where s.person_id = $1 and s.id = $2 and s.owner_id <> all($3::uuid[])))";
+
     private static LinkedBooking Link(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
 
     protected override async ValueTask<Result<BookingView>> Run(Call<ById> c)
@@ -132,10 +135,19 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
               left join bank_connections c on c.user_id = o.user_id and c.id = s.connection_id
             where o.user_id = $1 and o.booking_id = $2 order by o.at desc, o.id limit 30
             """, r => new OriginLine(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.GetFieldValue<string[]>(5), r.GetString(6)), c.UserId, c.In.Id);
+        // the loan whose contract the booking pays, with its figures: of the person, or for a reader of a shared account of the owner (the one booking they may see; only the two numbers of the split leave the loan)
+        var loan = batch.Add(
+            $"select l.currency, l.interest_rate, l.payment, l.cycle, l.interval, l.first_payment_on from loans l where l.user_id = {LoanOwner} and l.interest_rate is not null and l.payment is not null and l.cycle is not null and l.first_payment_on is not null and l.contract_id = (select b.contract_id from bookings b where b.user_id = {LoanOwner} and b.id = $2)",
+            r => (Currency: r.GetString(0), Plan: new Finance.Loans.LoanPlan(r.GetDecimal(1), r.GetDecimal(2), r.GetString(3), r.GetInt32(4), r.GetFieldValue<DateOnly>(5))), c.UserId, c.In.Id, (object)hidden);
+        var figures = batch.Add(
+            $"select f.as_of, f.amount from loan_balances f where f.user_id = {LoanOwner} and f.loan_id = (select l.id from loans l where l.user_id = {LoanOwner} and l.contract_id = (select b.contract_id from bookings b where b.user_id = {LoanOwner} and b.id = $2))",
+            r => new Finance.Loans.LoanFigure(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), c.UserId, c.In.Id, (object)hidden);
         await batch.RunAsync(c.Ct);
-        if (own.Items.Count == 0)
-            return seen.Items.Count == 0 || mode.Items.Count == 0 ? Error.NotFound() : new BookingView(seen.Items[0], seenLines.Items, null, null, [], null, mode.Items[0]);
-        return new BookingView(BookingDto.Of(own.Items[0]) with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items);
+        if (own.Items.Count == 0 && (seen.Items.Count == 0 || mode.Items.Count == 0)) return Error.NotFound();
+        var booking = own.Items.Count == 0 ? seen.Items[0] : BookingDto.Of(own.Items[0]);
+        var split = loan.Items.Count == 1 && booking.Day is { } day && booking.Value < 0 ? new Finance.Loans.LoanSplit(figures.Items, loan.Items[0].Plan, Money.Digits(loan.Items[0].Currency)).Of(day, booking.Value) : null;
+        if (own.Items.Count == 0) return new BookingView(booking, seenLines.Items, null, null, [], null, mode.Items[0], null, split);
+        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split);
     }
 }
 

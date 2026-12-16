@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Buchung: the details of a loan payment say "davon Zinsen X · Tilgung Y" under the amount (computed from the loan's plan at the booking's day, never stored; a reader of a shared account sees it too).
 - Einstellungen › Auswertung: the switch "Kreditraten aufteilen" (on by default, per person). On, a loan payment counts as its interest (spending) and its principal (debt paid down, saved) in the analysis and on Start; off, as one spending as before.
 - Einrichtung: the guided setup runs on the base's frame (`/setup/steps`): Finanzen declares its steps per person and the step bar, "Erledigt, weiter", "Überspringen", the banner on every page and the end card are the base's; the reminder on Start and Einstellungen › Einrichtung's own state are gone, and what a person marked before (done, put off, hidden) was copied, so nobody starts again; a person who used Finanzen before and never opened the old setup is not led there now either (begun and hidden). A step with a form (Wie, Datenschutz, Enable Banking, FinTS, Bank) has one button: its save reads "Speichern und weiter" and leads to the next step; the frame's own "Erledigt, weiter" stays only on steps without a form. Base 2.0.1-dev.51.
 - Planung, Verträge: without a filter the list shows only running contracts; ended ones are in a closed fold "Beendet (N)" below it, and the chip "Beendet" still shows only them.

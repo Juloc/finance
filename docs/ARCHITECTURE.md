@@ -1924,6 +1924,7 @@ A loan payment is two things: the **interest**, a cost, and the **principal**, w
 
 - **The plan at the booking's day.** The booking must be linked to a contract (`bookings.contract_id`) that is a loan's `contract_id`. The plan is the one `LoanTimeline` rolls from the newest stated figure on or before the booking's day (a newer figure re-bases it, 15.5), and **the payment of the plan nearest to the booking's day** gives the interest; a payment more than half a period from every plan day is no payment of the plan and has no split.
 - **The two numbers.** `interest = min(interest of that plan payment, |amount|)` and `principal = |amount| - interest`, never negative: a payment below the plan's interest is all interest, a special repayment is the plan's interest and the rest principal. Both are rounded to the currency's minor unit.
+- **The details of a booking** show it under the amount, "davon Zinsen X · Tilgung Y", **always, whatever the switch** (15.12 below): `ReadBooking` reads the loan of the booking's contract and its figures in the same trip as the booking, for the person's own booking and for a reader of a shared account alike (the owner's loan is read for that one booking, and only the two numbers leave it; the reader sees no loan).
 - **No split (null):** no loan for the contract, a loan without a plan, a booking before the first figure, a plan that cannot run from the figure (the payment does not cover the interest), an amount of 0. The booking then counts as one spending as before.
 
 ## 16. Milestone 6: analysis, forecast, start page

@@ -639,3 +639,4 @@ The guided setup runs on the base's frame (decisions 796 and 797); Finanzen decl
 A loan payment is its interest (spending) and its principal (the debt falls: saving), not one spending (ARCHITECTURE 15.12, DECISIONS 2026-12-16).
 
 - **Einstellungen › Finanzen › Auswertung** (`/settings/figures`, every person who may read, theirs alone): the switch "Kreditraten aufteilen" with a one-line explanation, on by default; one Save button. It is the person's setting `loans.split`. The area is in the settings list and the side menu beside Steuern.
+- **Buchung** (`/bookings/{id}` and its edit dialog): under the amount of a booking that pays a loan's contract, "davon Zinsen X · Tilgung Y" (muted), always, also with the switch off. A reader of a shared account sees the same line; a booking with no loan, a plan that cannot run or a day before the first figure has none.
