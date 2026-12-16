@@ -12,5 +12,7 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- the one icon set of the base this app embeds (base GUIDE "Designed icons"): the FullWorth icon -->
+    <BaseAppIcon>finance</BaseAppIcon>
   </PropertyGroup>
 </Project>

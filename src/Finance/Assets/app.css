@@ -138,3 +138,7 @@ form.asking .bank-asking { visibility: visible; }
 .pair-card .choice:has(input:checked) .choice-line.val { color: var(--text); }
 .pair-card .fields { padding-top: var(--s3); border-top: 1px solid var(--line-2); }
 .pair-card .pair-values { font-size: var(--text-s); min-width: 0; overflow-wrap: anywhere; }
+
+/* Start: the hints wrap instead of swiping, and a long one wraps inside its chip (a strip cut "27 Vorschläge wart…" at the edge of a phone) */
+.start-chips .chip { white-space: normal; min-width: 0; max-width: 100%; padding-block: var(--s2); }
+.start-hero-link { white-space: nowrap; }

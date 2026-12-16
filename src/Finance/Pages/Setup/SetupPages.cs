@@ -166,10 +166,17 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         }
     }
 
-    private static ApplyStep Check(bool ok, string key, string? waitNote = null, string? okNote = null) =>
-        new(key, ok ? ApplyState.Done : ApplyState.Waiting, ok ? okNote : waitNote);
+    // the notes that are longer than one line: the row shows the short version, the whole explanation folds under "Mehr dazu" (base decision 800)
+    private static readonly HashSet<string> LongNotes =
+        ["guide.fix.inactive", "guide.fix.mismatch", "guide.fix.missing", "guide.fix.redirect", "guide.fix.redirect_new", "guide.install.https_none", "guide.install.https_plain", "guide.install.fints_missing", "guide.install.rates_off"];
 
-    private static ApplyStep Failed(string key, string note) => new(key, ApplyState.Failed, note);
+    private static ApplyStep Step(string key, ApplyState state, string? note) =>
+        note is not null && LongNotes.Contains(note) ? new(key, state, note + "_short", note) : new(key, state, note);
+
+    private static ApplyStep Check(bool ok, string key, string? waitNote = null, string? okNote = null) =>
+        Step(key, ok ? ApplyState.Done : ApplyState.Waiting, ok ? okNote : waitNote);
+
+    private static ApplyStep Failed(string key, string note) => Step(key, ApplyState.Failed, note);
 
     private static IComponent Quiet(string key) => new Muted(key);
 
@@ -210,7 +217,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         var saved = Facts.EbSaved;
         yield return SetupBox.Of(null, Quiet("guide.eb.lead"));
 
-        IComponent redirect = i.RedirectUrl.Length > 0 ? new CopyText(i.RedirectUrl) : new Notice("warn", new T("guide.install.https_none"));
+        IComponent redirect = i.RedirectUrl.Length > 0 ? new CopyText(i.RedirectUrl) : new Notice("warn", new T("guide.install.https_none_short"));
         IComponent privacy = _v.Legal is { } l ? new CopyText(l.Privacy) : Link("/settings/legal", "guide.legal.open", Ic.Edit, kind: ButtonKind.Quiet);
         IComponent terms = _v.Legal is { } t ? new CopyText(t.Terms) : new Muted("guide.eb.terms_same");
         var fields = new ValuesBox(

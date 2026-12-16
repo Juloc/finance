@@ -70,6 +70,7 @@ public static class FinanzenHost
     {
         Description = new Localized("Accounts, balances and bookings, exact to the cent.", "Konten, Kontostände und Buchungen, genau auf den Cent."),
         Icon = "wallet",
+        AppIcon = "finance",                              // the FullWorth icon (bars and W) for the installed app, the tab and JulOS (base decision 801); the sprite icon stays the fallback
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): the app is black and white
         AccentHue = 150,
         Start = "/",
