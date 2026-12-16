@@ -97,10 +97,12 @@ public static class FinanzenHost
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),
+            new("/settings/setup", "settings.setup", "check-circle", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.setup_sub"),
             new("/settings/import", "settings.import", "archive", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.import_sub"),
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
+            new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
         ],
         Roles =
         [
@@ -236,7 +238,10 @@ public static class FinanzenHost
         services.AddSingleton<TaxStore>();
         services.AddSingleton<IReceiptLookup, NoReceipts>();
         services.AddSingleton<TaxService>();
+        // the public legal texts of the person for the setup: none until the pages of the legal-pages branch are joined (Setup/LegalLinks.cs)
+        services.AddSingleton<Finance.Setup.ILegalLinks, Finance.Setup.StoreLegalLinks>();
         services.AddSingleton<HintStore>();
+        services.AddSingleton<Finance.Legal.LegalStore>();
         services.AddSingleton<HintService>();
         services.AddSingleton<StartService>();
         services.AddSingleton(sp => RunnerJobs.Rates(sp.GetRequiredService<RateService>()));

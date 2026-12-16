@@ -22,7 +22,7 @@ public sealed class FakeBank : HttpMessageHandler
     private readonly object _gate = new();
     private readonly List<BankCall> _calls = [];
 
-    public string AppId { get; } = "app-" + Guid.NewGuid().ToString("N")[..12];
+    public string AppId { get; } = Guid.NewGuid().ToString("D");   // the id of an application is a UUID; the setup reads it from the key file's name
     public RSA Key { get; } = RSA.Create(2048);
     public string PrivateKeyPem => Key.ExportPkcs8PrivateKeyPem();
     public string Redirect { get; set; } = "http://localhost/bank/callback";
@@ -45,7 +45,7 @@ public sealed class FakeBank : HttpMessageHandler
     public string? LastState { get; private set; }
     public JsonElement LastAuth { get; private set; }
 
-    public void Reset() { lock (_gate) _calls.Clear(); Override = null; AuthUrl = "http://127.0.0.1:9/authorize?ref=1"; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
+    public void Reset() { lock (_gate) _calls.Clear(); Override = null; AuthUrl = "http://127.0.0.1:9/authorize?ref=1"; SessionBody = null; SessionStatus = "AUTHORIZED"; Transactions.Clear(); Balances.Clear(); PageSize = 2; Active = true; Environment = "SANDBOX"; Redirect = "http://localhost/bank/callback"; RequiredHeaders = []; MaxConsentSeconds = 2 * 365 * 24 * 3600; }
 
     private static HttpResponseMessage Json(HttpStatusCode status, object body, params (string, string)[] headers)
     {

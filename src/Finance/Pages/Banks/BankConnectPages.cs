@@ -4,6 +4,7 @@ using Base.Ui;
 using Finance.Banks;
 using Finance.Banks.EnableBanking;
 using Finance.Services;
+using Finance.Setup;
 
 namespace Finance.Pages;
 
@@ -278,7 +279,7 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 
 /// <summary>What happens to each account of a bank, once it is connected (PAGES.md): a new account here, one of the person's own that is still empty, or not this one. Applies at once, all or nothing.</summary>
 [Page("/settings/banks/choose/{chooseId:guid}", FinanzenHost.Perm.Write, MaxBody = 16 * 1024)]
-public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose) : Page
+public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, ReadSetup setup) : Page
 {
     private BankChoiceView _view = null!;
 
@@ -303,7 +304,10 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
             picks.Add(new ChoiceItem(a.Id, choice, account, a.Currency is null && form.Get("c." + a.Id.ToString("N")) is { Length: 3 } cur ? cur : null));
         }
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
-        return done.Ok ? PageResult.Redirect("/settings/banks", "banks.choose.done") : PageResult.From(done.Error!);
+        if (!done.Ok) return PageResult.From(done.Error!);
+        // a person in the middle of the guided setup goes back to it (the one place both ways, Enable Banking and FinTS, end in)
+        var inSetup = await c.Run(setup, new None()) is { Ok: true } s && s.Value.Marks is { Started: true, Dismissed: false };
+        return PageResult.Redirect(inSetup ? "/einrichtung/bank" : "/settings/banks", "banks.choose.done");
     }
 
     /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>
