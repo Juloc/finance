@@ -140,7 +140,7 @@ public sealed class CategoryTidyPage(ReadCategoryTidy read, MergeCategories merg
         page.Title("tidy.title").Back("/categories").Layout("narrow stack");
         if (_rows.Count == 0) { page.Add(new EmptyState(Ic.Check, "tidy.none")); return; }
         page.Add(new El(Tag.P, new T("tidy.text")));
-        page.Add(new Form("/categories/tidy", new Card(null, [.. _rows.Select(x => (IComponent)new TidyRowCheck(x))]), new Button("tidy.merge", ButtonKind.Primary) { IconName = Ic.Check }));
+        page.Add(new Form("/categories/tidy", new Card(null, new El(Tag.Div, [.. _rows.Select(x => (IComponent)new TidyRowCheck(x))]).Class("stack")), new Button("tidy.merge", ButtonKind.Primary) { IconName = Ic.Check }));
     }
 
     /// <summary>One row: the check box (ticked), "Shopping → Einkaufen" and how many bookings go with it.</summary>
