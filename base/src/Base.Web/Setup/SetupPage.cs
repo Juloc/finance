@@ -99,7 +99,9 @@ internal sealed class GuidedSetupPage(SetupService frame) : Page
         else if (skipped) marks.Add(new Badge("guided.state.skipped", "accent"));
         if (marks.Count > 0) body.Add(new El(Tag.Div, [.. marks]).Class("cluster"));
         if (step.Text is { } text) body.Add(new El(Tag.P, Of(text)));
-        List<IComponent> actions = [new HiddenField("key", step.Key), new LinkButton(SetupFrame.OpenLink(step), "guided.open", ButtonKind.Primary) { IconName = Ic.Right }, new Button("guided.done_next", ButtonKind.Tonal) { Name = "do", Value = "done", IconName = Ic.Check }];
+        List<IComponent> actions = [new HiddenField("key", step.Key), new LinkButton(SetupFrame.OpenLink(step), "guided.open", ButtonKind.Primary) { IconName = Ic.Right }];
+        // a step with its own form is finished by that form's save; the frame's own press is only for a step without one
+        if (!step.HasForm) actions.Add(new Button("guided.done_next", ButtonKind.Tonal) { Name = "do", Value = "done", IconName = Ic.Check });
         if (step.MaySkip) actions.Add(new Button("guided.skip", ButtonKind.Quiet) { Name = "do", Value = "skip", IconName = Ic.Clock });
         body.Add(new Form(SetupFrame.Address, [.. actions]) { Layout = "cluster" });
         return new Card(null, new El(Tag.Div, [.. body]).Class("stack"));

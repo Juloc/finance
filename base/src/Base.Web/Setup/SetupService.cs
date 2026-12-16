@@ -249,9 +249,9 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
         new El(Tag.Div, new Notice("",
             new El(Tag.Div, new Say("guided.frame", ("n", Num(n)), ("m", Num(m))), new SetupWords(step.Title, " ")),
             new El(Tag.Div,
-                new LinkButton($"{SetupFrame.Address}?step={Uri.EscapeDataString(step.Key)}", "guided.frame_back", ButtonKind.Quiet) { IconName = Ic.Left, Mini = true },
-                new Form(SetupFrame.Address, new HiddenField("do", DoDone), new HiddenField("key", step.Key), new Button("guided.done_next", ButtonKind.Tonal) { IconName = Ic.Check })
-                { Layout = "" }).Class("cluster"))).Class("setup-banner");
+                [new LinkButton($"{SetupFrame.Address}?step={Uri.EscapeDataString(step.Key)}", "guided.frame_back", ButtonKind.Quiet) { IconName = Ic.Left, Mini = true },
+                // the page's own form is the step's "weiter" (SetupStep.HasForm): no second button for the same thing
+                .. step.HasForm ? Array.Empty<IComponent>() : [new Form(SetupFrame.Address, new HiddenField("do", DoDone), new HiddenField("key", step.Key), new Button("guided.done_next", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" }]]).Class("cluster"))).Class("setup-banner");
 }
 
 /// <summary>A text an app declared (a <see cref="Localized"/>) in the language of the viewer.</summary>

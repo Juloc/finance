@@ -41,6 +41,7 @@ public static class SetupPlan
             if (!seen.Add(s.Key)) throw new InvalidOperationException($"Setup step '{s.Key}': the key is used twice; every step needs its own.");
             if (s.Title is null || string.IsNullOrWhiteSpace(s.Title.En)) throw new InvalidOperationException($"Setup step '{s.Key}' needs a title.");
             if (s.Text is { } text && (string.IsNullOrWhiteSpace(text.En) || (text.De is not null && string.IsNullOrWhiteSpace(text.De)))) throw new InvalidOperationException($"Setup step '{s.Key}': Text is empty in English or German; give a text in both or leave Text null.");
+            if (s.HasForm && s.Done is null) throw new InvalidOperationException($"Setup step '{s.Key}': a step with its own form (HasForm) needs a Done check, else nothing can ever mark it done.");
             if (s.Scope == SetupScope.App && s.Permission is not null) throw new InvalidOperationException($"Setup step '{s.Key}': an App step is for whoever holds base.settings; Permission belongs to a Person step.");
             if (s.Scope == SetupScope.Person && s.Permission is { } perm && string.IsNullOrWhiteSpace(perm)) throw new InvalidOperationException($"Setup step '{s.Key}': Permission is a permission name, or null for any signed-in person.");
             if (s.Link is null || !s.Link.StartsWith('/') || s.Link.StartsWith("//", StringComparison.Ordinal) || s.Link.Contains('\\') || s.Link.Any(char.IsControl))

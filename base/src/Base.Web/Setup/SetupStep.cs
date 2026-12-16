@@ -31,4 +31,7 @@ public sealed record SetupStep(string Key, Localized Title, Localized? Text, str
 
     /// <summary>Optional live question: false means the step is not shown and not counted for this person (or this installation) now, for example because of a choice made in an earlier step. It is asked again at every look and runs like <see cref="Done"/>; a throw counts as "does not apply".</summary>
     public Func<SetupCall, ValueTask<bool>>? Applies { get; init; }
+
+    /// <summary>The step's page has a form of its own whose save is the step's "weiter": it leads on with <see cref="SetupFrame.AfterStep"/>. The frame then shows no "Erledigt, weiter" of its own, neither on that page nor on the step's card (one button per step).</summary>
+    public bool HasForm { get; init; }
 }
