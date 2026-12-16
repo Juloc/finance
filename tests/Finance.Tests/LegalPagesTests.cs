@@ -186,4 +186,20 @@ public class LegalPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PostAsync(person, "/settings/legal", Form("Max Beispiel", "Weg 1", "max@example.com"));
         Assert.True((await RowAsync(person)).Reviewed);
     }
+
+    [Fact]
+    public async Task The_setup_names_the_two_public_addresses_once_the_texts_were_saved()
+    {
+        FinanceApp.SkipIfMissing();
+        var person = await app.NewPersonAsync("legal-setup-" + Guid.NewGuid().ToString("N")[..6]);
+        var links = app.Services.GetRequiredService<Finance.Setup.ILegalLinks>();
+        Assert.Null(await links.ForAsync(person.Id, None));
+
+        await PostAsync(person, "/settings/legal", Form("Max Beispiel", "Beispielweg 1", "max@example.com"));
+
+        var urls = Assert.IsType<Finance.Setup.LegalUrls>(await links.ForAsync(person.Id, None));
+        var slug = (await RowAsync(person)).Slug;
+        Assert.EndsWith($"/legal/{slug}/privacy", urls.Privacy);
+        Assert.EndsWith($"/legal/{slug}/terms", urls.Terms);
+    }
 }

@@ -239,7 +239,7 @@ public static class FinanzenHost
         services.AddSingleton<IReceiptLookup, NoReceipts>();
         services.AddSingleton<TaxService>();
         // the public legal texts of the person for the setup: none until the pages of the legal-pages branch are joined (Setup/LegalLinks.cs)
-        services.AddSingleton<Finance.Setup.ILegalLinks, Finance.Setup.NoLegalLinks>();
+        services.AddSingleton<Finance.Setup.ILegalLinks, Finance.Setup.StoreLegalLinks>();
         services.AddSingleton<HintStore>();
         services.AddSingleton<Finance.Legal.LegalStore>();
         services.AddSingleton<HintService>();
