@@ -2675,3 +2675,5 @@ fill.transfer = Transfer
 fill.changed = changed
 fill.undo_title = Take the categories back?
 fill.undo_text = The bookings that got a category automatically have none again. What you changed yourself since stays.
+fill.dismiss_title = Hide the notice?
+fill.dismiss_text = The notice goes away. The categories stay as they are; Undo is not possible afterwards.

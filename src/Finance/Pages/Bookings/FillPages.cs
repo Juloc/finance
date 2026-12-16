@@ -20,9 +20,11 @@ internal sealed class FillNoticePart(FillNotice notice, bool write, string back)
         if (write)
         {
             parts.Add(new LinkButton("/bookings/filled/" + id + "/undo", "fill.undo", ButtonKind.Quiet) { IconName = Ic.Refresh });
-            parts.Add(new Form("/bookings/filled/" + id + "/dismiss", [new HiddenField("back", back), new Button("fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X }]) { Layout = "" });
+            parts.Add(new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X });
         }
+        h.Open(Tag.Div); h.Set(Attr.Id, "fill-notice");
         new Notice("", parts.ToArray()).Write(ref h);
+        h.Close(Tag.Div);
     }
 }
 
@@ -46,7 +48,7 @@ public sealed class FillListPage(ReadFillList read) : Page
         [
             new Piece((ref Html h) =>
             {
-                h.Open(Tag.P); h.Class("rm"u8);
+                h.Open(Tag.P);
                 h.T(_list.Count > _list.Rows.Count ? "fill.list_part" : "fill.list_hint", ("n", _list.Rows.Count.ToString(CultureInfo.InvariantCulture)), ("total", _list.Count.ToString(CultureInfo.InvariantCulture)));
                 h.Close(Tag.P);
             }),
@@ -91,21 +93,26 @@ public sealed class FillUndoPage(UndoFill undo) : Page
         page.Title("fill.undo_title").AddDialog(new Confirm("fill.undo_title", "fill.undo_text", null, null, "fill.undo", "/bookings/filled/" + _id + "/undo", "/bookings", danger: false));
 }
 
-/// <summary>"Ausblenden": the notice goes. Reached only by its form; a plain visit goes back to Buchungen.</summary>
+/// <summary>"Ausblenden": the question first, then the notice goes and what the fill did stays.</summary>
 [Page("/bookings/filled/{id:guid}/dismiss", FinanzenHost.Perm.Write)]
 public sealed class FillDismissPage(DismissFill dismiss) : Page
 {
+    private Guid _id;
+    private string _back = "/bookings";
+
     public override ValueTask Load(PageContext c)
     {
-        c.Redirect("/bookings");
+        _id = c.RouteGuid("id") ?? Guid.Empty;
+        _back = c.Query("back") == "/" ? "/" : "/bookings";
         return ValueTask.CompletedTask;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(dismiss, new FillRef(c.RouteGuid("id")));
-        return done.Ok ? PageResult.Redirect(form.Get("back") == "/" ? "/" : "/bookings", "fill.dismissed") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect(c.Query("back") == "/" ? "/" : "/bookings", "fill.dismissed") : PageResult.From(done.Error!);
     }
 
-    public override void Define(PageBody page) { }
+    public override void Define(PageBody page) =>
+        page.Title("fill.dismiss_title").AddDialog(new Confirm("fill.dismiss_title", "fill.dismiss_text", null, null, "fill.dismiss", "/bookings/filled/" + _id + "/dismiss?back=" + Uri.EscapeDataString(_back), _back, danger: false));
 }

@@ -139,3 +139,9 @@ insert into loans (id, user_id, name, kind, currency, interest_rate, fees, creat
 select '00000000-0000-7000-8000-000000000d12', u.id, 'Dispo Beispiel', 'overdraft', 'EUR', 11.9, 0, now(), now() from (select id from users order by created_at limit 1) u;
 insert into loan_balances (id, user_id, loan_id, as_of, amount, note, captured_at)
 select '00000000-0000-7000-8000-000000000d22', u.id, '00000000-0000-7000-8000-000000000d12', current_date - 3, 1450.00, '', now() from (select id from users order by created_at limit 1) u;
+
+-- the notice "n Buchungen kategorisiert" (Start and Buchungen): one open fill that categorised three of the rows above by rule
+insert into category_fills (id, user_id, created_at)
+select '00000000-0000-7000-8000-000000000501', u.id, now() from (select id from users order by created_at limit 1) u;
+insert into category_fill_effects (run_id, user_id, booking_id, category_id, category_source, marked_transfer)
+select '00000000-0000-7000-8000-000000000501', b.user_id, b.id, b.category_id, b.category_source, false from bookings b where b.key in ('walk1', 'walk3', 'walk5') and b.category_id is not null and b.category_source = 'rule';

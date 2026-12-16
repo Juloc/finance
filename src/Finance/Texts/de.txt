@@ -2675,3 +2675,5 @@ fill.transfer = Umbuchung
 fill.changed = geändert
 fill.undo_title = Kategorien zurücknehmen?
 fill.undo_text = Die Buchungen, die automatisch eine Kategorie bekommen haben, haben danach wieder keine. Was du seither selbst geändert hast, bleibt.
+fill.dismiss_title = Hinweis ausblenden?
+fill.dismiss_text = Der Hinweis verschwindet. Die Kategorien bleiben, wie sie sind; Rückgängig geht dann nicht mehr.
