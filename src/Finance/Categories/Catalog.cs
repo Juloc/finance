@@ -18,7 +18,13 @@ public static class Catalog
     [
         // Subscriptions / digital services before broad platform merchants.
         new("subscriptions.streaming", "expense", ["NETFLIX", "SPOTIFY", "DISNEY PLUS", "DISNEYPLUS", "WOW TV", "SKY DEUTSCHLAND", "DAZN", "RTL PLUS", "RTL+", "PARAMOUNT PLUS", "APPLE TV PLUS", "YOUTUBE PREMIUM", "AMAZON PRIME"]),
-        new("subscriptions.software", "expense", ["ADOBE", "MICROSOFT 365", "DROPBOX", "GITHUB", "OPENAI", "CHATGPT", "JETBRAINS", "CANVA", "NOTION", "1PASSWORD", "BITWARDEN", "NORDVPN", "SURFSHARK", "PROTON", "ICLOUD", "APPLE COM BILL"]),
+        new("subscriptions.software", "expense", ["ADOBE", "MICROSOFT 365", "DROPBOX", "GITHUB", "OPENAI", "CHATGPT", "ANTHROPIC", "NETCUP", "HETZNER ONLINE", "STRATO", "IONOS", "JETBRAINS", "CANVA", "NOTION", "1PASSWORD", "BITWARDEN", "NORDVPN", "SURFSHARK", "PROTON", "ICLOUD", "APPLE COM BILL"]),
+
+        // Lotteries and betting: a category of their own (public brands only).
+        new("leisure.gambling", "expense", ["LOTTO24", "LOTTOLAND", "TIPP24", "LOTTO BAYERN", "LOTTO HESSEN", "WESTLOTTO", "LOTTO BADEN WUERTTEMBERG", "LOTTO BADEN WÜRTTEMBERG", "GLUECKSSPIRALE", "GLÜCKSSPIRALE", "EUROJACKPOT", "TIPICO", "BWIN", "BET365", "ODDSET"]),
+
+        // Consumer credit banks (instalment loans): the loan, not the bank as a shop.
+        new("debt", "expense", ["IKANO BANK", "SANTANDER CONSUMER", "TARGOBANK KREDIT"]),
 
         // EV charging before fuel brands that also operate chargers.
         new("vehicle.charging", "expense", ["ENBW MOBILITY", "IONITY", "TESLA SUPERCHARGER", "EWE GO", "ARAL PULSE", "SHELL RECHARGE", "FASTNED", "ALLEGO", "MER GERMANY", "MAINGAU AUTOSTROM", "CHARGEPOINT", "ELECTRA", "CITYWATT", "PARKSTROM", "SMATRICS", "ENEL X WAY"]),

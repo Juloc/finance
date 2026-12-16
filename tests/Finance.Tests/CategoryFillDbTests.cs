@@ -84,4 +84,22 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         await q.OkAsync(q.Post("/api/rules/reapply", new { dryRun = false }));
         Assert.False((await StateAsync(lone)).Transfer);
     }
+
+    [Fact]
+    public async Task A_person_seeded_before_Gambling_existed_gets_it_under_Freizeit_and_a_booking_of_Lotto24_lands_there()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var gambling = await IdOfAsync(p, "leisure.gambling");
+        var booking = await p.BookingAsync(await p.AccountAsync(), "2026-11-03", -12m, "Lotto24 GmbH");
+        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(booking));
+
+        // an earlier person: the key is gone, the migration's statement puts it back under their Freizeit, once
+        await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = $1", None, booking);
+        await app.Db.ExecAsync("delete from categories where user_id = $1 and key = 'leisure.gambling'", None, p.Id);
+        const string sql = "insert into categories (id, user_id, key, parent_id, name, color, icon, sort, is_default, created_at, updated_at) select gen_random_uuid(), p.user_id, 'leisure.gambling', p.id, case when s.language = 'en' then 'Gambling' else 'Glücksspiel' end, null, 'star', 104, true, now(), now() from categories p join category_seeds s on s.user_id = p.user_id where p.user_id = $1 and p.key = 'leisure' and not exists (select 1 from categories x where x.user_id = p.user_id and x.key = 'leisure.gambling')";
+        await app.Db.ExecAsync(sql, None, p.Id);
+        await app.Db.ExecAsync(sql, None, p.Id);
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and key = 'leisure.gambling'", None, p.Id));
+    }
 }

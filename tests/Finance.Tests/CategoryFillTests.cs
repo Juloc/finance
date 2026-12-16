@@ -107,5 +107,38 @@ public class CategoryFillTests
         Assert.Equal((groceries, "catalog"), Pair(marked));
     }
 
+    // ---- the catalogue's new keys
+
+    [Theory]
+    [InlineData("LOTTO24 GMBH", "leisure.gambling")]
+    [InlineData("Lottoland Ltd", "leisure.gambling")]
+    [InlineData("Anthropic, PBC", "subscriptions.software")]
+    [InlineData("OpenAI Ireland", "subscriptions.software")]
+    [InlineData("netcup GmbH", "subscriptions.software")]
+    [InlineData("Hetzner Online GmbH", "subscriptions.software")]
+    [InlineData("STRATO AG", "subscriptions.software")]
+    [InlineData("IONOS SE", "subscriptions.software")]
+    [InlineData("Ikano Bank AB", "debt")]
+    [InlineData("Santander Consumer Bank AG", "debt")]
+    [InlineData("TARGOBANK Kredit", "debt")]
+    public void The_catalogue_knows_lotteries_cloud_providers_and_consumer_credit_banks(string counterparty, string key) =>
+        Assert.Equal(key, Catalog.Classify(-10m, Finance.Bookings.Counterparty.Normalise(counterparty), "", null));
+
+    [Theory]
+    [InlineData("Santander Bank")]          // a bank is not a consumer credit by its name alone
+    [InlineData("Hetzner Erika")]           // a surname is no hosting provider
+    [InlineData("Targobank Girokonto")]
+    public void The_catalogue_does_not_guess_the_ambiguous_ones(string counterparty) =>
+        Assert.Null(Catalog.Classify(-10m, Finance.Bookings.Counterparty.Normalise(counterparty), "", null));
+
+    [Fact]
+    public void Gambling_is_a_default_under_Freizeit_and_a_person_without_it_falls_up_to_Freizeit()
+    {
+        var entry = CategoryDefaults.All.Single(e => e.Key == "leisure.gambling");
+        Assert.Equal(("leisure", "Glücksspiel"), (entry.ParentKey, entry.De));
+        var leisure = Guid.NewGuid();
+        Assert.Equal(leisure, With(null, null, ("leisure", leisure)).Decide(Tx(-9m, "Lotto24")).CategoryId);
+    }
+
     private static (Guid?, string?) Pair(Decision d) => (d.CategoryId, d.Source);
 }
