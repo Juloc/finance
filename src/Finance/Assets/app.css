@@ -8,7 +8,7 @@
 
 /* The mark where the app's name sits: the FullWorth logo (three bars and a W) instead of the sprite icon.
  * Stopgap: the base takes an icon of its own sprite only, no mark of an app's own (CODE-07, told to the base chief chat). The file lies beside this one, so its address needs no build id. */
-.btile.btile > .icon { display: none; }      /* doubled class: the kit shows an icon in a tile with a rule of three classes, the logo must still win */
+.btile.btile > svg.icon { display: none; }      /* the kit shows an icon in a tile with a rule of 0,3,1 (":is(.step > .btn, ...) > :is(.icon, svg.ic)"); this is as strong and comes later, so the logo stays alone */
 .btile::before { content: ""; width: 22px; height: 12px; background: var(--accent-ink); mask: url(fullworth-logo.svg) center / contain no-repeat; }
 
 /* Money, the day list's extra columns, the group cards of Konten. Tokens only (COLOR-01); the rows are the base's (ListRow), the rest of the look too. */
