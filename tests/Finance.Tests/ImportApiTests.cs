@@ -476,4 +476,52 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Null(lists.Find(p.Id, upload, before));
     }
+
+    /// <summary>A stored bank booking with a code as its text, and the file's row that is the same as it (same day, amount and purpose) with a real name. Planned: one row, "same".</summary>
+    private async Task<(PlannedRun Run, Guid Booking)> SameWithCodeAsync(Person person, Guid account, string bankWho, string fileWho)
+    {
+        var booking = (await person.OkAsync(person.Post("/api/bookings", new { accountId = account, day = "2026-10-01", amount = -10.68m, currency = "EUR", counterparty = bankWho, purpose = "Ihr Einkauf" }))).GetProperty("id").GetGuid();
+        var run = await PlanAsync(person, account, Ingest.Finanzguru, Row("2026-10-01", -10.68m, fileWho, "Ihr Einkauf", id: "fg-" + Guid.NewGuid().ToString("N")[..8]));
+        Assert.Equal([Ingest.Same], run.Plan.Rows.Select(r => r.Outcome));
+        Assert.Equal(booking, run.Plan.Rows[0].Matches[0]);
+        return (run, booking);
+    }
+
+    [Fact]
+    public async Task A_same_row_with_a_real_name_gives_a_booking_that_shows_only_a_code_the_files_merchant_and_leaves_the_banks_text()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("cn" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Code");
+        var (run, booking) = await SameWithCodeAsync(p, account, "A-1a2b3c4d5e6f", "Beispielgrab");
+
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>())).Ok);
+
+        var state = await StateOfAsync(booking);
+        Assert.Equal("A-1a2b3c4d5e6f", state.Counterparty);                                                    // the stored text stays
+        Assert.Equal(await app.Db.ScalarAsync<Guid?>("select id from merchants where user_id = $1 and name = 'Beispielgrab'", None, p.Id), state.Merchant);
+        Assert.NotNull(state.Merchant);
+        Assert.Equal("import", (await ShownOfAsync(booking)).Source);
+        // a rollback puts the booking back
+        await p.OkAsync(p.Post($"/api/imports/{run.Id}/rollback"));
+        Assert.Null((await StateOfAsync(booking)).Merchant);
+    }
+
+    [Fact]
+    public async Task A_same_row_never_changes_a_booking_with_a_real_name_or_a_merchant_the_person_set()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("cm" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync("Code");
+        var (run, booking) = await SameWithCodeAsync(p, account, "Muster Handel AG", "Beispielgrab");
+        Assert.True((await Imports.ApplyAsync(p.Id, run.Id, Convert.FromHexString(run.Digest), new HashSet<int>())).Ok);
+        Assert.Null((await StateOfAsync(booking)).Merchant);                                                   // a real name already: nothing to give
+
+        var account2 = await p.AccountAsync("Code zwei");
+        var (run2, booking2) = await SameWithCodeAsync(p, account2, "A-1a2b3c4d5e6f", "Beispielgrab");
+        var mine = (await p.OkAsync(p.Post("/api/merchants", new { name = "Mein Laden", spellings = new[] { "A-1a2b3c4d5e6f" } }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        await app.Db.ExecAsync("update bookings set merchant_id = $2, merchant_source = 'manual' where id = $1", None, booking2, mine);
+        Assert.True((await Imports.ApplyAsync(p.Id, run2.Id, Convert.FromHexString(run2.Digest), new HashSet<int>())).Ok);
+        Assert.Equal(mine, (await StateOfAsync(booking2)).Merchant);                                           // the person's merchant stays
+    }
 }
