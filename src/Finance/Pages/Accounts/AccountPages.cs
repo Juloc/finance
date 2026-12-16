@@ -40,9 +40,11 @@ internal static class AccountForm
 public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) : Page
 {
     private AccountFormView _view = new(null, []);
+    private string _back = "";   // "?back=…" when another page (the guided setup) sent the person here: the form keeps it, so saving leads back
 
     public override async ValueTask Load(PageContext c)
     {
+        _back = RequestChecks.LocalOrNull(c.Query("back")) is { } back ? "?back=" + Uri.EscapeDataString(back) : "";
         var r = await c.Run(read, new AccountLookup(null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -51,11 +53,11 @@ public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) :
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var made = await c.Run(create, AccountForm.Read(form));
-        return made.Ok ? PageResult.Redirect("/accounts", "account.added") : PageResult.From(made.Error!);
+        return made.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(c.Query("back")) ?? "/accounts", "account.added") : PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.new").AddDialog(AccountForm.Dialog("account.new", "/accounts/new", Form, null, _view.Groups, null));
+        page.Title("account.new").AddDialog(AccountForm.Dialog("account.new", "/accounts/new" + _back, Form, null, _view.Groups, null));
 }
 
 [Page("/accounts/{id:guid}/edit", FinanzenHost.Perm.Write)]
@@ -63,9 +65,11 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update) 
 {
     private AccountFormView _view = new(null, []);
     private AccountDto? _account;
+    private string _back = "";
 
     public override async ValueTask Load(PageContext c)
     {
+        _back = RequestChecks.LocalOrNull(c.Query("back")) is { } back ? "?back=" + Uri.EscapeDataString(back) : "";
         var r = await c.Run(read, new AccountLookup(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -77,11 +81,11 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update) 
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var fields = AccountForm.Read(form);
         var done = await c.Run(update, new AccountChange(id, fields));
-        return done.Ok ? PageResult.Redirect("/accounts", "account.saved") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(c.Query("back")) ?? "/accounts", "account.saved") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null));
+        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit{_back}", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null));
 }
 
 /// <summary>The question before a manual account is deleted (an account with bookings, or in a budget's scope, is refused by the service and the page says so).</summary>
