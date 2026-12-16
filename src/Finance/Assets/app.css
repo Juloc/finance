@@ -13,6 +13,7 @@
 
 /* Money, the day list's extra columns, the group cards of Konten. Tokens only (COLOR-01); the rows are the base's (ListRow), the rest of the look too. */
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.loan-split { display: block; text-align: end; }
 .money.in { color: var(--income); font-weight: 600; }
 .money.zero { color: var(--text-2); }
 

@@ -205,6 +205,11 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress add
             new NumberBox("up", Money(f.Spending), "analysis.spending", AnalysisLinks.Bookings(answer, address, "out", notSavings: true)) { Change = Diff(c?.Spending, false) },
             new NumberBox("piggy", f.Saved.Complete ? Money(f.Saved) : "–", "analysis.set_aside") { Change = f.Saved.Complete ? Diff(c?.Saved, true) : null },
             new NumberBox("chart", rate, "analysis.rate") { Change = Diff(c?.SavingsRate, true, true) }).Write(ref h);
+        // loan payments split into interest and principal (15.12): what paid the debt down is saved, shown here on its own under the saving (the strip holds four boxes)
+        if (f.Debt is { } debt)
+        {
+            h.Open(Tag.P); h.Class("an-debt"u8); h.T("analysis.debt_paid"); h.Text(": "); h.Open(Tag.B); h.Class("money"u8); h.Text(Money(debt)); h.Close(Tag.B); h.Close(Tag.P);
+        }
         if (answer.Incomplete.Missing.Count > 0)
         {
             h.Open(Tag.P); h.Class("rm"u8); h.T("analysis.incomplete", "what", WealthText.Missing(h.Texts, answer.Incomplete.Missing.ToDictionary(m => m, _ => 1))); h.Close(Tag.P);

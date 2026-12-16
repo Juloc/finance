@@ -6,3 +6,4 @@
 .an-share { font-variant-numeric: tabular-nums; color: var(--text-2); margin-inline-start: var(--s1); }
 .an-dates { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); max-width: 28rem; }
 .an-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.an-debt { margin: var(--s2) 0 0; }
