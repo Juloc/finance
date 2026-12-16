@@ -101,6 +101,7 @@ public static class FinanzenHost
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
+            new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
         ],
         Roles =
         [
@@ -237,6 +238,7 @@ public static class FinanzenHost
         services.AddSingleton<IReceiptLookup, NoReceipts>();
         services.AddSingleton<TaxService>();
         services.AddSingleton<HintStore>();
+        services.AddSingleton<Finance.Legal.LegalStore>();
         services.AddSingleton<HintService>();
         services.AddSingleton<StartService>();
         services.AddSingleton(sp => RunnerJobs.Rates(sp.GetRequiredService<RateService>()));

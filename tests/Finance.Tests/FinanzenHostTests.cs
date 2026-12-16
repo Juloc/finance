@@ -16,7 +16,7 @@ public class FinanzenHostTests(FinanceApp app) : IClassFixture<FinanceApp>
         var options = FinanzenHost.Options();
         Assert.All(options.Places, p => Assert.True(p.Permission == Permissions.Session || Known.Contains(p.Permission), $"{p.Path} names {p.Permission}"));
         var pages = typeof(FinanzenHost).Assembly.GetTypes().Select(t => t.GetCustomAttributes(typeof(PageAttribute), false).Cast<PageAttribute>().FirstOrDefault()).Where(a => a is not null).Select(a => a!);
-        Assert.All(pages, a => Assert.True(a.Permission == Permissions.Session || Known.Contains(a.Permission), $"{a.Route} names {a.Permission}"));
+        Assert.All(pages, a => Assert.True(a.IsPublic || a.Permission == Permissions.Session || Known.Contains(a.Permission), $"{a.Route} names {a.Permission}"));
     }
 
     [Fact]

@@ -53,6 +53,7 @@
 /settings/import/{{select upload_id from import_runs where state = 'applied' order by id limit 1}}
 /settings/import/runs/{{select id from import_runs where state = 'applied' order by id limit 1}}/rollback
 /settings/data
+/settings/legal
 /settings/data/export/00000000-0000-7000-8000-000000000999
 /jobs/panel?job=00000000-0000-7000-8000-000000000999
 # Sparziele and the person's switch for the AI

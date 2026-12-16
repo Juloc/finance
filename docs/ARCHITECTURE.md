@@ -2960,6 +2960,10 @@ The AI app calls the services marked `[Tool]` through the base's tool door (`POS
 
 **The switch.** It is the base's (since base 2.0.1-dev.4): `AiToolsOffByDefault = true` in `FinanzenHost.Options`, the person's setting `ai.tools` on `/settings/ai-tools`. While it is off the tool door answers `tools_off` to a token or the hub; the person's own pages are never refused. Finanzen has no gate of its own, and its services derive from `Service<,>` as any other. The one thing it adds is the owner's switch for shared data (17.2, `ToolReach`).
 
+## 22. Public legal pages (1.0.5)
+
+Each person has a row in `legal_texts` (migration 046): a random public id (`slug`, 20 hex characters from the system's random source), the language of the prepared texts, name, postal address and e-mail for the placeholders, and an own privacy text and terms text (null: the prepared one of `LegalTemplates`, German or English). Two pages are public (`[Page(..., PageAttribute.Public)]`): `/legal/{slug}/privacy` and `/legal/{slug}/terms`, answered by the public service `ReadPublicLegal`, which finds the row by the id alone and returns the filled text and nothing else; an id that is not a public id, an unknown id and an unknown kind are all "not found". Nothing in the table is sealed because all of it is published by design; it is not exported (`ExportKinds`, code `legal`). The settings page `/settings/legal` changes only the row of the session's person (no id of a person is read from the request), and `ReadLegalLinks` gives the setup flow the two addresses and whether the page was saved once.
+
 ## The orchestrator's answers (2026-11-27)
 
 1. **DATA-03 and sharing:** no exception in this app; DATA-03 and SEC-03 are changed in the base before milestone 8 (section 7).
