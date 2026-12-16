@@ -277,7 +277,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         var useEb = _v.Way is not "fints";
         var useFints = _v.Way is "fints" or "both";
         List<IComponent> body = [Quiet("guide.bank.lead")];
-        if (useEb && !(Facts.EbSaved && Facts.EbActive)) body.Add(new Notice("warn", new T("guide.bank.need_eb"), new Text(" "), Link("/einrichtung/eb" + (_key is null ? "" : "?setup=eb"), "guide.bank.go_eb", Ic.Right, kind: ButtonKind.Quiet)));
+        if (useEb && !(Facts.EbSaved && Facts.EbActive)) body.Add(new Notice("warn", new T("guide.bank.need_eb"), new El(Tag.Div, Link("/einrichtung/eb" + (_key is null ? "" : "?setup=eb"), "guide.bank.go_eb", Ic.Right, kind: ButtonKind.Tonal)).Class("cluster")));
         else if (useEb) body.Add(Link("/settings/banks/connect" + SetupQuery, "guide.bank.connect", Ic.External));
         if (useFints && Facts.FintsConnection is false && _v.Install.FintsProduct) body.Add(Link("/settings/banks/fints" + SetupQuery, "guide.fints.connect", Ic.Lock));
         var connections = _banks?.Connections ?? [];
