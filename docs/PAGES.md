@@ -633,3 +633,9 @@ The guided setup runs on the base's frame (decisions 796 and 797); Finanzen decl
 - **One button per step:** where a step has a form, its save is the step's "weiter": opened from the frame (`?setup=key`) the button reads "Speichern und weiter" and a successful save goes to `SetupFrame.AfterStep(key)` (`way`, `legal` at `/settings/legal` which is the step's page, `eb` key file, `fints` connection and `bank`: the choice of accounts that ends both connect flows); without `?setup` every page behaves as before. The product id form of the FinTS page is an administrator sub-form and stays on its page. `hi`, `accounts` and `import` use the frame's "Erledigt, weiter".
 - **Old addresses:** `/einrichtung` and `/einrichtung/end` lead to `/setup/steps`; the settings entry and the platform action "Einrichten" point there too. Start has no reminder of its own (the base banner replaces it); a person with no accounts gets the empty state with "Einrichtung starten" (the manual account and the import stay beside it).
 - **Without script** every step works (forms post, the key file is a multipart post); the script only asks the Enable Banking checks again and keeps the place.
+
+## Kreditraten aufteilen (1.0.5)
+
+A loan payment is its interest (spending) and its principal (the debt falls: saving), not one spending (ARCHITECTURE 15.12, DECISIONS 2026-12-16).
+
+- **Einstellungen › Finanzen › Auswertung** (`/settings/figures`, every person who may read, theirs alone): the switch "Kreditraten aufteilen" with a one-line explanation, on by default; one Save button. It is the person's setting `loans.split`. The area is in the settings list and the side menu beside Steuern.

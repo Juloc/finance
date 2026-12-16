@@ -85,7 +85,7 @@ public static class FinanzenHost
             SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40),
             // the widgets of Start and their order (ARCHITECTURE 16.11): the same check for a form, the service and a restore
             new(StartLayout.Key, SettingScope.Person, StartLayout.Normalize),
-            MerchantSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
+            MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =
@@ -103,6 +103,7 @@ public static class FinanzenHost
             new("/settings/import", "settings.import", "archive", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.import_sub"),
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),
+            new("/settings/figures", "settings.figures", "chart", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.figures_sub"),
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
             new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
         ],
