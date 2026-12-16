@@ -15,6 +15,8 @@ public sealed record BudgetOffer(Guid CategoryId, string Name, string Currency, 
 public static class BudgetProposals
 {
     public const int Window = 6, MinMonths = 4, Most = 6;
+    /// <summary>A smaller monthly amount is no budget worth keeping ("etwa 2 € im Monat").</summary>
+    public const decimal MinAmount = 10m;
 
     /// <summary>The six closed months before the month of <paramref name="today"/>, oldest first, as their first days.</summary>
     public static DateOnly[] ClosedMonths(DateOnly today)
@@ -37,7 +39,7 @@ public static class BudgetProposals
             var active = spends.Count(s => s > 0m);
             if (active < MinMonths) continue;
             var amount = BudgetSuggestion.Propose(spends, "monthly").Suggested;
-            if (amount > 0m) found.Add(new(g.Key.CategoryId, g.First().Name, g.Key.Currency, amount, active));
+            if (amount >= MinAmount) found.Add(new(g.Key.CategoryId, g.First().Name, g.Key.Currency, amount, active));
         }
         return [.. found.OrderByDescending(p => p.Amount).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.CategoryId).Take(Most)];
     }

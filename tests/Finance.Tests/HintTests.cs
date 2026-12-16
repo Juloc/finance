@@ -18,8 +18,10 @@ public class HintTests
         Assert.False(HintRules.SpendingAboveUsual(59m, small));      // 590 % but only 49 more
         Assert.True(HintRules.SpendingAboveUsual(60m, small));      // 50 more
         Assert.False(HintRules.SpendingAboveUsual(500m, []));      // no history: a category just begun is not unusual
-        Assert.False(HintRules.SpendingAboveUsual(500m, [0, 0, 0, 0, 10, 10]));      // two periods are no usual
-        Assert.True(HintRules.SpendingAboveUsual(500m, [0, 0, 0, 10, 10, 10]));      // three are
+        Assert.False(HintRules.SpendingAboveUsual(500m, [0, 0, 0, 0, 20, 20]));      // two periods are no usual
+        Assert.True(HintRules.SpendingAboveUsual(500m, [0, 0, 0, 20, 20, 20]));      // three are
+        Assert.False(HintRules.SpendingAboveUsual(500m, [2, 2, 2, 2, 2, 2]));      // a usual of 2 says nothing
+        Assert.True(HintRules.SpendingAboveUsual(500m, [10, 10, 10, 10, 10, 10]));      // 10 is enough
         decimal[] odd = [10, 10, 10, 10, 10, 1000];      // the median ignores the one outlier
         Assert.Equal(10m, HintRules.Median(odd));
         Assert.Equal(15m, HintRules.Median([10m, 20m]));

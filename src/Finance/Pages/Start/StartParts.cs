@@ -85,7 +85,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
     {
         if (hints.Items.Count > 0)
         {
-            h.Open(Tag.Div); h.Class("chips"u8); h.Class("start-chips"u8);      // no swipe: a hint is read, and a strip cut its words off at the edge of a phone h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");
+            h.Open(Tag.Div); h.Class("chips"u8); h.Class("start-chips"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");      // no swipe: a hint is read, and a strip cut its words off at the edge of a phone
             foreach (var hint in hints.Items.Take(rows))
             {
                 var args = Args(h, hint);

@@ -37,6 +37,14 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
     }
 
     [Fact]
+    public void A_tiny_monthly_amount_is_no_proposal()
+    {
+        var (tiny, real) = (Guid.NewGuid(), Guid.NewGuid());
+        var picked = BudgetProposals.Pick([.. Every(tiny, "Klein", 2m, 0, 1, 2, 3, 4, 5), .. Every(real, "Echt", 15m, 0, 1, 2, 3, 4, 5)], Now, None, None);
+        Assert.Equal(real, Assert.Single(picked).CategoryId);
+    }
+
+    [Fact]
     public void A_month_that_is_the_current_one_or_older_than_six_does_not_count()
     {
         var c = Guid.NewGuid();

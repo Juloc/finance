@@ -10,7 +10,7 @@ public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary
 public static class HintRules
 {
     public const int Bank = 0, Over = 1, Near = 2, Deadline = 3, Transfers = 4, Forecast = 5, Spending = 6, Data = 7;
-    public const decimal SpendingFactor = 1.5m, SpendingMinimum = 50m;
+    public const decimal SpendingFactor = 1.5m, SpendingMinimum = 50m, UsualMinimum = 10m;
     public const int MinHistory = 3, DeadlineDays = 60, ValuationMonths = 12, ForecastDays = 90, UsualPeriods = 6;
 
     public static Dictionary<string, string> Args(params (string Name, string Value)[] args) => args.ToDictionary(a => a.Name, a => a.Value);
@@ -24,12 +24,13 @@ public static class HintRules
 
     /// <summary>
     /// A category's spending this period is <b>above 150 % of the median of its last six closed periods and at least 50 above it</b>, in the report currency (FullWorth's "spending shift", with new numbers and no
-    /// statistics beyond a median). <b>It needs history:</b> at least <see cref="MinHistory"/> of the closed periods with any spending, so a category the person has just begun to use is not "unusual".
+    /// statistics beyond a median). <b>It needs history:</b> at least <see cref="MinHistory"/> of the closed periods with any spending, so a category the person has just begun to use is not "unusual". <b>And a usual of some size:</b> a median under <see cref="UsualMinimum"/> says nothing ("weit über dem Üblichen (üblich 2,00 €)" read as noise).
     /// </summary>
     public static bool SpendingAboveUsual(decimal current, IReadOnlyList<decimal> closed)
     {
         if (closed.Count(c => c > 0) < MinHistory) return false;
         var median = Median(closed);
+        if (median < UsualMinimum) return false;
         return current > median * SpendingFactor && current - median >= SpendingMinimum;
     }
 
