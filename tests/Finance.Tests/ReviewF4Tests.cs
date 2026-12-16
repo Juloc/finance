@@ -84,6 +84,17 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Two_accounts_of_one_name_without_a_balance_are_told_apart_by_their_last_digits()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000201111" }));
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000202222" }));
+        var named = (await HintsAsync(p)).EnumerateArray().Where(h => h.GetProperty("code").GetString() == "hint.balance").Select(h => h.GetProperty("args").GetProperty("name").GetString()).Order().ToArray();
+        Assert.Equal(["Extra-Konto …1111", "Extra-Konto …2222"], named);
+    }
+
+    [Fact]
     public async Task The_transfer_hint_and_the_offers_of_the_page_look_at_the_same_window()
     {
         FinanceApp.SkipIfMissing();

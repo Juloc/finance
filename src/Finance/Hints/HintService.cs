@@ -151,8 +151,12 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "/wealth"));
         // an account has "no balance" when nothing of it counts toward the net worth: a depot valued by its positions has one though it has no entered figure
         var valued = (shared?.Sources ?? await sources.TodayAsync(userId, ct)).Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).ToHashSet();
-        foreach (var a in (shared?.Accounts ?? await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
-            hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance", HintRules.Args(("name", a.Name)), "/accounts"));
+        var all = shared?.Accounts ?? await accounts.AllAsync(userId, ct);
+        // accounts that share a name (two "Extra-Konto" of one bank) carry their last digits, as in the pickers, so two hints do not read the same
+        var named = all.GroupBy(a => a.Name.ToLowerInvariant()).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        foreach (var a in all.Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
+            hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance",
+                HintRules.Args(("name", a.IbanLast4 is { } last && named.Contains(a.Name.ToLowerInvariant()) ? a.Name + " …" + last : a.Name)), "/accounts"));
         foreach (var a in await assets.ListAsync(userId, ct))
             if (a.Fields.InNetWorth && a.Current is { } v && HintRules.ValuationOld(v.ValuedOn, today))
                 hints.Add(new($"valuation:{a.Id:N}", HintRules.Data, "hint.valuation", HintRules.Args(("name", a.Fields.Name)), "/wealth"));
