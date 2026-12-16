@@ -2,6 +2,10 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-16: the star in a card text only gives a name when what follows is a name
+
+A bank text "Beispielgrab* A-1a2b3c4d5e6f" showed Revolut's reference as the name because the part after a star was taken whenever the part before was at most six characters (meant for "PAYPAL *SPOTIFY"); now it is taken only when it is a name (a word with no digit that is not a reference pattern), and a file row's real name becomes the merchant of a stored booking that shows only a code, because the owner wants the real merchant name shown (merchants have no "named by the app" column, so the repair in migration 050 trusts `merchant_source = 'import'` on all bookings of the merchant).
+
 ## 2026-12-16: a Revolut row is read as the bank books it
 
 The bank connection books a Revolut card payment on the day it was started and an exchange with its fee as one booking (amount minus fee, which is the step of the Kontostand), so the statement must read the same way to pair: a row's booking day is the started day, its value day the completed one, and an amount with its fee is one candidate. The file key of a Revolut row keeps the completed day it always had, so a file imported before stays `same`.
