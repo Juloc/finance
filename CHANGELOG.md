@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Planung, Verträge: without a filter the list shows only running contracts; ended ones are in a closed fold "Beendet (N)" below it, and the chip "Beendet" still shows only them.
 - Base 2.0.1-dev.41: the platform contract (Finanzen names its numbers, two links and its bank and rate settings for a hosting platform) and sign-in through any OpenID Connect provider, both off until the environment sets them.
 - Import: every file goes through the same one-to-one pairing as Finanzguru; a statement of one account (CSV, MT940, CAMT, Revolut) pairs the same amount up to two days apart whatever the names, so the bank sync's bookings are not doubled (the old first-and-last-day rule is gone).
 - Planung: the search for contracts no longer breaks on equal incomes spread over the month.

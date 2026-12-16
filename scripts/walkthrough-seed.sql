@@ -45,6 +45,12 @@ select ('00000000-0000-7000-8000-0000000006' || lpad(n::text, 2, '0'))::uuid, u.
        current_date + n * 3, true, true, false, case when n = 2 then current_date + 40 end, case when n = 2 then 1 end, case when n = 2 then 'months' end, false, 'none', '', '', '', now(), now(), (array['Streaming Beispiel', 'Fitness Beispiel'])[n]
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
 
+-- an ended contract (the closed fold "Beendet" of Verträge)
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews,
+  cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select '00000000-0000-7000-8000-000000000699', u.id, 'expense', 'Zeitschrift Beispiel', 'ZEITSCHRIFT BEISPIEL', 7.50, 'EUR', 'monthly', 1, current_date - 90, false, true, false, false, 'none', '', '', '', now(), now(), 'Zeitschrift Beispiel'
+from (select id from users order by created_at limit 1) u;
+
 insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, is_active, created_at, updated_at)
 select '00000000-0000-7000-8000-000000000a01', u.id, 'Lebensmittel', 350, 'EUR', 'monthly', 'off', 'first', true, now(), now() from (select id from users order by created_at limit 1) u;
 

@@ -1013,6 +1013,7 @@ contracts.filter = Filter contracts
 contracts.state.active = Active
 contracts.state.ended = Ended
 contracts.state.income = Income
+contracts.ended_fold = Ended ({n})
 contracts.empty.title = No contract yet
 contracts.empty.text = Contracts are payments that come back: rent, subscriptions, insurance, a salary. The app proposes them as soon as they show in your bookings.
 contract.new_short = Contract
