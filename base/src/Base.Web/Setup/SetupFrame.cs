@@ -23,7 +23,10 @@ public static partial class SetupFrame
     /// <summary>The key of the step this page was opened from (<c>?setup=</c>), or null when it was opened any other way. Only a well-formed key comes back.</summary>
     public static string? From(PageContext c) => c.Query(Param) is { } key && KeyPattern().IsMatch(key) ? key : null;
 
-    /// <summary>The address to redirect to after the page's own form succeeded: the frame asks the step's check again and shows the next open step (the same step again when it is still not done).</summary>
+    /// <summary>The name of the address part that shows the frame's own page (the list and the card of the current step) instead of leading on to the step's page (<c>?overview=1</c>).</summary>
+    public const string Overview = "overview";
+
+    /// <summary>The address to redirect to after the page's own form succeeded: the frame asks the step's check again and leads straight to the page of the next open step (the same step again when it is still not done), or shows the end page when none is left.</summary>
     public static string AfterStep(string key) => $"{Address}?after={Uri.EscapeDataString(key)}";
 
     /// <summary>The link of a step with <c>setup=&lt;key&gt;</c> added, as the frame opens it.</summary>

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Base.Accounts;
 using Base.Core;
 using Base.Service;
@@ -8,7 +7,7 @@ namespace Base.Web.Pages;
 
 /// <summary>
 /// The guided setup of the app (decisions 796 and 797, modelled on the first setup of the family's finance app): a step bar, the step at hand as one card (title, text, "Öffnen", "Erledigt, weiter", and "Überspringen" when the step allows it) and, when every step is done or put off,
-/// an end card that lists the steps that were put off. Everyone sees their own list: whoever holds the permission of a Person step gets it, an administrator (<c>base.settings</c>) sees the App steps first and then their own Person steps; a person with no step gets "Forbidden".
+/// an end page that lists the steps that are done and those that were put off. Everyone sees their own list: whoever holds the permission of a Person step gets it, an administrator (<c>base.settings</c>) sees the App steps first and then their own Person steps; a person with no step gets "Forbidden".
 /// The page exists only for an app that declares <see cref="BaseAppOptions.Setup"/>. Every press is a form post with the token (SEC-04) that the server checks again for the same viewer. The address is <c>/setup/steps</c>: <c>/setup</c> belongs to the first account.
 /// </summary>
 [Page(SetupFrame.Address, Permissions.Session, MaxBody = 4096)]
@@ -35,6 +34,8 @@ internal sealed class GuidedSetupPage(SetupService frame) : Page
         _end = _current is null;
         // opening the page is beginning the setup: the banner and "Weiter" work from here on
         await frame.StartAsync(_view, c.Caller!, c.Ct);
+        // one tap per step (decision 803): the open step's own page, with the same head as the door steps; the card stays at ?overview=1 and ?step=
+        if (_current is not null && c.Query(SetupFrame.Overview) is null) c.Redirect(SetupFrame.OpenLink(_current));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -81,11 +82,12 @@ internal sealed class GuidedSetupPage(SetupService frame) : Page
     public override void Define(PageBody page)
     {
         page.Title("guided.title").Layout("narrow stack");
-        var total = Steps.Count;
-        var at = _end ? total : Math.Max(1, Steps.ToList().IndexOf(_current!) + 1);
-        page.Add(new El(Tag.P, new Say("guided.step_of", ("n", at.ToString(CultureInfo.InvariantCulture)), ("m", total.ToString(CultureInfo.InvariantCulture)))).Class("rn"));
-        page.Add(new Steps(at, total));
-        page.Add(_end ? EndCard() : StepCard(_current!));
+        // the head of the wizard: "Step N of M" on one line, as the first start's door pages draw it; an administrator's steps go on after the door's two (decision 802)
+        int at, total;
+        if (_end) at = total = SetupPlan.Numbering(Steps.Count, _view.Admin).Total;
+        else (at, total) = _view.Number(_current!);
+        page.Add(new StepHeader(at, total, _end ? new T("guided.end.title") : Of(_current!.Title)));
+        if (_end) foreach (var part in EndParts()) page.Add(part); else page.Add(StepCard(_current!));
     }
 
     private IComponent StepCard(SetupStep step)
@@ -107,16 +109,34 @@ internal sealed class GuidedSetupPage(SetupService frame) : Page
         return new Card(null, new El(Tag.Div, [.. body]).Class("stack"));
     }
 
-    private IComponent EndCard()
+    /// <summary>
+    /// The end page (decision 803): "{app} is set up", the steps that are done (icon, title, text, "In Ordnung"), a warning with the titles of the steps that were put off, one row per such step with ONE small button "Jetzt einrichten" (the row wraps under the text on a phone) and the way on to the start page.
+    /// The two door steps of the first start are not listed.
+    /// </summary>
+    private IEnumerable<IComponent> EndParts()
     {
         var open = SetupPlan.SkippedOpen(Steps, _view.Done, _view.Merged);
-        List<IComponent> body = [new El(Tag.H2, new T("guided.end.title")).Class("ct")];
-        if (open.Count == 0) { body.Add(new El(Tag.P, new T("guided.end.all"))); body.Add(new LinkButton("/", "guided.end.home", ButtonKind.Primary) { IconName = Ic.Right }); return new Card(null, new El(Tag.Div, [.. body]).Class("stack")); }
-        body.Add(new El(Tag.P, new T("guided.end.skipped")));
-        var rows = open.Select(s => (IComponent)new ListRow(new Lead(Ic.Clock), Of(s.Title), s.Text is { } t ? Of(t) : null,
-            new QuietLink($"{SetupFrame.Address}?step={s.Key}", "guided.review"), new QuietLink(SetupFrame.OpenLink(s), "guided.open")));
-        body.Add(new RowList(rows));
-        body.Add(new LinkButton("/", "guided.end.home", ButtonKind.Quiet) { IconName = Ic.Right });
-        return new Card(null, new El(Tag.Div, [.. body]).Class("stack"));
+        var done = Steps.Where(s => _view.Done.Contains(s.Key)).ToList();
+        yield return new El(Tag.H2, new T("guided.end.title"));
+        yield return new Notice("ok", new Say("guided.end.ready", ("app", frame.AppName)));
+        if (done.Count > 0)
+            yield return new Card(null, new RowList(done.Select(s => (IComponent)new ListRow(new Lead(Ic.CheckCircle, "c"), Of(s.Title), s.Text is { } t ? Of(t) : null, new Badge("guided.end.fine", "ok")))));
+        if (open.Count > 0)
+        {
+            yield return new Notice("warn", new SetupTitles("guided.end.skipped", open));
+            yield return new Card(null, new RowList(open.Select(s => (IComponent)new ListRow(new Lead(Ic.Clock), Of(s.Title), s.Text is { } t ? Of(t) : new T("guided.end.later"),
+                new LinkButton(SetupFrame.OpenLink(s), "guided.end.setup", ButtonKind.Tonal) { Mini = true }))));
+        }
+        yield return new LinkButton(frame.Start, "guided.end.home", ButtonKind.Primary) { IconName = Ic.Right, Wide = true };
+    }
+}
+
+/// <summary>A text with the titles of some steps joined by comma ("Übersprungen: Apps, Backup"), each in the viewer's language.</summary>
+internal sealed class SetupTitles(string key, IEnumerable<SetupStep> steps) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var language = h.Texts.Language;
+        h.T(key, ("steps", string.Join(", ", steps.Select(s => s.Title.For(language)))));
     }
 }

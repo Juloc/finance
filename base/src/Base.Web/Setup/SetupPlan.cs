@@ -29,6 +29,22 @@ public static class SetupPlan
 
     public const int MaxSteps = 30;
 
+    /// <summary>The steps of the first start that come before the app's own (decision 802): 1 Welcome (language, time zone) and 2 Account. The guided frame goes on from the next number for an administrator.</summary>
+    public const int DoorSteps = 2;
+
+    /// <summary>How the steps are numbered for one viewer (pure): an administrator's steps come after the two door steps and end with the end page (<c>DoorSteps + steps + 1</c>), so the app's own guided steps read "Step 3 of N"; anybody else's start at 1 and the end page is the last of their steps.</summary>
+    public static (int Offset, int Total) Numbering(int steps, bool admin) => admin ? (DoorSteps, DoorSteps + steps + 1) : (0, steps);
+
+    /// <summary>
+    /// The number of steps the first start announces ("in seven small steps", "Step 1 of 7") before there is any viewer: the two door steps, the steps of an administrator (every App step and every Person step that needs no permission an administrator lacks, which is each of them) and the end page.
+    /// Without any guided step the first start is the two door steps and ends at the start page. A step whose <see cref="SetupStep.Applies"/> says no later is not counted here (the check needs a person), so the frame may end on a smaller total; it never ends on a larger one.
+    /// </summary>
+    public static int DoorTotal(IReadOnlyList<SetupStep> steps)
+    {
+        var mine = ForViewer(steps, holdsSettings: true, _ => true).Count;
+        return mine == 0 ? DoorSteps : Numbering(mine, admin: true).Total;
+    }
+
     /// <summary>Stops the start when the declaration is wrong: at least one step, unique keys of lower-case letters, digits and dashes, a title, a link that is a path of this server.</summary>
     public static void Check(IReadOnlyList<SetupStep> steps)
     {

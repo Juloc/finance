@@ -15,6 +15,16 @@ internal sealed record SetupView(IReadOnlyList<SetupStep> Steps, IReadOnlySet<st
     /// <summary>Whether the person may see any step at all (even if none applies right now).</summary>
     public bool Any { get; init; }
 
+    /// <summary>Whether the person holds the installation's settings (an administrator): their steps are numbered after the two steps of the first start (decision 802, <see cref="SetupPlan.Numbering"/>).</summary>
+    public bool Admin { get; init; }
+
+    /// <summary>The number of this step and the total, as the person reads them ("Step 3 of 7").</summary>
+    public (int N, int Of) Number(SetupStep step)
+    {
+        var (offset, total) = SetupPlan.Numbering(Steps.Count, Admin);
+        return (offset + Steps.ToList().IndexOf(step) + 1, total);
+    }
+
     public SetupState Merged => new(Parts.Any(p => p.State.Started), false, [.. Parts.SelectMany(p => p.State.Skipped)], null, [.. Parts.SelectMany(p => p.State.ConfirmedKeys ?? [])]);
 
     public bool HasBothScopes => Steps.Any(s => s.Scope == SetupScope.App) && Steps.Any(s => s.Scope == SetupScope.Person);
@@ -36,6 +46,12 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
     private const string DoDone = "done";     // the action of the step banner's form (not an error code)
 
     public IReadOnlyList<SetupStep> Steps => options.Setup ?? [];
+
+    /// <summary>The name of the app (the end page says "{app} is set up").</summary>
+    public string AppName => options.Name;
+
+    /// <summary>Where the app starts: the end page's way on.</summary>
+    public string Start => options.Start;
 
     private readonly SemaphoreSlim _appLock = new(1, 1), _personLock = new(1, 1);
 
@@ -108,7 +124,7 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
         for (var i = 0; i < candidates.Count; i++)
             if (!notApplying.Contains(candidates[i].Key) && SetupPlan.IsDone(candidates[i], asked[i].Item2, states[candidates[i].Scope])) done.Add(candidates[i].Key);
         var parts = states.Select(kv => new SetupPart(kv.Key, [.. steps.Where(s => s.Scope == kv.Key)], kv.Value)).Where(p => p.Steps.Count > 0).ToList();
-        return new SetupView(steps, done, parts) { Any = true };
+        return new SetupView(steps, done, parts) { Any = true, Admin = allows(BasePermissions.Settings) };
     }
 
     private sealed class Probe(bool applies) { public volatile bool Applies = applies; }
@@ -207,7 +223,7 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
         }
     }
 
-    public async ValueTask<IComponent?> BannerAsync(RequestScope scope, Caller caller, string path, string here, CancellationToken ct)
+    public async ValueTask<IComponent?> BannerAsync(RequestScope scope, Caller caller, string path, string here, CancellationToken ct, bool stepOnly = false)
     {
         if (Steps.Count == 0 || path.StartsWith(SetupFrame.Address, StringComparison.OrdinalIgnoreCase)) return null;
         try
@@ -216,7 +232,8 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
             if (view.Steps.Count == 0) return null;
             // a page the frame opened (?setup=<key>): the way back and the press that finishes the step, whatever the state of the banner
             if (FromKey(here) is { } key && view.Steps.FirstOrDefault(s => s.Key == key) is { } step)
-                return StepBanner(step, view.Steps.ToList().IndexOf(step) + 1, view.Steps.Count);
+                return StepBanner(step, view.Number(step).N, view.Number(step).Of);
+            if (stepOnly) return null;
             if (!view.Started || view.Hidden || SetupPlan.Finished(view.Steps, view.Done, view.Merged)) return null;
             return Banner(view, here);
         }
@@ -237,21 +254,30 @@ internal sealed class SetupService(BaseAppOptions options, SettingsStore store, 
 
     private static string Num(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    private static El Banner(SetupView view, string here) =>
-        new El(Tag.Div, new Notice("",
-            new Say("guided.banner", ("n", Num(SetupPlan.DoneCount(view.Steps, view.Done))), ("m", Num(view.Steps.Count))),
+    private static El Banner(SetupView view, string here)
+    {
+        // the same numbering as the header of the step pages and the door: the number of the step that is open now (decision 803)
+        var (n, m) = SetupPlan.Next(view.Steps, view.Done, view.Merged) is { } current ? view.Number(current) : view.Number(view.Steps[^1]);
+        return new El(Tag.Div, new Notice("",
+            new Say("guided.banner", ("n", Num(n)), ("m", Num(m))),
             new El(Tag.Div,
                 new LinkButton(SetupFrame.Address, "guided.banner_go", ButtonKind.Tonal) { IconName = Ic.Right, Mini = true },
                 new Form(SetupFrame.Address, new HiddenField("do", SetupFrame.DismissDo), new HiddenField("back", here), new Button("guided.banner_hide", ButtonKind.Quiet) { })
                 { Layout = "" }).Class("cluster"))).Class("setup-banner");
+    }
 
-    private static El StepBanner(SetupStep step, int n, int m) =>
-        new El(Tag.Div, new Notice("",
-            new El(Tag.Div, new Say("guided.frame", ("n", Num(n)), ("m", Num(m))), new SetupWords(step.Title, " ")),
-            new El(Tag.Div,
-                [new LinkButton($"{SetupFrame.Address}?step={Uri.EscapeDataString(step.Key)}", "guided.frame_back", ButtonKind.Quiet) { IconName = Ic.Left, Mini = true },
-                // the page's own form is the step's "weiter" (SetupStep.HasForm): no second button for the same thing
-                .. step.HasForm ? Array.Empty<IComponent>() : [new Form(SetupFrame.Address, new HiddenField("do", DoDone), new HiddenField("key", step.Key), new Button("guided.done_next", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" }]]).Class("cluster"))).Class("setup-banner");
+    /// <summary>The head of a page a step opened (decision 803): the same "Step n of m" line and bar as the door steps, then, only when there is something to press, "Done, next" and "Skip" (a step without its own form; one with a form has its own "Später").</summary>
+    private static El StepBanner(SetupStep step, int n, int m)
+    {
+        List<IComponent> parts = [new StepHeader(n, m, new SetupWords(step.Title))];
+        List<IComponent> press = [];
+        // the page's own form is the step's "weiter" (SetupStep.HasForm): no second button for the same thing
+        if (!step.HasForm) press.Add(new Button("guided.done_next", ButtonKind.Tonal) { Name = "do", Value = DoDone, IconName = Ic.Check });
+        // a step with its own form has its own "Später" in its foot row: the quiet row is only for a step without one
+        if (step.MaySkip && !step.HasForm) press.Add(new Button("guided.skip", ButtonKind.Quiet) { Name = "do", Value = "skip", IconName = Ic.Clock });
+        if (press.Count > 0) parts.Add(new Form(SetupFrame.Address, [new HiddenField("key", step.Key), .. press]) { Layout = "cluster" });
+        return new El(Tag.Div, [.. parts]).Class("setup-head");
+    }
 }
 
 /// <summary>A text an app declared (a <see cref="Localized"/>) in the language of the viewer.</summary>
