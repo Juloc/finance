@@ -119,19 +119,22 @@ form.asking .bank-asking { visibility: visible; }
 /* Doppelte, a card per pair (the owner's mockup): the account and the day at the left, the amount large at the right, two tiles, what differs below. Tokens only (COLOR-01). */
 .pair-card .amt { font: 700 var(--text-l)/1.2 var(--font); white-space: nowrap; }
 .pair-card .amt.in { color: var(--pos, var(--ok)); }
+/* the kit's .card.stack has no gap (the card's own rows are spaced by their own rules), so the pair card says the stack gap itself: every text under a control sits a stack step below it */
+.card.stack.pair-card { gap: var(--s3); }
 .pair-card .choices.two { grid-template-columns: 1fr 1fr; }
+.pair-card .choice { padding: var(--s2) var(--s3); }
+.pair-card .choice-title { font-weight: 600; }
+.pair-card .choice-line { font-weight: 400; }
 .pair-card .choice { min-width: 0; }
-.pair-card .choice-title { display: flex; align-items: center; gap: 6px; }
+.pair-card .choice-title { display: flex; align-items: center; gap: var(--s2); }
 .pair-card .choice-title .icon { width: 16px; height: 16px; flex: none; }
-.pair-card .choice-line.val { font-size: var(--text-s); color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.pair-card .choice-line.val { font-size: var(--text-s); font-weight: 400; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .pair-card .choice .src { font-size: var(--text-xs); color: var(--text-2); }
-.pair-card .pk { min-width: 52px; font: 600 var(--text-xs)/1.3 var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
-.pair-card .same-line { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-2); }
+.pair-card .pk { font: 600 var(--text-xs)/1.3 var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.pair-card .same-line { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-xs); color: var(--text-2); }
 .pair-card .same-line .icon { width: 14px; height: 14px; }
 .pair-card .hint { font-size: var(--text-xs); color: var(--text-2); }
 .pair-card .alias { display: flex; align-items: center; gap: 8px; font-size: var(--text-s); }
-.pair-card .choice:has(input:checked) .choice-line.val { color: var(--text); font-weight: 600; }
-.pair-card .fields { display: flex; flex-direction: column; gap: var(--s4); padding-top: var(--s2); border-top: 1px solid var(--line-2); }
-.pair-card .field { display: flex; flex-direction: column; gap: var(--s2); }
-.pair-card .pair-diffs { display: flex; flex-direction: column; gap: var(--s1); }
+.pair-card .choice:has(input:checked) .choice-line.val { color: var(--text); }
+.pair-card .fields { padding-top: var(--s3); border-top: 1px solid var(--line-2); }
 .pair-card .pair-values { font-size: var(--text-s); min-width: 0; overflow-wrap: anywhere; }

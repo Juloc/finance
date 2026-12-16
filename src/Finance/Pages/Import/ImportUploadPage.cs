@@ -531,7 +531,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
 
         if (pick.State == DupState.Same)
         {
-            h.Open(Tag.Div); h.Class("fields"u8);
+            h.Open(Tag.Div); h.Class("fields"u8); h.Class("stack"u8);
             h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "f" + at); h.Set(Attr.Value, "1");
             h.Open(Tag.P); h.Class("hint"u8); h.T("import.pair.show"); h.Close(Tag.P);
             for (var k = 0; k < 3; k++)
@@ -540,7 +540,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 // the page's defaults: who from the file, the day from the bank, the purpose the one that is not empty (the bank's when both are)
                 var fromFile = k switch { 0 => pick.WerFile, 1 => pick.DatumFile, _ => pick.Zweck == PurposePick.File || pick.Zweck == PurposePick.Auto && bankPurpose.Length == 0 };
                 var name = new[] { "wer", "datum", "zweck" }[k] + at;
-                h.Open(Tag.Div); h.Class("field"u8);
+                h.Open(Tag.Div); h.Class("field"u8); h.Class("stack"u8); h.Class("s"u8);
                 h.Open(Tag.Span); h.Class("pk"u8); h.T(keys[k]); h.Close(Tag.Span);
                 h.Open(Tag.Div); h.Class("choices"u8); h.Class("two"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, keys[k]);
                 Tile(ref h, name, "f", fromFile, null, null, fileText[k], "import.pair.from_file");
@@ -572,11 +572,12 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }
         else
         {
-            h.Open(Tag.Div); h.Class("pair-diffs"u8);
+            h.Open(Tag.Div); h.Class("pair-diffs"u8); h.Class("stack"u8); h.Class("s"u8);
             for (var k = 0; k < 3; k++)
             {
                 if (!differs[k]) continue;
-                h.Open(Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
+                // label above value, always (one layout; a row that wraps put them on one line or on two)
+                h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
                 h.Open(Tag.Span); h.Class("pk"u8); h.T(keys[k]); h.Close(Tag.Span);
                 h.Open(Tag.Span); h.Class("pair-values"u8);
                 h.Open(Tag.B); h.Text(fileText[k].Length > 0 ? fileText[k] : "–"); h.Close(Tag.B);

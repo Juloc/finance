@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Import, Doppelte: the hint lines under the tiles keep the kit's stack gap, the tiles are lighter (less padding, the line under the title in normal weight), and in the undecided list the label stands above its value everywhere.
 - Import, applying: the wait shows one steady line, "Konto X von Y · N Buchungen", and a bar over the accounts that only grows; before, the rows of each account started again at 0 and the line and bar jumped between accounts. The live region is asked again by the page only when its stream has been silent for a while, so an older answer never lands on a newer one.
 - Umbuchungen, PayPal: the payment a funding covers may lie from five days before to one day after it, so a debit to PayPal gets the payment's name when PayPal booked it days earlier; with no payment covered, the shop the funding row in the PayPal account names (not a provider, not an own account) is the name.
 - Händler: every Amazon text of the bank (`AMZN Mktp DE*…`, `Amazon Payments Europe S.C.A.`, `Amazon.de`, `AMZN Digital`, …) is one merchant "Amazon", found or made once for the person, when no spelling of the person matches; a merchant the person chose is never replaced. A built-in list of brands makes more of these one entry each.
