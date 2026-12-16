@@ -100,7 +100,7 @@ internal sealed class BudgetOfferList(IReadOnlyList<BudgetOffer> items) : ICompo
 {
     public void Write(ref Html h) => new RowList(items.Select(o => new ListRow(
         new Piece((ref Html w) => PlanText.Mark(ref w, o.Name, o.CategoryId, "chart")), new Text(o.Name),
-        new Piece((ref Html w) => w.T("budget.proposal_line", "amount", PlanText.Money(w, o.Amount, o.Currency))),
+        new Piece((ref Html w) => w.T("budget.proposal_line", "amount", PlanText.Whole(w, o.Amount, o.Currency))),
         new Piece((ref Html w) =>
         {
             w.Open(Tag.Span); w.Class("row-end"u8);

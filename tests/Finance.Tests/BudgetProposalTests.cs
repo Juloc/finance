@@ -137,7 +137,7 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Vorschläge", html);
         Assert.Contains(WebUtility.HtmlEncode(name), html);
-        Assert.Contains("etwa 80,00", html);
+        Assert.Contains("etwa 80 €", html);
         Assert.Contains(food.ToString("D"), html);
         Assert.DoesNotContain(WebUtility.HtmlEncode(otherName), html);
         Assert.DoesNotContain("etwa 30,00", html);
@@ -154,7 +154,7 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
             r => (r.GetString(0), r.GetDecimal(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)), CancellationToken.None, p.Id, food);
         Assert.Equal([(name, 80m, "EUR", "monthly", false)], row);
         var (_, html) = await GetAsync(p, "/budgets");
-        Assert.DoesNotContain("etwa 80,00", html);
+        Assert.DoesNotContain("etwa 80 €", html);
         Assert.DoesNotContain("Vorschläge", html);
         // the same answer again: the proposal is not there any more, nothing is made twice
         var again = await PostAsync(p, "/budgets", ("do", "accept"), ("categoryId", food.ToString("D")));
@@ -169,8 +169,8 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
         var (p, food, _, _, _) = await SetupAsync();
         var (stranger, _, _, _, _) = await SetupAsync();
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/budgets", ("do", "dismiss"), ("categoryId", food.ToString("D")))).Status);
-        Assert.DoesNotContain("etwa 80,00", (await GetAsync(p, "/budgets")).Html);
-        Assert.Contains("etwa 80,00", (await GetAsync(stranger, "/budgets")).Html);
+        Assert.DoesNotContain("etwa 80 €", (await GetAsync(p, "/budgets")).Html);
+        Assert.Contains("etwa 80 €", (await GetAsync(stranger, "/budgets")).Html);
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from budget_proposal_dismissals where user_id = $1", CancellationToken.None, p.Id));
         // a category of somebody else cannot be dismissed into this person's table
         var foreign = await PostAsync(stranger, "/budgets", ("do", "dismiss"), ("categoryId", Guid.NewGuid().ToString("D")));
@@ -183,7 +183,7 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
     {
         FinanceApp.SkipIfMissing();
         var (p, _, _, _, _) = await SetupAsync(contract: true);
-        Assert.DoesNotContain("etwa 80,00", (await GetAsync(p, "/budgets")).Html);
+        Assert.DoesNotContain("etwa 80 €", (await GetAsync(p, "/budgets")).Html);
     }
 
     [Fact]
