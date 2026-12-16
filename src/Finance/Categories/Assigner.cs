@@ -95,7 +95,7 @@ public sealed class Assigner(CategoryStore categories)
         var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
         var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
             .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
-        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands);
+        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands);
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>

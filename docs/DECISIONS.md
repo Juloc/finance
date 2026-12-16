@@ -295,3 +295,8 @@ Every import file and every answer of a bank is kept sealed in `source_dumps`, a
 ## The guided setup runs on the base frame (owner, 2026-12-16)
 
 Finanzen's guided setup is the base's frame at `/setup/steps` with Finanzen's steps declared per person, and its own step bar, navigation, resume, reminder on Start and skip/confirm/dismiss state are gone, because one setup frame for all apps is built once and kept once; the old marks were copied into the person setting `base.setup` by migration 048.
+
+## Fewer bookings without a category (owner, 2026-12-16)
+
+- **2026-12-16 A person's history teaches the category, but only unanimously and only from what a person or a file decided.** A merchant (else the normalised counterparty, per direction) with at least three bookings of a category set by the person or brought by a file, all in the same category, decides its new bookings (source `learned`, after the person's rules, before the catalogue). Reason: most uncategorised bookings are repeats of something the person already sorted; the app's own decisions are left out so that it cannot confirm its own mistakes, and one disagreeing booking stops the guess because a wrong category is worse than none.
+

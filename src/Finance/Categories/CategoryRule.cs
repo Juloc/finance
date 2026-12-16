@@ -65,7 +65,8 @@ public readonly record struct Decision(Guid? CategoryId, string? Source, bool Ma
 /// The one order in which the app assigns a category (ARCHITECTURE 13.2), pure, called by the writer, the recategorising and the preview so the three can
 /// never differ. The gate in front of it (a category the person set or a file brought is never changed by anything automatic) is the caller's
 /// (<see cref="IsProtected"/>): this decides only for a booking that may be decided. Then: the person's rules in their order, the learned ones (the
-/// merchant first, then the counterparty, each for its direction), the built-in catalogue; nothing matched is no category.
+/// merchant first, then the counterparty, each for its direction), what the person's own history shows (<see cref="LearnedHistory"/>: the merchant, else the counterparty, with at least three
+/// decided bookings, all the same category), the built-in catalogue; nothing matched is no category.
 /// </summary>
 public sealed class Categorizer
 {
@@ -76,12 +77,17 @@ public sealed class Categorizer
     private readonly Dictionary<(string, bool), Guid> _byText = new();
     private readonly IReadOnlyDictionary<string, Guid> _activeByKey;
     private readonly Dictionary<(string, string, bool, bool), Decision> _remembered = new();
+    private readonly LearnedHistory _history;
+    private readonly HashSet<Guid> _active;
 
     /// <param name="rules">Every enabled rule, the person's already in the order they apply (priority, then age, then id).</param>
     /// <param name="activeByKey">The person's categories that are not archived, by key.</param>
-    public Categorizer(IEnumerable<CategoryRule> rules, IReadOnlyDictionary<string, Guid> activeByKey)
+    /// <param name="history">What the person's decided bookings show (null: nothing).</param>
+    public Categorizer(IEnumerable<CategoryRule> rules, IReadOnlyDictionary<string, Guid> activeByKey, LearnedHistory? history = null)
     {
         _activeByKey = activeByKey;
+        _history = history ?? LearnedHistory.Empty;
+        _active = [.. activeByKey.Values];
         var all = rules.ToArray();
         _own = [.. all.Where(r => r.Origin == CategoryRule.Own)];
         foreach (var r in all.Where(r => r is { Origin: CategoryRule.Learned, CategoryId: not null }))
@@ -111,6 +117,9 @@ public sealed class Categorizer
             var income = f.Amount > 0;
             if (f.MerchantId is { } merchant && _byMerchant.TryGetValue((merchant, income), out var m)) return new(m, Learned, mark);
             if (f.CounterpartyNorm.Length > 0 && _byText.TryGetValue((f.CounterpartyNorm, income), out var t)) return new(t, Learned, mark);
+            // the person's history: the merchant, else the counterparty (a category that is archived since is no answer)
+            if (f.MerchantId is { } known ? _history.ByMerchant.TryGetValue((known, income), out var h) : f.CounterpartyNorm.Length > 0 && _history.ByText.TryGetValue((f.CounterpartyNorm, income), out h))
+                if (_active.Contains(h)) return new(h, Learned, mark);
         }
 
         // the catalogue answers the same for the same words, and a person's bookings repeat their counterparties: ask it once per text
