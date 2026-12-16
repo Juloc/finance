@@ -15,7 +15,7 @@
 .start-month .meter-label { display: none; }
 .start-chips { display: flex; flex-wrap: wrap; overflow: visible; gap: var(--s2); }
 /* a hint is read whole: it wraps on a phone instead of ending in "…" */
-.start-chips .chip { white-space: normal; max-width: 100%; min-width: 0; padding-block: var(--s2); }
+.start-chips .chip { white-space: normal; max-width: 100%; min-width: 0; height: auto; min-height: var(--control-h); padding-block: var(--s2); }
 .start-chips .chip > span { min-width: 0; overflow-wrap: anywhere; }
 .start-more { margin: var(--s2) 0 0; }
 .start-more a { display: inline-flex; align-items: center; gap: 4px; font: 600 var(--text-s) var(--font); color: var(--text-2); text-decoration: none; }

@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: a long hint grows with its lines on a phone instead of running out of its chip over the next one (the base chip has a fixed height of 34 px).
 - Kategorien: categories a file import made that the catalogue has already (Finanzguru's "Shopping", "Kredit", "Tanken" …) are listed on a page "Kategorien aufräumen" (a notice on Kategorien and a hint on Start lead there) and merged with one button, "Zusammenlegen"; later imports use the catalogue category and do not make them again. Its rows have the normal list spacing on a phone.
 - Start: a hint wraps on a phone instead of ending in "…"; no hint about a category whose usual is under 10 (it read "üblich 2,00 €"); two accounts of one name without a balance are told apart by their last digits. Budgets: no proposal under 10 a month.
 - Base 2.0.1-dev.56 (a setup check whose name wraps keeps a normal line distance); look: the app icon is the FullWorth icon everywhere (installed app, tab, the mark beside the name); a failed setup check shows a short note and folds the explanation under "Mehr dazu"; a notice's link stands as a button under its text; Start says "Mehr ausgegeben als eingenommen" instead of a percent above 100, never starts a line with "·", and its hints wrap on a phone.
