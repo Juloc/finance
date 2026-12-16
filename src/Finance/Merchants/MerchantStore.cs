@@ -216,6 +216,19 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
         return new(id, bank, transfer);
     }
 
+    /// <summary>
+    /// True when the name a page shows for this booking is only a code (or empty) and nobody chose its merchant: the merchant is the spellings' or none (<c>merchant_source</c> null or 'rule'), and the merchant's name,
+    /// or without one the cleaned bank text, is a reference (<see cref="CounterpartyName.IsCode"/>). The import names such a booking after the file's real name (ARCHITECTURE 5.1).
+    /// </summary>
+    internal async Task<bool> ShowsCodeAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, CancellationToken ct)
+    {
+        await using var find = conn.Cmd(tx, "select b.counterparty, m.name, b.merchant_source from bookings b left join merchants m on m.user_id = b.user_id and m.id = b.merchant_id where b.user_id = $1 and b.id = $2", userId, bookingId);
+        await using var r = await find.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return false;
+        if (!r.IsDBNull(2) && r.GetString(2) != "rule") return false;
+        return CounterpartyName.IsCode(CounterpartyName.Shown(r.IsDBNull(1) ? null : r.GetString(1), r.GetString(0)));
+    }
+
     /// <summary>Adds a bank text to the merchant (also what "Dazunehmen" does).</summary>
     public Task<Result<MerchantDetail>> AddSpellingAsync(Guid userId, Guid id, string text, CancellationToken ct = default) =>
         WriteAsync(userId, id, async (conn, tx, now) =>

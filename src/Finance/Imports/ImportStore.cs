@@ -299,6 +299,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             if (!makeAccount && !stored.Source.Skipped && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
             var fresh = new List<(Guid Id, int Row, string Key)>();
             var confirmed = new List<Guid>();
+            var sameNamed = new List<(Guid Id, int Row)>();
             foreach (var row in plan.Rows)
             {
                 var c = stored.Source.Candidates[row.Row];
@@ -325,7 +326,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                         """, ct, userId, id, now, Category(c.MainCategory, c.SubCategory), c.IsTransfer);
                     await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, [id], stamp, Finance.Sources.BookingOrigins.Enriched, now, ct);
                 }
-                else if (row.Outcome == Ingest.Same && row.Matches.Count == 1) confirmed.Add(row.Matches[0]);
+                else if (row.Outcome == Ingest.Same && row.Matches.Count == 1) { confirmed.Add(row.Matches[0]); sameNamed.Add((row.Matches[0], row.Row)); }
             }
             // "Dieselbe" with the file's name as who: that booking's merchant is the file's name, nothing of the bank's data is written (the bank's text becomes a spelling after the commit, for a payee that is not a payment provider)
             foreach (var pick in same ?? [])
@@ -343,6 +344,19 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 if (!pick.Wer) continue;
                 var made = await merchants.NameBookingAsync(conn, tx, userId, target, candidate.Counterparty, context.Merchants, now, ct);
                 if (pick.Alias && made.MerchantId is { } merchant && !made.OwnTransfer && !candidate.IsTransfer && made.BankText.Length > 0 && !Finance.Transfers.PaymentProviders.IsProviderText(made.BankText)) spellings.Add((merchant, made.BankText));
+            }
+            // a row that is the same as a stored booking whose shown name is only a code (or empty) while the file has a real name: the booking's merchant becomes the file's name; its bank text stays, a merchant the person set stays
+            foreach (var (target, row) in sameNamed)
+            {
+                var name = stored.Source.Candidates[row].Counterparty?.Trim() ?? "";
+                if (name.Length == 0 || CounterpartyName.IsCode(CounterpartyName.Display(name)) || !await merchants.ShowsCodeAsync(conn, tx, userId, target, ct)) continue;
+                await conn.ExecAsync(tx,
+                    """
+                    insert into import_effects (run_id, user_id, booking_id, effect, before)
+                    select $1, $2, id, 'named', jsonb_build_object('merchant_id', merchant_id, 'merchant_source', merchant_source, 'shown_day', shown_day, 'shown_purpose', shown_purpose) from bookings where user_id = $2 and id = $3
+                    on conflict do nothing
+                    """, ct, runId, userId, target);
+                await merchants.NameBookingAsync(conn, tx, userId, target, name, context.Merchants, now, ct);
             }
             foreach (var chunk in confirmed.Chunk(BatchRows)) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, chunk, stamp, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
