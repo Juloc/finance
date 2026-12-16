@@ -511,15 +511,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     private static async Task<IngestSnapshot> SnapshotAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid accountId, string format, IReadOnlyList<Candidate> candidates, CancellationToken ct)
     {
         var keys = Ingest.Keys(accountId, format, candidates).OfType<string>().ToArray();
-        var days = candidates.Select(c => c.Day).OfType<DateOnly>().Distinct().ToArray();
+        var days = candidates.SelectMany(c => new[] { c.BookingDay, c.ValueDay }).OfType<DateOnly>().Distinct().ToArray();
         // every file meets the account's bookings of the days around its own (Ingest.WindowBefore/After): one pairing rule for every format
         var (from, to) = days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
         var bookings = await QueryAsync(conn, tx,
             """
-            select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose
-            from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or ($5 and b.day is null) or b.day between $6 and $7)
+            select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose, b.value_day
+            from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or b.value_day = any($4) or ($5 and b.day is null) or b.day between $6 and $7)
             """,
-            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), Ingest.PurposeNorm(r.GetString(7))),
+            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), Ingest.PurposeNorm(r.GetString(7)), r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8)),
             ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null), from, to);
         var balances = await QueryAsync(conn, tx,
             "select amount, currency, as_of from balances where user_id = $1 and account_id = $2 and source = 'file' and as_of = any($3)",

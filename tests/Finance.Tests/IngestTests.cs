@@ -9,8 +9,9 @@ public class IngestTests
 {
     private static readonly Guid Account = Guid.Parse("0190a000-0000-7000-8000-000000000001");
 
-    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false, string purpose = "") =>
-        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines, Ingest.PurposeNorm(purpose));
+    private static StoredBooking Stored(string key, string day, decimal amount, string counterparty = "Bäckerei Beispiel", bool hasLines = false, string purpose = "", string? valueDay = null) =>
+        new(Guid.CreateVersion7(), key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), amount, "EUR", Counterparty.Normalise(counterparty), hasLines, Ingest.PurposeNorm(purpose),
+            valueDay is null ? null : DateOnly.Parse(valueDay, System.Globalization.CultureInfo.InvariantCulture));
 
     private static IngestSnapshot Snapshot(params StoredBooking[] bookings) => new(bookings, []);
 
@@ -328,15 +329,72 @@ public class IngestTests
     public void A_revolut_statement_row_is_the_synced_booking_of_the_same_amount_up_to_two_days_apart_whatever_the_names()
     {
         // the bank sync names a ride by its order id, the statement by the shop; the statement's day may lie a day or two from the sync's
-        var (ride, coffee) = (Stored("er:sync-1", "2026-11-03", -40m, "A-7b3mfxjwwj9t"), Stored("er:sync-2", "2026-11-05", -12m, "Coffee Shop Beispiel"));
-        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-03", -40m, "Grab", ""), Row("2026-11-03", -12m, "Coffee Shop Beispiel", ""), Row("2026-10-30", -9m, "Kiosk", "")), Snapshot(ride, coffee), Today);
+        var (ride, coffee) = (Stored("er:sync-1", "2026-11-03", -40m, "A-0example0000"), Stored("er:sync-2", "2026-11-05", -12m, "Coffee Shop Beispiel"));
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-03", -40m, "Taxi App", ""), Row("2026-11-03", -12m, "Coffee Shop Beispiel", ""), Row("2026-10-30", -9m, "Kiosk", "")), Snapshot(ride, coffee), Today);
 
         Assert.Equal(["same", "same", "new"], Outcomes(plan));
         Assert.Equal([ride.Id], plan.Rows[0].Matches);
         Assert.Equal([coffee.Id], plan.Rows[1].Matches);
         // three days apart is no longer the same by amount alone
-        var far = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-06", -40m, "Grab", "")), Snapshot(ride), Today);
+        var far = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-06", -40m, "Taxi App", "")), Snapshot(ride), Today);
         Assert.Equal(["probably_same:near_day"], Outcomes(far));
+    }
+
+    private static Candidate Revolut(string started, string completed, decimal amount, string counterparty, string purpose = "Kartenbezahlung")
+    {
+        var row = Row(started, amount, counterparty, purpose);
+        return row with { ValueDay = DateOnly.ParseExact(completed, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
+    }
+
+    [Fact]
+    public void A_revolut_card_payment_booked_on_its_started_day_is_the_same_as_the_row_completed_four_days_later()
+    {
+        var stored = Stored("er:sync-1", "2026-11-03", -40m, "A-0example0000");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Revolut("2026-11-03", "2026-11-07", -40m, "Taxi App")), Snapshot(stored), Today);
+
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([stored.Id], plan.Rows[0].Matches);
+    }
+
+    [Fact]
+    public void A_revolut_exchange_with_its_fee_is_the_one_stored_net_booking()
+    {
+        // the bank booked amount minus fee (-100 and fee 16.76 is -116.76); the statement row is that one booking
+        var stored = Stored("er:sync-2", "2026-11-04", -116.76m, "Umtausch EUR zu USD");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Revolut("2026-11-04", "2026-11-04", -116.76m, "Umtausch EUR zu USD", "Umtausch · Gebühr 16,76 €")), Snapshot(stored), Today);
+
+        Assert.Equal(["same"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void A_revolut_file_imported_with_the_completed_day_as_its_day_is_still_the_same()
+    {
+        // the old reader gave the completed day as the booking day: its key is the one the new row (started day, completed value day) has
+        var old = Row("2026-11-07", -40m, "Taxi App", "Kartenbezahlung");
+        var now = Revolut("2026-11-03", "2026-11-07", -40m, "Taxi App");
+        var oldKey = Ingest.Keys(Account, ImportFile.Revolut, [old])[0]!;
+        Assert.Equal(oldKey, Ingest.Keys(Account, ImportFile.Revolut, [now])[0]);
+
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(now), Snapshot(Stored(oldKey, "2026-11-07", -40m, "Taxi App", purpose: "Kartenbezahlung")), Today);
+        Assert.Equal(["same"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void The_day_distance_is_the_smallest_over_the_booking_and_the_value_day_of_both_sides()
+    {
+        // a stored booking made four days before the file row, whose value day is the file row's day: out of the window by its booking day, the same by its value day
+        var withValueDay = Stored("er:sync-3", "2026-11-03", -40m, "A-0example0000", valueDay: "2026-11-07");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-07", -40m, "Taxi App", "")), Snapshot(withValueDay), Today);
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([withValueDay.Id], plan.Rows[0].Matches);
+
+        // without the value day the same booking is too far away
+        var without = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-07", -40m, "Taxi App", "")), Snapshot(Stored("er:sync-4", "2026-11-03", -40m, "A-0example0000")), Today);
+        Assert.Equal(["new"], Outcomes(without));
+
+        // the value day of the file row counts too
+        var fileValue = Revolut("2026-11-07", "2026-11-03", -40m, "Taxi App");
+        Assert.Equal(["same"], Outcomes(Ingest.Plan(Account, ImportFile.Revolut, Source(fileValue), Snapshot(Stored("er:sync-5", "2026-11-03", -40m, "A-0example0000")), Today)));
     }
 
     [Fact]
