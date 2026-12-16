@@ -31,6 +31,10 @@ public sealed class LegalStore(NpgsqlDataSource db)
         }
     }
 
+    /// <summary>The person's row, or null while there is none: a read that never makes one (the setup's check runs on every page and must not write).</summary>
+    public Task<LegalRow?> FindAsync(Guid userId, CancellationToken ct) =>
+        db.FirstAsync($"select {Columns} from legal_texts where user_id = $1", Map, ct, userId);
+
     /// <summary>The row with this public id, or null.</summary>
     public Task<LegalRow?> BySlugAsync(string slug, CancellationToken ct) =>
         db.FirstAsync($"select {Columns} from legal_texts where slug = $1", Map, ct, slug);

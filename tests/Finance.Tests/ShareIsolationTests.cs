@@ -586,7 +586,8 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NotFound, (await PageAsync(anna, HttpMethod.Get, $"/settings/sharing/{shared}/leave")).Status);      // she gave it, she did not receive it
         Assert.Equal(HttpStatusCode.OK, (await PageAsync(w.Editor, HttpMethod.Get, $"/settings/sharing/{shared}/leave")).Status);
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct()));
-        Assert.Equal(before, (await SnapshotAsync(anna.Id), await shares(), await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1", None, anna.Id)));
+        var after = (await SnapshotAsync(anna.Id), await shares(), await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1", None, anna.Id));
+        Assert.True(before == after, string.Join("\n", after.Item1.Split('\n').Except(before.Item1.Split('\n'))) + " | shares same: " + (before.Item2 == after.Item2) + " | audit " + before.Item3 + "->" + after.Item3);
     }
 
     /// <summary>Every id of every row the person owns, in every table that has an owner.</summary>
