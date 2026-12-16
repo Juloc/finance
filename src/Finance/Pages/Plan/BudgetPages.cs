@@ -35,10 +35,13 @@ internal static class BudgetLine
 /// Planung › Budgets (PAGES.md): grouped by period (a budget of another period is never added to this one), a total tile in a group of one currency with several budgets, and a tile each: the round mark, the name, the period, the meter of what is spent against what
 /// the period may spend (calm, warm from 80 %, strong from 100 %) and the words. A tile opens the budget on its own address.
 /// </summary>
+// the budgets (2 trips, the shared ones with them) and the proposals (1 trip, only for a person who may write)
 [Page("/budgets", FinanzenHost.Perm.Read)]
-public sealed class BudgetsPage(ReadBudgets read) : Page
+[Budget(Calls = 3, Trips = 4)]
+public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals, DismissBudgetProposal dismiss, CreateBudget create) : Page
 {
     private BudgetsView _view = new([], []);
+    private IReadOnlyList<BudgetOffer> _offers = [];
     private string? _q;
     private bool _write;
 
@@ -49,6 +52,32 @@ public sealed class BudgetsPage(ReadBudgets read) : Page
         var r = await c.Run(read, new BudgetsQuery());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        // the proposals are for a person who can make the budget; a reader never asks
+        if (_write && await c.Run(proposals, new None()) is { Ok: true } offered) _offers = offered.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (!Guid.TryParse(form.Get("categoryId"), out var category)) return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        switch (form.Get("do"))
+        {
+            case "accept":
+            {
+                // found again by its category: the list may have changed since the page drew it, and the amount is the server's, never the form's
+                var offered = await c.Run(proposals, new None());
+                if (!offered.Ok) return PageResult.Fail(offered.Error!);
+                if (offered.Value.FirstOrDefault(o => o.CategoryId == category) is not { } o) return PageResult.Redirect("/budgets", "err.budget.proposal_gone");
+                var made = await c.Run(create, new BudgetRequest(o.Name, o.Amount, o.Currency, "monthly", null, null, null, null, "off", "first", null, true, [new ScopeCategoryRequest(o.CategoryId, false)], [], [], []));
+                return made.Ok ? PageResult.Redirect("/budgets", "budget.added") : PageResult.Fail(made.Error!);
+            }
+            case "dismiss":
+            {
+                var done = await c.Run(dismiss, new BudgetProposalAnswer(category));
+                return done.Ok ? PageResult.Redirect("/budgets", "budget.proposal_dismissed") : PageResult.Fail(done.Error!);
+            }
+            default:
+                return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        }
     }
 
     public override void Define(PageBody page)
@@ -56,6 +85,7 @@ public sealed class BudgetsPage(ReadBudgets read) : Page
         page.Title("plan.budgets").WithoutHead().Add(new HiddenHeading("plan.budgets"));
         page.Add(new PlanCapsule("budgets"));
         page.Add(new Toolbar("budgets.search", "/budgets") { SearchValue = _q ?? "", SearchPlaceholderKey = "budgets.search" });
+        if (_write && _offers.Count > 0 && _q is null) page.Add(new FoldCard("budget.proposals", new BudgetOfferList(_offers)) { Open = true, SubKey = null, Lead = null });
         var items = _q is null ? _view.Items : [.. _view.Items.Where(b => b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
         if (items.Count == 0 && _view.Shared.Count == 0)
             page.Add(_q is null ? new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new") : new EmptyState(Ic.Search, "budgets.none_here"));
@@ -63,6 +93,21 @@ public sealed class BudgetsPage(ReadBudgets read) : Page
         if (_view.Shared.Count > 0) page.Add(new SharedBudgets(_view.Shared));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
+}
+
+/// <summary>What Budgets offers, as the contract proposals look: the round mark, the category, "etwa 420 € im Monat", and "Anlegen" or "Nein".</summary>
+internal sealed class BudgetOfferList(IReadOnlyList<BudgetOffer> items) : IComponent
+{
+    public void Write(ref Html h) => new RowList(items.Select(o => new ListRow(
+        new Piece((ref Html w) => PlanText.Mark(ref w, o.Name, o.CategoryId, "chart")), new Text(o.Name),
+        new Piece((ref Html w) => w.T("budget.proposal_line", "amount", PlanText.Money(w, o.Amount, o.Currency))),
+        new Piece((ref Html w) =>
+        {
+            w.Open(Tag.Span); w.Class("row-end"u8);
+            PostButton.Write(ref w, "/budgets", "budget.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))]);
+            PostButton.Write(ref w, "/budgets", "budget.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))]);
+            w.Close(Tag.Span);
+        })))).Write(ref h);
 }
 
 /// <summary>One period's budgets: its name, the total line when there is more than one budget in one currency, and the rows.</summary>

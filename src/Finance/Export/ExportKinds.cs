@@ -94,6 +94,7 @@ public static class ExportKinds
         new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["provider_key"]),
         new("contract_changes", "contract_changes", [U("id"), U("contract_id", "contracts"), S("kind"), D("day"), N("old_amount"), N("new_amount"), U("old_account_id"), U("new_account_id"), D("old_ends_on"), S("alias_key"), J("booking_ids"), T("created_at"), T("undone_at")], Id),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at")], ["provider_key", "currency", "amount"]),
+        new("budget_proposal_dismissals", "budget_proposal_dismissals", [U("category_id", "categories"), T("dismissed_at")], ["category_id"]),
         new("budgets", "budgets", [U("id"), S("name"), M("amount"), S("currency"), S("period"), D("anchor_on"), I("length_days"), D("starts_on"), D("ends_on"), S("carry"), S("carry_start"), D("carry_from"), B("is_active"),
             T("created_at"), T("updated_at")], Id),
         new("budget_categories", "budget_categories", [U("budget_id", "budgets"), U("category_id", "categories"), B("include_children")], ["budget_id", "category_id"]),

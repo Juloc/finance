@@ -86,6 +86,30 @@ public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) :
     }
 }
 
+/// <summary>The categories a budget could be offered for (the proposals on Budgets): regular spending, no budget yet, not fixed costs, not said no to. One trip. Only the page asks, and only a person who may write.</summary>
+[NoTool("only feeds the proposals of a page")]
+public sealed class ReadBudgetProposals(BudgetStore budgets) : Service<None, IReadOnlyList<BudgetOffer>>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<IReadOnlyList<BudgetOffer>>> Run(Call<None> c) => await budgets.ProposalsAsync(c.Sql, c.UserId, c.Ct);
+}
+
+public sealed record BudgetProposalAnswer(Guid CategoryId);
+
+/// <summary>"Nein" to the proposal of a category: remembered per person, so it is not offered again.</summary>
+[NoTool("budgets and contracts are set up on their pages")]
+public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetProposalAnswer, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<BudgetProposalAnswer> c)
+    {
+        var done = await budgets.DismissProposalAsync(new TxDb(c.Tx), c.UserId, c.In.CategoryId, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
 [NoTool("budgets and contracts are set up on their pages")]
 public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetRequest, Guid>
 {
