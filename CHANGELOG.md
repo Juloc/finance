@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: with "Kreditraten aufteilen" on (the default) the month counts only the interest of a loan payment as out, and the savings rate counts the principal as saved.
 - Analyse: with "Kreditraten aufteilen" on (the default) the interest of a loan payment is spending in its category and the principal is not spending; the line "Schulden abgebaut" shows it under the figures, and the savings rate counts it as saved.
 - Buchung: the details of a loan payment say "davon Zinsen X · Tilgung Y" under the amount (computed from the loan's plan at the booking's day, never stored; a reader of a shared account sees it too).
 - Einstellungen › Auswertung: the switch "Kreditraten aufteilen" (on by default, per person). On, a loan payment counts as its interest (spending) and its principal (debt paid down, saved) in the analysis and on Start; off, as one spending as before.

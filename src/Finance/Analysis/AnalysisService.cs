@@ -81,8 +81,9 @@ public sealed class AnalysisService(AnalysisStore store, CategoryStore categorie
         var savings = savingsIds ?? [.. await categories.SavingsIdsAsync(userId, ct)];
         var filter = new AnalysisFilter(null, null);
         var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
-        var now = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savings, ct);
-        var before = await store.CellsAsync(userId, unit, range.PreviousFrom!.Value, range.PreviousThrough!.Value, filter, currency, savings, ct);
+        var split = await LoanSplitsAsync(userId, ct);      // the same split as the analysis: "out" counts the interest, the principal is saved (ARCHITECTURE 15.12)
+        var now = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savings, ct, split);
+        var before = await store.CellsAsync(userId, unit, range.PreviousFrom!.Value, range.PreviousThrough!.Value, filter, currency, savings, ct, split);
         var book = await rates.LoadAsync(now.Concat(before).Select(c => c.Currency).Append(currency), range.PreviousFrom!.Value, range.Through, ct);
         var (a, b) = (AnalysisMath.Totals(now, book, currency, range.Through), AnalysisMath.Totals(before, book, currency, range.PreviousThrough!.Value));
         var missing = a.Income.Missing.Keys.Concat(a.Spending.Missing.Keys).Concat(a.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
