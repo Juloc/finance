@@ -19,8 +19,8 @@ public sealed class StoreLegalLinks(Finance.Legal.LegalStore store, Finance.Bank
 {
     public async Task<LegalUrls?> ForAsync(Guid userId, CancellationToken ct)
     {
-        var row = await store.GetAsync(userId, ct);
-        if (!row.Reviewed) return null;
+        // only read: a person without a row has saved no texts, and the check must not make one
+        if (await store.FindAsync(userId, ct) is not { Reviewed: true } row) return null;
         var origin = Uri.TryCreate(await banks.RedirectUrlAsync(ct), UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : "";
         return new(origin + LegalPaths.Page(row.Slug, Finance.Legal.LegalTemplates.Privacy), origin + LegalPaths.Page(row.Slug, Finance.Legal.LegalTemplates.Terms));
     }

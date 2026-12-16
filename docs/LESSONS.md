@@ -59,3 +59,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** on the Doppelte cards the hint lines ("Was soll Finanzen anzeigen? …", "Gleich: …") sat right under the tiles, and a label and its value stood on one line or on two.
 - **Why:** loose text came after a control inside a `.card.stack`, whose gap the kit sets to 0, and the label and value were a wrapping row.
 - **What prevents it now:** text under a control is always inside the kit's `.stack` (with its `--s` gap variables), never loose after the control; a card that is a stack says its gap itself, and a label above a value is a stack of two, not a row that wraps.
+
+## A setup check that wrote while it read (2026-12-16)
+- **What happened:** after the setup moved onto the base frame, the sharing isolation test found a new legal-texts row of the owner that nobody had saved.
+- **Why:** the legal step's check read the texts through `LegalStore.GetAsync`, which makes the row when it is missing; the frame asks every check on every page of a person, so a plain page view wrote.
+- **What prevents it now:** a check reads with `LegalStore.FindAsync` (never writes); a Done or Applies check of the setup frame is a pure read, and the isolation test names the table that changed.

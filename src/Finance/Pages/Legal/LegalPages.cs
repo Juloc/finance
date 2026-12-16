@@ -1,3 +1,4 @@
+using Base.Web;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -105,10 +106,12 @@ public sealed class LegalSettingsPage(ReadLegal read, SaveLegal save, ResetLegal
 {
     private LegalView _view = null!;
     private string _origin = "";
+    private string? _key;      // the step of the guided setup this page was opened from (?setup=): its save leads on through the frame
 
     public override async ValueTask Load(PageContext c)
     {
         _origin = c.Origin;
+        _key = SetupFrame.From(c);
         var result = await c.Run(read, new None());
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -121,8 +124,9 @@ public sealed class LegalSettingsPage(ReadLegal read, SaveLegal save, ResetLegal
             var back = await c.Run(reset, new LegalReset(form.Get("kind")));
             return back.Ok ? PageResult.Redirect("/settings/legal", "legal.reset_done") : PageResult.Fail(back.Error!);
         }
+        var key = SetupFrame.From(c);
         var done = await c.Run(save, new LegalSave(form.Get("lang"), form.Get("name"), form.Get("address"), form.Get("email"), form.Get("privacy"), form.Get("terms")));
-        return done.Ok ? PageResult.Redirect("/settings/legal", "legal.saved") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect(key is null ? "/settings/legal" : SetupFrame.AfterStep(key), "legal.saved") : PageResult.From(done.Error!);
     }
 
     private IComponent Address(string kind, string titleKey)
@@ -136,7 +140,7 @@ public sealed class LegalSettingsPage(ReadLegal read, SaveLegal save, ResetLegal
     {
         page.Title("legal.title").Sub("legal.sub").Back("/settings").Layout("narrow stack");
         page.Add(new Card("legal.addresses", new Column(new Muted(new T("legal.addresses_text")), Address(LegalTemplates.Privacy, "legal.privacy"), Address(LegalTemplates.Terms, "legal.terms"))));
-        page.Add(new Form("/settings/legal",
+        page.Add(new Form(_key is null ? "/settings/legal" : "/settings/legal?setup=" + Uri.EscapeDataString(_key),
             new Card("legal.you", new Column(
                 new Muted(new T("legal.you_text")),
                 new FormSelect("lang", "legal.lang", Form, [new(LegalTemplates.De, "legal.lang.de"), new(LegalTemplates.En, "legal.lang.en")], _view.Lang).Hint("legal.lang_hint"),
@@ -145,7 +149,7 @@ public sealed class LegalSettingsPage(ReadLegal read, SaveLegal save, ResetLegal
                 new FormControl("email", "legal.email", Form, ControlKind.Text, 200, _view.Email).Hints("email"))),
             new Card("legal.privacy", new Column(new FormControl("privacy", "legal.text", Form, ControlKind.Multiline, SaveLegal.MaxText, _view.Privacy).Hint("legal.text_hint"))),
             new Card("legal.terms", new Column(new FormControl("terms", "legal.text", Form, ControlKind.Multiline, SaveLegal.MaxText, _view.Terms).Hint("legal.text_hint"))),
-            new Button("legal.save", ButtonKind.Primary) { IconName = Ic.Check }));
+            new Button(_key is null ? "legal.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check }));
         page.Add(new Card("legal.reset", new Column(new Muted(new T("legal.reset_text")),
             new PostButton("/settings/legal", "legal.reset_privacy") { Mini = false, IconName = Ic.Refresh, Fields = [("do", "reset"), ("kind", LegalTemplates.Privacy)] },
             new PostButton("/settings/legal", "legal.reset_terms") { Mini = false, IconName = Ic.Refresh, Fields = [("do", "reset"), ("kind", LegalTemplates.Terms)] })));

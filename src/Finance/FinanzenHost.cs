@@ -76,6 +76,8 @@ public static class FinanzenHost
         Embeddable = true,                                // JulOS shows Finanzen as a window of its desktop (SHELL-04): frame-ancestors is only the linked hub, nobody else
         AiToolsOffByDefault = true,                       // the AI tools are off until the person turns them on (setting ai.tools, page /settings/ai-tools)
         Migrations = [Migrations],
+        // the guided setup of the base frame (/setup/steps): the steps are Finanzen's, one list per person (Finance.Setup.FinanceSetup)
+        Setup = [.. Finance.Setup.FinanceSetup.Declared],
         // which groups of accounts the person folded (Konten remembers it on every device), and the settings of the installation of every part
         Settings =
         [
@@ -97,7 +99,7 @@ public static class FinanzenHost
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),
-            new("/settings/setup", "settings.setup", "check-circle", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.setup_sub"),
+            new("/setup/steps", "settings.setup", "check-circle", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.setup_sub"),
             new("/settings/import", "settings.import", "archive", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.import_sub"),
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),

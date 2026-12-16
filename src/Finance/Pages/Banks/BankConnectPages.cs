@@ -4,6 +4,7 @@ using Base.Ui;
 using Finance.Banks;
 using Finance.Banks.EnableBanking;
 using Finance.Services;
+using Base.Web;
 using Finance.Setup;
 
 namespace Finance.Pages;
@@ -279,12 +280,18 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 
 /// <summary>What happens to each account of a bank, once it is connected (PAGES.md): a new account here, one of the person's own that is still empty, or not this one. Applies at once, all or nothing.</summary>
 [Page("/settings/banks/choose/{chooseId:guid}", FinanzenHost.Perm.Write, MaxBody = 16 * 1024)]
-public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, ReadSetup setup) : Page
+public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choose, Base.Web.Settings.SettingsStore settings) : Page
 {
     private BankChoiceView _view = null!;
+    private string? _key;      // the guided setup's step this goes on through: ?setup=, else "bank" for a person in the middle of the setup (the bank's way back loses the address)
+
+    /// <summary>A person in the middle of the guided setup (begun, not hidden) goes on through the frame: it asks the step again and shows the next one.</summary>
+    private async ValueTask<string?> StepAsync(PageContext c) =>
+        SetupFrame.From(c) ?? ((await settings.GetAllAsync(c.Caller!.UserId, c.Ct)).TryGetValue(SetupPlan.SettingKey, out var json) && SetupPlan.Parse(json, FinanceSetup.Declared) is { Started: true, Dismissed: false } ? SetupSteps.Bank : null);
 
     public override async ValueTask Load(PageContext c)
     {
+        _key = await StepAsync(c);
         var result = await c.Run(read, new ById(c.RouteGuid("chooseId") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -305,9 +312,8 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
         if (!done.Ok) return PageResult.From(done.Error!);
-        // a person in the middle of the guided setup goes back to it (the one place both ways, Enable Banking and FinTS, end in)
-        var inSetup = await c.Run(setup, new None()) is { Ok: true } s && s.Value.Marks is { Started: true, Dismissed: false };
-        return PageResult.Redirect(inSetup ? "/einrichtung/bank" : "/settings/banks", "banks.choose.done");
+        var key = await StepAsync(c);
+        return PageResult.Redirect(key is null ? "/settings/banks" : SetupFrame.AfterStep(key), "banks.choose.done");
     }
 
     /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>
@@ -333,8 +339,8 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
-            [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}", [.. fields]) { Id = id }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.choose.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
+            [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
     }
 }
 

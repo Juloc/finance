@@ -9,10 +9,13 @@ namespace Finance.Pages;
 /// <summary>Where a FinTS answer leads: the TAN when the bank wants one, the choice of the accounts when the connection waits for it, else the list.</summary>
 internal static class FinTsNext
 {
-    public static PageResult Of(FinTsAnswer answer, string hint) =>
-        answer.Challenge is not null ? PageResult.Redirect($"/settings/banks/{answer.Id}/tan")
-        : answer.Connection is { } c && BankConcern.Unchosen(c) ? PageResult.Redirect($"/settings/banks/choose/{answer.Id}")
-        : PageResult.Redirect("/settings/banks", hint);
+    /// <summary>The query that keeps the guided setup's step in the address ("" when the pages were not opened from it).</summary>
+    public static string Query(string? key) => key is null ? "" : "?setup=" + Uri.EscapeDataString(key);
+
+    public static PageResult Of(FinTsAnswer answer, string hint, string? key = null) =>
+        answer.Challenge is not null ? PageResult.Redirect($"/settings/banks/{answer.Id}/tan" + Query(key))
+        : answer.Connection is { } c && BankConcern.Unchosen(c) ? PageResult.Redirect($"/settings/banks/choose/{answer.Id}" + Query(key))
+        : PageResult.Redirect(key is null ? "/settings/banks" : Base.Web.SetupFrame.AfterStep(key), hint);
 }
 
 /// <summary>What a FinTS form says about its tries before it is sent (the counter is read, not used), and the button that stays shut when none is left.</summary>
@@ -48,17 +51,20 @@ internal static class AttemptNotes
 public sealed class BankFinTsPage(ConnectFinTs connect, ReadFinTsLimit limit, TimeProvider time) : Page
 {
     private AttemptNote? _note;
+    private string? _key;      // the guided setup's step this page was opened from (?setup=)
 
     public override async ValueTask Load(PageContext c)
     {
+        _key = Base.Web.SetupFrame.From(c);
         var read = await c.Run(limit, new FinTsLimitQuery("connect", Guid.Empty));
         if (read.Ok) _note = read.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        _key = Base.Web.SetupFrame.From(c);
         var answer = await c.Run(connect, new FinTsConnectRequest(form.Get("login"), form.Get("pin"), form.Get("tanMedium") is { Length: > 0 } medium ? medium : null));
-        if (answer.Ok) return FinTsNext.Of(answer.Value, "banks.choose.renewed");
+        if (answer.Ok) return FinTsNext.Of(answer.Value, "banks.choose.renewed", _key);
         // the limit hit by a race: back to the form, which now says when it is possible again (not the bare error page)
         return answer.Error!.Kind == ErrorKind.TooMany ? PageResult.Again(answer.Error) : PageResult.From(answer.Error);
     }
@@ -69,14 +75,14 @@ public sealed class BankFinTsPage(ConnectFinTs connect, ReadFinTsLimit limit, Ti
         List<IComponent> body = [];
         body.Add(new El(Tag.P, new T("banks.fints.text")).Class("muted"));
         body.AddRange(AttemptNotes.Of(_note, time));
-        body.Add(new Form("/settings/banks/fints",
+        body.Add(new Form("/settings/banks/fints" + FinTsNext.Query(_key),
             new FormControl("login", "banks.fints.login", Form, maxLength: 100).Required().Autofocus().Raw().Hints("off"),
             new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().NoEcho().Hints("off"),
             new FormControl("tanMedium", "banks.fints.medium", Form, maxLength: 100).Hint("banks.fints.medium_hint").Raw().Hints("off"),
             // the bank is asked and may take a while: the sentence holds its room from the start and shows when the form is sent
             new El(Tag.Div, new Notice("", new T("banks.fints.asking"))).Class("bank-asking")) { Id = id });
         page.Title("banks.fints.title").AddDialog(new DialogCard("banks.fints.title", "/settings/banks", [.. body], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("banks.fints.connect", id, _note)], 's'));
+            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit(_key is null ? "banks.fints.connect" : "guide.save_next", id, _note)], 's'));
     }
 }
 
@@ -153,9 +159,11 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
     private AttemptNote? _note;
     private TanState _state = null!;
     private Guid _id;
+    private string? _key;      // the guided setup's step (?setup=), kept through the TAN
 
     public override async ValueTask Load(PageContext c)
     {
+        _key = Base.Web.SetupFrame.From(c);
         _id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(read, new ById(_id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
@@ -169,17 +177,18 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
     {
         // Post runs on a fresh page object without Load (PageHost.FinishPostAsync): the id comes from the route, not from a field Load set (BANKS-1)
         var _id = c.RouteGuid("id") ?? Guid.Empty;
+        var key = Base.Web.SetupFrame.From(c);
         switch (form.Get("do"))
         {
             case "poll":
                 var polled = await c.Run(poll, new ById(_id));
-                return polled.Ok ? FinTsNext.Of(polled.Value, "banks.tan.done") : PageResult.Redirect($"/settings/banks/{_id}/tan", "err." + polled.Error!.Code);
+                return polled.Ok ? FinTsNext.Of(polled.Value, "banks.tan.done", key) : PageResult.Redirect($"/settings/banks/{_id}/tan" + FinTsNext.Query(key), "err." + polled.Error!.Code);
             case "cancel":
                 var dropped = await c.Run(cancel, new ById(_id));
                 return dropped.Ok ? PageResult.Redirect("/settings/banks") : PageResult.Fail(dropped.Error!);
             default:
                 var sent = await c.Run(submit, new BankTan(_id, new TanRequest(form.Get("tan"))));
-                if (sent.Ok) return FinTsNext.Of(sent.Value, "banks.tan.done");
+                if (sent.Ok) return FinTsNext.Of(sent.Value, "banks.tan.done", key);
                 return sent.Error!.Fields is { Count: > 0 } || sent.Error.Code == FinTsFailure.TanRefused || sent.Error.Kind == ErrorKind.TooMany ? PageResult.Again(sent.Error) : PageResult.Fail(sent.Error);
         }
     }
@@ -198,8 +207,8 @@ public sealed class BankTanPage(ReadFinTsTan read, SubmitFinTsTan submit, PollFi
             if (!challenge.Decoupled) body.AddRange(AttemptNotes.Of(_note, time));
             body.Add(new LiveRegion(ApprovalWaits.Region, $"/settings/banks/{_id}/tan/state", $"/api/live/bank/tan/{_id}", new TanText(challenge)));
             body.Add(challenge.Decoupled
-                ? new Form($"/settings/banks/{_id}/tan", new HiddenField("do", "poll")) { Id = id, Layout = "" }
-                : new Form($"/settings/banks/{_id}/tan", new FormControl("tan", "banks.tan.field", Form, maxLength: 40).Required().Autofocus().NoEcho().InputClass("code").Hints("one-time-code", "numeric")) { Id = id });
+                ? new Form($"/settings/banks/{_id}/tan" + FinTsNext.Query(_key), new HiddenField("do", "poll")) { Id = id, Layout = "" }
+                : new Form($"/settings/banks/{_id}/tan" + FinTsNext.Query(_key), new FormControl("tan", "banks.tan.field", Form, maxLength: 40).Required().Autofocus().NoEcho().InputClass("code").Hints("one-time-code", "numeric")) { Id = id });
         }
         List<IComponent> end = [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }];
         if (challenge is not null) end.Add(challenge.Decoupled ? new Button("banks.tan.check", ButtonKind.Primary) { IconName = Ic.Check, FormId = id } : AttemptNotes.Submit("banks.tan.send", id, _note));
@@ -225,9 +234,11 @@ public sealed class BankTanPart(ReadFinTsTan read) : Part
 {
     private TanState _state = null!;
     private Guid _id;
+    private string? _key;      // the guided setup's step (?setup=), kept through the TAN
 
     public override async ValueTask Load(PageContext c)
     {
+        _key = Base.Web.SetupFrame.From(c);
         _id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(read, new ById(_id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
