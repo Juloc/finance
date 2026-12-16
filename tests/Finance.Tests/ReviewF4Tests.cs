@@ -88,8 +88,8 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000201111" }));
-        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "DE02120300000000202222" }));
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "1234561111" }));
+        await p.OkAsync(p.Post("/api/accounts", new { name = "Extra-Konto", kind = "savings", currency = "EUR", iban = "1234562222" }));
         var named = (await HintsAsync(p)).EnumerateArray().Where(h => h.GetProperty("code").GetString() == "hint.balance").Select(h => h.GetProperty("args").GetProperty("name").GetString()).Order().ToArray();
         Assert.Equal(["Extra-Konto …1111", "Extra-Konto …2222"], named);
     }
