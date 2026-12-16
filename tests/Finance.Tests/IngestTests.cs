@@ -85,17 +85,18 @@ public class IngestTests
         Assert.Equal([stored.Id], plan.Rows[0].Matches);
     }
 
-    /// <summary>ARCHITECTURE 3.2: a day at a file's edge may be cut off, so its count is not to be trusted against a booking of the same meaning.</summary>
+    /// <summary>ARCHITECTURE 3.2: a statement of the account is paired one-to-one with what is stored, on every day, not only at its edges.</summary>
     [Fact]
-    public void Rows_on_the_first_and_last_day_are_probably_the_same_when_a_booking_of_that_meaning_exists()
+    public void Rows_of_a_statement_are_the_stored_bookings_of_that_meaning_on_every_day_of_the_file()
     {
         // the bank wrote the purpose differently in the other file, so the keys differ; the meaning is the same on all three days
         var stored = Snapshot(Stored("file:other#1", "2026-11-01", -3m), Stored("file:other#2", "2026-11-02", -3m), Stored("file:other#3", "2026-11-03", -3m));
 
         var plan = Csv(stored, Row("2026-11-01", -3m, "BÄCKEREI-BEISPIEL"), Row("2026-11-02", -3m), Row("2026-11-03", -3m), Row("2026-11-03", -8m));
 
-        Assert.Equal(["probably_same:edge_day", "new", "probably_same:edge_day", "new"], Outcomes(plan));
+        Assert.Equal(["same", "same", "same", "new"], Outcomes(plan));
         Assert.Equal([stored.Bookings[0].Id], plan.Rows[0].Matches);
+        Assert.Equal([stored.Bookings[1].Id], plan.Rows[1].Matches);
     }
 
     [Fact]
@@ -321,6 +322,21 @@ public class IngestTests
         // from an account of the person in Finanzen the same
         var byStored = Ingest.Plan(Account, Ingest.Finanzguru, Source(row), new([bank], [], ["Extra-Konto Möbel"]), Today);
         Assert.Equal(["same"], Outcomes(byStored));
+    }
+
+    [Fact]
+    public void A_revolut_statement_row_is_the_synced_booking_of_the_same_amount_up_to_two_days_apart_whatever_the_names()
+    {
+        // the bank sync names a ride by its order id, the statement by the shop; the statement's day may lie a day or two from the sync's
+        var (ride, coffee) = (Stored("er:sync-1", "2026-11-03", -40m, "A-7b3mfxjwwj9t"), Stored("er:sync-2", "2026-11-05", -12m, "Coffee Shop Beispiel"));
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-03", -40m, "Grab", ""), Row("2026-11-03", -12m, "Coffee Shop Beispiel", ""), Row("2026-10-30", -9m, "Kiosk", "")), Snapshot(ride, coffee), Today);
+
+        Assert.Equal(["same", "same", "new"], Outcomes(plan));
+        Assert.Equal([ride.Id], plan.Rows[0].Matches);
+        Assert.Equal([coffee.Id], plan.Rows[1].Matches);
+        // three days apart is no longer the same by amount alone
+        var far = Ingest.Plan(Account, ImportFile.Revolut, Source(Row("2026-11-06", -40m, "Grab", "")), Snapshot(ride), Today);
+        Assert.Equal(["probably_same:near_day"], Outcomes(far));
     }
 
     [Fact]

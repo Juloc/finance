@@ -53,6 +53,14 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
     }
 
     [Fact]
+    public void Income_spread_over_the_month_is_no_proposal_and_breaks_nothing()
+    {
+        // equal amounts on days far apart: no usual day keeps any of them near (the page broke on such a person's payments)
+        Assert.Empty(Incomes(Salary((6, 1, 50m), (5, 9, 50m), (4, 17, 50m), (3, 25, 50m), (2, 5, 50m), (1, 13, 50m), (6, 21, 50m), (5, 29, 50m))));
+        Assert.Empty(Incomes(Salary((6, 1, 0m), (5, 1, 0m), (4, 1, 0m))));                    // zero amounts have no median to compare with
+    }
+
+    [Fact]
     public void Two_salaries_in_months_that_follow_each_other_are_a_likely_income_never_a_sure_one()
     {
         var found = Assert.Single(Incomes(Salary((2, 28, 3000m), (1, 28, 3000m))));

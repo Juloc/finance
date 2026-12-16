@@ -57,6 +57,9 @@ public static class Ingest
     /// <summary>The format whose rows carry their own id; every other file format is keyed by its content.</summary>
     public const string Finanzguru = "finanzguru";
 
+    /// <summary>How many days apart a row of a bank's own statement and a booking of the bank sync of that account may lie and still be the same payment by amount alone (a card payment is shown on the day it was made, and booked up to two days later).</summary>
+    public const int SameBankDays = 2;
+
     /// <summary>The type of a balance a file reports after a booked row: ISO 20022 "closing booked".</summary>
     public const string FileBalanceType = "CLBD";
 
@@ -164,14 +167,10 @@ public static class Ingest
         }
         else
         {
-            var days = candidates.Select(c => c.Day).OfType<DateOnly>().ToArray();
-            var byMeaning = unclaimed.ToLookup(b => new Meaning(b.Day, b.Amount, b.Currency, b.CounterpartyNorm));
-            DateOnly[] edges = days.Length == 0 ? [] : [days.Min(), days.Max()];
-            foreach (var i in open)
-            {
-                var matches = candidates[i].Day is { } day && edges.Contains(day) ? byMeaning[MeaningOf(candidates[i])].Select(b => b.Id).ToArray() : [];
-                rows[i] = matches.Length == 0 ? new(i, keys[i], New, null, []) : new(i, keys[i], ProbablySame, EdgeDay, matches);
-            }
+            // every other file is a statement of one account (a bank's CSV, MT940, camt, a Revolut statement): the same one-to-one pass as Finanzguru, and since it
+            // is the account's own statement, the same amount a day or two from a stored booking is the same payment whatever the names say (the sync names a card
+            // payment by an order id, the statement by the shop; the statement gives the day it was completed, the sync the day it was made)
+            Pair(candidates, keys, rows, open, unclaimed, [], SameBankDays);
         }
         var planned = rows.Select(r => r!).ToArray();
         return new(accountId, format, planned, Balance(source, planned, stored, today), [.. source.Refused.Select(r => r.Reason)]);
@@ -203,7 +202,7 @@ public static class Ingest
     /// between own accounts (its counterparty is one of <paramref name="own"/>). Strong pairs are taken one-to-one: the nearest day first, then the better
     /// purpose, then the id; each row and each booking once. The rows left keep their weak candidates among the bookings left.
     /// </summary>
-    private static void Pair(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] open, IEnumerable<StoredBooking> free, HashSet<string> own)
+    private static void Pair(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] open, IEnumerable<StoredBooking> free, HashSet<string> own, int sameBankDays = -1)
     {
         var index = free.GroupBy(b => (b.Amount, b.Currency)).ToDictionary(g => g.Key, g => g.ToArray());
         var pairs = new List<Pair2>();
@@ -224,7 +223,7 @@ public static class Ingest
                     distance = Math.Abs(bookDay.DayNumber - day.DayNumber);
                 }
                 var rank = PurposeRank(purpose, b.PurposeNorm);
-                var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm);
+                var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
                 pairs.Add(new(i, b, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
             }
         }
