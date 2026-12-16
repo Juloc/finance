@@ -41,7 +41,8 @@ internal static class ImportAddress
 [Page("/settings/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
 public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account, ReadKeptFiles keptFiles, ReadImportDryRun readDry, ReadBookingChoices choices) : Page
 {
-    private const int Rows = 20;
+    private const int Rows = 40;   // runs, not files: an upload makes one run per account, and the list below shows one row per upload
+    private readonly Dictionary<Guid, int> _runsOf = [];   // a row of the list that stands for an upload of several runs: how many
     private string _back = "/settings";
     private Guid? _jobId;
     private JobView? _job;
@@ -71,6 +72,23 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
     /// <summary>The kept original of the file a run came from (the same file name): its id is what "Neu einlesen" takes.</summary>
     private Finance.Sources.KeptFile? KeptOf(ImportRun r) => _kept.Where(k => k.Name == r.FileName).OrderByDescending(k => k.RunsApplied).ThenByDescending(k => k.ReceivedAt).FirstOrDefault();   // the same name kept more than once: the copy that was applied
 
+    /// <summary>
+    /// One row per upload: the runs of one upload (one per account of its file, newest first in the list) become the newest of them with the sums of all, the day of the last one applied, "applied" when any is (taking
+    /// back is per run, so the row has "Details"). A run with no upload stands alone.
+    /// </summary>
+    internal static IEnumerable<ImportRun> Grouped(IEnumerable<ImportRun> runs, Dictionary<Guid, int>? sizes = null)
+    {
+        foreach (var group in runs.GroupBy(r => r.UploadId ?? r.Id))
+        {
+            var all = group.ToArray();
+            if (all.Length == 1) { yield return all[0]; continue; }
+            var first = all[0];
+            var counts = new ImportCounts(all.Sum(r => r.Counts.New), all.Sum(r => r.Counts.Enriched), all.Sum(r => r.Counts.Same), all.Sum(r => r.Counts.ProbablySame), all.Sum(r => r.Counts.Kept), all.Sum(r => r.Counts.Balances), new Dictionary<string, int>());
+            sizes?.Add(first.Id, all.Length);
+            yield return first with { Counts = counts, State = all.Any(r => r.State == "applied") ? "applied" : "rolled_back", AppliedAt = all.Max(r => r.AppliedAt), AccountId = null };
+        }
+    }
+
     public override async ValueTask Load(PageContext c)
     {
         _back = ImportAddress.Back(c.Query("back"));
@@ -84,7 +102,9 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         if (!list.Ok) { c.Fail(list.Error!); return; }
         _runs = list.Value;
         // the newest open upload that no newer upload replaced is the one to go on with, on the first page of the list only; the others stay in "Frühere Dateien"
-        if (c.Query("after") is null && _runs.Items.FirstOrDefault(r => r.State == "previewed" && !r.Superseded && r.UploadId is not null) is { } newest
+        // an upload with at least one applied run is not open: it is in "Frühere Dateien" and never offered here
+        var appliedUploads = _runs.Items.Where(r => r.State is "applied" or "rolled_back" && r.UploadId is not null).Select(r => r.UploadId!.Value).ToHashSet();
+        if (c.Query("after") is null && _runs.Items.FirstOrDefault(r => r.State == "previewed" && !r.Superseded && r.UploadId is { } u && !appliedUploads.Contains(u)) is { } newest
             && await c.Run(readDry, new ById(newest.UploadId!.Value)) is { Ok: true } dry && dry.Value.Accounts.Count > 0)
         {
             var currencies = await c.Run(choices, new ChoiceQuery());
@@ -135,7 +155,8 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
         // "Frühere Dateien": only what was applied at least once (an applied or taken back run; a kept file that was applied). An upload that was never applied is not listed: the newest is "Weitermachen" above, the others are of no use
         string? c0 = _afterCursor;
-        var shown = _runs.Items.Where(r => r.State is "applied" or "rolled_back").ToArray();
+        _runsOf.Clear();
+        var shown = Grouped(_runs.Items.Where(r => r.State is "applied" or "rolled_back"), _runsOf).ToArray();
         // a kept file that was applied but has no entry of its own above is a row too (one row per file): its state is "kept", its id the kept file's
         if (_runs.Next is null && c0 is null)
             shown = [.. shown, .. _kept.Where(k => k.RunsApplied > 0 && !shown.Any(r => r.FileName == k.Name)).Select(k => new ImportRun(k.Id, null, null, k.Format, k.Name, "kept", new ImportCounts(0, 0, 0, 0, 0, 0, new Dictionary<string, int>()), k.ReceivedAt, null))];
@@ -148,13 +169,49 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                 {
                     if (r.State is "previewed" or "expired" && r.UploadId is { } upload) RowAction.Link(ref h, "/settings/import/", upload, "?back=" + Uri.EscapeDataString(_back), "import.continue", Ic.Edit);
                     if (r.State is "previewed" or "expired" && KeptOf(r) is { } keptFile) RowAction.Post(ref h, "/settings/import/replay/", keptFile.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
-                    if (r.AccountId is not null && r.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
+                    if (r.AccountId is not null && !_runsOf.ContainsKey(r.Id) && r.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
                     if (r.State is "applied" or "rolled_back" or "kept") RowAction.Post(ref h, "/settings/import/replay/", KeptOf(r)?.Id ?? r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
-                    if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
+                    if (_runsOf.ContainsKey(r.Id) && r.UploadId is { } files) RowAction.Link(ref h, "/settings/import/files/", files, "?back=" + Uri.EscapeDataString(_back), "import.details", Ic.List);
+                    else if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
                 },
             }) { Flush = true });
             page.Add(new Pager(_runs.Next is { } next ? ImportAddress.To("/settings/import", _back, ("after", next)) : null));
         }
+    }
+}
+
+/// <summary>The details of a row of "Frühere Dateien": the runs of one upload, one per account of its file, each with its counts and its own "Zurücknehmen" (taking back is per run).</summary>
+[Page("/settings/import/files/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 4096)]
+public sealed class ImportFilePage(ReadUploadRuns read) : Page
+{
+    private UploadRun[] _runs = [];
+    private string _back = "/settings";
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _back = ImportAddress.Back(c.Query("back"));
+        var found = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!found.Ok) { c.Fail(found.Error!); return; }
+        _runs = found.Value;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var back = ImportAddress.To("/settings/import", _back);
+        page.Title("import.details_title").Back(back).Layout("narrow stack");
+        page.Add(new Card("import.details_runs", new Table<UploadRun>(_runs,
+        [
+            new("import.col.account", static (ref Html h, UploadRun r) => { h.Text(r.Account); if (r.Run.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } }),
+            new("import.col.counts", static (ref Html h, UploadRun r) => h.T("import.run_counts", ("n", r.Run.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Run.Counts.Enriched.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
+        ], "import.history_empty")
+        {
+            LabelKey = "import.details_runs",
+            Actions = (ref Html h, UploadRun r) =>
+            {
+                if (r.Run.AccountId is { } account && r.Run.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", account, "", "menu.bookings", Ic.List);
+                if (r.Run.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Run.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
+            },
+        }) { Flush = true });
     }
 }
 

@@ -13,15 +13,34 @@ public class TransferProviderChainTests(FinanceApp app) : IClassFixture<FinanceA
     [Fact]
     public Task A_paypal_account_named_by_an_email_address_links_the_same_way() => RunAsync("max@example.com");
 
-    private async Task RunAsync(string paypalName)
+    [Fact]
+    public Task A_payment_two_days_before_the_funding_still_names_the_debit() => RunAsync("PayPal", debitDay: "2026-11-12");
+
+    [Fact]
+    public async Task Without_a_covered_payment_the_funding_rows_shop_names_the_debit()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("pp" + Guid.NewGuid().ToString("N")[..8]);
+        var bank = await p.AccountAsync("Girokonto");
+        var paypal = await p.AccountAsync("PayPal");
+        var debit = await p.BookingAsync(bank, "2026-11-10", -23m, "PayPal Europe S.a.r.l. et Cie S.C.A.");
+        await p.BookingAsync(paypal, "2026-11-11", 23m, "Skinport");
+
+        await p.OkAsync(p.Post("/api/transfers/detect", new { apply = true }));
+
+        var list = await (await p.RawGetAsync($"/bookings?accountId={bank}", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("Skinport", list);
+    }
+
+    private async Task RunAsync(string paypalName, string debitDay = "2026-11-10")
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("pp" + Guid.NewGuid().ToString("N")[..8]);
         var bank = await p.AccountAsync("Girokonto");
         var paypal = await p.AccountAsync(paypalName);
         const string Bank = "PayPal Europe S.a.r.l. et Cie S.C.A.";
-        var debit = await p.BookingAsync(bank, "2026-11-10", -19m, Bank);
-        var funding = await p.BookingAsync(paypal, "2026-11-11", 19m, "Girokonto");
+        var debit = await p.BookingAsync(bank, debitDay, -19m, Bank);
+        var funding = await p.BookingAsync(paypal, debitDay, 19m, "Girokonto");
         var payment = await p.BookingAsync(paypal, "2026-11-10", -19m, "Spotify AB");
 
         await p.OkAsync(p.Post("/api/transfers/detect", new { apply = true }));

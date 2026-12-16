@@ -3,9 +3,11 @@
 const region = document.querySelector('b-region[data-region="job"]');
 if (region) {
   const state = () => region.querySelector('[data-job]')?.dataset.job;
-  new MutationObserver(() => { if (state() === 'done') location.reload(); }).observe(region, { childList: true, subtree: true });
+  // the stream and this asking write into one region: the asking only runs when the stream was silent for a while, so an older answer never lands on a newer one (the numbers would jump back)
+  let changed = Date.now();
+  new MutationObserver(() => { changed = Date.now(); if (state() === 'done') location.reload(); }).observe(region, { childList: true, subtree: true });
   const tick = setInterval(() => {
     if (!region.isConnected || state() !== 'running') { clearInterval(tick); return; }
-    region.refresh();
+    if (Date.now() - changed > 6000) region.refresh();
   }, 3000);
 }

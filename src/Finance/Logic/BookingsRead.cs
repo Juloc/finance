@@ -28,9 +28,15 @@ public static class BookingsRead
             where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}),
           case when p.merchant_id is null and p.transfer_id is not null then (select case when count(*) = 1 then max(pp.counterparty) end
             from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
-            join bookings pp on pp.user_id = $1 and pp.account_id = o.account_id and pp.status = 'booked' and not pp.is_transfer and pp.amount = -o.amount and pp.day between o.day - {Finance.Transfers.PaymentProviders.PaymentDays} and o.day + {Finance.Transfers.PaymentProviders.PaymentDays}
+            join bookings pp on pp.user_id = $1 and pp.account_id = o.account_id and pp.status = 'booked' and not pp.is_transfer and pp.amount = -o.amount and pp.day between o.day - {Finance.Transfers.PaymentProviders.PaymentDaysBefore} and o.day + {Finance.Transfers.PaymentProviders.PaymentDaysAfter}
             where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) end,
-          sb.shown_day, sb.shown_purpose
+          sb.shown_day, sb.shown_purpose,
+          case when p.merchant_id is null and p.transfer_id is not null then (select o.counterparty
+            from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) end,
+          case when p.merchant_id is null and p.transfer_id is not null then exists (select 1 from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
+            join accounts own on own.user_id = $1 and lower(own.name) = lower(o.counterparty)
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) else false end
         from page p
           left join bookings sb on sb.user_id = $1 and sb.id = p.id
           left join accounts a on a.user_id = $1 and a.id = p.account_id
@@ -51,7 +57,7 @@ public static class BookingsRead
         var b = BookingStore.Read(r);
         return BookingDto.Of(b) with
         {
-            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9), r.GetBoolean(at + 10), r.TextOrNull(at + 11)),
+            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9), r.GetBoolean(at + 10), r.TextOrNull(at + 11) ?? Finance.Transfers.PaymentProviders.FundingName(r.TextOrNull(at + 14), r.GetBoolean(at + 15))),
             ShownDay = r.IsDBNull(at + 12) ? null : r.GetFieldValue<DateOnly>(at + 12),
             ShownPurpose = r.TextOrNull(at + 13),
         };

@@ -11,8 +11,10 @@ namespace Finance.Categories;
 /// (<see cref="Categorizer"/>), the merchant spellings, the transfer rules that mark a booking by themselves and the active contracts it may be a payment of. A page of 2 000 rows costs a few small
 /// queries, not 2 000.
 /// </summary>
-public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts)
+public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts, Dictionary<string, Guid>? brands = null)
 {
+    private readonly Dictionary<string, Guid> _brands = brands ?? new(StringComparer.Ordinal);
+
     public Categorizer Categorizer { get; } = categorizer;
     public MerchantIndex Merchants { get; } = merchants;
 
@@ -35,14 +37,33 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     {
         if (_none) return default;
         var merchant = Merchants.Find(f.CounterpartyNorm);
+        // no spelling of the person matches: a built-in brand (Amazon) names the merchant, as a rule's work
+        string? merchantSource = null;
+        if (merchant is null && MerchantBrands.Find(f.CounterpartyNorm) is { } brand && _brands.TryGetValue(brand, out var brandId)) (merchant, merchantSource) = (brandId, "rule");
         var decision = Categorizer.Decide(f with { MerchantId = merchant });
         // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
-        return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory);
+        return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory, merchantSource);
+    }
+
+    /// <summary>
+    /// Makes sure the merchant of every brand that one of the texts belongs to exists (found by its name, upper or lower case, else made once), before they are assigned. Writes, so a dry run does not call it.
+    /// </summary>
+    public async Task EnsureBrandsAsync(Finance.Logic.IWriteDb db, Guid userId, IEnumerable<string> counterpartyNorms, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_none) return;
+        foreach (var brand in counterpartyNorms.Select(MerchantBrands.Find).Where(b => b is not null).Distinct())
+        {
+            if (_brands.ContainsKey(brand!)) continue;
+            var norm = MerchantIndex.Spelling(brand!);
+            await db.ExecAsync("insert into merchants (id, user_id, name, name_norm, created_at, updated_at) values ($1, $2, $3, $4, $5, $5) on conflict (user_id, name_norm) do nothing", ct, Base.Core.Ids.New(), userId, brand, norm, now);
+            var found = await db.QueryAsync("select id from merchants where user_id = $1 and name_norm = $2", r => r.GetGuid(0), ct, userId, norm);
+            if (found.Count == 1) _brands[brand!] = found[0];
+        }
     }
 }
 
-public readonly record struct Assigned(Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool Transfer);
+public readonly record struct Assigned(Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool Transfer, string? MerchantSource = null);
 
 /// <summary>Which bookings a re-assignment looks at: all of the person's, or those of one account, one merchant, one counterparty or direction, or the ones named.</summary>
 public sealed record AssignScope(Guid? AccountId = null, Guid[]? Ids = null, Guid? MerchantId = null, string? CounterpartyNorm = null, bool? Income = null);
@@ -71,7 +92,10 @@ public sealed class Assigner(CategoryStore categories)
             from category_rules where user_id = $1 and is_enabled order by priority, created_at, id
             """, RuleStore.ReadRule, ct, userId);
         var spellings = await db.QueryAsync("select spelling_norm, merchant_id, created_at from merchant_spellings where user_id = $1", r => (r.GetString(0), r.GetGuid(1), r.Time(2)), ct, userId);
-        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct));
+        var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
+        var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
+            .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
+        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands);
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>
@@ -105,14 +129,15 @@ public sealed class Assigner(CategoryStore categories)
             if (rows.Count == 0) break;
             after = rows[^1].Id;
 
+            if (!dryRun) await ctx.EnsureBrandsAsync(db, userId, rows.Select(r => r.CounterpartyNorm), DateTimeOffset.UtcNow, ct);
             var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource, Guid? Contract, string? ContractSource)>();
             foreach (var row in rows)
             {
                 var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
                 // a merchant the person or a file's name chose is theirs (a provider's only while the debit is linked to the provider account), like a category set by hand: the spellings do not decide it again (while the merchant exists)
-                if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId };
+                if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId, MerchantSource = null };
                 // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins
-                if (a.MerchantId is null && row.ViaProvider) a = a with { MerchantId = row.MerchantId };
+                if (a.MerchantId is null && row.ViaProvider) a = a with { MerchantId = row.MerchantId, MerchantSource = null };
                 var (category, source) = (row.CategoryId, row.CategorySource);
                 if (Categorizer.IsProtected(source)) { if (a.CategoryId != category) blocked++; }
                 else (category, source) = (a.CategoryId, a.CategorySource);
@@ -124,7 +149,9 @@ public sealed class Assigner(CategoryStore categories)
                 // any other automatic link follows the contracts as they are now
                 var (contract, contractSource) = row.ContractSource is "manual" or "none" || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
                     : ctx.MatchContract(row.Counterparty, row.Amount, row.Currency, row.Day, transfer) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
-                if (!assigned && a.MerchantId == row.MerchantId && contract == row.ContractId) continue;
+                // the source of the merchant: a brand's is "rule"; one that stays is what it was (a "rule" no brand gives any more is dropped)
+                a = a with { MerchantSource = a.MerchantId is null ? null : a.MerchantSource ?? (a.MerchantId == row.MerchantId && row.MerchantSource != "rule" ? row.MerchantSource : null) };
+                if (!assigned && a.MerchantId == row.MerchantId && a.MerchantSource == row.MerchantSource && contract == row.ContractId) continue;
                 if (assigned)
                 {
                     changes++;
@@ -137,12 +164,12 @@ public sealed class Assigner(CategoryStore categories)
             foreach (var batch in write.Chunk(Batch))
                 await db.ExecAsync(
                     """
-                    update bookings b set merchant_id = t.m, merchant_source = case when t.m is null then null else b.merchant_source end, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts, contract_id = t.k, contract_source = t.ks
-                    from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[], $8::uuid[], $9::text[]) as t(id, m, c, s, it, ts, k, ks)
+                    update bookings b set merchant_id = t.m, merchant_source = t.ms, category_id = t.c, category_source = t.s, is_transfer = t.it, transfer_source = t.ts, contract_id = t.k, contract_source = t.ks
+                    from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::boolean[], $7::text[], $8::uuid[], $9::text[], $10::text[]) as t(id, m, c, s, it, ts, k, ks, ms)
                     where b.user_id = $1 and b.id = t.id
                     """, ct, userId, batch.Select(w => w.Row.Id).ToArray(), batch.Select(w => w.Now.MerchantId).ToArray(), batch.Select(w => w.Category).ToArray(),
                     batch.Select(w => w.CategorySource).ToArray(), batch.Select(w => w.Transfer).ToArray(), batch.Select(w => w.TransferSource).ToArray(),
-                    batch.Select(w => w.Contract).ToArray(), batch.Select(w => w.ContractSource).ToArray());
+                    batch.Select(w => w.Contract).ToArray(), batch.Select(w => w.ContractSource).ToArray(), batch.Select(w => w.Now.MerchantSource).ToArray());
         }
         return new(changes, blocked, merchantsOnly, shown);
     }

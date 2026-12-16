@@ -26,7 +26,7 @@ public static class ProviderMerchants
                 select id, amount, day, merchant_id, is_transfer from bookings
                 where user_id = $1 and account_id = $2 and status = 'booked' and amount = $3 and day between $4 and $5
                 """, r => new ProviderPayment(r.GetGuid(0), r.GetDecimal(1), r.GetFieldValue<DateOnly>(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetBoolean(4)),
-                ct, userId, funding.Account, -funding.Amount, day.AddDays(-PaymentProviders.PaymentDays), day.AddDays(PaymentProviders.PaymentDays));
+                ct, userId, funding.Account, -funding.Amount, day.AddDays(-PaymentProviders.PaymentDaysBefore), day.AddDays(PaymentProviders.PaymentDaysAfter));
             if (PaymentProviders.MerchantFor(bank.Merchant, funding.Amount, day, payments) is { } merchant)
                 await db.ExecAsync("update bookings set merchant_id = $3, merchant_source = 'provider' where user_id = $1 and id = $2 and merchant_id is null", ct, userId, bank.Id, merchant);
         }

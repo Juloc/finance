@@ -54,3 +54,8 @@ What went wrong in Finanzen, so it happens once (DOC-06). Three lines each: what
 - **What happened:** a background "wait, merge, bump, tag" script ran `git checkout dev` in the main checkout while edits for the next branch were open there; the merge stopped, the script went on and pushed the tag v1.0.5-dev.23 on the commit of dev.22, whose release failed (no image), and the open edits were committed on `dev` instead of their branch.
 - **Why:** the script and the hand work shared one working folder, and the steps after the merge did not depend on it succeeding.
 - **What prevents it now:** a release script works in a worktree of its own (`git worktree add --detach <scratch> origin/dev`) and tags only after checking that the version file names the tag; a stray tag is skipped, not moved.
+
+## Hint text glued under the tiles of a card (2026-12)
+- **What happened:** on the Doppelte cards the hint lines ("Was soll Finanzen anzeigen? …", "Gleich: …") sat right under the tiles, and a label and its value stood on one line or on two.
+- **Why:** loose text came after a control inside a `.card.stack`, whose gap the kit sets to 0, and the label and value were a wrapping row.
+- **What prevents it now:** text under a control is always inside the kit's `.stack` (with its `--s` gap variables), never loose after the control; a card that is a stack says its gap itself, and a label above a value is a stack of two, not a row that wraps.

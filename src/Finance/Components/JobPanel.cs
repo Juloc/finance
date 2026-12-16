@@ -63,6 +63,18 @@ public sealed class JobPanel(JobView? job, string then, string retry) : ICompone
     private static void Running(ref Html h, JobView job)
     {
         var step = job.Step ?? "starting";
+        if (step == ApplyProgress.Step && job.Total > 0)
+        {
+            // the apply: one steady line and a bar over the accounts that never goes back (ApplyProgress)
+            var shown = ApplyProgress.Decode(job.Done, job.Total, job.Extra);
+            h.Open(Tag.P); h.Class("job-step"u8);
+            h.T("job.step.apply", ("account", shown.Account.ToString(CultureInfo.InvariantCulture)), ("accounts", shown.Accounts.ToString(CultureInfo.InvariantCulture)), ("rows", Fmt.Number(ref h, shown.Rows, 0)));
+            h.Close(Tag.P);
+            new Meter((int)shown.Value, (int)shown.Max) { LabelKey = "job.progress" }.Write(ref h);
+            h.Open(Tag.P); h.Class("muted"u8); h.T("job.leave"); h.Close(Tag.P);
+            new NoScriptRefresh(3).Write(ref h);
+            return;
+        }
         var done = (int)Math.Min(job.Done, int.MaxValue);
         var total = (int)Math.Min(job.Total, int.MaxValue);
         h.Open(Tag.P); h.Class("job-step"u8);

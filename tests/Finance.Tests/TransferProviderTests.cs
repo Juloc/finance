@@ -86,12 +86,34 @@ public class TransferProviderTests
     }
 
     [Fact]
+    public void A_payment_from_five_days_before_to_one_day_after_the_funding_is_covered()
+    {
+        var m = Guid.NewGuid();
+
+        Assert.Equal(m, PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, -2, m)]));
+        Assert.Equal(m, PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, -5, m)]));
+        Assert.Equal(m, PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, 1, m)]));
+    }
+
+    [Fact]
+    public void The_funding_names_the_shop_unless_it_is_a_provider_an_address_or_an_own_account()
+    {
+        Assert.Equal("Skinport", PaymentProviders.FundingName(" Skinport ", false));
+        Assert.Null(PaymentProviders.FundingName("PayPal Europe S.a.r.l.", false));
+        Assert.Null(PaymentProviders.FundingName("Girokonto", true));
+        Assert.Null(PaymentProviders.FundingName("max@example.com", false));
+        Assert.Null(PaymentProviders.FundingName("  ", false));
+        Assert.Null(PaymentProviders.FundingName(null, false));
+    }
+
+    [Fact]
     public void A_payment_that_is_not_unique_or_too_far_or_a_transfer_covers_nothing()
     {
         var m = Guid.NewGuid();
 
         Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, 0, m), Payment(-19m, 1, m)]));
         Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, 2, m)]));
+        Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, -6, m)]));
         Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, [Payment(-19m, 0, m, transfer: true)]));
         Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, [Payment(19m, 0, m)]));
         Assert.Null(PaymentProviders.MerchantFor(null, 19m, Day, []));
