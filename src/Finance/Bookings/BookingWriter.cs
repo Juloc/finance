@@ -40,7 +40,7 @@ public sealed class BookingWriter
         {
             var norm = batch.Select(b => Counterparty.Normalise(b.Counterparty)).ToArray();
             if (context is not null) await context.EnsureBrandsAsync(db, userId, norm, now, ct);
-            var assigned = batch.Select((b, i) => b.Restored is null ? context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null)) : default).ToArray();
+            var assigned = batch.Select((b, i) => b.Restored is null ? context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null), b.Currency, b.BookingDay ?? b.ValueDay) : default).ToArray();
             var contracts = batch.Select((b, i) => b.Restored is { } r ? r.ContractId : context!.MatchContract(b.Counterparty, b.Amount, b.Currency, b.BookingDay ?? b.ValueDay, b.FileTransfer || assigned[i].Transfer)).ToArray();
             await db.ExecAsync(
                 """

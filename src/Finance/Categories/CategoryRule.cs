@@ -1,7 +1,7 @@
 namespace Finance.Categories;
 
 /// <summary>What a rule looks at: the booking as it stands (never its raw row).</summary>
-public sealed record Facts(decimal Amount, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, Guid? MerchantId);
+public sealed record Facts(decimal Amount, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, Guid? MerchantId, Guid? ContractCategoryId = null);
 
 /// <summary>
 /// One rule of a person, or what the app learned from a correction (<c>origin = learned</c>): one table, one engine (ARCHITECTURE 13.1).
@@ -64,24 +64,30 @@ public readonly record struct Decision(Guid? CategoryId, string? Source, bool Ma
 /// <summary>
 /// The one order in which the app assigns a category (ARCHITECTURE 13.2), pure, called by the writer, the recategorising and the preview so the three can
 /// never differ. The gate in front of it (a category the person set or a file brought is never changed by anything automatic) is the caller's
-/// (<see cref="IsProtected"/>): this decides only for a booking that may be decided. Then: the person's rules in their order, the learned ones (the
-/// merchant first, then the counterparty, each for its direction), the built-in catalogue; nothing matched is no category.
+/// (<see cref="IsProtected"/>): this decides only for a booking that may be decided. Then: the person's rules in their order, the category of the contract the booking pays, the learned ones (the
+/// merchant first, then the counterparty, each for its direction), what the person's own history shows (<see cref="LearnedHistory"/>: the merchant, else the counterparty, with at least three
+/// decided bookings, all the same category), the built-in catalogue; nothing matched is no category.
 /// </summary>
 public sealed class Categorizer
 {
-    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog";
+    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog", ContractSource = "contract";
 
     private readonly CategoryRule[] _own;
     private readonly Dictionary<(Guid, bool), Guid> _byMerchant = [];
     private readonly Dictionary<(string, bool), Guid> _byText = new();
     private readonly IReadOnlyDictionary<string, Guid> _activeByKey;
     private readonly Dictionary<(string, string, bool, bool), Decision> _remembered = new();
+    private readonly LearnedHistory _history;
+    private readonly HashSet<Guid> _active;
 
     /// <param name="rules">Every enabled rule, the person's already in the order they apply (priority, then age, then id).</param>
     /// <param name="activeByKey">The person's categories that are not archived, by key.</param>
-    public Categorizer(IEnumerable<CategoryRule> rules, IReadOnlyDictionary<string, Guid> activeByKey)
+    /// <param name="history">What the person's decided bookings show (null: nothing).</param>
+    public Categorizer(IEnumerable<CategoryRule> rules, IReadOnlyDictionary<string, Guid> activeByKey, LearnedHistory? history = null)
     {
         _activeByKey = activeByKey;
+        _history = history ?? LearnedHistory.Empty;
+        _active = [.. activeByKey.Values];
         var all = rules.ToArray();
         _own = [.. all.Where(r => r.Origin == CategoryRule.Own)];
         foreach (var r in all.Where(r => r is { Origin: CategoryRule.Learned, CategoryId: not null }))
@@ -106,11 +112,17 @@ public sealed class Categorizer
         }
         if (chosen is { } byRule) return new(byRule, Rule, mark);
 
+        // a booking that pays a contract with a category has it (a transfer rule's mark means it pays nothing); a category archived since is no answer
+        if (!mark && f.ContractCategoryId is { } byContract && _active.Contains(byContract)) return new(byContract, ContractSource, false);
+
         if (f.Amount != 0)
         {
             var income = f.Amount > 0;
             if (f.MerchantId is { } merchant && _byMerchant.TryGetValue((merchant, income), out var m)) return new(m, Learned, mark);
             if (f.CounterpartyNorm.Length > 0 && _byText.TryGetValue((f.CounterpartyNorm, income), out var t)) return new(t, Learned, mark);
+            // the person's history: the merchant, else the counterparty (a category that is archived since is no answer)
+            if (f.MerchantId is { } known ? _history.ByMerchant.TryGetValue((known, income), out var h) : f.CounterpartyNorm.Length > 0 && _history.ByText.TryGetValue((f.CounterpartyNorm, income), out h))
+                if (_active.Contains(h)) return new(h, Learned, mark);
         }
 
         // the catalogue answers the same for the same words, and a person's bookings repeat their counterparties: ask it once per text

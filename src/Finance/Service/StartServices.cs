@@ -8,7 +8,7 @@ using Finance.Start;
 namespace Finance.Services;
 
 /// <summary>What the start page shows: the figures (<see cref="Answer"/>) and the widgets the person chose for them, in order (<see cref="Layout"/>; <see cref="Custom"/> false: nobody changed it, it is the default).</summary>
-public sealed record StartScreen(StartAnswer Answer, IReadOnlyList<StartWidget> Layout, bool Custom);
+public sealed record StartScreen(StartAnswer Answer, IReadOnlyList<StartWidget> Layout, bool Custom, Finance.Categories.FillNotice? Fill = null);
 
 /// <summary>
 /// The start page as one read: what <see cref="StartService"/> works out (the five tiles and the hints), unchanged. Every figure is the answer of the function that owns it; this only hands it to the page. The one thing it adds is the
@@ -16,18 +16,19 @@ public sealed record StartScreen(StartAnswer Answer, IReadOnlyList<StartWidget> 
 /// </summary>
 // stopgap (move to base 1.0): StartService opens its own connections (0.x stores); the reads move onto the request's connection in M7
 [NoTool("feeds the start page; the figures are the owning services' own")]
-public sealed class ReadStart(StartService start, CategoryStore categories, SettingsStore settings) : StoreRead<None, StartScreen>
+public sealed class ReadStart(StartService start, CategoryStore categories, SettingsStore settings, CategoryFillStore fill) : StoreRead<None, StartScreen>
 {
     protected override async ValueTask<Result<StartScreen>> Run(Call<None> c)
     {
         var stored = (await settings.GetAllAsync(c.UserId, c.Ct)).TryGetValue(StartLayout.Key, out var json) ? json : null;
         var layout = StartLayout.Read(stored);
         var answer = await start.AnswerAsync(c.UserId, c.Ct);
-        if (!answer.Hints.Items.Any(h => h.Args.ContainsKey("categoryId"))) return new StartScreen(answer, layout, stored is not null);
+        var notice = await fill.NoticeAsync(c.UserId, c.Ct);
+        if (!answer.Hints.Items.Any(h => h.Args.ContainsKey("categoryId"))) return new StartScreen(answer, layout, stored is not null, notice);
         var names = (await categories.ListAsync(c.UserId, c.Ct)).ToDictionary(x => x.Id.ToString(), x => x.Name);
         var items = answer.Hints.Items.Select(h => h.Args.TryGetValue("categoryId", out var id) && names.TryGetValue(id, out var name)
             ? h with { Args = new Dictionary<string, string>(h.Args) { ["category"] = name } } : h).ToList();
-        return new StartScreen(answer with { Hints = answer.Hints with { Items = items } }, layout, stored is not null);
+        return new StartScreen(answer with { Hints = answer.Hints with { Items = items } }, layout, stored is not null, notice);
     }
 }
 

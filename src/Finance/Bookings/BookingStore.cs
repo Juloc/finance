@@ -118,7 +118,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
                and (not $20 or $19 or category_id is null)
                and ($21::uuid[] is null or $19 or account_id = any($21))
                and ($11::uuid is null or merchant_id = $11)
-               and (not $12 or category_source in ('rule', 'learned', 'catalog'))
+               and (not $12 or category_source in ('rule', 'learned', 'catalog', 'contract'))
                and (not $13 or is_transfer)
                and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
                and ($15::uuid is null or contract_id = $15)

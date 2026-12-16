@@ -144,3 +144,9 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-00000000d3' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkl' || n, 'booked', current_date - (array[68, 38])[n], -480.00, 'EUR',
        'Baukredit Beispiel', 'BAUKREDIT BEISPIEL', 'Kreditrate ' || n, '00000000-0000-7000-8000-000000000d01', 'auto', '00000000-0000-7000-8000-000000000402', 'manual', now(), now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- the notice "n Buchungen kategorisiert" (Start and Buchungen): one open fill that categorised three of the rows above by rule
+insert into category_fills (id, user_id, created_at)
+select '00000000-0000-7000-8000-000000000501', u.id, now() from (select id from users order by created_at limit 1) u;
+insert into category_fill_effects (run_id, user_id, booking_id, category_id, category_source, marked_transfer)
+select '00000000-0000-7000-8000-000000000501', b.user_id, b.id, b.category_id, b.category_source, false from bookings b where b.key in ('walk1', 'walk3', 'walk5') and b.category_id is not null and b.category_source = 'rule';

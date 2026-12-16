@@ -21,7 +21,7 @@ public static class BookingOrder
             "category" => await tx.ExecAsync(
                 "update bookings set category_id = $3, category_source = case when $3::uuid is null then null else 'manual' end, updated_at = $4 where user_id = $1 and id = any($2) and (category_id is distinct from $3 or category_source is distinct from case when $3::uuid is null then null else 'manual' end)",
                 ct, userId, owned, categoryId, now),
-            "confirm_category" => await tx.ExecAsync("update bookings set category_source = 'manual', updated_at = $3 where user_id = $1 and id = any($2) and category_source in ('rule', 'learned', 'catalog')", ct, userId, owned, now),
+            "confirm_category" => await tx.ExecAsync("update bookings set category_source = 'manual', updated_at = $3 where user_id = $1 and id = any($2) and category_source in ('rule', 'learned', 'catalog', 'contract')", ct, userId, owned, now),
             "ignore" => await tx.ExecAsync("update bookings set is_ignored = true, updated_at = $3 where user_id = $1 and id = any($2) and not is_ignored", ct, userId, owned, now),
             _ => await tx.ExecAsync("update bookings set is_ignored = false, updated_at = $3 where user_id = $1 and id = any($2) and is_ignored", ct, userId, owned, now),
         };

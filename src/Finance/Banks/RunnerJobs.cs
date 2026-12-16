@@ -89,6 +89,21 @@ public static class RunnerJobs
     /// <summary>Daily, after the bookings and the contracts of the same tick (ARCHITECTURE 20.3): the tax suggestions of the current and the previous year, for each person who left them on. A failure in it stops no other job, and no booking waits for it.</summary>
     public static RunnerJob TaxCandidates(TaxService tax) => new("tax_candidates", TimeSpan.FromDays(1), tax.RunAsync);
 
+    /// <summary>
+    /// Daily, after <c>bank_sync</c> (ARCHITECTURE 13.3): fills the bookings without a category where the person's rules, contracts, history, the catalogue and their own accounts decide with certainty, and records what it did (the notice
+    /// "n Buchungen kategorisiert" with its way back). The first tick after a deploy is the one pass over old bookings; later ticks only find what the person's history has taught since. A person who fails does not stop the next.
+    /// </summary>
+    public static RunnerJob CategoryFill(Finance.Categories.CategoryFillStore fill, ILogger<Finance.Categories.CategoryFillStore> log) => new("category_fill", TimeSpan.FromDays(1), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await fill.PeopleAsync(ct))
+        {
+            try { await fill.RunAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("Filling categories failed for a person: {Failure}", FailureLog.Describe(e)); }
+        }
+        if (failed > 0) log.LogWarning("Filling categories failed for {Count} people", failed);
+    });
+
     /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>
     public static RunnerJob Hints(HintStore hints) => new("hints", TimeSpan.FromDays(1), async ct => await hints.PurgeAsync(ct));
 

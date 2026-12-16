@@ -94,7 +94,7 @@ public static class BookingRows
         h.Open(Tag.Span); h.Class("bk-meta"u8);
         if (b.Names?.Category is { } category)
         {
-            h.Open(Tag.Span); h.Class("bk-chip"u8); if (b.CategorySource is "rule" or "learned" or "catalog") h.Class("guess"u8);
+            h.Open(Tag.Span); h.Class("bk-chip"u8); if (b.CategorySource is "rule" or "learned" or "catalog" or "contract") h.Class("guess"u8);
             if (b.Names.CategoryColor is { } color) { h.Class("cat-" + color); h.Class("cat-soft"u8); }
             h.Text(category); h.Close(Tag.Span);
         }

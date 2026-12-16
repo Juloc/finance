@@ -71,6 +71,7 @@ public static class CategoryDefaults
         new("leisure.sports", "leisure", "Sports & fitness", "Sport & Fitness", 101, Icon: "activity"),
         new("leisure.gaming", "leisure", "Gaming", "Gaming", 102, Icon: "play"),
         new("leisure.events", "leisure", "Cinema & events", "Kino & Veranstaltungen", 103),
+        new("leisure.gambling", "leisure", "Gambling", "Glücksspiel", 104, Icon: "star"),
 
         new("travel", null, "Travel", "Reisen", 110, 5, "plane"),
         new("travel.flights", "travel", "Flights", "Flüge", 111),

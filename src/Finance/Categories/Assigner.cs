@@ -11,9 +11,10 @@ namespace Finance.Categories;
 /// (<see cref="Categorizer"/>), the merchant spellings, the transfer rules that mark a booking by themselves and the active contracts it may be a payment of. A page of 2 000 rows costs a few small
 /// queries, not 2 000.
 /// </summary>
-public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts, Dictionary<string, Guid>? brands = null)
+public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex merchants, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> transferRules, ContractIndex contracts, Dictionary<string, Guid>? brands = null, OwnAccountTokens? ownAccounts = null)
 {
     private readonly Dictionary<string, Guid> _brands = brands ?? new(StringComparer.Ordinal);
+    private readonly OwnAccountTokens own = ownAccounts ?? OwnAccountTokens.Empty;
 
     public Categorizer Categorizer { get; } = categorizer;
     public MerchantIndex Merchants { get; } = merchants;
@@ -33,16 +34,23 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
     public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
 
-    public Assigned Assign(Guid accountId, Facts f)
+    /// <param name="currency">The booking's currency, with <paramref name="day"/> what the contract matcher needs; null: no contract is looked at.</param>
+    /// <param name="linkedContract">A contract the person linked the booking to (its category counts); <paramref name="contractRefused"/>: the person said it pays none.</param>
+    public Assigned Assign(Guid accountId, Facts f, string? currency = null, DateOnly? day = null, Guid? linkedContract = null, bool contractRefused = false)
     {
         if (_none) return default;
         var merchant = Merchants.Find(f.CounterpartyNorm);
         // no spelling of the person matches: a built-in brand (Amazon) names the merchant, as a rule's work
         string? merchantSource = null;
         if (merchant is null && MerchantBrands.Find(f.CounterpartyNorm) is { } brand && _brands.TryGetValue(brand, out var brandId)) (merchant, merchantSource) = (brandId, "rule");
-        var decision = Categorizer.Decide(f with { MerchantId = merchant });
         // a transfer rule with no target account (cash, a savings account kept elsewhere) marks a booking by itself; one with a target only confirms a pair
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
+        // the counterparty is another account of the person (its IBAN token): money moved between their own accounts is an Umbuchung, not spending
+        byMemory |= f.Amount != 0 && own.IsOther(accountId, f.IbanToken);
+        // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
+        Guid? contractCategory = null;
+        if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day)) is { } paid) contractCategory = contracts.CategoryOf(paid);
+        var decision = Categorizer.Decide(f with { MerchantId = merchant, ContractCategoryId = contractCategory });
         return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory, merchantSource);
     }
 
@@ -95,7 +103,7 @@ public sealed class Assigner(CategoryStore categories)
         var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
         var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
             .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
-        return new(new Categorizer(rules, active), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands);
+        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>
@@ -133,7 +141,8 @@ public sealed class Assigner(CategoryStore categories)
             var write = new List<(Row Row, Assigned Now, string? CategorySource, Guid? Category, bool Transfer, string? TransferSource, Guid? Contract, string? ContractSource)>();
             foreach (var row in rows)
             {
-                var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null));
+                var a = ctx.Assign(row.AccountId, new Facts(row.Amount, row.Counterparty, row.CounterpartyNorm, row.Purpose, row.Mcc, row.IbanToken, null), row.Currency, row.Day,
+                    row.ContractSource == "manual" ? row.ContractId : null, row.ContractSource == "none");
                 // a merchant the person or a file's name chose is theirs (a provider's only while the debit is linked to the provider account), like a category set by hand: the spellings do not decide it again (while the merchant exists)
                 if (row.MerchantId is not null && (row.MerchantSource is "import" or "manual" || row.MerchantSource == "provider" && row.ViaProvider)) a = a with { MerchantId = row.MerchantId, MerchantSource = null };
                 // the merchant a debit to PayPal got from the payment it funded stays while the pair is linked (ProviderMerchants); a merchant the bank's own text gives wins

@@ -156,7 +156,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
                  .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
             new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
         ];
-        if (b.CategorySource is "rule" or "learned" or "catalog" && editor && !guest)
+        if (b.CategorySource is "rule" or "learned" or "catalog" or "contract" && editor && !guest)
             body.Add(new Form("/bookings/" + b.Id + "/edit", new HiddenField("do", "confirm"), new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" });
         if (editor) body.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
         if (!guest)
