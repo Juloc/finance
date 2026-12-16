@@ -44,20 +44,18 @@ public class RevolutReaderTests
         var eur = accounts[0];
         Assert.All(accounts, a => Assert.Null(a.IbanLast4));
         Assert.Empty(eur.Refused);
-        // the reverted row is gone; the exchange has its fee as a second booking on the same day; the pending row is pending and has the started day
+        // the reverted row is gone; the exchange is one booking of amount minus fee; the pending row is pending and has the started day
         Assert.Equal(
         [
-            ("2024-12-14", 1000.0m, Candidate.Booked, "Einzahlung Beispiel"),
-            ("2024-12-16", -19.99m, Candidate.Booked, "Laden Beispiel"),
-            ("2024-12-18", -100.0m, Candidate.Booked, "Umtausch EUR zu USD"),
-            ("2024-12-18", -0.5m, Candidate.Booked, "Umtausch EUR zu USD"),
-            ("2024-12-19", -3.5m, Candidate.Pending, "Offen Beispiel"),
-        ], eur.Candidates.Select(c => (c.Day!.Value.ToString("yyyy-MM-dd"), c.Money.Amount, c.Status, c.Counterparty)));
+            ("2024-12-14", "2024-12-14", 1000.0m, Candidate.Booked, "Einzahlung Beispiel"),
+            ("2024-12-15", "2024-12-16", -19.99m, Candidate.Booked, "Laden Beispiel"),
+            ("2024-12-18", "2024-12-18", -100.5m, Candidate.Booked, "Umtausch EUR zu USD"),
+            ("2024-12-19", null, -3.5m, Candidate.Pending, "Offen Beispiel"),
+        ], eur.Candidates.Select(c => (c.BookingDay!.Value.ToString("yyyy-MM-dd"), c.ValueDay?.ToString("yyyy-MM-dd"), c.Money.Amount, c.Status, c.Counterparty)));
         Assert.All(eur.Candidates, c => Assert.Equal("EUR", c.Money.Currency));
-        Assert.Equal(headers == English ? "Fee" : "Gebühr", eur.Candidates[3].Purpose);
-        Assert.Equal(["Aufladen", "Kartenbezahlung", "Umtausch", headers == English ? "Fee" : "Gebühr", "Kartenbezahlung"], eur.Candidates.Select(c => c.Purpose));
-        // the Kontostand is the balance after the row (after the fee for the exchange), a pending row has none
-        Assert.Equal([1000.0m, 980.01m, null, 879.51m, null], eur.Candidates.Select(c => c.Balance?.Money.Amount));
+        Assert.Equal(["Aufladen", "Kartenbezahlung", headers == English ? "Umtausch · fee 0.50 €" : "Umtausch · Gebühr 0,50 €", "Kartenbezahlung"], eur.Candidates.Select(c => c.Purpose));
+        // the Kontostand is the balance after the row (after the fee for the exchange, which is the step of its one row), a pending row has none
+        Assert.Equal([1000.0m, 980.01m, 879.51m, null], eur.Candidates.Select(c => c.Balance?.Money.Amount));
         Assert.Equal(("USD", 110.0m), (accounts[1].Currency, accounts[1].Candidates.Single().Money.Amount));
     }
 
@@ -75,5 +73,20 @@ public class RevolutReaderTests
     {
         Assert.Equal(ImportFile.Csv, ImportFile.Detect("Buchungstag;Betrag;Währung\n01.01.2025;1,00;EUR\n"u8.ToArray()));
         Assert.Equal(Ingest.Finanzguru, ImportFile.Detect(FinanzguruWorkbook.Create(FinanzguruWorkbook.Sample)));
+    }
+
+    [Fact]
+    public void A_row_without_a_started_day_has_its_completed_day_and_the_balance_steps_by_the_net_amount()
+    {
+        var accounts = Read(Create(German,
+            Row("Aufladen", "Giro", "2024-12-14 08:00:00", "2024-12-14 08:00:05", "Einzahlung Beispiel", "500.0", "0.0", "EUR", "ABGESCHLOSSEN", "500.0"),
+            Row("Umtausch", "Giro", null, "2024-12-18 12:00:02", "Umtausch EUR zu USD", "-100.0", "16.76", "EUR", "ABGESCHLOSSEN", "383.24")));
+        var exchange = accounts[0].Candidates[1];
+
+        Assert.Equal((new DateOnly(2024, 12, 18), new DateOnly(2024, 12, 18)), (exchange.BookingDay!.Value, exchange.ValueDay!.Value));
+        Assert.Equal(-116.76m, exchange.Money.Amount);
+        Assert.Equal("Umtausch · Gebühr 16,76 €", exchange.Purpose);
+        // balance before + amount - fee = balance after: the plan believes the figures
+        Assert.Equal(500.0m + exchange.Money.Amount, exchange.Balance!.Money.Amount);
     }
 }

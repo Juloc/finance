@@ -339,6 +339,45 @@ public class IngestTests
         Assert.Equal(["probably_same:near_day"], Outcomes(far));
     }
 
+    private static Candidate Revolut(string started, string completed, decimal amount, string counterparty, string purpose = "Kartenbezahlung")
+    {
+        var row = Row(started, amount, counterparty, purpose);
+        return row with { ValueDay = DateOnly.ParseExact(completed, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
+    }
+
+    [Fact]
+    public void A_revolut_card_payment_booked_on_its_started_day_is_the_same_as_the_row_completed_four_days_later()
+    {
+        var stored = Stored("er:sync-1", "2026-11-03", -40m, "A-7b3mfxjwwj9t");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Revolut("2026-11-03", "2026-11-07", -40m, "Grab")), Snapshot(stored), Today);
+
+        Assert.Equal(["same"], Outcomes(plan));
+        Assert.Equal([stored.Id], plan.Rows[0].Matches);
+    }
+
+    [Fact]
+    public void A_revolut_exchange_with_its_fee_is_the_one_stored_net_booking()
+    {
+        // the bank booked amount minus fee (-100 and fee 16.76 is -116.76); the statement row is that one booking
+        var stored = Stored("er:sync-2", "2026-11-04", -116.76m, "Umtausch EUR zu USD");
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(Revolut("2026-11-04", "2026-11-04", -116.76m, "Umtausch EUR zu USD", "Umtausch · Gebühr 16,76 €")), Snapshot(stored), Today);
+
+        Assert.Equal(["same"], Outcomes(plan));
+    }
+
+    [Fact]
+    public void A_revolut_file_imported_with_the_completed_day_as_its_day_is_still_the_same()
+    {
+        // the old reader gave the completed day as the booking day: its key is the one the new row (started day, completed value day) has
+        var old = Row("2026-11-07", -40m, "Grab", "Kartenbezahlung");
+        var now = Revolut("2026-11-03", "2026-11-07", -40m, "Grab");
+        var oldKey = Ingest.Keys(Account, ImportFile.Revolut, [old])[0]!;
+        Assert.Equal(oldKey, Ingest.Keys(Account, ImportFile.Revolut, [now])[0]);
+
+        var plan = Ingest.Plan(Account, ImportFile.Revolut, Source(now), Snapshot(Stored(oldKey, "2026-11-07", -40m, "Grab", purpose: "Kartenbezahlung")), Today);
+        Assert.Equal(["same"], Outcomes(plan));
+    }
+
     [Fact]
     public void A_different_payment_of_the_same_amount_and_day_with_nothing_in_common_stays_probably_the_same()
     {

@@ -16,8 +16,8 @@ internal static class RevolutWorkbook
     public static readonly string[] English = ["Type", "Product", "Started Date", "Completed Date", "Description", "Amount", "Fee", "Currency", "State", "Balance"];
 
     /// <summary>A row: type, product, started (a day, with a time), completed (empty for none), description, amount, fee, currency, state, balance (empty for none).</summary>
-    public static string[] Row(string type, string product, string started, string? completed, string description, string amount, string fee, string currency, string state, string? balance) =>
-        [type, product, started, completed ?? "", description, amount, fee, currency, state, balance ?? ""];
+    public static string[] Row(string type, string product, string? started, string? completed, string description, string amount, string fee, string currency, string state, string? balance) =>
+        [type, product, started ?? "", completed ?? "", description, amount, fee, currency, state, balance ?? ""];
 
     /// <summary>The workbook: the cells of the date columns (2, 3) and the number columns (5, 6, 9) are numbers (a day as "2024-12-15 10:23:45" becomes its serial), the others inline strings.</summary>
     public static byte[] Create(string[] headers, params string[][] rows)

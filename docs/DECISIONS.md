@@ -2,6 +2,10 @@
 
 A SHOULD rule of the base that this app does not follow is written here with its reason (CLAUDE.md, rule 1). A MUST rule that does not fit is not broken here: it is changed in the base first.
 
+## 2026-12-16: a Revolut row is read as the bank books it
+
+The bank connection books a Revolut card payment on the day it was started and an exchange with its fee as one booking (amount minus fee, which is the step of the Kontostand), so the statement must read the same way to pair: a row's booking day is the started day, its value day the completed one, and an amount with its fee is one candidate. The file key of a Revolut row keeps the completed day it always had, so a file imported before stays `same`.
+
 ## 2026-12-15: a covered provider is not proposed again; "Gehört zu" adds an alias; changes can be undone
 
 - A proposal is not made when any contract of the person (same currency and direction) has its provider key or an alias with it, whatever the amounts: the amount of a contract changes ("Geändert ab", "Gehört zu"), and a size that no longer lay within 35 % brought the proposal back. Another plan of one provider is therefore no longer proposed; the price change of its contract covers it. Exception: when one provider is paid in two sizes side by side (two plans), each size is a proposal of its own and is covered only by a contract of about its size (ReviewD4).

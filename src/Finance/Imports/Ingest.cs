@@ -78,7 +78,8 @@ public static class Ingest
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         return [.. candidates.Select(c =>
         {
-            var hash = ContentHash(accountId, c);
+            // a Revolut row is keyed by its completed day, as before its booking day became the started one (a file already imported stays the same)
+            var hash = ContentHash(accountId, c, format == ImportFile.Revolut ? c.ValueDay ?? c.Day : c.Day);
             var n = seen[hash] = seen.GetValueOrDefault(hash) + 1;
             return $"file:{hash}#{n}";
         })];
@@ -89,11 +90,11 @@ public static class Ingest
     /// the purpose with every run of white space as one space, the amount without trailing zeros (a file writing 1,50 and one writing 1,5 mean the
     /// same), one field per line. Pinned by a test.
     /// </summary>
-    private static string ContentHash(Guid accountId, Candidate c)
+    private static string ContentHash(Guid accountId, Candidate c, DateOnly? day)
     {
         string[] material =
         [
-            accountId.ToString("D"), c.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Plain(c.Money.Amount), c.Money.Currency,
+            accountId.ToString("D"), day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Plain(c.Money.Amount), c.Money.Currency,
             Counterparty.Normalise(c.Counterparty), string.Join(' ', c.Purpose.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
         ];
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', material))));

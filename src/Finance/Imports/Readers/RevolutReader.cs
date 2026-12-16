@@ -11,8 +11,10 @@ namespace Finance.Imports;
 /// Beschreibung, Betrag, Gebühr, Währung, Status, Kontostand) and the English one (Type, Product, Started Date, Completed Date, Description, Amount, Fee, Currency, State, Balance); an
 /// umlaut written broken ("GebÃ¼hr", UTF-8 read as Latin-1, as the real file has it) is read as the umlaut.
 ///
-/// One account per (product, currency): its key is <c>revolut:Produkt:Währung</c>, its name "Revolut EUR", and it has no IBAN. A day is the completed day, else the started one. A reverted
-/// or declined row is skipped (it never moved money), a pending one is pending. A fee is a second booking on the same day; the balance after a row is the Kontostand.
+/// One account per (product, currency): its key is <c>revolut:Produkt:Währung</c>, its name "Revolut EUR", and it has no IBAN. The booking day of a row is the day it was started (the bank connection
+/// books a card payment on the day it was made) and its value day the day it was completed; a row is put in the order of its completed day, which is the order of the Kontostand. A reverted
+/// or declined row is skipped (it never moved money), a pending one is pending and has only its started day. A fee is taken on top of the amount, and the bank books both as one: a row is one
+/// booking of amount minus fee, its purpose names the fee; the balance after a row is the Kontostand.
 /// </summary>
 public static class RevolutReader
 {
@@ -137,7 +139,10 @@ public static class RevolutReader
                 if (Reverted.Contains(state)) continue;
                 var pending = Pending.Contains(state);
                 if (!pending && !Done.Contains(state)) throw new ImportFile.Refusal(ImportFile.LineUnreadable);
-                var day = ImportFile.Day(Get(Completed), allowExcelSerial: true) ?? ImportFile.Day(Get(Started), allowExcelSerial: true) ?? throw new ImportFile.Refusal(ImportFile.DateMissing);
+                var started = ImportFile.Day(Get(Started), allowExcelSerial: true);
+                var completed = ImportFile.Day(Get(Completed), allowExcelSerial: true);
+                // the order of the file (and of the Kontostand) is the completed day
+                var day = completed ?? started ?? throw new ImportFile.Refusal(ImportFile.DateMissing);
                 var money = ImportFile.Money(ImportFile.NumberCell(Get(Amount)), ImportNumber.ThreeDigitTail.Decimal, currency);
                 var fee = Get(Fee) is { } feeText ? ImportFile.Money(ImportFile.NumberCell(feeText), ImportNumber.ThreeDigitTail.Decimal, currency).Amount : 0m;
                 var party = ImportFile.Clean(Get(Description) ?? "", BookingLimits.Counterparty);
@@ -146,11 +151,11 @@ public static class RevolutReader
                 // the Kontostand is the balance after the row, with its fee taken; a pending row has none yet
                 ReportedBalance? Reported(bool last) => last && !pending && day <= today && Get(Balance) is { } text
                     && ImportNumber.TryParse(ImportFile.NumberCell(text), ImportNumber.ThreeDigitTail.Decimal, out var figure) && Finance.Money.Of(figure, currency) is { Ok: true } balance ? new ReportedBalance(balance.Value, day) : null;
-                var hasFee = fee != 0;
-                var status = pending ? Candidate.Pending : Candidate.Booked;
-                account.Rows.Add((day, new Candidate(key, null, day, null, money, party, kind, status, null, Reported(!hasFee), raw)));
-                // the fee is charged on top of the amount: a booking of its own, on the same day
-                if (hasFee) account.Rows.Add((day, new Candidate(key, null, day, null, Finance.Money.Of(-fee, currency).Value, party, german ? "Gebühr" : "Fee", status, null, Reported(true), raw)));
+                // the bank books an amount and its fee as one booking, the amount minus the fee (the Kontostand steps by exactly that)
+                var net = Finance.Money.Of(money.Amount - fee, currency);
+                if (!net.Ok) throw new ImportFile.Refusal(ImportFile.AmountUnreadable);
+                if (fee != 0) kind = ImportFile.Clean((kind.Length > 0 ? kind + " · " : "") + (german ? "Gebühr " : "fee ") + Finance.Pages.PlanText.Money(german, fee, currency), BookingLimits.Purpose);
+                account.Rows.Add((day, new Candidate(key, null, started ?? completed, completed, net.Value, party, kind, pending ? Candidate.Pending : Candidate.Booked, null, Reported(true), raw)));
             }
             catch (ImportFile.Refusal r)
             {
@@ -163,22 +168,10 @@ public static class RevolutReader
         {
             var (currency, list, refused) = read[key];
             // oldest first: the app writes the oldest row first, a file in the other order is turned round; a stable sort keeps a day's rows in the file's order
-            if (list.Count > 1 && list[0].Day > list[^1].Day) list = [.. Pair(list)];
+            if (list.Count > 1 && list[0].Day > list[^1].Day) list.Reverse();
             return new SourceRows(key, Institution + " " + currency, currency, null, [.. list.OrderBy(c => c.Day).Select(c => c.Candidate)], null,
                 key == accounts[0] ? [.. refused, .. unplaced] : refused);
         }).ToArray();
-    }
-
-    /// <summary>The rows of a file written newest first, oldest first; a booking and its fee (two rows that came from one) stay in their order.</summary>
-    private static IEnumerable<(DateOnly Day, Candidate Candidate)> Pair(List<(DateOnly Day, Candidate Candidate)> list)
-    {
-        var groups = new List<List<(DateOnly, Candidate)>>();
-        foreach (var item in list)
-        {
-            if (groups.Count > 0 && ReferenceEquals(groups[^1][0].Item2.Raw, item.Candidate.Raw)) groups[^1].Add(item); else groups.Add([item]);
-        }
-        groups.Reverse();
-        return groups.SelectMany(g => g);
     }
 
     /// <summary>A header as a name to look up: lower case, letters and digits only.</summary>
