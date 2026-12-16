@@ -1,4 +1,5 @@
 using Base.Core;
+using Finance.Categories;
 using Base.Service;
 using Base.Ui;
 using Finance.Bookings;
@@ -14,7 +15,7 @@ namespace Finance.Pages;
 // the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
 [Page("/bookings", FinanzenHost.Perm.Read)]
 [Budget(Ms = 200)]
-public sealed class BookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
+public sealed class BookingsPage(ReadBookings read, TimeProvider time, ReadFillNotice fill) : BookingsListPage(read, time, fill)
 {
     protected override Guid? Account(PageContext c) => null;
     protected override string Path(PageContext c) => "/bookings";
@@ -23,7 +24,7 @@ public sealed class BookingsPage(ReadBookings read, TimeProvider time) : Booking
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Ms = 200)]
-public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
+public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time, ReadFillNotice fill) : BookingsListPage(read, time, fill)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");
     protected override string Path(PageContext c) => "/accounts/" + c.RouteGuid("id");
@@ -44,7 +45,7 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : Page
+public abstract class BookingsListPage(ReadBookings read, TimeProvider time, ReadFillNotice fill) : Page
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
@@ -52,6 +53,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     private string _here = "/bookings";
     private DateOnly _today;
     private bool _write, _guest, _account;
+    private FillNotice? _fill;
 
     protected abstract Guid? Account(PageContext c);
     protected abstract string Path(PageContext c);
@@ -70,6 +72,8 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         // a depot has no bookings: an empty list would read as an empty depot, so its address leads to its positions
         if (_view.Account is { Depot: true }) { c.Redirect("/wealth"); return; }
         _guest = _view.SharedMode is not null;
+        // the notice of what the app categorised by itself is the person's own: not on a shared account's list, and only on the first page of a list that is not narrowed
+        if (!_guest && !_account && _query.After is null && _query.Before is null && (await c.Run(fill, new None())) is { Ok: true } n) _fill = n.Value.Notice;
     }
 
     /// <summary>The rows of the list: the future days on top (the farthest first), then today and the past.</summary>
@@ -103,6 +107,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         var selection = _guest ? null : BookingRows.Selection(_here);
         var bar = Bar();
         page.Add(bar);
+        if (_fill is { } notice) page.Add(new FillNoticePart(notice, _write, "/bookings"));
         var empty = _query.Q is null && Filters(_query).Count == 0
             ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");

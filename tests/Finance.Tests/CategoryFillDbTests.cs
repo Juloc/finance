@@ -1,5 +1,7 @@
 using Base.Data;
+using Finance.Categories;
 using Finance.Tests.Fixtures;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -101,5 +103,70 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync(sql, None, p.Id);
         await app.Db.ExecAsync(sql, None, p.Id);
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and key = 'leisure.gambling'", None, p.Id));
+    }
+
+    // ---- the one-time fill of old bookings, its notice and its way back
+
+    [Fact]
+    public async Task The_fill_categorises_only_what_is_certain_counts_it_and_takes_back_exactly_those_that_are_unchanged()
+    {
+        FinanceApp.SkipIfMissing();
+        var store = app.Services.GetRequiredService<CategoryFillStore>();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var (leisure, food, gambling) = (await IdOfAsync(p, "leisure"), await IdOfAsync(p, "food"), await IdOfAsync(p, "leisure.gambling"));
+        async Task<Guid> Old(string who, decimal amount = -5m) => await p.BookingAsync(account, "2026-10-01", amount, who);
+
+        // history: three of "Kiosk Beispiel" were put in Freizeit by the person, one is still open; "Bunt Beispiel" has two categories among its decided ones
+        var kiosk = new[] { await Old("Kiosk Beispiel"), await Old("Kiosk Beispiel"), await Old("Kiosk Beispiel") };
+        var kioskOpen = await Old("Kiosk Beispiel");
+        var bunt = new[] { await Old("Bunt Beispiel"), await Old("Bunt Beispiel"), await Old("Bunt Beispiel") };
+        var buntOpen = await Old("Bunt Beispiel");
+        var lotto = await Old("Lotto24 GmbH", -12m);
+        var unknown = await Old("Unbekannter Laden");
+        var manualOne = await Old("Wieder Beispiel");
+        foreach (var id in kiosk) await p.OkAsync(p.Put($"/api/bookings/{id}/category", new { categoryId = leisure }));
+        await p.OkAsync(p.Put($"/api/bookings/{bunt[0]}/category", new { categoryId = leisure }));
+        await p.OkAsync(p.Put($"/api/bookings/{bunt[1]}/category", new { categoryId = leisure }));
+        await p.OkAsync(p.Put($"/api/bookings/{bunt[2]}/category", new { categoryId = food }));
+        await p.OkAsync(p.Put($"/api/bookings/{manualOne}/category", new { categoryId = food }));
+        // as they were before this version: the open ones and the lottery have no category
+        await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = any($1)", None, new[] { kioskOpen, buntOpen, lotto, unknown });
+        // an Umbuchung to the person's own savings account, named by its IBAN token
+        var savings = await p.AccountAsync("Sparen");
+        await p.OkAsync(p.Put($"/api/accounts/{savings}", new { name = "Sparen", kind = "savings", iban = SecondIban }));
+        var toSavings = await Old("Max Beispiel", -50m);
+        await app.Db.ExecAsync("update bookings set counter_iban_token = $2 where id = $1", None, toSavings, Token(SecondIban));
+
+        Assert.Null(await store.NoticeAsync(p.Id, None));
+        var changed = await store.RunAsync(p.Id, None);
+
+        Assert.Equal(3L, changed);                                                           // the kiosk, the lottery and the transfer
+        Assert.Equal(((Guid?)leisure, "learned", false), await StateAsync(kioskOpen));
+        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(lotto));
+        Assert.Equal(((Guid?)null, (string?)null, true), await StateAsync(toSavings));
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(buntOpen));       // two categories: not sure
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(unknown));
+        Assert.Equal(((Guid?)food, "manual", false), await StateAsync(manualOne));           // what the person set is never touched
+        var notice = (await store.NoticeAsync(p.Id, None))!;
+        Assert.Equal(3L, notice.Count);
+        var list = (await store.ListAsync(p.Id, notice.RunId, None))!;
+        Assert.Equal(3, list.Rows.Count);
+        Assert.All(list.Rows, r => Assert.True(r.Unchanged));
+        Assert.Null(await store.ListAsync((await PersonAsync()).Id, notice.RunId, None));    // a run of somebody else is not found
+        Assert.Equal(0L, await store.RunAsync(p.Id, None));                                  // a second pass finds nothing more
+
+        // the person changes one of them; "Rückgängig" takes back the others only
+        await p.OkAsync(p.Put($"/api/bookings/{lotto}/category", new { categoryId = food }));
+        var undone = await store.UndoAsync(p.Id, notice.RunId, None);
+        Assert.Equal(2L, undone.Value);
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(kioskOpen));
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(toSavings));
+        Assert.Equal(((Guid?)food, "manual", false), await StateAsync(lotto));
+        Assert.Equal(((Guid?)leisure, "manual", false), await StateAsync(kiosk[0]));
+        Assert.Null(await store.NoticeAsync(p.Id, None));
+        Assert.False((await store.UndoAsync(p.Id, notice.RunId, None)).Ok);                  // closed: nothing to take back twice
+        Assert.Equal(0L, await store.RunAsync(p.Id, None));                                  // what was taken back is not filled again
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(kioskOpen));
     }
 }

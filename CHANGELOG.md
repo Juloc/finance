@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Kategorien, einmalig für ältere Buchungen: a daily job gives bookings without a category the one that is certain (your rules, a contract's category, what you chose for the same merchant at least three times, the catalogue, and Umbuchung for your own accounts) and leaves the unsure ones alone. Start and Buchungen show "n Buchungen kategorisiert" with "Ansehen" (the list), "Rückgängig" (takes back exactly those that are still unchanged) and "Ausblenden".
 - Kategorien: a new category Freizeit › Glücksspiel (added for everybody who has Freizeit) for Lotto24 and other lottery and betting brands; Anthropic, OpenAI, netcup, Hetzner, Strato and IONOS go to Abonnements › Software & Cloud; Ikano Bank, Santander Consumer and Targobank Kredit go to Kredite & Darlehen.
 - Umbuchungen: a booking whose counterparty's IBAN is another of your accounts in Finanzen (also one you keep for somebody else) is marked as an Umbuchung at once, so it is not counted as spending.
 - Kategorien, Verträge: a booking that pays a contract with a category gets that category (source "Vertrag", shown as a guess you can confirm), after your own rules and before what the app learned.

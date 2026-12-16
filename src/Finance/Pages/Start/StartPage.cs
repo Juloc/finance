@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
 // measured with budget-seed.sql: 2 calls, 47 trips (StartService opens its own connections, 0.x stores), under 100 kB; 55 trips is the measure plus a margin. Stopgap: the reads move onto the request's connection in M7
-[Budget(Calls = 2, Trips = 60, Kb = 100, Ms = 150)]
+[Budget(Calls = 2, Trips = 61, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartScreen _screen = null!;
@@ -66,6 +66,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             DefineEdit(page);
             return;
         }
+        if (_screen.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
         page.Add(new Piece((ref Html h) =>
         {
             h.Open(Tag.Div); h.Class("start-grid"u8);
