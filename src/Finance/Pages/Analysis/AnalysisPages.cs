@@ -191,11 +191,12 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress add
         var points = h.Plain("analysis.points");
         string Money(TotalDto t) => PlanText.Whole(language, PlanText.Num(t.Amount), t.Currency);
         IFormatProvider info = language == "de" ? new NumberFormatInfo { NumberDecimalSeparator = "," } : CultureInfo.InvariantCulture;
-        NumberChange? Diff(string? diff, bool upIsGood, bool points = false)
+        // inPoints: the change of a rate, in percentage points ("+0.2 Pkt."); the flag once had the word's name and printed "True"
+        NumberChange? Diff(string? diff, bool upIsGood, bool inPoints = false)
         {
             if (diff is null) return null;
             var n = PlanText.Num(diff);
-            var text = points ? (n * 100m).ToString("+0.0;-0.0;0", info) + " " + points : (n > 0 ? "+" : "") + PlanText.Whole(language, n, answer.Currency);
+            var text = inPoints ? (n * 100m).ToString("+0.0;-0.0;0", info) + " " + points : (n > 0 ? "+" : "") + PlanText.Whole(language, n, answer.Currency);
             return new NumberChange(text, n > 0 ? ChangeDirection.Up : n < 0 ? ChangeDirection.Down : ChangeDirection.Flat, n == 0 ? "" : (n > 0) == upIsGood ? "ok" : "warn");
         }
         var rate = f.SavingsRate is { } r && PlanText.Num(r) >= -1m ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";      // below −100 % it says nothing (DECISIONS)

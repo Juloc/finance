@@ -150,3 +150,11 @@ insert into category_fills (id, user_id, created_at)
 select '00000000-0000-7000-8000-000000000501', u.id, now() from (select id from users order by created_at limit 1) u;
 insert into category_fill_effects (run_id, user_id, booking_id, category_id, category_source, marked_transfer)
 select '00000000-0000-7000-8000-000000000501', b.user_id, b.id, b.category_id, b.category_source, false from bookings b where b.key in ('walk1', 'walk3', 'walk5') and b.category_id is not null and b.category_source = 'rule';
+
+-- Budget proposals (Budgets, "Vorschläge"): Freizeit has spending in each of the last six closed months and no budget, so /budgets proposes one
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000000e2' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkb' || n, 'booked',
+       (date_trunc('month', current_date) - make_interval(months => n))::date + 9,
+       (array[-38.50, -52.00, -41.90, -47.30, -44.10, -39.80])[n], 'EUR', 'Kino Beispiel', 'KINO BEISPIEL', 'Kino',
+       '00000000-0000-7000-8000-000000000403', 'manual', now(), now()
+from generate_series(1, 6) n, (select id from users order by created_at limit 1) u;
