@@ -188,7 +188,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));
         page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings/" + b.Id, [.. body],
             remove ? [new LinkButton($"/bookings/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet), .. editor ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. editor ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>

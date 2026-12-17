@@ -15,6 +15,7 @@
 /bookings?q=Markt&direction=out
 /bookings/{{select id from bookings where key = 'walk3'}}
 /bookings/{{select id from bookings where key = 'walk3'}}/category
+/bookings/00000000-0000-7000-8000-0000000007a1/edit
 /bookings/{{select id from bookings where key = 'walk3'}}/split
 /bookings/{{select id from bookings where key = 'walk3'}}/transfer
 /bookings/{{select id from bookings where key = 'walk3'}}/refund
