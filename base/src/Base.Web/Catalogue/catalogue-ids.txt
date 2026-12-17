@@ -62,10 +62,12 @@ hub-sign-in-in-its-own-window
 icons
 icons-of-the-machine-and-the-day
 item-bar-over-the-pages-of-one-thing
+item-page
 job-panel
 job-with-steps
 list-as-tiles
 list-of-settings-areas
+list-page
 list-with-an-add-row-and-a-delete-row
 live-feed
 live-log
