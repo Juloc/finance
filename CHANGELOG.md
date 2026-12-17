@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Import: the split lines of a batch of bookings are written in one statement instead of one per line; the result is the same.
 - Konten, Start and the forecast read the latest balance of each account faster (an index and one grouped query instead of one subquery per balance row); nothing changes on screen.
 - An overdrawn budget is red: its hint on Start is a danger chip, and on Budgets the bar and "überzogen um …" are red (base's danger tone; the meter tone showed black before, fixed in base).
 - Base 2.0.1-dev.65 (base dev, for the flow runner); a flow for the nightly, `flows/edit-booking.flow`: a booking by hand gets a new amount, a note and a category, seen on its page and in the list, at 375 and 1440 px.

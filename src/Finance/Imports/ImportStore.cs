@@ -314,7 +314,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                         select $1, $2, id, 'enriched', jsonb_build_object('updated_at', updated_at, 'lines', '[]'::jsonb, 'category_id', category_id, 'category_source', category_source,
                           'is_transfer', is_transfer, 'transfer_source', transfer_source) from bookings where user_id = $2 and id = $3
                         """, ct, runId, userId, id);
-                    await AddLinesAsync(conn, tx, userId, id, c, Category, ct);
+                    await AddLinesAsync(conn, tx, userId, [(id, c)], Category, ct);
                     await conn.ExecAsync(tx,
                         """
                         update bookings set updated_at = $3,
@@ -383,7 +383,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     })], context, ct, stamp);
                 await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
                     runId, userId, batch.Select(f => f.Id).ToArray());
-                foreach (var f in batch) await AddLinesAsync(conn, tx, userId, f.Id, stored.Source.Candidates[f.Row], Category, ct);
+                await AddLinesAsync(conn, tx, userId, batch.Select(f => (f.Id, stored.Source.Candidates[f.Row])), Category, ct);
             }
             if (plan.Balance is { Outcome: Ingest.New } anchor && stored.Source.Candidates[anchor.Row].Balance is { } balance)
                 await conn.ExecAsync(tx,
@@ -549,11 +549,19 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         source.ReferenceToken is { Length: 32 } iban && iban.All(char.IsAsciiHexDigit) ? Convert.FromHexString(iban) :
         source.IbanLast4 is not null && source.Key.Length == 32 && source.Key.All(char.IsAsciiHexDigit) ? Convert.FromHexString(source.Key) : null;
 
-    private static async Task AddLinesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Candidate c, Func<string?, string?, Guid?> category, CancellationToken ct)
+    /// <summary>The split lines of the given bookings' candidates in one statement (one per batch, not one per line); a line keeps its place (<c>sort</c>) within its booking.</summary>
+    private static async Task AddLinesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, IEnumerable<(Guid BookingId, Candidate Candidate)> bookings, Func<string?, string?, Guid?> category, CancellationToken ct)
     {
-        foreach (var (line, sort) in (c.Lines ?? []).Select((l, i) => (l, i)))
-            await conn.ExecAsync(tx, "insert into booking_lines (id, user_id, booking_id, amount, note, sort, category_id) values ($1, $2, $3, $4, $5, $6, $7)", ct,
-                Ids.New(), userId, bookingId, line.Amount, line.Note, sort, category(line.MainCategory, line.SubCategory));
+        var (ids, bookingIds, amounts, notes, sorts, categories) = (new List<Guid>(), new List<Guid>(), new List<decimal>(), new List<string>(), new List<int>(), new List<Guid?>());
+        foreach (var (bookingId, c) in bookings)
+            foreach (var (line, sort) in (c.Lines ?? []).Select((l, i) => (l, i)))
+            {
+                ids.Add(Ids.New()); bookingIds.Add(bookingId); amounts.Add(line.Amount); notes.Add(line.Note); sorts.Add(sort); categories.Add(category(line.MainCategory, line.SubCategory));
+            }
+        if (ids.Count == 0) return;
+        await conn.ExecAsync(tx,
+            "insert into booking_lines (id, user_id, booking_id, amount, note, sort, category_id) select l.id, $1, l.booking_id, l.amount, l.note, l.sort, l.category_id from unnest($2::uuid[], $3::uuid[], $4::numeric[], $5::text[], $6::int[], $7::uuid[]) as l(id, booking_id, amount, note, sort, category_id)",
+            ct, userId, ids.ToArray(), bookingIds.ToArray(), amounts.ToArray(), notes.ToArray(), sorts.ToArray(), categories.ToArray());
     }
 
     /// <summary>A category name of a file as long as a category's name may be; nothing for a blank one.</summary>
