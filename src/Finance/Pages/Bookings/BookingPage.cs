@@ -160,12 +160,16 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var editor = !guest ? _write : _view.Shared == "editor";
         var cat = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
         var amount = b.Value;
+        // a booking by hand of the person's own: the amount in the head is itself the field (base HeadField), its hint and error stand under the head; a bank's amount stays read-only
+        var field = !guest && _write && b.IsManual
+            ? new HeadField("amount", "booking.amount", Form, FormAmount.Show(b.Value, b.Currency)) { FormId = id, HintKey = "booking.amount_hint", Suffix = MoneyText.Sign(b.Currency), Inputmode = "decimal", Autocomplete = "off", Required = true, MaxLength = 30 }
+            : null;
         List<IComponent> body =
         [
-            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split),
+            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split, field?.Input),
+            .. field is null ? Array.Empty<IComponent>() : [field.Note],
             new Form("/bookings/" + b.Id + "/edit",
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
-                 .. !guest && _write && b.IsManual ? [new FormControl("amount", "booking.amount", Form, ControlKind.Text, 30, FormAmount.Show(b.Value, b.Currency)).Required().Hint("booking.amount_hint").Hints("off", "decimal")] : Array.Empty<IComponent>(),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
                  .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
             new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
@@ -192,7 +196,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
-    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null) : IComponent
+    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null, IComponent? amountField = null) : IComponent
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
@@ -219,7 +223,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             }),
             new Piece((ref Html w) =>
             {
-                MoneyText.Write(ref w, amount, b.Currency);
+                if (amountField is not null) amountField.Write(ref w); else MoneyText.Write(ref w, amount, b.Currency);
                 // a loan payment is its interest and its principal (ARCHITECTURE 15.12): shown whatever the switch for the sums says
                 if (split is not null)
                 {

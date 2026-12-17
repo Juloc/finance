@@ -1367,3 +1367,5 @@ form.error.install.lang_bad = The app does not offer this language.
 catalog.step.name = Example
 catalog.step.title = Your step
 catalog.step.line = What to do in this step, in one sentence.
+catalog.hf.title = Head
+catalog.hf.hint = Use a comma or a dot for the cents.

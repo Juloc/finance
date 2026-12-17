@@ -264,6 +264,23 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Head field", "A value in the head of an item that is itself a text field, tapped to edit: right-aligned bold figures on a soft ground with a bottom line, the suffix after it on the same line. The head stands outside the form, so the input names it with FormId; Note goes under the head with the hint and, after a failed post, the error in words.", typeof(HeadField))]
+    private static IComponent HeadFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "head", ["total"] = "12,5x" }, new Dictionary<string, string> { ["total"] = "invalid" }, focus: false);
+        var rest = new HeadField("total", "catalog.field.amount", FormState.Empty, "12,50") { FormId = "head-ok", Suffix = "€", Inputmode = "decimal", HintKey = "catalog.hf.hint" };
+        var wrong = new HeadField("total", "catalog.field.amount", failed, "12,50") { FormId = "head", Id = "f-total-wrong", Suffix = "€", Inputmode = "decimal", HintKey = "catalog.hf.hint" };
+        return new El(Tag.Div,
+            new Form(Here, Button.Primary("common.save")) { Id = "head-ok" },
+            new RowList(new ListRow(null, new T("catalog.hf.title"), null, rest.Input)),
+            rest.Note,
+            new Form(Here, Button.Primary("common.save")) { Id = "head" },
+            new RowList(new ListRow(null, new T("catalog.hf.title"), null, wrong.Input)),
+            wrong.Note).Class("stack");
+        // end
+    }
+
     [Example("Forms", "Choice tiles", "Two to four tiles with a title and a line, one chosen: a bigger choice than the segmented one, for options that each need a sentence. Real radio buttons, so the form posts the value with no script.", typeof(ChoiceTiles), typeof(Tile))]
     private static IComponent ChoiceTilesExample()
     {

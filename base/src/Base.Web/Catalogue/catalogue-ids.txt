@@ -55,6 +55,7 @@ folding-card
 foot-bar-of-a-step-flow
 form-with-fields
 grouped-list
+head-field
 hero-card-with-a-number-trio
 hint
 hub-sign-in-in-a-frame-of-another-site
