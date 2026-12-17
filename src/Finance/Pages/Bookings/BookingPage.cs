@@ -133,8 +133,21 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
                     var saved = await c.Run(setNote, new NoteChange(id, note, DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : null));
                     return saved.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : saved.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint") : PageResult.From(saved.Error!);
                 }
-                var done = await c.Run(update, new BookingChange(id, note, form.Get("isIgnored") is "on" or "1" or "true"));
-                return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : PageResult.From(done.Error!);
+                // the amount only when the field was posted (a booking by hand of the person's own); the server refuses one for a booking of the bank
+                decimal? amount = null;
+                if (form.GetAll("amount").Count > 0)
+                {
+                    var current = await c.Run(read, new ById(id));
+                    if (!current.Ok) return PageResult.Fail(current.Error!);
+                    amount = FormAmount.Read(form.Get("amount"), current.Value.Booking.Currency, out var wrong);
+                    if (wrong || amount is null) return PageResult.From(FormAmount.Refused("amount"));
+                }
+                var done = await c.Run(update, new BookingChange(id, note, form.Get("isIgnored") is "on" or "1" or "true", amount));
+                if (done.Ok) return PageResult.Redirect("/bookings/" + id, "booking.updated");
+                // what keeps the amount of a booking by hand (its split, a refund's sign) is said at the field, in the dialog the person sees again
+                if (done.Error!.Code is "booking.amount_split" or "booking.amount_refund")
+                    return PageResult.From(done.Error with { Fields = new Dictionary<string, string> { ["amount"] = done.Error.Code } });
+                return PageResult.From(done.Error);
             }
         }
     }
@@ -152,6 +165,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split),
             new Form("/bookings/" + b.Id + "/edit",
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
+                 .. !guest && _write && b.IsManual ? [new FormControl("amount", "booking.amount", Form, ControlKind.Text, 30, FormAmount.Show(b.Value, b.Currency)).Required().Hint("booking.amount_hint").Hints("off", "decimal")] : Array.Empty<IComponent>(),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
                  .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
             new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
@@ -174,7 +188,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));
         page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings/" + b.Id, [.. body],
             remove ? [new LinkButton($"/bookings/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet), .. editor ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. editor ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>

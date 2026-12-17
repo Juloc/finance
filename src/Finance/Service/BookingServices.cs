@@ -13,7 +13,7 @@ using Finance.Bookings;
 
 namespace Finance.Services;
 
-public sealed record BookingChange(Guid Id, string? Note, bool? IsIgnored);
+public sealed record BookingChange(Guid Id, string? Note, bool? IsIgnored, decimal? Amount = null);
 public sealed record LinesChange(Guid Id, LineRequest[]? Lines, DateTimeOffset? UpdatedAt);
 public sealed record NoteChange(Guid Id, string? Note, DateTimeOffset? UpdatedAt);
 public sealed record CategoryChange(Guid Id, Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt);
@@ -62,17 +62,24 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
     }
 }
 
-/// <summary>The note and the ignore mark of any booking of the person's own. A sync or an import never writes these.</summary>
+/// <summary>The note and the ignore mark of any booking of the person's own, and the amount of one made by hand. A sync or an import never writes these.</summary>
 [NoTool("hides a booking from the sums among other things; the page does it (set_booking_note changes the note)")]
 public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
 
-    protected override Error? Validate(BookingChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
+    /// <summary>A booking of 0 moves no money; the digits the booking's currency allows are checked where the row is read (<see cref="BookingsWrite.UpdateAsync"/>), as the currency is the booking's.</summary>
+    protected override Error? Validate(BookingChange input)
+    {
+        var v = new Validator();
+        v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true);
+        if (input.Amount == 0) v.Fail("amount", "booking.zero");
+        return v.Error;
+    }
 
     protected override async ValueTask<Result<BookingDto>> Run(Call<BookingChange> c)
     {
-        var updated = await BookingsWrite.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.IsIgnored ?? false, c.Ct);
+        var updated = await BookingsWrite.UpdateAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Note?.Trim() ?? "", c.In.IsIgnored ?? false, c.In.Amount, c.Ct);
         return updated.Ok ? BookingDto.Of(updated.Value) : updated.Error!;
     }
 }

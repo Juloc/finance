@@ -164,3 +164,9 @@ select ('00000000-0000-7000-8000-00000000e2' || lpad(n::text, 2, '0'))::uuid, u.
        (array[-38.50, -52.00, -41.90, -47.30, -44.10, -39.80])[n], 'EUR', 'Kino Beispiel', 'KINO BEISPIEL', 'Kino',
        '00000000-0000-7000-8000-000000000403', 'manual', now(), now()
 from generate_series(1, 6) n, (select id from users order by created_at limit 1) u;
+
+-- a booking entered by hand ("manual:" key): its dialog has the field "Betrag" (the bank's bookings above have none)
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select '00000000-0000-7000-8000-0000000007a1'::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'manual:walk-hand', 'booked', date '2026-11-28', -23.40, 'EUR',
+       'Wochenmarkt Beispiel', 'WOCHENMARKT BEISPIEL', 'Bar bezahlt', now(), now()
+from (select id from users order by created_at limit 1) u;
