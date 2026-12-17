@@ -12,7 +12,7 @@
    - `.btn.top-act.top-main:not(.no-icon) { box-sizing }`, `.btn.sm.icon-only` at 40 px and `--touch` (they tie with `.t-explorer .t-more .btn`), `.btn.sm` at 40 px (it ties with `.step > .btn`), `.btn.icon-only:not(.top-act)`.
    - the lists that name the button among others (`:is(.btn, .chip, ...)`, `.btn, .chip` font and line-height, `.btn .ic`, `a:not(.btn, ...)`). */
 /* ---------- button ---------- */
-.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; pointer-events: none; }     /* the one disabled look of the kit (decision 810): half opacity, the not-allowed cursor, no hover, no tap; the label stays readable */
 .btn.sm::after { content: ""; position: absolute; inset: -5px -2px; }
 @media (min-width: 900px) { .btn.top-act.top-main { background: var(--accent-fill); color: var(--on-accent); } }
 @media (pointer: coarse), (max-width: 899px) { .btn.sm { min-height: var(--touch); height: var(--touch); min-width: var(--touch); } }

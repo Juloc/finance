@@ -104,8 +104,7 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
     {
         if (rows.Count == 0 && !Fragment)
         {
-            if (Empty is not null) Empty.Write(ref h);
-            else { h.Open(Tag.Div); h.Class("empty"u8); h.Open(Tag.P); h.Class("empty-text"u8); h.T("day.empty"); h.Close(Tag.P); h.Close(Tag.Div); }
+            (Empty ?? new EmptyState(Ic.Calendar, "day.empty") { Compact = true }).Write(ref h);
             return;
         }
         var scripted = !Fragment && (Selection is not null || Earlier?.Part is not null || Later?.Part is not null);

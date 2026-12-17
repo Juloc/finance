@@ -206,11 +206,15 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
     /// <summary>The first step opens as a dialog over the page, as the same button in the page head does (decision 525), and stays a link to its own page without script.</summary>
     public bool Dialog { get; init; }
 
+    /// <summary>The smaller size for a small place (a chart, a feed, a day, a spark): less room, a smaller mark and words, no frame; the title is a paragraph, not a heading, so the page's outline stays as it was (decision 810).</summary>
+    public bool Compact { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("empty"u8);
+        h.Open(Tag.Div); h.Class("empty"u8); if (Compact) h.Class("compact"u8);
         h.Open(Tag.Div); h.Class("empty-mark"u8); Icon.Write(ref h, icon); h.Close(Tag.Div);
-        h.Open(Tag.H2); h.Class("empty-title"u8); h.T(titleKey); h.Close(Tag.H2);
+        if (Compact) { h.Open(Tag.P); h.Class("empty-title"u8); h.T(titleKey); h.Close(Tag.P); }
+        else { h.Open(Tag.H2); h.Class("empty-title"u8); h.T(titleKey); h.Close(Tag.H2); }
         if (textKey is not null) { h.Open(Tag.P); h.Class("empty-text"u8); h.T(textKey); h.Close(Tag.P); }
         if (actionHref is not null && actionKey is not null)
         {
