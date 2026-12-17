@@ -11,11 +11,17 @@ public sealed class ItemHead
     /// <summary>The round mark at the start (a <see cref="Lead"/>, an <see cref="Avatar"/>); null for none.</summary>
     public IComponent? Lead { get; init; }
 
-    /// <summary>The name, the first line (data, encoded).</summary>
-    public required string Name { get; init; }
+    /// <summary>The name, the first line: any component (a <see cref="Text"/> of the data, a translated key, a key with words). Needed; <see cref="NameText"/> is the short way for a text of the data.</summary>
+    public IComponent? Name { get; init; }
 
-    /// <summary>The line under the name (data, encoded).</summary>
-    public string? Sub { get; init; }
+    /// <summary>The name as a text of the data (encoded): the same as <c>Name = new Text(...)</c>.</summary>
+    public string NameText { init => Name = new Text(value); }
+
+    /// <summary>The line under the name: any component (translated pieces and data together); <see cref="SubText"/> is the short way for a text of the data.</summary>
+    public IComponent? Sub { get; init; }
+
+    /// <summary>The line under the name as a text of the data (encoded).</summary>
+    public string SubText { init => Sub = new Text(value); }
 
     /// <summary>What stands at the right of the head, any component (an amount, a badge, an input).</summary>
     public IComponent? End { get; init; }
@@ -30,8 +36,24 @@ public sealed record ItemFact(string LabelKey, IComponent Value)
     public static ItemFact Of(string labelKey, string value) => new(labelKey, new Text(value));
 }
 
-/// <summary>A card with a title (a text key; null for none) that holds any component: a note, a list of lines, a table, the files of the item.</summary>
-public sealed record ItemSection(string? TitleKey, IComponent Body);
+/// <summary>
+/// A card with a title that holds any component: a note, a list of lines, a table, the files of the item. The title is a text key (<paramref name="TitleKey"/>), or any component (<see cref="Title"/>: a key with words of the data, see
+/// <see cref="Titled"/>); none for neither. With <see cref="Bare"/> the body is written as it is, with no card around it (a body that is a stack of cards of its own), and the title stands above it as in a card (<see cref="Plain"/>).
+/// </summary>
+public sealed record ItemSection(string? TitleKey, IComponent Body)
+{
+    /// <summary>The title as any component, in place of <see cref="TitleKey"/>.</summary>
+    public IComponent? Title { get; init; }
+
+    /// <summary>The body is written as it is, without the card.</summary>
+    public bool Bare { get; init; }
+
+    /// <summary>A card whose title is any component (<c>new Say("overview.of", ("name", name))</c>).</summary>
+    public static ItemSection Titled(IComponent title, IComponent body) => new(null, body) { Title = title };
+
+    /// <summary>A section with no card: the title (null for none) is written by the pattern like a card's, and the body as it is.</summary>
+    public static ItemSection Plain(IComponent? title, IComponent body) => new(null, body) { Title = title, Bare = true };
+}
 
 /// <summary>
 /// One action of the item's row. A link to a page or a dialog (<see cref="Link"/>, <see cref="Edit"/>) or a small form that posts (<see cref="Post"/>). The main step is the one of <see cref="ButtonKind.Primary"/>; the others are
@@ -96,6 +118,7 @@ public sealed class ItemSpec
         if ((TitleKey is null) == (TitleText is null)) throw new InvalidOperationException("An item page is given its title as a text key or as a text, exactly one of them.");
         if (TitleKey is not null) page.Title(TitleKey); else page.TitleOf(TitleText!);
         page.Back(BackHref).Layout("narrow stack");
+        if (Head is { Name: null }) throw new InvalidOperationException("An item head needs its name (Name or NameText).");
         if (Head is null) page.KeepTitle();         // the title is the item's name: a phone keeps it in the page
         if (Place is not null) page.Place(Place);
         page.Add(new ItemBody(this));
@@ -108,6 +131,12 @@ public sealed class ItemSpec
 /// </summary>
 public sealed class ItemBody(ItemSpec spec) : IComponent
 {
+    /// <summary>The title of a section, the same <c>ct</c> heading whether the section has a card or not.</summary>
+    private sealed class Heading(IComponent title) : IComponent
+    {
+        public void Write(ref Html h) { h.Open(Tag.H2); h.Class("ct"u8); title.Write(ref h); h.Close(Tag.H2); }
+    }
+
     private sealed class Facts(IReadOnlyList<ItemFact> facts) : IComponent
     {
         public void Write(ref Html h)
@@ -127,11 +156,17 @@ public sealed class ItemBody(ItemSpec spec) : IComponent
         h.Open(Tag.Div); h.Class("stack"u8);          // the page's own layout is a stack too; this keeps the body one block with the same spaces wherever it is written (the catalogue)
         if (spec.Head is { } head)
         {
-            new Card(null, new RowList(new ListRow(head.Lead, new Text(head.Name), head.Sub is null ? null : new Text(head.Sub), head.End is null ? [] : [head.End]))) { Flush = true }.Write(ref h);
+            new Card(null, new RowList(new ListRow(head.Lead, head.Name!, head.Sub, head.End is null ? [] : [head.End]))) { Flush = true }.Write(ref h);
             head.Under?.Write(ref h);
         }
         if (spec.Facts.Count > 0) new Card(null, new Facts(spec.Facts)).Write(ref h);
-        foreach (var s in spec.Sections) new Card(s.TitleKey, s.Body).Write(ref h);
+        foreach (var s in spec.Sections)
+        {
+            var title = s.Title ?? (s.TitleKey is null ? null : new T(s.TitleKey));
+            IComponent heading = title is null ? new Text("") : new Heading(title);
+            if (s.Bare) { if (title is not null) heading.Write(ref h); s.Body.Write(ref h); }
+            else new Card(null, title is null ? [s.Body] : [heading, s.Body]).Write(ref h);
+        }
         if (spec.Actions.Count > 0 || spec.Delete is not null)
         {
             h.Open(Tag.Div); h.Class("cluster"u8); if (spec.Delete is not null) h.Class("actions-row"u8);

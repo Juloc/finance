@@ -42,8 +42,8 @@ internal static partial class CatalogueExamples
             Head = new ItemHead
             {
                 Lead = new Lead(Ic.Bookmark),
-                Name = "Water the plants",
-                Sub = "Added yesterday",
+                NameText = "Water the plants",
+                SubText = "Added yesterday",
                 End = Badge.Wait("catalog.badge.open"),
                 Under = new El(Tag.P, new T("catalog.item.under")).Class("muted"),
             },
