@@ -44,7 +44,7 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : Page
+public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : ListPage<BRow>
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
@@ -93,27 +93,32 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         return all;
     }
 
-    public override void Define(PageBody page)
+    protected override ListSpec<BRow> Spec()
     {
         // an account's list is the list of Buchungen with the account as an active filter, not a page with the account as its title (PAGES.md)
-        page.Title("bookings.label").WithoutHead().Add(new HiddenHeading("bookings.label"));
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href(_path, _query, after: o, account: false), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href(_path, _query, before: n), BookingsAddress.Href("/bookings/days", _query, before: n, account: true))
             : _query.Before is not null || _query.After is not null ? new DayMore(BookingsAddress.Href(_path, _query)) : (DayMore?)null;
         var selection = _guest ? null : BookingRows.Selection(_here);
-        var bar = Bar();
-        page.Add(bar);
         var empty = _query.Q is null && Filters(_query).Count == 0
             ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");
-        page.Add(BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty));
-        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
+        return new ListSpec<BRow>
+        {
+            TitleKey = "bookings.label",
+            HeadHidden = true,
+            Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new") : null,
+            Bar = Bar(),
+            // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
+            Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty),
+            Selection = selection,
+        };
     }
 
     /// <summary>The filters that narrow the list besides the account and the search (each one is a chip).</summary>
     private static List<(string Name, string Value)> Filters(BookingsQuery q) => [.. BookingsAddress.Pairs(q).Where(p => p.Name is not ("accountId" or "q"))];
 
-    private Toolbar Bar()
+    private ListBar Bar()
     {
         var chips = new List<ToolbarChip>();
         string Without(string name) => BookingsAddress.Href(_path, _query, except: name);
@@ -146,10 +151,10 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
             if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
         }
-        return new Toolbar("bookings.label", _path)
+        return new ListBar(_path)
         {
-            Chips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
-            Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
+            ActiveChips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
+            FilterButtons = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
             Menu = _guest ? null : new Menu("bookings.more", [.. menu]),
         };
     }

@@ -59,6 +59,7 @@ The first redraw had a separate sticky bar, coloured day bands and columns on a 
 
 - **Menu:** Konten, Buchungen; Einstellungen at the foot (Import lives there, see Import). An account on Konten opens Buchungen with that account as a chip (✕ removes it). Its ⋯ next to the chip holds the account's actions.
 - **Filters:** a search field, the account chip and one "Filter" chip that opens a dialog (account, direction, pending only, transfers, from–to, amount).
+- **Built on the base's `ListPage<T>`** (decision 812): `BookingsListPage` gives a `ListSpec` (hidden heading, "+ Buchung" as the one main action, the bar with search, Filter, chips and menu, the day list as the body, the selection also in `ListSpec.Selection`); the day list keeps its own Earlier / Later and its empty state. The page of one booking (`BookingPage`) is not yet on `ItemPage<T>`: the base's `ItemHead` takes name and sub as plain texts only.
 - **One timeline:**
   - The page opens at today: the first day card that is not in the future is today's (it holds the anchor `#today`); with script the first page is scrolled to it before the first paint (`BookingsPage.js`), without script a link `#today` does it.
   - **The future scrolls up (the owner's order of 2026-12-14, as in Finanzguru; replaces "future folded" of 2026-12-11):** the future days are ordinary day cards above today, the farthest on top, the nearest just above "Heute"; expected rows (contract, budget) and pending ones keep their quiet mark and the head says "voraussichtlich". The link to later days is at the very top. No fold.
