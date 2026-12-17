@@ -20,8 +20,6 @@ public static class AccountsRead
     /// <summary>Accounts to a page of Konten: a row is about 1 kB, so twenty with the frame stay far below the 100 kB of the page budget.</summary>
     public const int PageRows = 20;
 
-    private const string DefaultGroup = "(select id from account_groups where user_id = $1 and is_default)";
-
     private static string Cursor(bool hidden, int sort, Guid group, Guid account) => Base.Core.Cursor.Encode((hidden ? "1" : "0"), sort.ToString(CultureInfo.InvariantCulture), group.ToString("N"), account.ToString("N"));
 
     private static bool TryCursor(string? cursor, out (bool Hidden, int Sort, Guid Group, Guid Account) at)
@@ -32,27 +30,35 @@ public static class AccountsRead
         return true;
     }
 
+    /// <summary>The order of (hidden, group sort, group, account) as PostgreSQL has it: a uuid compares by its bytes from the left, not as <see cref="Guid"/> does.</summary>
+    private static int Compare((bool Hidden, int Sort, Guid Group, Guid Account) a, (bool Hidden, int Sort, Guid Group, Guid Account) b)
+    {
+        var c = a.Hidden.CompareTo(b.Hidden);
+        if (c == 0) c = a.Sort.CompareTo(b.Sort);
+        if (c == 0) c = a.Group.ToByteArray(true).AsSpan().SequenceCompareTo(b.Group.ToByteArray(true));
+        return c != 0 ? c : a.Account.ToByteArray(true).AsSpan().SequenceCompareTo(b.Account.ToByteArray(true));
+    }
+
     public static async Task<AccountsView> LoadAsync(SqlScope sql, SettingRules rules, Guid userId, AccountsQuery q, CancellationToken ct, Guid[]? hidden = null)
     {
         var page = PageRequest.From(q.Limit ?? PageRows, q.After);
         var from = TryCursor(page.Cursor, out var at) ? at : (Hidden: false, Sort: int.MinValue, Group: Guid.Empty, Account: Guid.Empty);
         var batch = sql.Batch();
         var groups = batch.Add($"select {AccountGroupStore.Columns} from account_groups where user_id = $1 order by sort, id limit {MaxRows}", AccountGroupStore.Read, userId);
-        // the page: the accounts after the cursor in the order hidden-last, group, account; the group of one that has none is the default group
-        var accounts = batch.Add(
+        // the accounts of the person, once, in the order hidden-last, group, account; the group of one that has none is the default group (read once, in the CTE)
+        var every = batch.Add(
             $"""
-             select * from (select {AccountStore.Columns}, not is_active as hid, coalesce((select g.sort from account_groups g where g.user_id = $1 and g.id = coalesce(accounts.group_id, {DefaultGroup})), 0) as gsort,
-                              coalesce(group_id, {DefaultGroup}, '00000000-0000-0000-0000-000000000000'::uuid) as gid from accounts where user_id = $1) x
-             where (hid, gsort, gid, id) > ($2, $3, $4, $5) order by hid, gsort, gid, id limit $6
+             with d as (select id from account_groups where user_id = $1 and is_default),
+                  a as (select {AccountStore.Columns}, coalesce(group_id, (select id from d)) as grp from accounts where user_id = $1)
+             select a.*, not a.is_active as hid, coalesce(g.sort, 0) as gsort from a left join account_groups g on g.user_id = $1 and g.id = a.grp
+             order by hid, gsort, coalesce(a.grp, '00000000-0000-0000-0000-000000000000'::uuid), a.id limit {MaxRows * 10}
              """,
-            r => (Account: AccountStore.Read(r), Hidden: r.GetBoolean(13), Sort: r.GetInt32(14), Group: r.GetGuid(15)), userId, from.Hidden, from.Sort, from.Group, from.Account, page.Limit + 1);
+            r => (Account: AccountStore.Read(r), Group: r.IsDBNull(13) ? (Guid?)null : r.GetGuid(13), Hidden: r.GetBoolean(14), Sort: r.GetInt32(15)), userId);
         var latest = batch.Add(
             $"""
              select {BalanceStore.Columns} from balances b
              where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)
              """, BalanceStore.Read, userId);
-        // what each group holds as a whole (the shown accounts, with the currency each is declared in) and how many are hidden
-        var all = batch.Add($"select id, currency, coalesce(group_id, {DefaultGroup}), is_active from accounts where user_id = $1 limit {MaxRows * 10}", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Group: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Active: r.GetBoolean(3)), userId);
         var sharedAccounts = batch.Add(SharedReadStore.AccountsSql, SharedReadStore.ReadAccount, userId, (object)(hidden ?? []));
         var sharedBalances = batch.Add(SharedReadStore.LatestBalancesSql, SharedReadStore.ReadBalance, userId);
         var banks = batch.Add(
@@ -64,13 +70,16 @@ public static class AccountsRead
         await batch.RunAsync(ct);
         var bankOf = banks.Items.ToDictionary(x => x.Account, x => x.Note);
         var byAccount = latest.Items.ToLookup(b => b.AccountId);
-        var more = accounts.Items.Count > page.Limit;
-        var rows = accounts.Items.Take(page.Limit).ToList();
-        var infos = all.Items.Where(a => a.Active).GroupBy(a => a.Group).Select(g =>
+        // the page: the accounts after the cursor, in the order of the query (the same uuid order as PostgreSQL's)
+        var after = every.Items.Select(x => (x.Account, x.Hidden, x.Sort, Group: x.Group ?? Guid.Empty)).Where(x => Compare((x.Hidden, x.Sort, x.Group, x.Account.Id), from) > 0).ToList();
+        var more = after.Count > page.Limit;
+        var rows = after.Take(page.Limit).ToList();
+        // what each group holds as a whole (the shown accounts, with the currency each is declared in) and how many are hidden, from the same list
+        var infos = every.Items.Where(a => !a.Hidden).GroupBy(a => a.Group).Select(g =>
         {
             var sums = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
             foreach (var a in g)
-                foreach (var b in CurrentBalance.Choose(byAccount[a.Id], a.Currency).PerCurrency) sums[b.Currency] = sums.GetValueOrDefault(b.Currency) + b.Amount;
+                foreach (var b in CurrentBalance.Choose(byAccount[a.Account.Id], a.Account.Currency).PerCurrency) sums[b.Currency] = sums.GetValueOrDefault(b.Currency) + b.Amount;
             return new GroupInfo(g.Key, g.Count(), [.. sums.Select(x => (x.Key, x.Value))]);
         }).ToList();
         var folded = SettingsRead.Declared(settings, rules, SettingScope.Person);
@@ -83,7 +92,7 @@ public static class AccountsRead
             [.. rows.Select(x => AccountDto.Of(x.Account, CurrentBalance.Choose(byAccount[x.Account.Id], x.Account.Currency)) with { Bank = bankOf.GetValueOrDefault(x.Account.Id) })],
             more ? [] : SharedReadStore.Compose(sharedAccounts.Items, sharedBalances.Items),
             folded.TryGetValue("accounts.folded", out var json) ? System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [] : [],
-            next, infos, new(from.Group == Guid.Empty ? null : from.Group, continues, all.Items.Count(a => !a.Active)));
+            next, infos, new(from.Group == Guid.Empty ? null : from.Group, continues, every.Items.Count(a => a.Hidden)));
     }
 
     /// <summary>One account for its form, with the groups to choose from, in one trip (the form of an account must not depend on the page of the list it stands on).</summary>
