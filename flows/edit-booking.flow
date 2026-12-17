@@ -1,11 +1,12 @@
 # A booking entered by hand (made-up data) gets a new amount, a note and another category; the change is on its page and in the list.
+# the name carries a letter before the run mark: a mark of digits alone would read as a bank reference and leave the shown name (CounterpartyName)
 open /bookings/new
 fill Amount = -12.34
-fill Counterparty = Flow shop ${run}
+fill Counterparty = Flow shop x${run}
 press Save
 expect url /bookings
 expect text Booking saved.
-press Flow shop ${run}
+press Flow shop x${run}
 expect text -12.34
 press Edit
 fill Amount = -15,60
@@ -21,8 +22,8 @@ press Category
 fill Leisure = yes
 expect text Saved.
 expect text Leisure
-open /bookings?q=Flow%20shop%20${run}
+open /bookings?q=Flow%20shop%20x${run}
 expect text -15.60
-press Flow shop ${run}
+press Flow shop x${run}
 expect text Leisure
 expect text Changed by the flow ${run}
