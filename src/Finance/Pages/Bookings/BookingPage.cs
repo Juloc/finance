@@ -143,7 +143,11 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
                     if (wrong || amount is null) return PageResult.From(FormAmount.Refused("amount"));
                 }
                 var done = await c.Run(update, new BookingChange(id, note, form.Get("isIgnored") is "on" or "1" or "true", amount));
-                return done.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : PageResult.From(done.Error!);
+                if (done.Ok) return PageResult.Redirect("/bookings/" + id, "booking.updated");
+                // what keeps the amount of a booking by hand (its split, a refund's sign) is said at the field, in the dialog the person sees again
+                if (done.Error!.Code is "booking.amount_split" or "booking.amount_refund")
+                    return PageResult.From(done.Error with { Fields = new Dictionary<string, string> { ["amount"] = done.Error.Code } });
+                return PageResult.From(done.Error);
             }
         }
     }

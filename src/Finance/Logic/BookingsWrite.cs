@@ -28,13 +28,16 @@ public static class BookingsWrite
             if (seen.Amount != wanted)
             {
                 await tx.ExecAsync(AccountLock.Sql, ct, seen.Account);
-                var row = (await tx.QueryAsync("select key, amount, currency, exists (select 1 from booking_lines l where l.booking_id = b.id and l.user_id = b.user_id) from bookings b where b.user_id = $1 and b.id = $2 for update",
-                    r => (Key: r.GetString(0), Amount: r.GetDecimal(1), Currency: r.GetString(2), Split: r.GetBoolean(3)), ct, userId, id)).FirstOrDefault();
+                var row = (await tx.QueryAsync("select key, amount, currency, exists (select 1 from booking_lines l where l.booking_id = b.id and l.user_id = b.user_id), b.refund_of_id is not null or exists (select 1 from bookings r where r.user_id = b.user_id and r.refund_of_id = b.id) from bookings b where b.user_id = $1 and b.id = $2 for update",
+                    r => (Key: r.GetString(0), Amount: r.GetDecimal(1), Currency: r.GetString(2), Split: r.GetBoolean(3), Refund: r.GetBoolean(4)), ct, userId, id)).FirstOrDefault();
                 if (row.Key is null) return Error.NotFound();
                 if (!row.Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal))
                     return Error.Conflict("booking.amount_bank", "The amount of a booking from the bank cannot be changed.");
                 if (row.Split)
                     return Error.Conflict("booking.amount_split", "Take the split back first, then change the amount.");
+                // a refund is money back on a spending (RefundsLogic): its sign and the spending's sign stay as they are, or the pair would no longer mean money back
+                if (row.Refund && Math.Sign(wanted) != Math.Sign(row.Amount))
+                    return Error.Conflict("booking.amount_refund", "A refund and the booking it refunds keep their sign; take the link back first.");
                 var v = new Validator();
                 MoneyJson.Read(v, wanted, row.Currency);
                 if (v.Error is { } refused) return refused;

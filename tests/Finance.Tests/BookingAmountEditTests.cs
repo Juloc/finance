@@ -111,11 +111,36 @@ public class BookingAmountEditTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(refused.Ok);
         Assert.Equal("booking.amount_split", refused.Error!.Code);
         Assert.Equal(-10m, await AmountAsync(booking));
+        // on the page the dialog comes back with the reason at the amount field, in the person's words, not as a page of its own
+        var page = await PostAsync(p, $"/bookings/{booking}/edit", ("amount", "-12"), ("note", ""), ("shared", "0"));
+        Assert.NotEqual(HttpStatusCode.SeeOther, page.Status);
+        Assert.Contains("Erst die Aufteilung zurücknehmen", page.Html);
+        Assert.Contains("name=\"amount\"", page.Html);
+        Assert.Equal(-10m, await AmountAsync(booking));
         // the split taken back, the amount can change
         var back = await PostAsync(p, $"/bookings/{booking}/split", ("currency", "EUR"));
         Assert.Equal(HttpStatusCode.SeeOther, back.Status);
         Assert.True((await ChangeAsync(p, new BookingChange(booking, null, false, -12m))).Ok);
         Assert.Equal(-12m, await AmountAsync(booking));
+    }
+
+    [Fact]
+    public async Task A_refund_by_hand_keeps_its_sign_but_its_amount_can_change()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("erstatt" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Erstattung Dienst");
+        var spending = await p.BookingAsync(account, "2026-11-10", -30m, "Laden Erstattung");
+        var refund = await p.BookingAsync(account, "2026-11-12", 10m, "Laden Erstattung zurück");
+        await app.Db.ExecAsync("update bookings set refund_of_id = $2 where id = $1", None, refund, spending);
+        // the refund and the spending it refunds keep their sign
+        Assert.Equal("booking.amount_refund", (await ChangeAsync(p, new BookingChange(refund, null, false, -10m))).Error?.Code);
+        Assert.Equal("booking.amount_refund", (await ChangeAsync(p, new BookingChange(spending, null, false, 30m))).Error?.Code);
+        Assert.Equal(10m, await AmountAsync(refund));
+        Assert.Equal(-30m, await AmountAsync(spending));
+        // a new amount with the same sign is fine
+        Assert.True((await ChangeAsync(p, new BookingChange(refund, null, false, 12.5m))).Ok);
+        Assert.Equal(12.5m, await AmountAsync(refund));
     }
 
     [Fact]
