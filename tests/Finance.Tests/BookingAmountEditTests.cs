@@ -41,6 +41,12 @@ public class BookingAmountEditTests(FinanceApp app) : IClassFixture<FinanceApp>
         return (r.StatusCode, await r.Content.ReadAsStringAsync(None), r.Headers.Location?.OriginalString);
     }
 
+    private static async Task<(HttpStatusCode Status, string Html)> GetAsync(Person p, string url)
+    {
+        var r = await p.RawGetAsync(url, withCookie: true);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None));
+    }
+
     private Task<decimal> AmountAsync(Guid booking) => app.Db.ScalarAsync<decimal>("select amount from bookings where id = $1", None, booking);
 
     [Fact]
@@ -110,5 +116,99 @@ public class BookingAmountEditTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.SeeOther, back.Status);
         Assert.True((await ChangeAsync(p, new BookingChange(booking, null, false, -12m))).Ok);
         Assert.Equal(-12m, await AmountAsync(booking));
+    }
+
+    [Fact]
+    public async Task A_booking_by_hand_gets_a_new_amount_on_its_edit_page()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("seite" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Betrag Seite");
+        var booking = await p.BookingAsync(account, "2026-11-10", -10m, "Laden Seite");
+        await p.BookingAsync(account, "2026-11-09", 100m, "Gehalt Seite");
+        var saved = await PostAsync(p, $"/bookings/{booking}/edit", ("amount", "-20,50"), ("note", "korrigiert"), ("shared", "0"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
+        Assert.Equal($"/bookings/{booking}", saved.Location);
+        Assert.Equal(-20.50m, await AmountAsync(booking));
+        Assert.Equal("korrigiert", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, booking));
+        // the form shows it again as it was typed: a comma, the digits of the currency
+        var (_, form) = await GetAsync(p, $"/bookings/{booking}/edit");
+        Assert.Contains("value=\"-20,50\"", form);
+        // what the day list sums follows
+        Assert.Equal(79.50m, await app.Db.ScalarAsync<decimal>("select sum(amount) from bookings where account_id = $1", None, account));
+    }
+
+    [Fact]
+    public async Task The_edit_page_shows_the_amount_field_only_for_a_booking_by_hand()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("feld" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Betrag Feld");
+        var byHand = await p.BookingAsync(account, "2026-11-10", -10m, "Laden Feld");
+        var bank = await BankBookingAsync(p, account, -7.25m);
+        var (handStatus, hand) = await GetAsync(p, $"/bookings/{byHand}/edit");
+        var (bankStatus, fromBank) = await GetAsync(p, $"/bookings/{bank}/edit");
+        Assert.Equal(HttpStatusCode.OK, handStatus);
+        Assert.Equal(HttpStatusCode.OK, bankStatus);
+        Assert.Contains("name=\"amount\"", hand);
+        Assert.DoesNotContain("name=\"amount\"", fromBank);
+        Assert.Contains("name=\"note\"", fromBank);
+    }
+
+    [Fact]
+    public async Task A_bank_booking_refuses_a_new_amount_also_when_posted_directly()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("direkt" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Betrag Direkt");
+        var bank = await BankBookingAsync(p, account, -7.25m);
+        var posted = await PostAsync(p, $"/bookings/{bank}/edit", ("amount", "-1,00"), ("note", "x"), ("shared", "0"));
+        Assert.NotEqual(HttpStatusCode.SeeOther, posted.Status);
+        Assert.Equal(-7.25m, await AmountAsync(bank));
+        Assert.Equal(HttpStatusCode.Conflict, posted.Status);
+        Assert.Contains("The amount of a booking from the bank cannot be changed", posted.Html);   // booking.amount_bank
+        Assert.Equal("", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, bank));
+    }
+
+    [Fact]
+    public async Task Zero_and_text_that_is_no_number_are_refused()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("null" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Betrag Null");
+        var booking = await p.BookingAsync(account, "2026-11-10", -10m, "Laden Null Seite");
+        var zero = await PostAsync(p, $"/bookings/{booking}/edit", ("amount", "0"), ("shared", "0"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, zero.Status);
+        Assert.Contains("f-amount-error", zero.Html);
+        foreach (var bad in new[] { "abc", "12x", "", "1,2,3" })
+        {
+            var wrong = await PostAsync(p, $"/bookings/{booking}/edit", ("amount", bad), ("note", "nie"), ("shared", "0"));
+            Assert.True(wrong.Status == HttpStatusCode.UnprocessableEntity, $"'{bad}' answered {wrong.Status}");
+            Assert.Contains("f-amount-error", wrong.Html);
+        }
+        Assert.Equal(-10m, await AmountAsync(booking));
+        Assert.Equal("", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, booking));
+    }
+
+    [Fact]
+    public async Task Saving_without_changing_the_amount_keeps_working()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("gleich" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Betrag Gleich");
+        var byHand = await p.BookingAsync(account, "2026-11-10", -10m, "Laden Gleich");
+        var bank = await BankBookingAsync(p, account, -7.25m);
+        // a note alone (no amount field posted): both kinds
+        var hand = await PostAsync(p, $"/bookings/{byHand}/edit", ("note", "nur Notiz"), ("shared", "0"));
+        var fromBank = await PostAsync(p, $"/bookings/{bank}/edit", ("note", "nur Notiz Bank"), ("shared", "0"));
+        Assert.Equal(HttpStatusCode.SeeOther, hand.Status);
+        Assert.Equal(HttpStatusCode.SeeOther, fromBank.Status);
+        // the form of a booking by hand posts its amount as shown
+        var same = await PostAsync(p, $"/bookings/{byHand}/edit", ("amount", "-10,00"), ("note", "gleich"), ("shared", "0"));
+        Assert.Equal(HttpStatusCode.SeeOther, same.Status);
+        Assert.Equal(-10m, await AmountAsync(byHand));
+        Assert.Equal(-7.25m, await AmountAsync(bank));
+        Assert.Equal("nur Notiz Bank", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, bank));
+        Assert.Equal("gleich", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, byHand));
     }
 }
