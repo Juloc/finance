@@ -541,6 +541,13 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         page.Define(body);
         if (page.Really is { } really) body.Children.Add(really);          // the question of a critical step stands over the page (decision 762)
         if (body.DesktopFrame is { } desktop) DesktopAnswer(ctx, scope, desktop);
+        // the catalogue's preview: the bare answer may be framed by this origin only, the single view frames this origin only (set by server code, never from a request)
+        if (body.FramedBySelf || body.FramesOwn)
+        {
+            if (body.FramedBySelf) ctx.Items[Base.Service.SecurityHeaders.WidgetPageKey] = true;
+            if (body.FramesOwn) { ctx.Items[Base.Service.SecurityHeaders.FrameSrcKey] = (IReadOnlyList<string>)[]; ctx.Items[Base.Service.SecurityHeaders.FrameSelfKey] = true; }
+            Base.Service.SecurityHeaders.Apply(ctx);
+        }
         // the banner of the guided setup (decision 792) is asked before the writer exists: only the frame of a signed-in person, never a part; a window of the desk gets only the step header of a page opened with ?setup= (decision 803), never the general banner
         IComponent? banner = null;
         if (setup is not null && !isPart && caller is not null && shell is not null && !body.IsBare && !body.IsDoor && body.DesktopFrame is null && (!InDeskWindow(ctx) || ctx.Request.Query.ContainsKey("setup")) && !ctx.Request.Headers.ContainsKey(DialogHeader) && !ctx.Request.Headers.ContainsKey(ProbeHeader))
@@ -619,8 +626,8 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         }
         b.Close(Tag.Body);
         b.Close(Tag.Html);
-        PageDocument.WriteHead(new Html(head, set), body.TitleKey, body.TitleText, shell?.AppName, set, caller, assets, uses, shell?.Installable ?? false, shell?.Look, ctx.Items[Base.Service.SecurityHeaders.StyleNonceKey] as string,
-            shell is { Dock: true } && caller is not null ? ctx.Items[Base.Service.SecurityHeaders.FrameKey] as string : null, shell?.DesignedIcons ?? false);
+        PageDocument.WriteHead(new Html(head, set), body.TitleKey, body.TitleText, shell?.AppName, set, caller, assets, uses, (shell?.Installable ?? false) && !body.FramedBySelf, shell?.Look, ctx.Items[Base.Service.SecurityHeaders.StyleNonceKey] as string,
+            shell is { Dock: true } && caller is not null ? ctx.Items[Base.Service.SecurityHeaders.FrameKey] as string : null, shell?.DesignedIcons ?? false, body.Scheme);
         var t3 = Stopwatch.GetTimestamp();
 
         var bytes = head.WrittenCount + content.WrittenCount;
@@ -781,9 +788,13 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         SetCountsHeader(ctx.Response, scope, bytes);
     }
 
-    private static void SetCountsHeader(HttpResponse response, RequestScope scope, int bytes) =>
+    private static void SetCountsHeader(HttpResponse response, RequestScope scope, int bytes)
+    {
         response.Headers["X-Base-Counts"] = string.Create(CultureInfo.InvariantCulture,
             $"calls={scope.ServiceCalls}, trips={scope.Trips}, statements={scope.Statements}, bytes={bytes}, wtrips={scope.WriteTrips}, wstatements={scope.WriteStatements}, conns={scope.Connections}, fconns={scope.ForeignConnections}, rtrips={scope.Renewal.Trips}");
+        // what this page paid to refill a shared cache that ran out (RequestScope.Refill): told apart, only when there was any, and never in the counts above
+        if (scope.Refill.Trips > 0) response.Headers["X-Base-Refill"] = string.Create(CultureInfo.InvariantCulture, $"trips={scope.Refill.Trips}, statements={scope.Refill.Statements}");
+    }
 
     private void CheckBudget(RequestScope scope, int bytes)
     {

@@ -1,39 +1,103 @@
 namespace Base.Ui;
 
+/// <summary>The kind of a <see cref="Notice"/>: a quiet note, a success, a warning, a problem (announced at once).</summary>
+public enum NoticeKind { Info, Ok, Warn, Danger }
+
 /// <summary>
-/// A message that stays in the page, in the markup of <c>notice()</c> of 0.x. <paramref name="kind"/> is <c>danger</c>, <c>warn</c>, <c>ok</c> or empty for a quiet note (<c>info</c> is the same); a danger notice
-/// is announced at once (<c>role="alert"</c>). The icon follows the kind (info, check, alert).
+/// A message that stays in the page, in the markup of <c>notice()</c> of 0.x. Made with a name: <c>Notice.Info(...)</c>, <c>Notice.Ok(...)</c>, <c>Notice.Warn(...)</c>, <c>Notice.Danger(...)</c>, each with content or with the text key of one line;
+/// a danger notice is announced at once (<c>role="alert"</c>). The icon follows the kind (info, check, alert).
 /// </summary>
-public sealed class Notice(string kind, params IComponent[] content) : IComponent
+public sealed class Notice : IComponent
 {
+    private readonly string _kind;
+    private readonly IComponent[] _content;
+
+    /// <summary>The old way: <paramref name="kind"/> is <c>danger</c>, <c>warn</c>, <c>ok</c> or empty (<c>info</c> is the same).</summary>
+    // the old call: Use Notice.Info(...), Notice.Ok(...), Notice.Warn(...) or Notice.Danger(...) (UI layer step 5). Not [Obsolete] yet, since the apps treat warnings as errors; it gets the attribute once they have moved
+    public Notice(string kind, params IComponent[] content) { _kind = kind; _content = content; }
+
+    public Notice(NoticeKind kind, params IComponent[] content)
+    {
+        _kind = kind switch { NoticeKind.Info => "", NoticeKind.Ok => "ok", NoticeKind.Warn => "warn", NoticeKind.Danger => "danger", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+        _content = content;
+    }
+
+    public static Notice Info(params IComponent[] content) => new(NoticeKind.Info, content);
+    public static Notice Ok(params IComponent[] content) => new(NoticeKind.Ok, content);
+    public static Notice Warn(params IComponent[] content) => new(NoticeKind.Warn, content);
+    public static Notice Danger(params IComponent[] content) => new(NoticeKind.Danger, content);
+
+    /// <summary>A notice of one line: the text of this key.</summary>
+    public static Notice Info(string textKey) => new(NoticeKind.Info, new T(textKey));
+    public static Notice Ok(string textKey) => new(NoticeKind.Ok, new T(textKey));
+    public static Notice Warn(string textKey) => new(NoticeKind.Warn, new T(textKey));
+    public static Notice Danger(string textKey) => new(NoticeKind.Danger, new T(textKey));
+
     /// <summary>An icon of the one icon file in place of the one of the kind (a shield for "this still comes through", a clock for "this waits").</summary>
     public string? IconName { get; init; }
 
     public void Write(ref Html h)
     {
+        var kind = _kind;
         var quiet = kind.Length == 0 || kind == "info";
         h.Open(Tag.Div); h.Class("notice"u8); if (!quiet) h.Class(kind); h.Set(Attr.Role, kind == "danger" ? "alert" : "note");
         Icon.Write(ref h, IconName ?? kind switch { "ok" => Ic.CheckCircle, "warn" or "danger" => Ic.Alert, _ => Ic.Info });
         h.Open(Tag.Div); h.Class("notice-text"u8);
-        foreach (var c in content) c.Write(ref h);
+        foreach (var c in _content) c.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
 }
 
+/// <summary>The kind of a <see cref="Badge"/>, the names of the Family Design: a label (<c>Neutral</c>, no icon), <c>Ok</c>, <c>Wait</c> (the colour), <c>Danger</c>, <c>Gone</c> (amber), <c>No</c> (quiet, a pause) and <c>Fail</c>, <c>Info</c>.</summary>
+public enum BadgeKind { Neutral, Ok, Wait, Danger, Gone, No, Fail, Info }
+
 /// <summary>
-/// A small label with a state (<c>badge</c> of 0.x), a tag with a coloured dot: <paramref name="kind"/> is <c>ok</c>, <c>warn</c>, <c>danger</c>, <c>accent</c> or empty (the kinds of 0.x), or a name of the Family Design:
-/// <c>wait</c> (the colour), <c>ok</c>, <c>danger</c>, <c>gone</c> (amber), <c>no</c> (quiet) or <c>fail</c>.
+/// A small label with a state (<c>badge</c> of 0.x), a tag with a coloured dot. Made with a name: <c>Badge.Ok(key)</c>, <c>Badge.Wait(key)</c>, <c>Badge.Danger(key)</c>, <c>Badge.Gone(key)</c> (amber), <c>Badge.No(key)</c> (quiet), <c>Badge.Fail(key)</c>,
+/// <c>Badge.Info(key)</c>, <c>Badge.Neutral(key)</c> (a label without a state) or <c>Badge.Category(key, "cat-3")</c> (a category colour). The kinds of 0.x as text: <c>accent</c> is wait, <c>warn</c> is gone, empty and <c>tertiary</c> are neutral.
 /// </summary>
-public sealed class Badge(string textKey, string kind = "") : IComponent
+public sealed class Badge : IComponent
 {
+    private readonly string _textKey;
+    private readonly string _kind;
+
+    /// <summary>The old way: <paramref name="kind"/> is <c>ok</c>, <c>warn</c>, <c>danger</c>, <c>accent</c>, <c>tertiary</c>, one of the names of <see cref="BadgeKind"/> in lower case, or empty.</summary>
+    // the old call: Use Badge.Ok(key), Badge.Wait(key), Badge.Danger(key), Badge.Gone(key), Badge.No(key), Badge.Fail(key), Badge.Info(key) or Badge.Neutral(key) (UI layer step 5). Not [Obsolete] yet, since the apps treat warnings as errors; it gets the attribute once they have moved
+    public Badge(string textKey, string kind = "") { _textKey = textKey; _kind = kind; }
+
+    public Badge(string textKey, BadgeKind kind) { _textKey = textKey; _kind = Name(kind); }
+
+    private Badge(string textKey, string kind, bool _) { _textKey = textKey; _kind = kind; }
+
+    public static Badge Neutral(string textKey) => new(textKey, BadgeKind.Neutral);
+    public static Badge Ok(string textKey) => new(textKey, BadgeKind.Ok);
+    public static Badge Wait(string textKey) => new(textKey, BadgeKind.Wait);
+    public static Badge Danger(string textKey) => new(textKey, BadgeKind.Danger);
+    public static Badge Gone(string textKey) => new(textKey, BadgeKind.Gone);
+    public static Badge No(string textKey) => new(textKey, BadgeKind.No);
+    public static Badge Fail(string textKey) => new(textKey, BadgeKind.Fail);
+    public static Badge Info(string textKey) => new(textKey, BadgeKind.Info);
+
+    /// <summary>A badge in a category colour: <paramref name="cat"/> is <c>cat-0</c> to <c>cat-9</c> (<see cref="PartWords.CategoryClass"/>); another name throws.</summary>
+    public static Badge Category(string textKey, string cat)
+    {
+        if (Array.IndexOf(PartWords.CategoryClass, cat) < 0) throw new ArgumentException("A category colour is cat-0 to cat-9.", nameof(cat));
+        return new Badge(textKey, cat, true);
+    }
+
+    private static string Name(BadgeKind kind) => kind switch
+    {
+        BadgeKind.Neutral => "", BadgeKind.Ok => "ok", BadgeKind.Wait => "wait", BadgeKind.Danger => "danger", BadgeKind.Gone => "gone",
+        BadgeKind.No => "no", BadgeKind.Fail => "fail", BadgeKind.Info => "info", _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
     /// <summary>An icon of the one icon file instead of the one of the kind (decision 422); the empty text takes the icon away (the dot of the kind stays).</summary>
     public string? IconName { get; init; }
 
     /// <summary>Every badge of this kind has the same width, so a column of badges is even (decision 422).</summary>
     public bool Fixed { get; init; }
 
-    public void Write(ref Html h) => Write(ref h, textKey, kind, IconName, Fixed);
+    public void Write(ref Html h) => Write(ref h, _textKey, _kind, IconName, Fixed);
 
     /// <summary>The class of a kind: the names of 0.x become those of the Family Design (accent is wait, warn is gone, none and tertiary are no).</summary>
     public static string ClassOf(string kind) => kind switch { "" or "tertiary" => "no", "accent" => "wait", "warn" => "gone", _ => kind };
@@ -53,6 +117,9 @@ public sealed class Badge(string textKey, string kind = "") : IComponent
     };
 
     /// <summary>Straight into the writer, for a cell of a row.</summary>
+    public static void Write(ref Html h, string textKey, BadgeKind kind, string? icon = null, bool fixedWidth = false) => Write(ref h, textKey, Name(kind), icon, fixedWidth);
+
+    /// <summary>Straight into the writer, for a cell of a row; the kind as text (the names of 0.x too). Stays: a cell often picks its kind from a value.</summary>
     public static void Write(ref Html h, string textKey, string kind, string? icon = null, bool fixedWidth = false)
     {
         h.Gap();

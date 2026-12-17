@@ -509,7 +509,6 @@ months.m12 = D
 months.label = Done in {n} of the last 12 months
 shell.tag_admin = Admin
 shell.head_more = Menu
-shell.tabs_more = More
 bar.live = Live
 # the job panel (decision 679): the words of a long job on its page; the steps (job.step.*) are the app's
 jobpanel.done = Done.
