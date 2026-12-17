@@ -16,7 +16,7 @@ namespace Finance.Pages;
 // the booking (1 trip), its choices (1) and the overview (2: who is "the same", then the rows and sums) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 5)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, TimeProvider time) : Page
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, TimeProvider time) : ItemPage<BookingView>
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -24,15 +24,21 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
     private bool _write, _all;
     private DateOnly _today;
 
-    public override async ValueTask Load(PageContext c)
+    protected override async ValueTask<Result<BookingView>> Read(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         _all = c.QueryFlag("all") == true;
+        var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (result.Ok) _view = result.Value;
+        return result;
+    }
+
+    public override async ValueTask Load(PageContext c)
+    {
+        await base.Load(c);
+        if (c.Error is not null) return;
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var result = await c.Run(read, new ById(id));
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _view = result.Value;
         var named = await c.Run(choices, new ChoiceQuery(id));
         if (named.Ok) _names = named.Value;
         if (_view.Shared is null && await c.Run(overview, new OverviewQuery(new BookingsQuery(), id, c.Query("after"), _all)) is { Ok: true } seen) _overview = seen.Value;
@@ -55,32 +61,40 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         return new ListRow(null, title, sub, []) { Href = o.ImportRunId is not null ? "/settings/import" : null };
     }
 
-    public override void Define(PageBody page)
+    protected override ItemSpec Spec(BookingView item)
     {
-        var b = _view.Booking;
-        var guest = _view.Shared is not null;
-        var editor = !guest ? _write : _view.Shared == "editor";
+        var b = item.Booking;
+        var guest = item.Shared is not null;
+        var editor = !guest ? _write : item.Shared == "editor";
         var account = (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name;
         var category = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
-        List<IComponent> facts = [new BookingEditPage.Facts(b, account, b.Value, _view.Split)];
-        if (category is not null) facts.Add(new LinkRow("booking.category", category, null));
-        if (_view.Contract is { } contract) facts.Add(new LinkRow("booking.contract_label", contract.Name, "/contracts/" + contract.Id));
-        if (b.Note.Length > 0) facts.Add(new LinkRow("booking.note", b.Note, null));
-        if (b.Status == "pending" && b.EndedAt is not null) facts.Add(new Notice("warn", new T("booking.gone_hint")));
-        if (editor) facts.Add(new LinkButton("/bookings/" + b.Id + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit });
-        page.Title("booking.title").Back("/bookings").Add(new Card(null, [.. facts]));
-        if (_view.Origins is { Count: > 0 } origins) page.Add(new Card("booking.origin", new RowList([.. origins.Select(Origin)])));
+        List<ItemFact> facts = [];
+        if (category is not null) facts.Add(ItemFact.Of("booking.category", category));
+        if (item.Contract is { } contract) facts.Add(new ItemFact("booking.contract_label", new El(Tag.A, new Text(contract.Name)).Set(Attr.Href, "/contracts/" + contract.Id)));
+        if (b.Note.Length > 0) facts.Add(ItemFact.Of("booking.note", b.Note));
+        List<ItemSection> sections = [];
+        if (item.Origins is { Count: > 0 } origins) sections.Add(new ItemSection("booking.origin", new RowList([.. origins.Select(Origin)])));
         if (_overview is { } seen)
         {
-            page.Add(new Piece((ref Html h) =>
-            {
-                h.Open(Tag.H2); h.Class("card-title"u8);
-                if (seen.ByContract) h.T("overview.of_contract", "name", seen.ContractName ?? "");
-                else h.T("overview.of_provider", "name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose);
-                h.Close(Tag.H2);
-            }));
-            page.Add(new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true));
+            IComponent title = seen.ByContract ? new Say("overview.of_contract", ("name", seen.ContractName ?? "")) : new Say("overview.of_provider", ("name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose));
+            sections.Add(ItemSection.Plain(title, new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true)));
         }
+        return new ItemSpec
+        {
+            TitleKey = "booking.title",
+            BackHref = "/bookings",
+            Head = new ItemHead
+            {
+                Lead = new Piece((ref Html h) => BookingRows.Lead(ref h, b)),
+                Name = new Piece((ref Html h) => BookingEditPage.Facts.Name(ref h, b)),
+                Sub = new Piece((ref Html h) => BookingEditPage.Facts.Sub(ref h, b, account)),
+                End = new Piece((ref Html h) => BookingEditPage.Facts.Amount(ref h, b, b.Value, item.Split)),
+                Under = b.Status == "pending" && b.EndedAt is not null ? new Notice("warn", new T("booking.gone_hint")) : null,
+            },
+            Facts = facts,
+            Sections = sections,
+            Actions = editor ? [ItemAction.Edit("/bookings/" + b.Id + "/edit", "booking.edit")] : [],
+        };
     }
 }
 
@@ -196,38 +210,46 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
-            new Piece((ref Html w) => { if (b.Counterparty.Length > 0) w.Text(BookingRows.Name(b)); else w.T("booking.no_name"); }),
-            new Piece((ref Html w) =>
+            new Piece((ref Html w) => Name(ref w, b)),
+            new Piece((ref Html w) => Sub(ref w, b, account)),
+            new Piece((ref Html w) => Amount(ref w, b, amount, split)))).Write(ref h);
+
+        /// <summary>The first line of a booking's head: who, or "no name".</summary>
+        public static void Name(ref Html w, BookingDto b) { if (b.Counterparty.Length > 0) w.Text(BookingRows.Name(b)); else w.T("booking.no_name"); }
+
+        /// <summary>The line under the name: how it was paid, what for, which day and account.</summary>
+        public static void Sub(ref Html w, BookingDto b, string? account)
+        {
+            if (b.Names?.ViaProvider == true) { w.T("booking.via_provider"); w.Text(" · "); }
+            if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
+            if (b.PurposeShown.Length > 0) { w.Text(b.PurposeShown); w.Text(" · "); }
+            string Shown(DateOnly d) => d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+            if (b.ShownDay is { } label) w.Text(Shown(label));
+            else if (b.BookingDay is { } paid)
             {
-                if (b.Names?.ViaProvider == true) { w.T("booking.via_provider"); w.Text(" · "); }
-                if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
-                if (b.PurposeShown.Length > 0) { w.Text(b.PurposeShown); w.Text(" · "); }
-                string Shown(DateOnly d) => d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
-                if (b.ShownDay is { } label) w.Text(Shown(label));
-                else if (b.BookingDay is { } paid)
-                {
-                    // the day of the payment, and the day the bank booked it when that is another
-                    w.T("booking.paid_on", ("day", Shown(paid)));
-                    if (b.ValueDay is { } booked && booked != paid) { w.Text(" · "); w.T("booking.booked_on", ("day", Shown(booked))); }
-                }
-                else if (b.ValueDay is { } onlyBooked) w.T("booking.booked_on", ("day", Shown(onlyBooked)));
-                else w.T("bookings.no_day");
-                // what the person shows instead of the bank's day or purpose: the bank's own stays under it
-                if (b.ShownDay is not null || b.ShownPurpose is not null)
-                { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }
-                if (account is not null) { w.Text(" · "); w.Text(account); }
-            }),
-            new Piece((ref Html w) =>
+                // the day of the payment, and the day the bank booked it when that is another
+                w.T("booking.paid_on", ("day", Shown(paid)));
+                if (b.ValueDay is { } booked && booked != paid) { w.Text(" · "); w.T("booking.booked_on", ("day", Shown(booked))); }
+            }
+            else if (b.ValueDay is { } onlyBooked) w.T("booking.booked_on", ("day", Shown(onlyBooked)));
+            else w.T("bookings.no_day");
+            // what the person shows instead of the bank's day or purpose: the bank's own stays under it
+            if (b.ShownDay is not null || b.ShownPurpose is not null)
+            { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }
+            if (account is not null) { w.Text(" · "); w.Text(account); }
+        }
+
+        /// <summary>The amount at the right of the head; a loan payment is its interest and its principal (ARCHITECTURE 15.12), shown whatever the switch for the sums says.</summary>
+        public static void Amount(ref Html w, BookingDto b, decimal amount, Finance.Loans.PaymentSplit? split)
+        {
+            MoneyText.Write(ref w, amount, b.Currency);
+            if (split is not null)
             {
-                MoneyText.Write(ref w, amount, b.Currency);
-                // a loan payment is its interest and its principal (ARCHITECTURE 15.12): shown whatever the switch for the sums says
-                if (split is not null)
-                {
-                    w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
-                    w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
-                    w.Close(Tag.Span);
-                }
-            }))).Write(ref h);
+                w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
+                w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
+                w.Close(Tag.Span);
+            }
+        }
     }
 }
 
