@@ -174,12 +174,16 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var editor = !guest ? _write : _view.Shared == "editor";
         var cat = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
         var amount = b.Value;
+        // a booking by hand of the person's own: the amount in the head is itself the field (base HeadField), its hint and error stand under the head; a bank's amount stays read-only
+        var field = !guest && _write && b.IsManual
+            ? new HeadField("amount", "booking.amount", Form, FormAmount.Show(b.Value, b.Currency)) { FormId = id, HintKey = "booking.amount_hint", Suffix = MoneyText.Sign(b.Currency), Inputmode = "decimal", Autocomplete = "off", Required = true, MaxLength = 30 }
+            : null;
         List<IComponent> body =
         [
-            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split),
+            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split, field?.Input),
+            .. field is null ? Array.Empty<IComponent>() : [field.Note],
             new Form("/bookings/" + b.Id + "/edit",
                 [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
-                 .. !guest && _write && b.IsManual ? [new FormControl("amount", "booking.amount", Form, ControlKind.Text, 30, FormAmount.Show(b.Value, b.Currency)).Required().Hint("booking.amount_hint").Hints("off", "decimal")] : Array.Empty<IComponent>(),
                  new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
                  .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
             new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
@@ -206,13 +210,13 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
-    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null) : IComponent
+    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null, IComponent? amountField = null) : IComponent
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
             new Piece((ref Html w) => Name(ref w, b)),
             new Piece((ref Html w) => Sub(ref w, b, account)),
-            new Piece((ref Html w) => Amount(ref w, b, amount, split)))).Write(ref h);
+            new Piece((ref Html w) => { if (amountField is not null) { amountField.Write(ref w); if (split is not null) Split(ref w, b, split); } else Amount(ref w, b, amount, split); }))).Write(ref h);
 
         /// <summary>The first line of a booking's head: who, or "no name".</summary>
         public static void Name(ref Html w, BookingDto b) { if (b.Counterparty.Length > 0) w.Text(BookingRows.Name(b)); else w.T("booking.no_name"); }
@@ -243,12 +247,15 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         public static void Amount(ref Html w, BookingDto b, decimal amount, Finance.Loans.PaymentSplit? split)
         {
             MoneyText.Write(ref w, amount, b.Currency);
-            if (split is not null)
-            {
-                w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
-                w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
-                w.Close(Tag.Span);
-            }
+            if (split is not null) Split(ref w, b, split);
+        }
+
+        /// <summary>A loan payment's interest and principal, under the amount or under its field.</summary>
+        public static void Split(ref Html w, BookingDto b, Finance.Loans.PaymentSplit split)
+        {
+            w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
+            w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
+            w.Close(Tag.Span);
         }
     }
 }
