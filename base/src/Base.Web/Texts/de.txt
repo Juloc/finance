@@ -1368,4 +1368,3 @@ catalog.step.name = Beispiel
 catalog.step.title = Dein Schritt
 catalog.step.line = Was in diesem Schritt zu tun ist, in einem Satz.
 catalog.hf.title = Kopf
-catalog.hf.hint = Mit Komma oder Punkt für die Cent.
