@@ -100,7 +100,7 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
                 await using var figures = conn.Cmd(tx,
                     $"""
                      select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.account_id = $2
-                       and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
+                       and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id = $2 group by account_id, currency)
                      """, userId, id);
                 await using (var r = await figures.ExecuteReaderAsync(ct))
                     while (await r.ReadAsync(ct)) latest.Add(BalanceStore.Read(r));

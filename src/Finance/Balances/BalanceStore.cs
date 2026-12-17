@@ -21,7 +21,7 @@ public sealed class BalanceStore(NpgsqlDataSource db)
             $"""
              select {Columns} from balances b
              where b.user_id = $1 and b.account_id = any($2)
-               and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
+               and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id = any($2) group by account_id, currency)
              """, Read, ct, userId, accountIds);
 
     /// <summary>

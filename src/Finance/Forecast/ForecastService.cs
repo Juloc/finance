@@ -101,7 +101,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var first = sql.Batch();
         var accountRows = shared is null ? first.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId) : null;
         var bookedRows = first.Add(BookedSql, r => (Balance: BalanceStore.Read(r), Moved: r.GetDecimal(8), Started: r.GetBoolean(9)), userId, today, BalanceStore.BookedTypes);
-        var latestRows = first.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)", BalanceStore.Read, userId);
+        var latestRows = first.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
         var comingRows = shared?.Coming is null ? first.Add(ComingSql, r => new BookingStore.Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), CounterpartyName.Shown(r.IsDBNull(7) ? null : r.GetString(7), r.GetString(5)), r.GetBoolean(6)), userId, today, BookingStore.AheadLimit) : null;
         var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
         var needRows = !(shared?.Rows is not null && q.Skip is null);

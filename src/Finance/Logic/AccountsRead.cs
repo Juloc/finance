@@ -49,7 +49,7 @@ public static class AccountsRead
         var latest = batch.Add(
             $"""
              select {BalanceStore.Columns} from balances b
-             where b.user_id = $1 and b.as_of = (select max(m.as_of) from balances m where m.user_id = $1 and m.account_id = b.account_id and m.currency = b.currency)
+             where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)
              """, BalanceStore.Read, userId);
         // what each group holds as a whole (the shown accounts, with the currency each is declared in) and how many are hidden
         var all = batch.Add($"select id, currency, coalesce(group_id, {DefaultGroup}), is_active from accounts where user_id = $1 limit {MaxRows * 10}", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Group: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Active: r.GetBoolean(3)), userId);

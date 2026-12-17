@@ -52,6 +52,32 @@ public class AccountApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_latest_day_of_each_account_and_currency_is_read_with_all_its_figures()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var (one, other) = (await anna.AccountAsync("Giro Tag"), await anna.AccountAsync("Sparbuch Tag"));
+        var noon = new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
+        async Task Put(Guid account, string currency, string type, string day, decimal amount, int minute) =>
+            await app.Db.ExecAsync("insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) values ($1, $2, $3, $4, $5, $6, 'file', $7, $8)", CancellationToken.None,
+                Guid.CreateVersion7(), anna.Id, account, amount, currency, type, DateOnly.Parse(day), noon.AddMinutes(minute));
+        // two figures on the latest EUR day (a tie on the day), an older EUR day, a USD figure on its own earlier day; the other account has its own days
+        await Put(one, "EUR", "CLBD", "2026-11-10", 100m, 0);
+        await Put(one, "EUR", "ITAV", "2026-11-10", 90m, 1);
+        await Put(one, "EUR", "CLBD", "2026-11-09", 80m, 2);
+        await Put(one, "USD", "CLBD", "2026-10-01", 5m, 3);
+        await Put(other, "EUR", "CLBD", "2026-11-01", 7m, 4);
+
+        var read = await new Finance.Balances.BalanceStore(app.Db).LatestDayAsync(anna.Id, [one], CancellationToken.None);
+        Assert.Equal(["EUR 100 2026-11-10", "EUR 90 2026-11-10", "USD 5 2026-10-01"], read.Select(b => $"{b.Currency} {b.Amount:0.##} {b.AsOf:yyyy-MM-dd}").Order().ToArray());
+        Assert.All(read, b => Assert.Equal(one, b.AccountId));
+
+        var listed = await anna.OkAsync(anna.Get("/api/accounts"));
+        Assert.Equal("90", Find(listed, one).GetProperty("balance").GetProperty("amount").GetString());
+        Assert.Equal("7", Find(listed, other).GetProperty("balance").GetProperty("amount").GetString());
+    }
+
+    [Fact]
     public async Task An_amount_with_more_digits_than_its_currency_or_an_unknown_currency_is_refused_at_its_field()
     {
         FinanceApp.SkipIfMissing();
