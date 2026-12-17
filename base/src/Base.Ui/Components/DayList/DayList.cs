@@ -208,9 +208,22 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
         var tag = Link is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("day-row"u8); if (Quiet?.Invoke(row) == true) h.Class("day-expected"u8);
         Link?.Invoke(ref h, row);
+        // the link is named by the title alone (the same at every width), not by the whole row: the mark, the line under it, the columns of a wide screen, the amount,
+        // as a ListRow is; the id holds the list, the day and the row's number in this answer, so a part that adds days in place does not clash. Written on the stack: a row allocates nothing (PERF-04)
+        Span<char> idBuffer = stackalloc char[Id.Length + 24];
+        var idLength = 0;
+        if (Link is not null)
+        {
+            Id.AsSpan().CopyTo(idBuffer); idLength = Id.Length; idBuffer[idLength++] = '-';
+            if (Undated?.Invoke(row) == true) { "none".AsSpan().CopyTo(idBuffer[idLength..]); idLength += 4; }
+            else { day(row).TryFormat(idBuffer[idLength..], out var w, "yyyyMMdd", CultureInfo.InvariantCulture); idLength += w; }
+            idBuffer[idLength++] = '-'; idBuffer[idLength++] = 'r';
+            (++h.RowSeq).TryFormat(idBuffer[idLength..], out var n, default, CultureInfo.InvariantCulture); idLength += n;
+            h.Set(Attr.AriaLabelledBy, idBuffer[..idLength]);
+        }
         if (Lead is not null) { h.Open(Tag.Span); h.Class("day-lead"u8); h.Class("has-mark"u8); Lead(ref h, row); h.Close(Tag.Span); }
         h.Open(Tag.Span); h.Class("day-text"u8);
-        h.Open(Tag.Span); h.Class("day-title"u8); title(ref h, row); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("day-title"u8); if (idLength > 0) h.Set(Attr.Id, idBuffer[..idLength]); title(ref h, row); h.Close(Tag.Span);
         if (Sub is not null) { h.Open(Tag.Span); h.Class("day-sub"u8); Sub(ref h, row); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         if (Amount is not null) { h.Open(Tag.Span); h.Class("day-amount"u8); Amount(ref h, row); h.Close(Tag.Span); }

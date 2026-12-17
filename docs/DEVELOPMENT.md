@@ -13,3 +13,7 @@ One container plus PostgreSQL, built on the shared base (a copy in `base/`, its 
 - Development uses test data and a fake bank only (`dev/`, `dev/docker-compose.fake-bank.yml`), never a real account.
 - The README is the product page (base rules DOC-01 to DOC-05): what Finanzen does for the person who uses it, screenshots with made-up data, how to install it. Work notes, plans and decisions stay in `docs/`. At the first release the README is read again and gets its screenshots.
 - The two outbound price sources are **off by default in development** (`rates.enabled` is false and `depot.price_source` is `none` while `ASPNETCORE_ENVIRONMENT` is Development, which `dev/docker-compose.fake-bank.yml` sets), so a plain development `up` never calls a real provider. To try them, point them at the fake first and switch them on after: `rates.base_url` = `http://fake-bank:8090/fake/rates` and `depot.price_base_url` = `http://fake-bank:8090/fake/prices`, then `rates.enabled` = true and `depot.price_source` = `yahoo` (as `dev/smoke-wealth.sh` does). Production is unchanged: both are on by default.
+
+## Flows
+
+`flows/*.flow` drive the app as a person does (base `docs/FLOWS.md` in the base repository): `base/tools/walkthrough.sh --flows flows/*.flow` starts a throwaway instance with the walkthrough seed and runs each flow at 375 and 1440 px. The nightly runs them; they write data, so never against an installation with real data.

@@ -1102,6 +1102,23 @@ var skippedBehaviours = new List<string>();
             expect(await Until("location.pathname === '/people'", 6000), $"really: Yes, do it did not run the step (address {await Eval("location.pathname")})");
             expect(await Eval("document.body.innerText.includes('reallyperson')") == "false", "really: the person is still on the people page");
         });
+        // a dialog over a page whose post is answered with a card (here the invitation link, shown once): Done closes it and the page under it loads again, so the list shows what the post made
+        await Behave("a dialog over a page whose post came back with a card: Done closes it and the page under it shows the new entry", async expect =>
+        {
+            await SetView(1100, 800);
+            await Open(address + "/people");
+            // the add button is not a dialog link in the base; marked as one here, as an app's would be
+            // (and the dialog script loaded, which a page loads only when it has a dialog link)
+            await Eval("window.__walkMark = 1; [...document.querySelectorAll('a[href=\"/people/new\"]')].forEach(a => a.setAttribute('data-dialog', '')); const u = [...document.scripts].map(x => x.src).find(x => /\\/a\\/[^/]+\\//.test(x)); import(u.replace(/(\\/a\\/[^/]+\\/).*/, '$1c/DialogHost.js')).then(() => window.__walkDialog = 1)");
+            await Until("window.__walkDialog === 1", 3000);
+            await Eval("[...document.querySelectorAll('a[href=\"/people/new\"]')].find(a => a.checkVisibility())?.click()");
+            expect(await Until("document.querySelector('dialog.blocking[open] [name=name]') !== null", 4000), "done: the add dialog did not open over the people page: " + await Eval("location.pathname + ' ' + document.querySelectorAll('a[href=\"/people/new\"]').length + ' ' + [...document.querySelectorAll('dialog')].map(d => d.className).join(';')"));
+            await Eval("document.querySelector('dialog.blocking [name=name]').value = 'doneperson'");
+            await Eval("document.querySelector('dialog.blocking [name=name]').form.requestSubmit()");
+            expect(await Until("/\\/invite\\/[A-Za-z0-9_-]+/.test(document.querySelector('dialog.blocking')?.innerText || '')", 5000), "done: the dialog did not show the invitation link");
+            await Click("dialog.blocking[open] .sheet-foot a[href=\"/people\"]", 0);
+            expect(await Until("window.__walkMark === undefined && document.readyState === 'complete' && document.body.innerText.includes('doneperson')", 6000), $"done: the people page was not loaded again with the new person (address {await Eval("location.pathname")}, dialog open: {await Eval("!!document.querySelector('dialog[open]')")})");
+        });
     }
 
     // ---- the fields of the door and the account pages (1.3.1): none of the eye, the code input and the download may disappear without a word ----

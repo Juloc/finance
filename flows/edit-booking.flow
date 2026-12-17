@@ -1,0 +1,28 @@
+# A booking entered by hand (made-up data) gets a new amount, a note and another category; the change is on its page and in the list.
+open /bookings/new
+fill Amount = -12.34
+fill Counterparty = Flow shop ${run}
+press Save
+expect url /bookings
+expect text Booking saved.
+press Flow shop ${run}
+expect text -12.34
+press Edit
+fill Amount = -15,60
+fill Note = Changed by the flow ${run}
+press Save
+expect url /bookings/*
+expect text Saved.
+expect text -15.60
+expect text Changed by the flow ${run}
+press Edit
+press Category
+# the picker saves a single choice at once and leads back to the dialog
+fill Leisure = yes
+expect text Saved.
+expect text Leisure
+open /bookings?q=Flow%20shop%20${run}
+expect text -15.60
+press Flow shop ${run}
+expect text Leisure
+expect text Changed by the flow ${run}

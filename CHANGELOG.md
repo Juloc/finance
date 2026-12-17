@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Base 2.0.1-dev.65 (base dev, for the flow runner); a flow for the nightly, `flows/edit-booking.flow`: a booking by hand gets a new amount, a note and a category, seen on its page and in the list, at 375 and 1440 px.
 - Buchungen: the dialog of a booking you entered by hand has a field "Betrag", so a wrong amount can be corrected; a booking from the bank has none and the server refuses one, and a booking with an "Aufteilung" keeps its amount until the split is taken back; a refund and its spending keep their sign. The dialog's "Schließen" and "Speichern" have their icons.
 - Start: a long hint grows with its lines on a phone instead of running out of its chip over the next one (the base chip has a fixed height of 34 px).
 - Kategorien: categories a file import made that the catalogue has already (Finanzguru's "Shopping", "Kredit", "Tanken" …) are listed on a page "Kategorien aufräumen" (a notice on Kategorien and a hint on Start lead there) and merged with one button, "Zusammenlegen"; later imports use the catalogue category and do not make them again. Its rows have the normal list spacing on a phone.
