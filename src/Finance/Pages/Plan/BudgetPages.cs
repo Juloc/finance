@@ -22,7 +22,8 @@ internal static class BudgetLine
     public static void Say(ref Html h, BudgetRow b)
     {
         var left = PlanText.Num(b.Left);
-        if (left < 0) h.T("budget.over", "over", PlanText.Money(h, -left, b.Currency));
+        // overdrawn is a warning: the base's danger badge around the words, as red as the bar
+        if (left < 0) { h.Open(Tag.Span); h.Class("badge"u8); h.Class("danger"u8); Icon.Write(ref h, Badge.IconOf("danger")!); h.T("budget.over", "over", PlanText.Money(h, -left, b.Currency)); h.Close(Tag.Span); }
         else h.T("budget.left", ("left", PlanText.Money(h, left, b.Currency)), ("days", b.DaysLeft.ToString(CultureInfo.InvariantCulture)));
         var carried = PlanText.Num(b.CarriedIn);
         if (carried != 0) { h.Text(" · "); h.T("budget.carry_in", "amount", PlanText.Money(h, carried, b.Currency)); }

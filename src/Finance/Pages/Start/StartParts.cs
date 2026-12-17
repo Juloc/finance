@@ -91,7 +91,8 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
                 var args = Args(h, hint);
                 // a count of one has its own text where the language needs it ("1 possible transfer is waiting"): the key with "_one", else the key itself
                 var key = hint.Args.GetValueOrDefault("n") == "1" && h.Texts.TryGet(hint.Code + "_one", out _) ? hint.Code + "_one" : hint.Code;
-                h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, hint.Link); h.AttrT(Attr.Title, key, args);
+                h.Open(Tag.A); h.Class("chip"u8); if (hint.Rank == HintRules.Over) h.Class("danger"u8); h.Set(Attr.Href, hint.Link);      // an overdrawn budget is red (the base's danger chip)
+                 h.AttrT(Attr.Title, key, args);
                 Icon.Write(ref h, hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info);
                 h.Open(Tag.Span); h.T(key, args); h.Close(Tag.Span);
                 h.Close(Tag.A);
