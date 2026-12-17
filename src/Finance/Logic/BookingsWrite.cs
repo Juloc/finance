@@ -12,12 +12,40 @@ namespace Finance.Bookings;
 /// </summary>
 public static class BookingsWrite
 {
-    /// <summary>The note and the ignore mark of any booking. A sync or an import never writes these.</summary>
-    public static async ValueTask<Result<Booking>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string note, bool isIgnored, CancellationToken ct)
+    /// <summary>
+    /// The note and the ignore mark of any booking, and the amount of one made by hand (<paramref name="amount"/>, null: not asked). A sync or an import never writes these. A new amount takes the lock of the account first (an import
+    /// holds it and then touches rows, as in <see cref="DeleteAsync"/>), reads the row for update and refuses what cannot keep its meaning: a booking of the bank (the next read would write the bank's amount again) and one with split lines
+    /// (the lines must keep summing to the amount; the person takes the split back first). The amount is checked with the currency of the booking, as a new booking is. An amount equal to the stored one is no change and does no extra work.
+    /// </summary>
+    public static async ValueTask<Result<Booking>> UpdateAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string note, bool isIgnored, decimal? amount, CancellationToken ct)
     {
-        var booking = (await tx.QueryAsync($"update bookings set note = $3, is_ignored = $4, updated_at = $5 where user_id = $1 and id = $2 returning {BookingStore.Columns}", BookingStore.Read, ct, userId, id, note, isIgnored, time.GetUtcNow())).FirstOrDefault();
+        var now = time.GetUtcNow();
+        var setAmount = false;
+        if (amount is { } wanted)
+        {
+            var seen = (await tx.QueryAsync("select account_id, amount from bookings where user_id = $1 and id = $2", r => (Account: r.GetGuid(0), Amount: r.GetDecimal(1)), ct, userId, id)).FirstOrDefault();
+            if (seen.Account == Guid.Empty) return Error.NotFound();
+            if (seen.Amount != wanted)
+            {
+                await tx.ExecAsync(AccountLock.Sql, ct, seen.Account);
+                var row = (await tx.QueryAsync("select key, amount, currency, exists (select 1 from booking_lines l where l.booking_id = b.id and l.user_id = b.user_id) from bookings b where b.user_id = $1 and b.id = $2 for update",
+                    r => (Key: r.GetString(0), Amount: r.GetDecimal(1), Currency: r.GetString(2), Split: r.GetBoolean(3)), ct, userId, id)).FirstOrDefault();
+                if (row.Key is null) return Error.NotFound();
+                if (!row.Key.StartsWith(BookingStore.ManualPrefix, StringComparison.Ordinal))
+                    return Error.Conflict("booking.amount_bank", "The amount of a booking from the bank cannot be changed.");
+                if (row.Split)
+                    return Error.Conflict("booking.amount_split", "Take the split back first, then change the amount.");
+                var v = new Validator();
+                MoneyJson.Read(v, wanted, row.Currency);
+                if (v.Error is { } refused) return refused;
+                setAmount = row.Amount != wanted;
+            }
+        }
+        var booking = (await tx.QueryAsync(
+            "update bookings set note = $3, is_ignored = $4, updated_at = $5" + (setAmount ? ", amount = $6" : "") + $" where user_id = $1 and id = $2 returning {BookingStore.Columns}",
+            BookingStore.Read, ct, setAmount ? [userId, id, note, isIgnored, now, amount!.Value] : [userId, id, note, isIgnored, now])).FirstOrDefault();
         if (booking is null) return Error.NotFound();
-        await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, [id], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, time.GetUtcNow(), ct, ["note", "is_ignored"]);
+        await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, [id], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, now, ct, setAmount ? ["note", "is_ignored", "amount"] : ["note", "is_ignored"]);
         return booking;
     }
 
