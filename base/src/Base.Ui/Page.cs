@@ -466,6 +466,7 @@ public sealed class PageBody
         IsDialog = true;
         NoHead = true;
         if (dialog is ConfirmDialog confirmDialog) BackHref ??= confirmDialog.CancelHref;
+        else if (dialog is IClosesTo closes) BackHref ??= closes.CloseHref;      // a FormDialog: the way back is where its cross leads
         Children.Add(dialog);
         return this;
     }

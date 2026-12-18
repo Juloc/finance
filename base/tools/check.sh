@@ -158,8 +158,9 @@ if [ ${#failed[@]} -eq 0 ]; then
       warn_lines "$logs/walk-faults.txt"
     }
     # in the base repository the walkthrough walks the start app named in scripts/lib.sh (START_APP_DIR)
-    # the start app runs with its desk (--desk-demo) so the behaviours of the desktop wall can keep what they change (decision 737)
-    WALK_APP_ARGS="${WALK_APP_ARGS:---desk-demo}" walk "walkthrough"
+    # the start app runs with its desk (--desk-demo) so the behaviours of the desktop wall can keep what they change (decision 737); WALK_NODESK keeps the
+    # walk's own visits on the pages themselves, which the desk would otherwise catch (decision 503)
+    WALK_NODESK="${WALK_NODESK:-1}" WALK_APP_ARGS="${WALK_APP_ARGS:---desk-demo}" walk "walkthrough"
   fi
 fi
 

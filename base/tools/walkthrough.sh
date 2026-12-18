@@ -14,6 +14,7 @@
 #                                      the style dump (tools/style-diff.sh runs it): after the account is made the normal walk is skipped; for the catalogue, the door and the desktop at 375 and
 #                                      1440 px, light and dark, it writes <folder>/<case>-<phone|wide>-<light|dark>.txt, the computed style of every element (the header of walkthrough.cs says how)
 #
+# WALK_NODESK=1 keeps the walk's own visits on the pages of an app that leads visits to its desk (DeskOptions.OwnPlaces); tools/check.sh and the night set it for the start app.
 # WALK_APP_ARGS gives the app command-line flags of its own (the start app's --connect-demo, for the pictures of the consent page).
 # Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>-<mark of the checkout>/<time>/; only the last run is kept, and the folders of a checkout that is gone are removed.
 # An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>"; "403 /path" for a page that answers that status on purpose, a public refusal page; "@start /path" when the page a signed-in person lands on is not "/"; "@behaviours" when it has the

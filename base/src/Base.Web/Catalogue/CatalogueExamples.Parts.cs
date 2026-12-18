@@ -264,6 +264,16 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Head field", "A value in the head that is its own field; Note holds its hint and error.", typeof(HeadField))]
+    private static IComponent HeadFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "head", ["total"] = "12,5x" }, new Dictionary<string, string> { ["total"] = "invalid" }, focus: false);
+        var f = new HeadField("total", "catalog.field.amount", failed) { FormId = "head", Suffix = "€" };
+        return new El(Tag.Div, new Form(Here) { Id = "head" }, new RowList(new ListRow(null, new T("catalog.hf.title"), null, f.Input)), f.Note).Class("stack");
+        // end
+    }
+
     [Example("Forms", "Choice tiles", "Two to four tiles with a title and a line, one chosen: a bigger choice than the segmented one, for options that each need a sentence. Real radio buttons, so the form posts the value with no script.", typeof(ChoiceTiles), typeof(Tile))]
     private static IComponent ChoiceTilesExample()
     {

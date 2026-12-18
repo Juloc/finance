@@ -87,6 +87,16 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Frame", "Settings layout", "The areas beside the section (UI-12); a phone shows the list, then the section with a way back. The frame writes it when the app sets SettingsBeside.", typeof(SettingsLayout))]
+    private static IComponent SettingsLayoutExample()
+    {
+        // show
+        var area = new El(Tag.A, new T("settings.appearance")).Class("area-item").Set(Attr.Href, "/base/catalog").Set(Attr.AriaCurrent, "page");
+        var section = new El(Tag.Div, new Text("settings.sub.appearance")).Class("settings-section");
+        return new El(Tag.Div, new El(Tag.Nav, area).Class("area-list"), section).Class("settings-layout has-section");
+        // end
+    }
+
     [Example("Frame", "Capsule and tabs", "A bar of links to states (capsule) or to pages (tabs). The page says which one is current, so it works without script and after a reload.", typeof(Capsule), typeof(Tabs), typeof(NavLink))]
     private static IComponent CapsuleTabsExample()
     {

@@ -138,6 +138,10 @@ var inflight = new ConcurrentDictionary<string, bool>();
 var openStreams = new ConcurrentDictionary<string, string>();          // the event streams of the tab that are open now (request id -> address), for the one-stream-per-tab behaviour
 long lastActivity = Stopwatch.GetTimestamp();
 var failParts = false;        // while true, a request the Fetch domain has paused is failed (the trial of a deferred part that cannot load)
+// WALK_NODESK=1 (the start app with --desk-demo, tools/check.sh and the night): an app that shows its own places as windows (DeskOptions.OwnPlaces, decision 503) leads every
+// visit from the address bar to its desk, so a wide walk would see the desk with a window instead of the page, and a behaviour that opens a page would land on the desk. With
+// it, the walk's own top-level visits carry ?nodesk=1 on the way to the server only (Fetch: the page never sees it); the desk page and the windows' frames are left as they are.
+var keepPages = !flowMode && Environment.GetEnvironmentVariable("WALK_NODESK") == "1";
 TaskCompletionSource loaded = new();
 
 var profile = Path.Combine(Path.GetTempPath(), "base-walk-" + Guid.NewGuid().ToString("N"));
@@ -145,6 +149,7 @@ Process? browser = null;
 try
 {
     string? endpoint = null;
+    var said = new ConcurrentQueue<string>();        // what Chromium wrote on its error stream, the last lines shown when it opens no port
     foreach (var sandbox in new[] { true, false })
     {
         Directory.CreateDirectory(profile);
@@ -154,10 +159,11 @@ try
         // inside a container Chromium cannot build its sandbox; the walkthrough only opens the own app on this machine
         if (!sandbox) { start.ArgumentList.Add("--no-sandbox"); Console.WriteLine("note: Chromium started without its sandbox (it did not start with it)"); }
         browser = Process.Start(start) ?? throw new InvalidOperationException("Chromium did not start: " + chrome);
-        browser.ErrorDataReceived += (_, _) => { }; browser.OutputDataReceived += (_, _) => { };
+        browser.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } l) { said.Enqueue(l); while (said.Count > 12) said.TryDequeue(out string? dropped); } }; browser.OutputDataReceived += (_, _) => { };
         browser.BeginErrorReadLine(); browser.BeginOutputReadLine();
         var port = Path.Combine(profile, "DevToolsActivePort");
-        for (var i = 0; i < 150 && !File.Exists(port) && !browser.HasExited; i++) await Task.Delay(100);
+        // up to 30 s: a runner busy with the build and the flows of the same job was seen to need more than the 15 s it had
+        for (var i = 0; i < 300 && !File.Exists(port) && !browser.HasExited; i++) await Task.Delay(100);
         if (File.Exists(port))
         {
             await Task.Delay(100);
@@ -168,7 +174,7 @@ try
         try { browser.Kill(true); } catch (InvalidOperationException) { }
         try { Directory.Delete(profile, true); } catch (IOException) { }
     }
-    if (endpoint is null) { Console.Error.WriteLine("Chromium did not open its DevTools port: " + chrome); return 2; }
+    if (endpoint is null) { Console.Error.WriteLine("Chromium did not open its DevTools port: " + chrome + (said.IsEmpty ? "" : "\n  it said: " + string.Join("\n  ", said))); return 2; }
 
     using var cdp = new Cdp();
     await cdp.ConnectAsync(endpoint);
@@ -196,6 +202,14 @@ try
                     current?.Requests.Add(Short($"{status} {Rel((string?)p["response"]?["url"] ?? "")}"));
                 break;
             case "Fetch.requestPaused":
+                if (keepPages && (string?)p["resourceType"] == "Document" && (string?)p["frameId"] == target && (string?)p["request"]?["method"] == "GET"
+                    && Uri.TryCreate((string?)p["request"]?["url"], UriKind.Absolute, out var visit) && visit.GetLeftPart(UriPartial.Authority) == new Uri(address).GetLeftPart(UriPartial.Authority)
+                    && !visit.Query.Contains("nodesk=", StringComparison.Ordinal))
+                {
+                    var marked = visit.AbsoluteUri.Split('#')[0] + (visit.Query.Length > 0 ? "&" : "?") + "nodesk=1";
+                    _ = cdp.Send("Fetch.continueRequest", new JsonObject { ["requestId"] = (string)p["requestId"]!, ["url"] = marked });
+                    break;
+                }
                 // an embedded app of the desk demo (an example.com address, which does not exist): a small page of its own, so a frame is a real frame without the network
                 if (Uri.TryCreate((string?)p["request"]?["url"], UriKind.Absolute, out var paused) && paused.Host.EndsWith(".example.com", StringComparison.Ordinal))
                 {
@@ -222,6 +236,10 @@ try
         }
     };
     foreach (var domain in new[] { "Page", "Runtime", "Network", "Log" }) await cdp.Send(domain + ".enable");
+    // the app's worker (/sw.js) would fetch a page itself once it controls the tab, past the Fetch domain of the tab: with WALK_NODESK it is not registered in this tab
+    // (its registration is refused as on a browser without workers, which pwa.js allows), so every visit is marked; bypassing it instead hung the browser
+    if (keepPages) await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = "if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => Promise.reject(new Error('no worker in the walkthrough'));" });
+    await FetchOff();
     // WALK_SLOWNET=<ms>: every request takes that long more and nothing is cached, as on a cold browser on a slow line (to see what moves while files arrive)
     if (int.TryParse(Environment.GetEnvironmentVariable("WALK_SLOWNET"), out var slowMs) && slowMs > 0)
     {
@@ -323,6 +341,16 @@ var skippedBehaviours = new List<string>();
     return distinct.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // the Fetch domain pauses the requests of these patterns (a behaviour's own) and, with WALK_NODESK=1, the walk's top-level visits (keepPages); FetchOff keeps only the latter
+    async Task FetchOn(params string[] patterns)
+    {
+        var list = new JsonArray(patterns.Select(x => (JsonNode)new JsonObject { ["urlPattern"] = x }).ToArray());
+        if (keepPages) list.Add(new JsonObject { ["urlPattern"] = "*", ["resourceType"] = "Document" });
+        if (list.Count == 0) await cdp.Send("Fetch.disable");
+        else await cdp.Send("Fetch.enable", new JsonObject { ["patterns"] = list });
+    }
+    Task FetchOff() => FetchOn();
+
     void Touch() => Interlocked.Exchange(ref lastActivity, Stopwatch.GetTimestamp());
 
     async Task<string> Eval(string expression)
@@ -1280,7 +1308,7 @@ var skippedBehaviours = new List<string>();
                       return { count: tabs.length, scrolls: row.scrollWidth > row.clientWidth, current: cur === tabs[tabs.length - 1], inView: c.left >= r.left - 0.5 && c.right <= r.right + 0.5, page: document.documentElement.scrollWidth, view: innerWidth, row: row.scrollLeft, pill: document.querySelector('.pill').getBoundingClientRect().right, out };
                     })()
                     """);
-                expect(report is not null && (int)report["count"]! == 9, $"the pill shows {report?["count"]} of nine places");
+                expect(report is not null && (int)report["count"]! >= 9, $"the pill shows {report?["count"]} places, fewer than nine");        // an app with more places of its own keeps them all
                 if (report is null) return;
                 expect((bool)report["scrolls"]!, "the row of nine places does not scroll sideways");
                 expect((bool)report["current"]!, "the last place is not the current one (the test set-up)");
@@ -1336,6 +1364,7 @@ var skippedBehaviours = new List<string>();
         await SetView(1440, 900);
 
         // the bell stands at the top right of the page on a wide screen; the guided-setup banner above the page head keeps room for it (fixed: the bell lay over the banner's right end)
+        var noBanner = new List<int>();
         await Behave("the bell on a wide screen does not touch the setup banner or anything in it, nor the ⋮ of the page head (900 and 1440 px)", async expect =>
         {
             foreach (var w in new[] { 900, 1440 })
@@ -1345,22 +1374,24 @@ var skippedBehaviours = new List<string>();
                 var r = await Q("""
                     (() => {
                       const bell = document.querySelector('.shell-head .head-bell'), banner = document.querySelector('.shell-main > .setup-banner');
-                      if (!bell || !banner) return { bell: !!bell, banner: !!banner };
+                      if (!bell) return { bell: false, banner: !!banner };
                       const box = e => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
                       const hit = (x, y) => x.l < y.r && y.l < x.r && x.t < y.b && y.t < x.b;
-                      const bb = box(bell), inside = [banner, ...banner.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && hit(bb, box(e)); }).map(e => e.tagName + '.' + e.className);
+                      const bb = box(bell), inside = !banner ? [] : [banner, ...banner.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && hit(bb, box(e)); }).map(e => e.tagName + '.' + e.className);
                       const more = [...document.querySelectorAll('.shell-main .page-head button, .shell-main .page-head [aria-haspopup]')].filter(e => hit(bb, box(e))).length;
-                      return { bell: true, banner: true, inside, more };
+                      return { bell: true, banner: !!banner, inside, more };
                     })()
                     """);
                 expect(r?["bell"]?.GetValue<bool>() == true, $"{w} px: the page has no bell");
-                expect(r?["banner"]?.GetValue<bool>() == true, $"{w} px: the walkthrough's instance shows no setup banner, so the overlap cannot be checked");
+                // an app without guided steps shows no setup banner: then only the ⋮ of the page head is checked
+                if (r?["banner"]?.GetValue<bool>() != true) noBanner.Add(w);
                 if (r?["inside"] is not JsonArray inside) continue;
                 expect(inside.Count == 0, $"{w} px: the bell lies over the setup banner ({string.Join(", ", inside.Select(x => x?.ToString()))})");
                 expect(r["more"]!.GetValue<int>() == 0, $"{w} px: the bell lies over a button of the page head (the ⋮)");
             }
             await SetView(1440, 900);
         });
+        if (noBanner.Count > 0) skippedBehaviours.Add($"Skipped in part: the bell against the setup banner at {string.Join(" and ", noBanner)} px (the instance shows no setup banner); the ⋮ of the page head was checked.");
 
         await BehaveOwn("a click anywhere on a row opens the entry's own page (wide)", async expect =>
         {
@@ -1667,7 +1698,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         // (example.com, which does not exist) are answered with a small page of their own by the Fetch handler above, so each frame is a real frame.
         async Task DeskLive()
         {
-            await cdp.Send("Fetch.enable", new JsonObject { ["patterns"] = new JsonArray(new JsonObject { ["urlPattern"] = "https://*.example.com/*" }) });
+            await FetchOn("https://*.example.com/*");
             await Open(address + "/base/catalog/desk?live=1");
             if (!await Until("customElements.get('b-desk') !== undefined && document.querySelectorAll('.d-work > .d-win iframe').length === 2 && document.querySelectorAll('.d-work > .d-win').length === 3", 5000)) throw new InvalidOperationException("the live desk does not show its two frames");
             await Task.Delay(800);
@@ -1716,7 +1747,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                 $"the window does not end where the mouse was released (moved {Off(end, "left", (double)todo0["left"]!):0}, {Off(end, "top", (double)todo0["top"]!):0} px for a pointer that moved {fx - gx:0}, {fy - gy:0})");
             expect(await Eval("document.querySelector('b-desk').classList.contains('dragging') || document.querySelector('.d-win.moving') !== null") == "false", "the desk is still in a drag after the mouse was released");
             await Shot("desk-drag-over-frame");
-            await cdp.Send("Fetch.disable");
+            await FetchOff();
         });
 
         await BehaveOwn("a click into a window makes it the active one and brings it to the front: its title bar, its own content (wide)", async expect =>
@@ -1733,7 +1764,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
             var text = await FreePoint(".d-work > .d-win[data-app=todo] .d-wbody");
             expect(text is not null, "no part of the todo window's content is uncovered");
             if (text is { } t) { await ClickAt(t.X, t.Y); w = await DeskWins(); expect(IsFront(w, "todo"), "a click into the content of the todo window did not make it the active window in front (active: " + Active(w) + ")"); }
-            await cdp.Send("Fetch.disable");
+            await FetchOff();
         });
 
         await BehaveOwn("a click into an embedded app's frame makes its window the active one and brings it to the front (wide)", async expect =>
@@ -1749,7 +1780,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                 w = await DeskWins();
                 expect(IsFront(w, "notes"), "a click into the frame of the notes window did not make it the active window in front (active: " + Active(w) + ")");
             }
-            await cdp.Send("Fetch.disable");
+            await FetchOff();
         });
 
         await BehaveOwn("with a window active, Tab keeps the keyboard focus inside that window (wide)", async expect =>
@@ -1767,7 +1798,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                 if (left < 0 && !at.StartsWith("todo ", StringComparison.Ordinal)) left = i;
             }
             expect(left < 0, $"Tab number {left} moved the focus out of the todo window; the first 16 stops: {string.Join(" > ", where)}");
-            await cdp.Send("Fetch.disable");
+            await FetchOff();
         });
 
         await BehaveOwn("closing the active window gives the focus to the window below (wide)", async expect =>
@@ -1787,7 +1818,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
             var key = await Eval($"(() => {{ const a = document.activeElement, w = a?.closest?.('.d-win'); return w && w.dataset.app === {JsonSerializer.Serialize(below)} ? 'inside' : (a && a !== document.body ? 'elsewhere: ' + a.localName : 'on the page'); }})()");
             if (key != "inside") faults.Add($"the keyboard focus is not in the window below ({key})");
             expect(faults.Count == 0, string.Join("; ", faults));
-            await cdp.Send("Fetch.disable");
+            await FetchOff();
         });
 
         await Behave("dropdown with search: same room, filter as you type, arrows, Enter, Escape, nothing found (wide)", async expect =>
@@ -1849,7 +1880,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         await BehaveOwn("a deferred part that fails keeps its room and shows the failure, and Try again brings it", async expect =>
         {
             failParts = true;
-            await cdp.Send("Fetch.enable", new JsonObject { ["patterns"] = new JsonArray(new JsonObject { ["urlPattern"] = "*/items/counts*" }) });
+            await FetchOn("*/items/counts*");
             try
             {
                 await Open(address + "/");
@@ -1862,7 +1893,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
             finally
             {
                 failParts = false;
-                await cdp.Send("Fetch.disable");
+                await FetchOff();
             }
             await Click(".deferred-box button");
             expect(await Until("document.querySelector('b-deferred')?.dataset.state === 'done'", 8000), "Try again did not bring the part");
@@ -2124,7 +2155,8 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
     async Task<int> RunFlowsAsync()
     {
-        var run = Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
+        // letters only: a token of digits (hex can be all digits) was taken for a reference number by an app that cleans names (finance dropped "307378" from "Flow shop 307378")
+        var run = new string(RandomNumberGenerator.GetBytes(6).Select(b => (char)('a' + b % 26)).ToArray());
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         await Open(address + startPath);
         if (setupCode is not null && await Eval("location.pathname") == "/setup")

@@ -400,6 +400,18 @@ public sealed class SettingsAreas : IComponent
     public void Write(ref Html h) { }
 }
 
+/// <summary>
+/// The settings laid out (UI-12): the list of areas beside the section on a wide screen (320 px, the section at most 720 px); on a phone the list alone, or the section alone with a way back to the list. The area that holds the page is marked
+/// (<c>aria-current</c>). Without a section the list is the whole content on every width. The frame writes it, because the places and the person's permissions are the frame's: an app sets <see cref="ShellInfo.SettingsBeside"/> once and every page
+/// under the settings is laid out so (a page is not wrapped by itself); a page that is no part of a frame writes nothing.
+/// </summary>
+public sealed class SettingsLayout(IComponent? section) : IComponent
+{
+    internal IComponent? Section => section;
+
+    public void Write(ref Html h) { }
+}
+
 /// <summary>A link that looks like a button (a way back, a way on that needs no form). <paramref name="href"/> must be an address the writer accepts.</summary>
 public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : IComponent
 {
@@ -635,4 +647,16 @@ public sealed class ColorChoice(string labelKey, string hintKey, FormState state
         h.Close(Tag.Span);
         h.Close(Tag.Label);
     }
+}
+
+/// <summary>The list of the sub areas of an area (<see cref="SettingsAreas.Parent"/>) inside the section of a <see cref="SettingsLayout"/>: the frame writes it, as it writes every list of areas.</summary>
+internal sealed class SubAreas(ShellInfo info, Base.Service.RequestScope scope, string? parent) : IComponent
+{
+    public void Write(ref Html h) => ShellFrame.AreaList(ref h, info, scope, parent);
+}
+
+/// <summary>Several components written one after the other, with no element of their own (the frame hands the page's content to <see cref="SettingsLayout"/> as one section).</summary>
+internal sealed class Many(IReadOnlyList<IComponent> items) : IComponent
+{
+    public void Write(ref Html h) { foreach (var c in items) c.Write(ref h); }
 }

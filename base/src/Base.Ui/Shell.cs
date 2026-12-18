@@ -50,6 +50,12 @@ public enum AppFrame { Menu, TopBar }
 public sealed class ShellInfo
 {
     /// <summary>
+    /// The app lays its settings out as <see cref="SettingsLayout"/> (UI-12): every page under the settings, the app's and the base's, shows the list of areas beside the page (a phone: the page with a way back, the settings page the list), and
+    /// the side menu is not swapped; it stays the app's own with the settings place marked. False (the default): the menu swaps to the areas, as before.
+    /// </summary>
+    public bool SettingsBeside { get; init; }
+
+    /// <summary>
     /// The app's badges for the places of the menu on EVERY page (<see cref="IMenuBadges"/>), asked of the app's own memory for each place the person may open; a badge a page gives itself wins. Null: only the pages' own.
     /// </summary>
     public IMenuBadges? Badges { get; init; }
@@ -221,7 +227,7 @@ internal static class ShellFrame
     }
 
     /// <summary>The settings areas the person may open, for the list of areas a page shows (a phone has no side menu): the places with a group, without the person-menu-only filter.</summary>
-    internal static void AreaList(ref Html h, ShellInfo info, RequestScope scope, string? parent = null)
+    internal static void AreaList(ref Html h, ShellInfo info, RequestScope scope, string? parent = null, Place? here = null)
     {
         h.Open(Tag.Nav); h.Class("area-list"u8); h.AttrT(Attr.AriaLabel, "shell.settings_nav");
         string? group = null;
@@ -230,7 +236,7 @@ internal static class ShellFrame
             if (!p.IsArea || p.Parent != parent || !Visible(scope, p)) continue;
             // the group's title over its areas, as the side menu has it (decision 440)
             if (parent is null && p.SettingsGroup != group) { group = p.SettingsGroup; h.Open(Tag.Div); h.Class("nav-label"u8); h.T(group!); h.Close(Tag.Div); }
-            h.Open(Tag.A); h.Class("area-item"u8); h.Set(Attr.Href, p.Path);
+            h.Open(Tag.A); h.Class("area-item"u8); h.Set(Attr.Href, p.Path); if (here is not null && ReferenceEquals(p, here)) h.Set(Attr.AriaCurrent, "page");
             h.Open(Tag.Span); h.Class("area-mark"u8); Icon.Write(ref h, p.Icon); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("area-text"u8);
             h.Open(Tag.B); h.T(p.TextKey); if (p.TagKey is not null) { h.Gap(); h.Open(Tag.Span); h.Class("badge"u8); h.Class("nav-tag"u8); h.T(p.TagKey); h.Close(Tag.Span); } h.Close(Tag.B);
@@ -241,6 +247,27 @@ internal static class ShellFrame
         }
         if (parent is null) SignOut(ref h, "area-item"u8);
         h.Close(Tag.Nav);
+    }
+
+    /// <summary>
+    /// The settings laid out as <see cref="SettingsLayout"/> says (<see cref="ShellInfo.SettingsBeside"/>): the list of areas, the one holding the page marked, and when there is a <paramref name="section"/> the column with the way back
+    /// (<see cref="SettingsBack"/>) and the section. Without a section the list is all there is.
+    /// </summary>
+    internal static void SettingsBeside(ref Html h, ShellInfo info, RequestScope scope, string path, IComponent? section)
+    {
+        h.Open(Tag.Div); h.Class("settings-layout"u8); if (section is not null) h.Class("has-section"u8);
+        var here = SettingsHere(info, scope, path);
+        AreaList(ref h, info, scope, null, here is { IsArea: true } ? here : null);
+        if (section is not null)
+        {
+            h.Open(Tag.Div); h.Class("settings-section"u8);
+            h.Open(Tag.Div); h.Class("settings-back"u8);
+            new LinkButton(SettingsBack(info, path) ?? "/", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }.Write(ref h);
+            h.Close(Tag.Div);
+            section.Write(ref h);
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Div);
     }
 
     private static void Initial(ref Html h, string name, IReadOnlyList<ActivityView>? running = null)
@@ -339,7 +366,9 @@ internal static class ShellFrame
         var home = FirstPath(info, scope);
         // the settings (UI-12): every page under them leads back to the settings page; a wide screen's side menu swaps to the areas (decision 745)
         var settings = InSettings(info, path);
-        back ??= SettingsBack(info, path);
+        // an app that lays the settings beside their areas (ShellInfo.SettingsBeside) keeps its own side menu and the section writes the way back
+        var swap = settings && !info.SettingsBeside;
+        if (!(settings && info.SettingsBeside)) back ??= SettingsBack(info, path);
         var top = info.Frame == AppFrame.TopBar;
         h.Open(Tag.Div); h.Class("shell"u8); if (top) h.Class("topbar"u8); if (inDesk) h.Class("in-desk"u8);
         h.Open(Tag.A); h.Class("skip"u8); h.Set(Attr.Href, "#main"); h.T("shell.skip"); h.Close(Tag.A);
@@ -355,7 +384,7 @@ internal static class ShellFrame
             Brand(ref h, info, home, "brand"u8);
             var anyFoot = false;
             // under the settings the menu swaps on a wide screen (decision 745, the owner, 14 Dec): the way back to the app, the settings page, then the areas by group; a phone has no side menu and keeps the list of areas on the settings page
-            if (settings) SettingsNav(ref h, info, scope, caller, path, home, badges);
+            if (swap) SettingsNav(ref h, info, scope, caller, path, home, badges);
             else
             {
                 h.Open(Tag.Nav); h.Class("nav"u8); h.AttrT(Attr.AriaLabel, "shell.nav");
@@ -370,7 +399,7 @@ internal static class ShellFrame
             }
             // the foot holds two things (B7): the settings and the person, who is a link to the area Account (B5); the bell stands in the head
             h.Open(Tag.Nav); h.Class("nav"u8); h.Class("nav-foot"u8); h.AttrT(Attr.AriaLabel, "shell.nav");
-            if (anyFoot && !settings)          // under the settings the settings page is the first line of the swapped menu
+            if (anyFoot && !swap)          // under the settings the settings page is the first line of the swapped menu
                 for (var i = 0; i < info.Places.Count; i++)
                     if (info.Places[i].Foot && !info.Places[i].MenuOnly && Visible(scope, info.Places[i])) NavItem(ref h, info.Places[i], i == current, BadgeOf(badges, info.Places[i], info, caller));
             // the person opens a small menu (UI-14, decision 487): Account, Look, Sign out. It is a popover, so it opens without script
