@@ -108,7 +108,6 @@ class	src/Finance/Pages/Banks/BankConnectPages.cs	bank-more
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field-hint
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field-hint
-class	src/Finance/Pages/Banks/BankConnectPages.cs	form-actions
 class	src/Finance/Pages/Banks/BankConnectPages.cs	input
 class	src/Finance/Pages/Banks/BankConnectPages.cs	muted
 class	src/Finance/Pages/Banks/BankConnectPages.cs	muted
@@ -122,12 +121,9 @@ class	src/Finance/Pages/Banks/BankProfilePages.cs	key-file
 class	src/Finance/Pages/Banks/BankProfilePages.cs	steps-text
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-reading
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-step
-class	src/Finance/Pages/Banks/BankReadPages.cs	form-actions
 class	src/Finance/Pages/Banks/BankReadPages.cs	muted
 class	src/Finance/Pages/Banks/SettingsBanksPage.cs	(expression)
 class	src/Finance/Pages/Banks/SettingsBanksPage.cs	bank-run-list
-class	src/Finance/Pages/Banks/SettingsBanksPage.cs	form-actions
-class	src/Finance/Pages/Banks/SettingsBanksPage.cs	form-actions
 class	src/Finance/Pages/Banks/SettingsBanksPage.cs	muted
 class	src/Finance/Pages/Bookings/BookingLinkPages.cs	row-end
 class	src/Finance/Pages/Bookings/BookingPage.cs	loan-split
@@ -147,12 +143,6 @@ class	src/Finance/Pages/Bookings/BookingRows.cs	bk-sub-account
 class	src/Finance/Pages/Bookings/BookingRows.cs	cat-soft
 class	src/Finance/Pages/Bookings/BookingRows.cs	day-plan
 class	src/Finance/Pages/Bookings/BookingRows.cs	guess
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
-class	src/Finance/Pages/Data/DataPages.cs	form-actions
 class	src/Finance/Pages/Data/DataPages.cs	list
 class	src/Finance/Pages/Data/DataPages.cs	list
 class	src/Finance/Pages/Data/DataPages.cs	list
@@ -166,7 +156,6 @@ class	src/Finance/Pages/Data/DataPages.cs	row-main
 class	src/Finance/Pages/Data/DataPages.cs	row-main
 class	src/Finance/Pages/Data/DataPages.cs	row-main
 class	src/Finance/Pages/Data/DataPages.cs	sr-only
-class	src/Finance/Pages/Import/ImportPages.cs	form-actions
 class	src/Finance/Pages/Import/ImportUploadPage.cs	(expression)
 class	src/Finance/Pages/Import/ImportUploadPage.cs	(expression)
 class	src/Finance/Pages/Import/ImportUploadPage.cs	alias
@@ -180,10 +169,6 @@ class	src/Finance/Pages/Import/ImportUploadPage.cs	choices
 class	src/Finance/Pages/Import/ImportUploadPage.cs	dot
 class	src/Finance/Pages/Import/ImportUploadPage.cs	field
 class	src/Finance/Pages/Import/ImportUploadPage.cs	fields
-class	src/Finance/Pages/Import/ImportUploadPage.cs	form-actions
-class	src/Finance/Pages/Import/ImportUploadPage.cs	form-actions
-class	src/Finance/Pages/Import/ImportUploadPage.cs	form-actions
-class	src/Finance/Pages/Import/ImportUploadPage.cs	form-actions
 class	src/Finance/Pages/Import/ImportUploadPage.cs	g
 class	src/Finance/Pages/Import/ImportUploadPage.cs	g
 class	src/Finance/Pages/Import/ImportUploadPage.cs	g
@@ -274,7 +259,6 @@ class	src/Finance/Pages/Plan/GoalPages.cs	budget-figures
 class	src/Finance/Pages/Plan/GoalPages.cs	budget-spent
 class	src/Finance/Pages/Plan/GoalPages.cs	muted
 class	src/Finance/Pages/Plan/GoalPages.cs	rm
-class	src/Finance/Pages/Settings/FigureSettingsPage.cs	form-actions
 class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Start/StartPage.cs	card
@@ -304,11 +288,8 @@ class	src/Finance/Pages/Start/StartParts.cs	start-hero
 class	src/Finance/Pages/Start/StartParts.cs	start-hero-link
 class	src/Finance/Pages/Start/StartParts.cs	start-more
 class	src/Finance/Pages/Tax/TaxCasePages.cs	field-hint
-class	src/Finance/Pages/Tax/TaxCasePages.cs	form-actions
-class	src/Finance/Pages/Tax/TaxCasePages.cs	form-actions
 class	src/Finance/Pages/Tax/TaxCasePages.cs	tax-reason
 class	src/Finance/Pages/Tax/TaxFilePages.cs	btn
-class	src/Finance/Pages/Tax/TaxFilePages.cs	form-actions
 class	src/Finance/Pages/Tax/TaxFilePages.cs	num
 class	src/Finance/Pages/Tax/TaxFilePages.cs	num
 class	src/Finance/Pages/Tax/TaxFilePages.cs	num

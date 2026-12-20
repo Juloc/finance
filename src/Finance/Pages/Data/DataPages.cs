@@ -73,10 +73,10 @@ public sealed class DataPage(ReadExportInfo read, StartExport export) : Page
         page.Title("data.title").Back("/settings").Layout("narrow stack");
         if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
         page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_text")), new Counts(_info),
-            new Form("/settings/data", new El(Tag.Div, new Button("data.export", ButtonKind.Primary) { IconName = Ic.Down }).Class("form-actions")) { Id = "export", Layout = "" },
+            new Form("/settings/data", new El(Tag.Div, new Button("data.export", ButtonKind.Primary) { IconName = Ic.Down }).Class("cluster").Class("end")) { Id = "export", Layout = "" },
             new FoldCard("data.not_included", new NotExported())));
         page.Add(new Card("data.restore_title", new El(Tag.P, new T("data.restore_text")),
-            new El(Tag.Div, new LinkButton("/settings/data/restore", "data.restore_go", false) { IconName = Sym.Upload }).Class("form-actions")));
+            new El(Tag.Div, new LinkButton("/settings/data/restore", "data.restore_go", false) { IconName = Sym.Upload }).Class("cluster").Class("end")));
     }
 }
 
@@ -103,10 +103,10 @@ public sealed class ExportJobPage(ReadJob read) : Page
         if (_job is { State: "done", Result: ExportDownload file })
         {
             page.Add(new Card("data.export_ready", new El(Tag.P, new Say("data.export_ready_text", ("name", file.Name))),
-                new El(Tag.Div, new LinkButton(here + "/file", "data.download", true) { IconName = Ic.Down }, new LinkButton("/settings/data", "common.back", false) { IconName = Ic.Left }).Class("form-actions")));
+                new El(Tag.Div, new LinkButton(here + "/file", "data.download", true) { IconName = Ic.Down }, new LinkButton("/settings/data", "common.back", false) { IconName = Ic.Left }).Class("cluster").Class("end")));
             return;
         }
-        if (_job is { State: "done" }) page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_sent")), new El(Tag.Div, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("form-actions")));
+        if (_job is { State: "done" }) page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_sent")), new El(Tag.Div, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("cluster").Class("end")));
         else page.Add(JobAddress.Region(_id, _job, here, "/settings/data"));
     }
 }
@@ -190,7 +190,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
                 page.Add(new Card("data.done_title", new El(Tag.P, new Say("data.done", ("n", total.ToString(CultureInfo.InvariantCulture)))), new Muted(new T("data.done_banks"))));
                 page.Add(new RestoreKinds(_plan));
                 if (Reasons(_plan) is { } reasons) page.Add(reasons);
-                page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", "data.again", false) { IconName = Ic.Refresh }, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("form-actions"));
+                page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", "data.again", false) { IconName = Ic.Refresh }, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("cluster").Class("end"));
                 break;
         }
     }
@@ -222,7 +222,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
         if (totals.New > 0)
             page.Add(new Card("data.apply_title", new El(Tag.P, new T("data.apply_text")),
                 new FileDrop("/settings/data/restore?digest=" + Uri.EscapeDataString(plan.Digest), "file") { TitleKey = "data.drop_again", HintKey = "data.hint", Accept = ".zip,application/zip", SubmitKey = "data.apply_send", Id = "again" }));
-        page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", totals.New > 0 ? "common.back" : "data.again", totals.New == 0) { IconName = Ic.Left }).Class("form-actions"));
+        page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", totals.New > 0 ? "common.back" : "data.again", totals.New == 0) { IconName = Ic.Left }).Class("cluster").Class("end"));
     }
 
     private static IComponent? Reasons(RestorePlan plan)

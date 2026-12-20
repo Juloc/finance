@@ -46,7 +46,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
             new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "banks.country." + x.ToLowerInvariant()))], _country) { Search = true },
             new FormSegmented("psu", "banks.pick.type", Form, [new Choice("personal", "banks.psu.personal"), new Choice("business", "banks.psu.business")], _psu),
             new FormControl("q", "banks.pick.search", Form, ControlKind.Search, 100, _q).LabelHidden().Hints("off"),
-            new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("form-actions")) { Get = true }));
+            new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("cluster").Class("end")) { Get = true }));
         List<IComponent> results = [];
         if (_failed is not null) { results.Add(new Notice("danger", new ProblemText(_failed))); page.Add(Results(results)); return; }
         var shown = _list.Items.Where(b => b.PsuTypes.Count == 0 || b.PsuTypes.Contains(_psu, StringComparer.OrdinalIgnoreCase)).Where(b => _q.Length == 0 || b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase)).ToList();

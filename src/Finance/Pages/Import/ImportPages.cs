@@ -148,7 +148,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
                 new RowList(new ListRow(new Lead(Ic.Archive, "f"), new Piece((ref Html h) => h.Text(resume.FileName)),
                     new Piece((ref Html h) => { h.T("import.resume_meta", ("rows", Fmt.Number(ref h, counts, 0)), ("accounts", Fmt.Number(ref h, dry.Accounts.Count, 0))); h.Text(" · "); h.T("import.uploaded_at"); h.Text(" "); h.At(resume.CreatedAt); }))),
                 new Notice("accent", new Piece((ref Html h) => { h.T("import.resume_next"); h.Text(" "); h.T("import.next." + _resumeStep); h.Text("."); })),
-                new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + upload.ToString("D"), _back, ("step", _resumeStep)), "common.next", true) { IconName = Ic.Right }).Class("form-actions")));
+                new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + upload.ToString("D"), _back, ("step", _resumeStep)), "common.next", true) { IconName = Ic.Right }).Class("cluster").Class("end")));
         }
         page.Add(new Card("import.new_file",
             new Muted(new T("import.new_file_text")),

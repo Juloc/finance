@@ -78,7 +78,7 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
         page.Add(new Card("banks.auto.title", new Form("/settings/banks",
             new HiddenField("do", "auto"),
             new FormSwitch(BankSettings.AutoSync, "banks.auto.label", Form, _view.AutoSync, "banks.auto.hint"),
-            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = "auto" }));
+            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = "auto" }));
         if (_admin)
             page.Add(new SettingsGroup("banks.set.title", InstanceFields, _instance, Form, "/settings/banks") { Id = "instance", SaveKey = "common.save" });
         if (_write)
@@ -110,7 +110,7 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
                 actions.Add(new PostButton("/settings/banks", "banks.app.verify") { Fields = [("do", "verify")], Mini = false, IconName = Ic.Refresh });
                 actions.Add(new LinkButton("/settings/banks/profile/delete", "banks.app.remove", ButtonKind.QuietDanger) { IconName = Ic.Trash });
             }
-            body.Add(new El(Tag.Div, [.. actions]).Class("form-actions"));
+            body.Add(new El(Tag.Div, [.. actions]).Class("cluster").Class("end"));
         }
         return new Card("banks.app.title", [.. body]);
     }

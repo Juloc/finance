@@ -146,7 +146,7 @@ public sealed class TaxCheckPage(StartTaxCheck start) : Page
     public override void Define(PageBody page)
     {
         var back = TaxText.Year(_year);
-        page.Title("tax.run").AddDialog(new DialogCard("tax.run", back, [new Form(back + "/check", new El(Tag.P, new T("tax.run_text")), new El(Tag.Div, new Button("tax.run") { IconName = Ic.Refresh }).Class("form-actions"))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
+        page.Title("tax.run").AddDialog(new DialogCard("tax.run", back, [new Form(back + "/check", new El(Tag.P, new T("tax.run_text")), new El(Tag.Div, new Button("tax.run") { IconName = Ic.Refresh }).Class("cluster").Class("end"))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -236,7 +236,7 @@ public sealed class TaxAddPage(ReadBookings read) : Page
     public override void Define(PageBody page)
     {
         var back = TaxText.Year(_year);
-        List<IComponent> body = [new Form(back + "/add", new FormControl("q", "tax.manual.search", Form, ControlKind.Search, 200, _q).Hint("tax.manual.search_hint"), new El(Tag.Div, new Button("common.search", ButtonKind.Tonal) { IconName = Ic.Search }).Class("form-actions")) { Get = true }];
+        List<IComponent> body = [new Form(back + "/add", new FormControl("q", "tax.manual.search", Form, ControlKind.Search, 200, _q).Hint("tax.manual.search_hint"), new El(Tag.Div, new Button("common.search", ButtonKind.Tonal) { IconName = Ic.Search }).Class("cluster").Class("end")) { Get = true }];
         if (_q.Length > 0)
             body.Add(_hits.Count == 0 ? new Muted(new T("tax.manual.none"))
                 : new RowList(_hits.Select(b => new ListRow(null, new Piece((ref Html h) => h.Text(b.Counterparty.Length > 0 ? b.Counterparty : h.Plain("tax.no_name"))),

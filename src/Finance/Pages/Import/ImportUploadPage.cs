@@ -267,7 +267,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var done = (ApplyResult)_job!.Result!;
                 if (done.NotApplied.Count > 0) page.Add(NotAppliedNotice(done));
                 page.Add(new Card("import.done_title", new El(Tag.P, new Say("import.done", ("n", (done.Counts.New + done.Counts.Enriched + done.Counts.Kept).ToString(CultureInfo.InvariantCulture)))),
-                    new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false) { IconName = Ic.Plus }).Class("form-actions")));
+                    new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false) { IconName = Ic.Plus }).Class("cluster").Class("end")));
                 break;
             case State.Columns: Columns(page, here); break;
             case State.Accounts: Accounts(page, here); break;
@@ -337,7 +337,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             else { h.T("import.found_asked", ("asked", Fmt.Number(ref h, _asked.Count, 0))); h.Text(" "); h.T("import.found_rest"); }
         }))];
         if (questions.Count > 0) body.Add(new Card("import.ask_title", new El(Tag.Ul, [.. questions]).Class("list")));
-        if (!_all && found > 0) body.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")), "import.show_all", ButtonKind.Quiet)).Class("form-actions"));
+        if (!_all && found > 0) body.Add(new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts), ("all", "1")), "import.show_all", ButtonKind.Quiet)).Class("cluster").Class("end"));
         page.Add(new Form(here, [.. hidden, new El(Tag.Div, [.. body]).Class("stack")]) { Id = "accounts" });
         page.Add(new FootBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "accounts" }));
     }
@@ -467,10 +467,10 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             })),
             new El(Tag.Div, new El(Tag.Span, new T("import.dups_hint")).Class("muted"), open > 0 ? new Button("import.dups_all_same", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "all:same", IconName = Ic.Check } : new Piece((ref Html h) => { })).Class("row wrap between"),
             new El(Tag.Div, [.. cards]).Class("stack"),
-            new El(Tag.Div, new Button("import.dups_save", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "save" }).Class("form-actions"),
+            new El(Tag.Div, new Button("import.dups_save", ButtonKind.Outline) { FormId = "dups", Name = "pick", Value = "save" }).Class("cluster").Class("end"),
             new Piece((ref Html h) => h.Use("p/ImportDups.js")),
         ];
-        if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("form-actions"));
+        if (up is not null || down is not null) body.Add(new El(Tag.Div, [.. up is not null ? new IComponent[] { new LinkButton(up, "import.dups_earlier", ButtonKind.Quiet) { IconName = Ic.Left } } : [], .. down is not null ? new IComponent[] { new LinkButton(down, "import.dups_more", ButtonKind.Quiet) { IconName = Ic.Right } } : []]).Class("cluster").Class("end"));
         var undo = ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Accounts));
         page.Add(new Form(here, [new HiddenField("digest", _digest), new HiddenField("n", total.ToString(CultureInfo.InvariantCulture)), new HiddenField("from", _from.ToString(CultureInfo.InvariantCulture)),
             new HiddenField("dec", DupDecisions.Encode(_digest, _decisions)), new El(Tag.Div, [.. body]).Class("stack")]) { Id = "dups" });

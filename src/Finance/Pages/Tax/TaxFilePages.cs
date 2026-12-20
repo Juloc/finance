@@ -160,7 +160,7 @@ public sealed class SettingsTaxPage(ReadTaxSettings read, SetTaxSettings save) :
             new Form("/settings/tax",
                 new FormSwitch("enabled", "tax.settings.enabled", Form, _view.Enabled, "tax.settings.enabled_hint"),
                 new FormSwitch("auto", "tax.settings.auto", Form, _view.AutoSuggest, "tax.settings.auto_hint"),
-                _write ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new El(Tag.Span)) { Id = "tax-settings" }));
+                _write ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end") : new El(Tag.Span)) { Id = "tax-settings" }));
         page.Add(new Card(null,
             new El(Tag.H3, new T("tax.settings.is")), new El(Tag.P, new T("tax.settings.is_text")),
             new El(Tag.H3, new T("tax.settings.is_not")), new El(Tag.P, new T("tax.settings.is_not_text")),

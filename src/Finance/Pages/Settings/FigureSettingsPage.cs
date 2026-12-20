@@ -32,6 +32,6 @@ public sealed class FigureSettingsPage(ReadFigureSettings read, SaveSettings sav
         page.Title("figures.title").Sub("figures.sub").Back("/settings").Layout("narrow stack");
         page.Add(new Card("figures.loans.title", new Form("/settings/figures",
             new FormSwitch(LoanSettings.Split, "figures.loans.label", Form, _split, "figures.loans.hint"),
-            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = "loans" }));
+            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = "loans" }));
     }
 }
