@@ -86,7 +86,7 @@ public sealed class TaxPage(ReadTaxView read) : Page
         }
         var (year, overview) = (_view.Year, _view.Overview!);
         page.Add(new YearStepper(_view));
-        page.Add(new Piece((ref Html h) => { h.Open(Tag.P); h.Class("rm"u8); h.T("tax.disclaimer"); h.Close(Tag.P); }));
+        page.Add(new Muted("tax.disclaimer"));
         page.Add(Actions.Links(year, _write));
         var nothing = overview.Confirmed.Count == 0 && overview.Suggested.Count == 0 && (_view.Other?.Items.Count ?? 0) == 0;
         if (nothing)
@@ -158,7 +158,7 @@ internal sealed class Checklist(int year, TaxOverview o) : IComponent
             var href = line.Code switch { "open_suggestions" => TaxText.Here(year, null, "suggested"), "receipt_missing" => TaxText.Here(year, null, "confirmed"), _ => null };
             if (href is not null) new LinkButton(href, "tax.show", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref w);
         })));
-        new FoldCard("tax.checklist.title", new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("tax.checklist.sub"); w.Close(Tag.P); }), new RowList(rows)) { SubText = o.Checklist.Count.ToString(CultureInfo.InvariantCulture) }.Write(ref h);
+        new FoldCard("tax.checklist.title", new Muted("tax.checklist.sub"), new RowList(rows)) { SubText = o.Checklist.Count.ToString(CultureInfo.InvariantCulture) }.Write(ref h);
     }
 }
 
@@ -182,7 +182,7 @@ internal sealed class Tree(int year, TaxOverview o, string? chosen) : IComponent
             { Href = TaxText.Here(year, chosen == entry.Code ? null : entry.Code), Extra = bar is null ? null : [bar] });
         }
         h.Open(Tag.Div); h.Class("stack"u8);
-        new Card("tax.by_code", new RowList(rows), new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("tax.tree_note"); w.Close(Tag.P); })) { Flush = false }.Write(ref h);
+        new Card("tax.by_code", new RowList(rows), new Muted("tax.tree_note")) { Flush = false }.Write(ref h);
         if (chosen is not null) new LinkButton(TaxText.Year(year), "tax.all_codes", ButtonKind.Quiet) { IconName = Ic.X }.Write(ref h);
         h.Close(Tag.Div);
     }

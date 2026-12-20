@@ -33,7 +33,7 @@ public sealed class TaxExportPage(ExportTaxYear export) : Page
             new El(Tag.P, new T("tax.export.text")),
             new FormSegmented("format", "tax.export.format", Form, [new Choice("csv", "tax.export.csv"), new Choice("json", "tax.export.json")], "csv"),
             new FormSwitch("with_suggestions", "tax.export.with_suggestions", Form, false, "tax.export.with_suggestions_hint"),
-            new El(Tag.P, new T("tax.disclaimer")).Class("rm"))
+            new Muted("tax.disclaimer"))
         { Id = "tax-export", Confirms = "tax.export" };
         page.Title("tax.export.title").AddDialog(new DialogCard("tax.export.title", back, [form], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.export.go", ButtonKind.Primary) { FormId = "tax-export", IconName = Ic.Down }]));
     }

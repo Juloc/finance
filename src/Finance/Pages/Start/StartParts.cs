@@ -70,7 +70,7 @@ internal sealed class StartHero(StartAnswer a) : IComponent
         });
         var foot = new Piece((ref Html w) =>
         {
-            if (available is { Incomplete: true } && available.Missing.Count > 0) { w.Open(Tag.P); w.Class("rm"u8); w.T("forecast.missing", "what", string.Join(", ", available.Missing)); w.Close(Tag.P); }
+            if (available is { Incomplete: true } && available.Missing.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.missing", "what", string.Join(", ", available.Missing)); })).Write(ref w); }
             if (wealth is { Spark.Count: > 0 }) new Spark([.. wealth.Spark.Select(s => (double)PlanText.Num(s))]) { LabelKey = "start.spark_label", Min = null }.Write(ref w);
         });
         new HeroCard(new T(available is not null ? "start.available" : "nav.wealth"), new NumberTrio(new TrioItem(figure, available is not null ? line : new T("start.wealth_only")))) { Foot = foot }.Write(ref h);
@@ -99,7 +99,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
             }
             h.Close(Tag.Div);
         }
-        if (hints.Incomplete) { h.Open(Tag.P); h.Class("rm"u8); h.T("start.hints_incomplete"); h.Close(Tag.P); }
+        if (hints.Incomplete) { new Muted("start.hints_incomplete").Write(ref h); }
     }
 
     /// <summary>The words of a hint as the sentence wants them: a day as dd.MM.yyyy, an amount with its currency sign, the name of the category (<c>ReadStart</c> puts it in).</summary>
@@ -127,7 +127,7 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         if (a.ThisMonth is not { } month) return;
         var f = month.Figures;
         StartText.Open(ref h, "start-month");
-        h.Open(Tag.H2); h.Class("ct"u8); if (title is not null) h.Text(title); else h.T("start.month_to_date", "month", h.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.H2);
+        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.month_to_date", "month", mw.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); })).Write(ref h);
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         if (income > 0)
         {
@@ -190,7 +190,7 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, int count = 5, in
         h.Open(Tag.H2); h.Class("ct"u8);
         if (title is not null) h.Text(title); else if (days == 7) h.T("start.next_week"); else h.T("start.next_days", "n", days.ToString(CultureInfo.InvariantCulture));
         h.Close(Tag.H2);
-        if (rows.Count == 0) { h.Open(Tag.P); h.Class("rm"u8); if (days == 7) h.T("start.next_none"); else h.T("start.next_none_days", "n", days.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P); }
+        if (rows.Count == 0) { new Muted(new Piece((ref Html mw) => { if (days == 7) mw.T("start.next_none"); else mw.T("start.next_none_days", "n", days.ToString(CultureInfo.InvariantCulture)); })).Write(ref h); }
         else new RowList(rows.Select(Row)).Write(ref h);
         StartText.Link(ref h, "/bookings", "start.next_all");
         h.Close(Tag.Section);
@@ -221,7 +221,7 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
     public void Write(ref Html h)
     {
         StartText.Open(ref h);
-        h.Open(Tag.H2); h.Class("ct"u8); if (title is not null) h.Text(title); else h.T("start.last"); h.Close(Tag.H2);
+        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.last"); })).Write(ref h);
         if (rows.Count > 0) new RowList(rows.Select(Row)).Write(ref h);
         StartText.Link(ref h, "/bookings", "start.last_all");
         h.Close(Tag.Section);

@@ -157,7 +157,7 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
     {
         public void Write(ref Html h)
         {
-            if (a.Value is not { } v) { h.Open(Tag.P); h.Class("rm"u8); h.T("asset.no_value"); h.Close(Tag.P); return; }
+            if (a.Value is not { } v) { new Muted("asset.no_value").Write(ref h); return; }
             List<TrioItem> items = [new(new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(v.Counted), a.Currency))), new T("asset.value")),
                 new(new Text(PlanText.Day(v.ValuedOn)), new Piece((ref Html w) => { w.T("asset.method." + v.Method); if (v.Stale) { w.Text(" · "); w.T("asset.stale"); } }))];
             if (a.Equity is { } equity) items.Add(new(new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(equity), a.Currency))), new T("asset.equity_label")));
@@ -250,7 +250,7 @@ public sealed class AssetDebtsPage(ReadAsset read, ReadLoans loans, SetAssetDebt
         {
             var share = _asset.Debts.FirstOrDefault(d => d.LoanId == loan.Id)?.AllocationPercent;
             var name = loan.Name;
-            fields.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.Open(Tag.Strong); w.Text(name); w.Close(Tag.Strong); w.Close(Tag.P); }));
+            fields.Add(new Piece((ref Html w) => { new Muted(new Piece((ref Html mw) => { mw.Open(Tag.Strong); mw.Text(name); mw.Close(Tag.Strong); })).Write(ref w); }));
             fields.Add(new FormControl("loan_" + loan.Id.ToString("N"), "asset.allocation_short", Form, ControlKind.Text, 8, share is { } s ? s.ToString("0.##", CultureInfo.InvariantCulture) : "").Hints("off", "decimal"));
         }
         page.Title("asset.loans").AddDialog(new DialogCard("asset.loans", back, [new Notice("", new T("asset.loans_hint")),

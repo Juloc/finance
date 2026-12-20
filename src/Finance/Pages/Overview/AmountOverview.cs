@@ -42,7 +42,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         }
         var other = view.Months.Where(m => m.Currency != currency).Sum(m => m.Count);
         Figures(ref h, math, currency);
-        if (other > 0) { h.Open(Tag.P); h.Class("rm"u8); h.Plural("overview.other_currencies", (int)Math.Min(other, int.MaxValue)); h.Close(Tag.P); }
+        if (other > 0) { new Muted(new Piece((ref Html mw) => { mw.Plural("overview.other_currencies", (int)Math.Min(other, int.MaxValue)); })).Write(ref h); }
         Months(ref h, math, currency);
         Comparison(ref h, math, currency);
         Flow(ref h, currency);

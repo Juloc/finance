@@ -78,7 +78,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             }
             h.Close(Tag.Div);
         }));
-        if (a.Failed.Count > 0) page.Add(new Piece(static (ref Html h) => { h.Open(Tag.P); h.Class("rm"u8); h.T("start.parts_incomplete"); h.Close(Tag.P); }));
+        if (a.Failed.Count > 0) page.Add(new Muted("start.parts_incomplete"));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/?edit=1", "start.edit", ButtonKind.Quiet) { IconName = Ic.Sliders }, new LinkButton("/bookings/new", "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
     }
 
@@ -104,7 +104,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         page.Add(new Piece((ref Html h) =>
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
-            h.Open(Tag.H2); h.Class("ct"u8); h.T("start.edit"); h.Close(Tag.H2);
+            new BlockTitle(new T("start.edit")).Write(ref h);
             h.Open(Tag.P); h.Class("rm"u8); h.Class("start-edit-note"u8); h.T("start.edit_count", ("n", layout.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("max", StartLayout.MaxWidgets.ToString(System.Globalization.CultureInfo.InvariantCulture))); h.Close(Tag.P);
             if (layout.Count == 0) { h.Open(Tag.P); h.T("start.edit_empty"); h.Close(Tag.P); }
             else new RowList(layout.Select((w, i) => Row(w, i, layout.Count))).Write(ref h);

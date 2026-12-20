@@ -213,13 +213,13 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress add
         }
         if (answer.Incomplete.Missing.Count > 0)
         {
-            h.Open(Tag.P); h.Class("rm"u8); h.T("analysis.incomplete", "what", WealthText.Missing(h.Texts, answer.Incomplete.Missing.ToDictionary(m => m, _ => 1))); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T("analysis.incomplete", "what", WealthText.Missing(mw.Texts, answer.Incomplete.Missing.ToDictionary(m => m, _ => 1))); })).Write(ref h);
         }
         else if (answer.PreviousPeriod is { } before)
         {
-            h.Open(Tag.P); h.Class("rm"u8); h.T("analysis.same_days", ("from", PlanText.Day(before.From)), ("to", PlanText.Day(before.Through))); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T("analysis.same_days", ("from", PlanText.Day(before.From)), ("to", PlanText.Day(before.Through))); })).Write(ref h);
         }
-        if (answer.PendingNotCounted > 0) { h.Open(Tag.P); h.Class("rm"u8); h.Plural("analysis.pending", (int)Math.Min(answer.PendingNotCounted, int.MaxValue)); h.Close(Tag.P); }
+        if (answer.PendingNotCounted > 0) { new Muted(new Piece((ref Html mw) => { mw.Plural("analysis.pending", (int)Math.Min(answer.PendingNotCounted, int.MaxValue)); })).Write(ref h); }
         h.Close(Tag.Section);
     }
 }
@@ -251,7 +251,7 @@ internal sealed class AnalysisMonths(AnalysisAnswer answer, AnalysisAddress addr
         new LinkButton(AnalysisLinks.Bookings(answer, address, "in"), "analysis.income_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
         new LinkButton(AnalysisLinks.Bookings(answer, address, "out"), "analysis.spending_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
         h.Close(Tag.Div);
-        if (answer.Period.Partial) { h.Open(Tag.P); h.Class("rm"u8); h.T("analysis.cut_to_today"); h.Close(Tag.P); }
+        if (answer.Period.Partial) { new Muted("analysis.cut_to_today").Write(ref h); }
         h.Close(Tag.Section);
         if (!daily && answer.ByMonth.Count > 1)
             new Card("analysis.by_bucket", new RowList(answer.ByMonth.Select(b => Row(b, address)))) { Flush = false }.Write(ref h);

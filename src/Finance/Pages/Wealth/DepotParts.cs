@@ -23,7 +23,7 @@ internal sealed class DepotCardsView(DepotCards cards, bool write, string range)
     {
         if (cards.Items.Count == 0) return;
         h.Open(Tag.Section); h.Class("stack"u8); h.Class("s2"u8);
-        h.Open(Tag.H2); h.Class("ct"u8); h.T("wealth.group.depots"); h.Close(Tag.H2);
+        new BlockTitle(new T("wealth.group.depots")).Write(ref h);
         foreach (var card in cards.Items) new DepotCardFold(card, cards, write, range, cards.Items.Count == 1).Write(ref h);
         h.Close(Tag.Section);
     }
@@ -87,7 +87,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         new NumberTrio(
             new(new Piece((ref Html x) => { if (twr is not null) x.Text(twr); else x.T("depot.unavailable"); }), new T("depot.twr")),
             new(new Piece((ref Html x) => { if (mwr is not null) x.Text(mwr); else x.T("depot.unavailable"); }), new T("depot.mwr"))).Write(ref w);
-        if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { w.Open(Tag.P); w.Class("rm"u8); if (!w.TryT("depot.reason." + reason)) w.T("depot.reason.other"); w.Close(Tag.P); }
+        if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { new Muted(new Piece((ref Html mw) => { if (!mw.TryT("depot.reason." + reason)) mw.T("depot.reason.other"); })).Write(ref w); }
     }
 }
 
@@ -156,7 +156,7 @@ internal sealed class Trades(Guid account, IReadOnlyList<TradeDto> items, IReadO
     public void Write(ref Html h)
     {
         h.Open(Tag.H3); h.Class("grp"u8); h.T("depot.trades"); h.Close(Tag.H3);
-        if (items.Count == 0) { h.Open(Tag.P); h.Class("rm"u8); h.T("depot.no_trades"); h.Close(Tag.P); return; }
+        if (items.Count == 0) { new Muted("depot.no_trades").Write(ref h); return; }
         var id = account.ToString("D");
         new RowList(items.Select(t => (IComponent)new ListRow(new Lead(Icon(t.Type)), new Piece((ref Html w) =>
         {

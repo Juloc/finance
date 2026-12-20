@@ -92,10 +92,10 @@ internal sealed class WealthHistory(WealthView view) : IComponent
         new PlanChart(points, int.MaxValue, points.Length > 0 ? points[0].Day : view.From, null, history.Currency, "wealth.history", false, Words).Write(ref h);
         if (history.Gaps.Days > 0)
         {
-            h.Open(Tag.P); h.Class("rm"u8); h.T(history.Gaps.Days == 1 ? "wealth.gaps.one" : "wealth.gaps.other", ("n", history.Gaps.Days.ToString(CultureInfo.InvariantCulture)), ("what", WealthText.Missing(h.Texts, history.Gaps.Missing.ToDictionary(m => m, _ => 1)))); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T(history.Gaps.Days == 1 ? "wealth.gaps.one" : "wealth.gaps.other", ("n", history.Gaps.Days.ToString(CultureInfo.InvariantCulture)), ("what", WealthText.Missing(mw.Texts, history.Gaps.Missing.ToDictionary(m => m, _ => 1)))); })).Write(ref h);
         }
-        if (history.Gaps.NoBalance.Count > 0) { h.Open(Tag.P); h.Class("rm"u8); h.T("wealth.no_balance", "name", string.Join(", ", history.Gaps.NoBalance)); h.Close(Tag.P); }
-        foreach (var start in history.Starts.Take(3)) { h.Open(Tag.P); h.Class("rm"u8); h.T("wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day))); h.Close(Tag.P); }
+        if (history.Gaps.NoBalance.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("wealth.no_balance", "name", string.Join(", ", history.Gaps.NoBalance)); })).Write(ref h); }
+        foreach (var start in history.Starts.Take(3)) { new Muted(new Piece((ref Html mw) => { mw.T("wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day))); })).Write(ref h); }
         h.Close(Tag.Section);
     }
 }
@@ -112,7 +112,7 @@ internal sealed class WealthComposition(WealthToday today) : IComponent
             new Piece((ref Html w) => w.Text(PlanText.Whole(w, amounts[p.Group], today.Currency))))
         {
             Extra = [new Meter((double)Math.Abs(amounts[p.Group]), (double)Math.Max(gross, Math.Abs(amounts[p.Group]))) { LabelKey = "wealth.group." + p.Group, Bare = true, Tone = p.Group == "debts" ? "warn" : "" }],
-        })), new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("wealth.composition_note"); w.Close(Tag.P); })) { Flush = false }.Write(ref h);
+        })), new Muted("wealth.composition_note")) { Flush = false }.Write(ref h);
     }
 }
 
@@ -164,7 +164,7 @@ internal sealed class LoanCard(LoanRow loan, bool write) : IComponent
         if (loan.Debt is { } debt) numbers.Add(new(new Piece((ref Html w) => w.Text(PlanText.Whole(w, PlanText.Num(debt.Amount), loan.Currency))), new T("loan.remaining")));
         if ((loan.PayoffOn ?? loan.EndsOn) is { } end) numbers.Add(new(new Text(end.ToString("MM.yyyy", CultureInfo.InvariantCulture)), new T("loan.end")));
         if (numbers.Count > 0) body.Add(new NumberTrio([.. numbers.Take(4)]));
-        if (loan.InterestLeft is { } left && PlanText.Num(left) > 0) body.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("rm"u8); w.T("loan.interest_left", "amount", PlanText.Money(w, PlanText.Num(left), loan.Currency)); w.Close(Tag.P); }));
+        if (loan.InterestLeft is { } left && PlanText.Num(left) > 0) body.Add(new Piece((ref Html w) => { new Muted(new Piece((ref Html mw) => { mw.T("loan.interest_left", "amount", PlanText.Money(mw, PlanText.Num(left), loan.Currency)); })).Write(ref w); }));
         List<IComponent> rows = [new LinkRow("loan.schedule", null, loan.Payment is null ? null : $"/wealth/loans/{id}/schedule", "loan.no_plan_short")];
         if (write)
         {

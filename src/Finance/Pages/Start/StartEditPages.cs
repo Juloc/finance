@@ -31,7 +31,7 @@ public sealed class StartAddPage(EditStartLayout edit, ReadStartLayout read) : P
         var full = _count >= StartLayout.MaxWidgets;
         List<IComponent> body =
         [
-            new Piece((ref Html h) => { h.Open(Tag.P); h.Class("rm"u8); h.T(full ? "start.full" : "start.add_text", ("max", StartLayout.MaxWidgets.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.P); }),
+            new Piece((ref Html h) => { new Muted(new Piece((ref Html mw) => { mw.T(full ? "start.full" : "start.add_text", ("max", StartLayout.MaxWidgets.ToString(CultureInfo.InvariantCulture))); })).Write(ref h); }),
             new RowList(StartLayout.Catalogue.Select(k => new ListRow(new Lead(k.Icon), new T("start.w." + k.Kind), new T("start.w." + k.Kind + ".d"),
                 full ? [] : [new Form("/start/add", [new HiddenField("kind", k.Kind), new Button("start.add_one", ButtonKind.Quiet) { IconName = Ic.Plus, IconOnly = true }]) { Layout = "" }]))),
         ];

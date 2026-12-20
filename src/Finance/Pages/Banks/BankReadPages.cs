@@ -82,7 +82,7 @@ public sealed class BankReadsPage(ReadBankRead read, ReadBanks banks) : Page
         page.Title("banks.read.title").Back(_back).Layout("narrow stack");
         foreach (var (job, bank, view) in _reads)
             page.Add(new Card(null,
-                new Piece((ref Html h) => { h.Open(Tag.H2); h.Class("ct"u8); h.Text(bank); h.Close(Tag.H2); }),
+                new BlockTitle(new Text(bank)),
                 new LiveRegion(BankReads.Region, $"/settings/banks/read/{job}/state?back={Uri.EscapeDataString(_back)}", $"/api/live/bank/read/{job}", new BankReadBody(view, job, _back))));
     }
 }
