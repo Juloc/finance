@@ -164,7 +164,7 @@ public sealed class SettingsTaxPage(ReadTaxSettings read, SetTaxSettings save) :
         page.Add(new Card(null,
             new El(Tag.H3, new T("tax.settings.is")), new El(Tag.P, new T("tax.settings.is_text")),
             new El(Tag.H3, new T("tax.settings.is_not")), new El(Tag.P, new T("tax.settings.is_not_text")),
-            new El(Tag.P, new Piece((ref Html h) => h.T("tax.settings.years", "years", years))).Class("muted")));
+            new Muted(new Piece((ref Html h) => h.T("tax.settings.years", "years", years)))));
         List<IComponent> actions = [new LinkButton("/tax/mappings", "tax.settings.mappings", ButtonKind.Quiet) { IconName = Ic.List }];
         if (_write) actions.Add(new LinkButton("/settings/tax/delete", "tax.settings.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
         page.Add(new ActionBar(null, null, [.. actions]));

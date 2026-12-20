@@ -101,7 +101,7 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
             body.Add(new El(Tag.P, new T("banks.env." + p.Environment), new Text(" · "), new SayAt("banks.app.checked", "ago", p.VerifiedAt ?? default)).Class("muted"));
             if (p.Active == false) body.Add(new Notice("warn", new T("banks.app.inactive")));
         }
-        else body.Add(new El(Tag.P, new T("banks.app.intro")).Class("muted"));
+        else body.Add(new Muted(new T("banks.app.intro")));
         if (_write)
         {
             List<IComponent> actions = [new LinkButton("/settings/banks/profile", has ? "banks.app.change" : "banks.app.enter", ButtonKind.Tonal) { IconName = Ic.Key }];

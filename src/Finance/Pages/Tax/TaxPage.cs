@@ -200,7 +200,7 @@ internal sealed class CaseList(int year, string? code, string status, Page<TaxCa
         h.Open(Tag.H2); h.Class("card-title"u8); h.T(status == "suggested" ? "tax.open_list" : status == "confirmed" ? "tax.confirmed_list" : "tax.rejected_list", "n", (Total ?? page.Items.Count).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.H2);
         if (page.Items.Count == 0)
         {
-            h.Open(Tag.P); h.Class("muted"u8); h.T(status == "suggested" ? "tax.nothing_to_check" : status == "confirmed" ? "tax.nothing_confirmed" : "tax.nothing_rejected"); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T(status == "suggested" ? "tax.nothing_to_check" : status == "confirmed" ? "tax.nothing_confirmed" : "tax.nothing_rejected"); })).Write(ref h);
         }
         else
         {

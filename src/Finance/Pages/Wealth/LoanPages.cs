@@ -232,7 +232,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestPaid, cur))), new T("loan.interest_paid")),
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestLeft, cur))), new T("loan.interest_left_label")),
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.TotalCost, cur))), new T("loan.total_cost"))));
-        if (o.SinceOn is { } since) parts.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(w, o.Fees, cur))); w.Close(Tag.P); }));
+        if (o.SinceOn is { } since) parts.Add(new Piece((ref Html w) => { new Muted(new Piece((ref Html mw) => { mw.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(mw, o.Fees, cur))); })).Write(ref w); }));
         if (o.PaymentsLeft > 0) parts.Add(Extra(back, o));
         parts.Add(Rows(back, o));
         return parts;
@@ -257,7 +257,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
                 ("amount", PlanText.Money(w, amount, cur)), ("day", PlanText.Day(day)), ("old", e.OldPayoffOn is { } od ? od.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"),
                 ("new", e.NewPayoffOn is { } nd ? nd.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), ("saved", PlanText.Money(w, e.InterestSaved, cur)),
                 ("payments", e.PaymentsSaved.ToString(CultureInfo.InvariantCulture))))));
-            inner.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("loan.extra_not_saved"); w.Close(Tag.P); }));
+            inner.Add(new Muted("loan.extra_not_saved"));
         }
         return new Card("loan.extra", [.. inner]);
     }
@@ -269,7 +269,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         var ahead = o.Payments.Where(p => !p.Paid).Select(p => p.Row).ToList();
         var shown = ahead.Take(_rows).ToList();
         List<IComponent> inner = [];
-        if (shown.Count == 0) { inner.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("loan.no_rows"); w.Close(Tag.P); })); return new Card("loan.payments_title", [.. inner]); }
+        if (shown.Count == 0) { inner.Add(new Muted("loan.no_rows")); return new Card("loan.payments_title", [.. inner]); }
         inner.Add(new RowList(shown.Select(r => new ListRow(null, new Text(PlanText.Day(r.Day)),
             new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, r.Interest, cur)), ("principal", PlanText.Money(w, r.Principal, cur)))),
             [new Piece((ref Html w) => w.Text(PlanText.Money(w, r.Payment, cur)))]))));

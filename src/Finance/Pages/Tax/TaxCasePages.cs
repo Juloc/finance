@@ -59,12 +59,12 @@ public sealed class TaxCasePage(ReadTaxCandidate read, ChangeTaxCandidate change
         var body = new List<IComponent>
         {
             new El(Tag.P, new Piece((ref Html h) => { h.Open(Tag.B); h.Text(TaxText.Name(h, c)); h.Close(Tag.B); if (c.Purpose.Length > 0) { h.Open(Tag.Span); h.Class("tax-reason"u8); h.Text(c.Purpose); h.Close(Tag.Span); } })),
-            new El(Tag.P, new Piece((ref Html h) =>
+            new Muted(new Piece((ref Html h) =>
             {
                 h.T("tax.dialog.amount"); h.Text(": " + PlanText.Money(h, Math.Abs(PlanText.Num(c.Amount)), c.Currency));
                 h.Text(" · "); h.T("tax.dialog.eligible"); h.Text(": " + PlanText.Money(h, Math.Abs(PlanText.Num(c.Eligible)), c.Currency));
                 h.Text(" · "); h.T("tax.status." + c.Status);
-            })).Class("muted"),
+            })),
             new El(Tag.P, new Piece((ref Html h) => { h.Open(Tag.B); h.T("tax.dialog.why"); h.Close(Tag.B); h.Text(": "); h.T("tax.reason." + c.Reason); })),
             new LinkButton("/bookings/" + c.BookingId.ToString("D"), "tax.dialog.open_booking", ButtonKind.Quiet) { IconName = Ic.Right },
         };
@@ -238,7 +238,7 @@ public sealed class TaxAddPage(ReadBookings read) : Page
         var back = TaxText.Year(_year);
         List<IComponent> body = [new Form(back + "/add", new FormControl("q", "tax.manual.search", Form, ControlKind.Search, 200, _q).Hint("tax.manual.search_hint"), new El(Tag.Div, new Button("common.search", ButtonKind.Tonal) { IconName = Ic.Search }).Class("form-actions")) { Get = true }];
         if (_q.Length > 0)
-            body.Add(_hits.Count == 0 ? new El(Tag.P, new T("tax.manual.none")).Class("muted")
+            body.Add(_hits.Count == 0 ? new Muted(new T("tax.manual.none"))
                 : new RowList(_hits.Select(b => new ListRow(null, new Piece((ref Html h) => h.Text(b.Counterparty.Length > 0 ? b.Counterparty : h.Plain("tax.no_name"))),
                     new Piece((ref Html h) => { h.Text(PlanText.Money(h, Math.Abs(PlanText.Num(b.Amount)), b.Currency)); if (b.Day is { } d) h.Text(" · " + PlanText.Day(d)); }))
                 { Href = back + "/add/" + b.Id.ToString("D") })));

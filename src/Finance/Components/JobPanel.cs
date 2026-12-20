@@ -71,7 +71,7 @@ public sealed class JobPanel(JobView? job, string then, string retry) : ICompone
             h.T("job.step.apply", ("account", shown.Account.ToString(CultureInfo.InvariantCulture)), ("accounts", shown.Accounts.ToString(CultureInfo.InvariantCulture)), ("rows", Fmt.Number(ref h, shown.Rows, 0)));
             h.Close(Tag.P);
             new Meter((int)shown.Value, (int)shown.Max) { LabelKey = "job.progress" }.Write(ref h);
-            h.Open(Tag.P); h.Class("muted"u8); h.T("job.leave"); h.Close(Tag.P);
+            new Muted("job.leave").Write(ref h);
             new NoScriptRefresh(3).Write(ref h);
             return;
         }
@@ -82,7 +82,7 @@ public sealed class JobPanel(JobView? job, string then, string retry) : ICompone
         else h.T("job.step." + step);
         h.Close(Tag.P);
         if (total > 0) new Meter(Math.Min(done, total), total) { LabelKey = "job.progress", TextKey = "job.meter" }.Write(ref h);
-        h.Open(Tag.P); h.Class("muted"u8); h.T("job.leave"); h.Close(Tag.P);
+        new Muted("job.leave").Write(ref h);
         new NoScriptRefresh(3).Write(ref h);
     }
 }

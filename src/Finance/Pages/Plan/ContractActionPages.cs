@@ -173,7 +173,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             new ListRow(null, new T("contract.view_next"), null, new Piece((ref Html w) => w.Text(PlanText.Day(p.NextDay)))),
         ]);
         var past = _payments.Count == 0
-            ? new Piece((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.T("contract.view_no_payments"); w.Close(Tag.P); })
+            ? new Muted("contract.view_no_payments")
             : (IComponent)new RowList(_payments.Select(b => new ListRow(null,
                 new Piece((ref Html w) => w.Text(PlanText.Day(b.Day ?? DateOnly.MinValue))),
                 new Piece((ref Html w) => { w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),

@@ -34,7 +34,7 @@ internal static class AttemptNotes
                 w.T("banks.fints.limit_none", ("time", new string(b[..Format.Clock(b, again, w.Context.Zone)])));
             })));
         else if (note.Left > 0)
-            parts.Add(new El(Tag.P, new T(note.Left == 1 ? "banks.fints.limit_one" : "banks.fints.limit_two")).Class("muted"));
+            parts.Add(new Muted(new T(note.Left == 1 ? "banks.fints.limit_one" : "banks.fints.limit_two")));
         return [.. parts];
     }
 
@@ -73,7 +73,7 @@ public sealed class BankFinTsPage(ConnectFinTs connect, ReadFinTsLimit limit, Ti
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        body.Add(new El(Tag.P, new T("banks.fints.text")).Class("muted"));
+        body.Add(new Muted(new T("banks.fints.text")));
         body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("/settings/banks/fints" + FinTsNext.Query(_key),
             new FormControl("login", "banks.fints.login", Form, maxLength: 100).Required().Autofocus().Raw().Hints("off"),
@@ -109,7 +109,7 @@ public sealed class BankPinPage(ChangeFinTsPin change, ReadFinTsLimit limit, Tim
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        body.Add(new El(Tag.P, new T("banks.fints.pin_text")).Class("muted"));
+        body.Add(new Muted(new T("banks.fints.pin_text")));
         body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
         page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", "/settings/banks", [.. body], [],
@@ -141,7 +141,7 @@ public sealed class BankReloginPage(ReloginFinTs relogin, ReadFinTsLimit limit, 
     {
         const string id = "dialog-form";
         List<IComponent> body = [];
-        body.Add(new El(Tag.P, new T("banks.fints.relogin_text")).Class("muted"));
+        body.Add(new Muted(new T("banks.fints.relogin_text")));
         body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
         page.Title("banks.action.relogin").AddDialog(new DialogCard("banks.action.relogin", "/settings/banks", [.. body], [],
@@ -223,7 +223,7 @@ internal sealed class TanText(ChallengeView challenge) : IComponent
     public void Write(ref Html h)
     {
         h.Open(Tag.P); h.Class("tan-text"u8); h.Text(challenge.Text); h.Close(Tag.P);
-        if (challenge.Medium is { } medium) { h.Open(Tag.P); h.Class("muted"u8); h.T("banks.tan.medium", "medium", medium); h.Close(Tag.P); }
+        if (challenge.Medium is { } medium) { new Muted(new Piece((ref Html mw) => { mw.T("banks.tan.medium", "medium", medium); })).Write(ref h); }
         if (challenge.Decoupled) new Notice("", new T("banks.tan.app")).Write(ref h);
     }
 }

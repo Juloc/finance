@@ -166,22 +166,22 @@ internal sealed class Notes(ForecastAnswer answer, ForecastView view, ForecastAd
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("plan-notes"u8);
-        h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.expected_note"); h.Close(Tag.P);
+        new Muted("forecast.expected_note").Write(ref h);
         if (answer.Behaviour is { Basis: not "none" } b)
         {
             h.Open(Tag.P); h.Class("muted"u8);
             h.T("forecast.behaviour_note", ("spend", PlanText.Money(h, PlanText.Num(b.SpendPerMonth), answer.Currency)), ("income", PlanText.Money(h, PlanText.Num(b.IncomePerMonth), answer.Currency)), ("basis", ForecastText.Text(h, "forecast.basis." + b.Basis)));
             h.Close(Tag.P);
         }
-        if (address.Days > ForecastSeries.SolidDays) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.dashed", "days", ForecastSeries.SolidDays.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P); }
-        if (answer.Missing.Count > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.missing", "what", string.Join(", ", answer.Missing)); h.Close(Tag.P); }
+        if (address.Days > ForecastSeries.SolidDays) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.dashed", "days", ForecastSeries.SolidDays.ToString(CultureInfo.InvariantCulture)); })).Write(ref h); }
+        if (answer.Missing.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.missing", "what", string.Join(", ", answer.Missing)); })).Write(ref h); }
         string Name(AssumptionDto a) => a.Name ?? view.Accounts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? view.Contracts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? a.Ref ?? "";
         // the accounts that know only an available balance are said once, in one line, each name once
         var available = answer.Assumptions.Where(a => a.Code == "account_available_only").Select(Name).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (available.Count > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.available_only", "names", string.Join(", ", available)); h.Close(Tag.P); }
+        if (available.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.available_only", "names", string.Join(", ", available)); })).Write(ref h); }
         foreach (var a in answer.Assumptions.Where(a => a.Code != "account_available_only").DistinctBy(a => (a.Code, Name(a))))
         {
-            h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.assume." + a.Code, "name", Name(a)); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T("forecast.assume." + a.Code, "name", Name(a)); })).Write(ref h);
         }
         h.Close(Tag.Div);
     }
@@ -194,7 +194,7 @@ internal sealed class Moves(ForecastView view, ForecastAddress address) : ICompo
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
         h.Open(Tag.H2); h.Class("card-title"u8); h.T("forecast.moves"); if (view.Day is { } day) { h.Text(" · "); h.Text(PlanText.Day(day)); } h.Close(Tag.H2);
-        if (view.Moves.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("forecast.no_moves"); h.Close(Tag.P); }
+        if (view.Moves.Count == 0) { new Muted("forecast.no_moves").Write(ref h); }
         else
         {
             new RowList(view.Moves.Select(m => new ListRow(

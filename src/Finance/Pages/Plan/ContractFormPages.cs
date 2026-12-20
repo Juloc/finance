@@ -255,7 +255,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
             h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.payments"); h.Close(Tag.H2);
-            if (items.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("contract.no_payments"); h.Close(Tag.P); h.Close(Tag.Section); return; }
+            if (items.Count == 0) { new Muted("contract.no_payments").Write(ref h); h.Close(Tag.Section); return; }
             // the overview of every payment of the contract (this list shows the last ones only)
             new LinkButton("/overview?contractId=" + contract.ToString("D"), "contract.all_payments", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
             if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref h);

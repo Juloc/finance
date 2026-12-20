@@ -46,7 +46,7 @@ public sealed class DataPage(ReadExportInfo read, StartExport export) : Page
                 h.T("data.count." + kind, ("n", (int)n));
             }
             h.Close(Tag.P);
-            if (info.LastExport is { } last) { h.Open(Tag.P); h.Class("muted"u8); h.T("data.last_export", ("when", h.When(last))); h.Close(Tag.P); }
+            if (info.LastExport is { } last) { new Muted(new Piece((ref Html mw) => { mw.T("data.last_export", ("when", mw.When(last))); })).Write(ref h); }
         }
     }
 
@@ -187,7 +187,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
             default:
                 page.Add(Steps("done"));
                 var total = _plan!.Kinds.Sum(k => k.New);
-                page.Add(new Card("data.done_title", new El(Tag.P, new Say("data.done", ("n", total.ToString(CultureInfo.InvariantCulture)))), new El(Tag.P, new T("data.done_banks")).Class("muted")));
+                page.Add(new Card("data.done_title", new El(Tag.P, new Say("data.done", ("n", total.ToString(CultureInfo.InvariantCulture)))), new Muted(new T("data.done_banks"))));
                 page.Add(new RestoreKinds(_plan));
                 if (Reasons(_plan) is { } reasons) page.Add(reasons);
                 page.Add(new El(Tag.Div, new LinkButton("/settings/data/restore", "data.again", false) { IconName = Ic.Refresh }, new LinkButton("/settings/data", "common.back", true) { IconName = Ic.Left }).Class("form-actions"));
@@ -200,7 +200,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
         var plan = _plan!;
         var totals = (New: plan.Kinds.Sum(k => k.New), Same: plan.Kinds.Sum(k => k.Same), Differs: plan.Kinds.Sum(k => k.Differs), Refused: plan.Kinds.Sum(k => k.Refused.Values.Sum()));
         if (_changed) page.Add(new Notice("warn", new T("err.export.digest_changed")));
-        page.Add(new El(Tag.P, new Say("data.file_of", ("when", plan.CreatedAt.Length >= 10 ? plan.CreatedAt[..10] : plan.CreatedAt), ("version", plan.Version.ToString(CultureInfo.InvariantCulture)))).Class("muted"));
+        page.Add(new Muted(new Say("data.file_of", ("when", plan.CreatedAt.Length >= 10 ? plan.CreatedAt[..10] : plan.CreatedAt), ("version", plan.Version.ToString(CultureInfo.InvariantCulture)))));
         page.Add(new NumberStrip("data.counts", new NumberBox(Ic.Plus, totals.New, "data.col.new"), new NumberBox(Ic.Copy, totals.Same, "data.col.same"),
             new NumberBox(Ic.Edit, totals.Differs, "data.col.differs"), new NumberBox(Ic.XCircle, totals.Refused, "data.col.refused")));
         page.Add(new RestoreKinds(plan));
@@ -216,7 +216,7 @@ public sealed class RestorePage(ReadRestoreGate gate, ReadJob readJob, StartRest
                 Lead = static (ref Html h, ComingBooking r) => new Avatar(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose).Write(ref h),
                 Today = _today, Id = "coming",
             });
-            if (totals.New > plan.Coming.Count && plan.Kinds.FirstOrDefault(k => k.Kind == "bookings")?.New > plan.Coming.Count) page.Add(new El(Tag.P, new Say("data.coming_more", ("n", plan.Coming.Count.ToString(CultureInfo.InvariantCulture)))).Class("muted"));
+            if (totals.New > plan.Coming.Count && plan.Kinds.FirstOrDefault(k => k.Kind == "bookings")?.New > plan.Coming.Count) page.Add(new Muted(new Say("data.coming_more", ("n", plan.Coming.Count.ToString(CultureInfo.InvariantCulture)))));
         }
         // the server keeps no copy of the file: the same file again, with the digest of this dry run
         if (totals.New > 0)

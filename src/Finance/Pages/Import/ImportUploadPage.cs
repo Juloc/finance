@@ -523,7 +523,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         h.Open(Tag.Span); h.Class("amt"u8); if (amount > 0) h.Class("in"u8); h.Text(MoneyText.Signed(ref h, amount, f.Currency ?? "")); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.Div);
-        if (pair.More > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("import.pair.more", ("n", Fmt.Number(ref h, pair.More, 0))); h.Close(Tag.P); }
+        if (pair.More > 0) { new Muted(new Piece((ref Html mw) => { mw.T("import.pair.more", ("n", Fmt.Number(ref mw, pair.More, 0))); })).Write(ref h); }
         h.Open(Tag.Div); h.Class("choices"u8); h.Class("two"u8); h.Set(Attr.Role, "radiogroup"); h.AttrT(Attr.AriaLabel, "import.pair.question");
         Tile(ref h, "d" + at, "same", pick.State == DupState.Same, Ic.Check, "import.pair.same", null, "import.pair.same_line");
         Tile(ref h, "d" + at, "new", pick.State == DupState.New, Ic.Plus, "import.pair.new", null, "import.pair.new_line");
@@ -649,7 +649,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             var a = d.Accounts[i];
             rows.Add(new Piece((ref Html h) => AccountRow(ref h, a, overview)));
         }
-        page.Add(new Card("import.per_account", new El(Tag.Ul, [.. rows]).Class("list"), new El(Tag.P, new T("import.per_account_hint")).Class("muted")));
+        page.Add(new Card("import.per_account", new El(Tag.Ul, [.. rows]).Class("list"), new Muted(new T("import.per_account_hint"))));
         if (refused > 0) page.Add(new Card("import.refused", Refused(d.Refused.Items, d.Refused.Next)) { Flush = true });
     }
 

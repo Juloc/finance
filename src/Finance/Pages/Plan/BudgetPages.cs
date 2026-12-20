@@ -420,7 +420,7 @@ public sealed class BudgetSuggestPage(ReadBudget budget, SuggestBudget suggest, 
         public void Write(ref Html h)
         {
             h.Open(Tag.Strong); h.Class("budget-spent"u8); h.Text(PlanText.Money(h, PlanText.Num(s.Suggested), currency)); h.Close(Tag.Strong);
-            h.Open(Tag.P); h.Class("muted"u8); h.T("budget.suggest_used", "n", s.PeriodsUsed.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
+            new Muted(new Piece((ref Html mw) => { mw.T("budget.suggest_used", "n", s.PeriodsUsed.ToString(CultureInfo.InvariantCulture)); })).Write(ref h);
             new Spark([.. s.Periods.Select(p => (double)PlanText.Num(p.Spent))]) { LabelKey = "budget.spark_label" }.Write(ref h);
         }
     }

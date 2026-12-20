@@ -57,7 +57,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
             return;
         }
         results.Add(new Card(null, new BankChoices(shown.Take(Shown).ToList(), _country, _psu, shown.Count > Shown)) { Flush = true });
-        results.Add(new El(Tag.P, new T("banks.pick.hint")).Class("muted"));
+        results.Add(new Muted(new T("banks.pick.hint")));
         page.Add(Results(results));
     }
 
@@ -144,7 +144,7 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
         if (_bank is null) return;
         var methods = Methods(_bank, _psu);
         const string id = "dialog-form";
-        List<IComponent> fields = [new El(Tag.P, new Say("banks.sign.text", ("bank", _bank.Name))).Class("muted")];
+        List<IComponent> fields = [new Muted(new Say("banks.sign.text", ("bank", _bank.Name)))];
         if (BankPageParts.Problem(Form.Problem) is { } problem) fields.Add(problem);
         if (methods.Count > 1)
             fields.Add(new FormSelect("auth_method", "banks.sign.method", Form, [.. methods.Select(m => new Choice(m.Name, "", Text: m.Title))], methods[0].Name));
@@ -217,7 +217,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
         private static List<IComponent> Body(string bank, string action, string id)
         {
             List<IComponent> body = [];
-            body.Add(new El(Tag.P, new Say("banks.renew_text", ("bank", bank))).Class("muted"));
+            body.Add(new Muted(new Say("banks.renew_text", ("bank", bank))));
             body.Add(new Form(action) { Id = id, Layout = "" });
             return body;
         }
@@ -339,7 +339,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
-            [new El(Tag.P, new T("banks.choose.text")).Class("muted"), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
+            [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
             [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
     }
 }
