@@ -118,9 +118,18 @@ warn_lines() {
   warnings+=("$n")
 }
 
+# a merge whose conflict was not resolved leaves its markers in a file that may still build (a CHANGELOG, a CSS or a text file): a line that starts with
+# seven < or > and a space or the line end is red, in every tracked text file (the 18:00 review of 18 Dec)
+conflict_markers() {
+  local hits
+  hits="$(git -C "$root" grep -InE '^(<{7}|>{7})( |$)' -- . 2>/dev/null | head -n 20)"
+  [ -z "$hits" ] && return 0
+  echo "a conflict was not resolved (merge markers left in the files):"; echo "$hits"; return 1
+}
 
 sln="$(ls ./*.slnx ./*.sln 2>/dev/null | head -n1)"
 [ -n "$sln" ] || { echo "check: red (no solution file in $root)"; exit 1; }
+step "conflict markers" conflict_markers
 step "build" nice -n 10 dotnet build "$sln" -clp:ErrorsOnly
 if [ ${#failed[@]} -eq 0 ]; then
   [ "$is_app" -eq 0 ] || step "file rules" rules

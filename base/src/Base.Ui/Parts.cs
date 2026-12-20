@@ -54,12 +54,13 @@ public enum BadgeKind { Neutral, Ok, Wait, Danger, Gone, No, Fail, Info }
 
 /// <summary>
 /// A small label with a state (<c>badge</c> of 0.x), a tag with a coloured dot. Made with a name: <c>Badge.Ok(key)</c>, <c>Badge.Wait(key)</c>, <c>Badge.Danger(key)</c>, <c>Badge.Gone(key)</c> (amber), <c>Badge.No(key)</c> (quiet), <c>Badge.Fail(key)</c>,
-/// <c>Badge.Info(key)</c>, <c>Badge.Neutral(key)</c> (a label without a state) or <c>Badge.Category(key, "cat-3")</c> (a category colour). The kinds of 0.x as text: <c>accent</c> is wait, <c>warn</c> is gone, empty and <c>tertiary</c> are neutral.
+/// <c>Badge.Info(key)</c>, <c>Badge.Neutral(key)</c> (a label without a state) or <c>Badge.Category(key, "cat-3")</c> (a category colour). A word from data ("VPN · NL") is <c>Badge.OfText(text, kind)</c>. The kinds of 0.x as text: <c>accent</c> is wait, <c>warn</c> is gone, empty and <c>tertiary</c> are neutral.
 /// </summary>
 public sealed class Badge : IComponent
 {
-    private readonly string _textKey;
+    private readonly string? _textKey;
     private readonly string _kind;
+    private readonly string? _text;
 
     /// <summary>The old way: <paramref name="kind"/> is <c>ok</c>, <c>warn</c>, <c>danger</c>, <c>accent</c>, <c>tertiary</c>, one of the names of <see cref="BadgeKind"/> in lower case, or empty.</summary>
     // the old call: Use Badge.Ok(key), Badge.Wait(key), Badge.Danger(key), Badge.Gone(key), Badge.No(key), Badge.Fail(key), Badge.Info(key) or Badge.Neutral(key) (UI layer step 5). Not [Obsolete] yet, since the apps treat warnings as errors; it gets the attribute once they have moved
@@ -68,6 +69,11 @@ public sealed class Badge : IComponent
     public Badge(string textKey, BadgeKind kind) { _textKey = textKey; _kind = Name(kind); }
 
     private Badge(string textKey, string kind, bool _) { _textKey = textKey; _kind = kind; }
+
+    private Badge(string? textKey, string? text, string kind) { _textKey = textKey; _text = text; _kind = kind; }
+
+    /// <summary>A badge with a ready text (a fact of the page such as "VPN · NL", encoded when written) instead of a text key; the kind keeps its tone and icon.</summary>
+    public static Badge OfText(string text, BadgeKind kind = BadgeKind.Neutral) => new(null, text ?? throw new ArgumentNullException(nameof(text)), Name(kind));
 
     public static Badge Neutral(string textKey) => new(textKey, BadgeKind.Neutral);
     public static Badge Ok(string textKey) => new(textKey, BadgeKind.Ok);
@@ -97,7 +103,7 @@ public sealed class Badge : IComponent
     /// <summary>Every badge of this kind has the same width, so a column of badges is even (decision 422).</summary>
     public bool Fixed { get; init; }
 
-    public void Write(ref Html h) => Write(ref h, _textKey, _kind, IconName, Fixed);
+    public void Write(ref Html h) => Write(ref h, _textKey, _text, _kind, IconName, Fixed);
 
     /// <summary>The class of a kind: the names of 0.x become those of the Family Design (accent is wait, warn is gone, none and tertiary are no).</summary>
     public static string ClassOf(string kind) => kind switch { "" or "tertiary" => "no", "accent" => "wait", "warn" => "gone", _ => kind };
@@ -120,13 +126,15 @@ public sealed class Badge : IComponent
     public static void Write(ref Html h, string textKey, BadgeKind kind, string? icon = null, bool fixedWidth = false) => Write(ref h, textKey, Name(kind), icon, fixedWidth);
 
     /// <summary>Straight into the writer, for a cell of a row; the kind as text (the names of 0.x too). Stays: a cell often picks its kind from a value.</summary>
-    public static void Write(ref Html h, string textKey, string kind, string? icon = null, bool fixedWidth = false)
+    public static void Write(ref Html h, string textKey, string kind, string? icon = null, bool fixedWidth = false) => Write(ref h, textKey, null, kind, icon, fixedWidth);
+
+    private static void Write(ref Html h, string? textKey, string? text, string kind, string? icon, bool fixedWidth)
     {
         h.Gap();
         h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(kind)); if (fixedWidth) h.Class("fixed"u8);
         var name = icon ?? IconOf(kind);
         if (!string.IsNullOrEmpty(name)) Icon.Write(ref h, name);
-        h.T(textKey);
+        PartWords.Put(ref h, textKey, text);
         h.Close(Tag.Span);
         h.Gap();
     }
@@ -234,6 +242,10 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
 public sealed class Card(string? titleKey, params IComponent[] children) : IComponent
 {
     public bool Flush { get; init; }
+
+    /// <summary>A part written beside the title, at the end of the card's head (a button or a link). Only with a title; the title and the action then stand in one <c>div.card-head</c> (the class the page cards use). Without it the markup is as it was.</summary>
+    public IComponent? Action { get; init; }
+
     public CardVariant? Variant { get; init; }
 
     /// <summary>On a page of the layout <c>columns</c> (a grid): the card takes the whole row (decision 425).</summary>
@@ -251,7 +263,12 @@ public sealed class Card(string? titleKey, params IComponent[] children) : IComp
         if (Wide) h.Class("wide"u8);
         if (Tall) h.Class("tall"u8);
         if (Variant is { } v) h.Class(Look.CardClasses[(int)v]);
-        if (titleKey is not null) { h.Open(Tag.H2); h.Class("ct"u8); h.T(titleKey); h.Close(Tag.H2); }
+        if (titleKey is not null)
+        {
+            if (Action is not null) { h.Open(Tag.Div); h.Class("card-head"u8); }
+            h.Open(Tag.H2); h.Class("ct"u8); h.T(titleKey); h.Close(Tag.H2);
+            if (Action is { } a) { a.Write(ref h); h.Close(Tag.Div); }
+        }
         foreach (var c in children) c.Write(ref h);
         h.Close(Tag.Section);
     }
@@ -289,9 +306,13 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
 {
     public bool Small { get; init; }
 
+    /// <summary>The tabs wrap onto a second line on a phone instead of swiping sideways, and a tab is never wider than the row (class <c>wraps</c>, no swipe class, no script). false (the default): the row swipes, as before.</summary>
+    public bool Wrap { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Use("c/Swipe.js"); h.Open(Tag.Nav); h.Class("tabbar"u8); h.Class("swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
+        if (!Wrap) h.Use("c/Swipe.js");
+        h.Open(Tag.Nav); h.Class("tabbar"u8); h.Class(Wrap ? "wraps"u8 : "swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var i in items)
         {
             h.Open(Tag.A); h.Class("tabbar-item"u8); h.Set(Attr.Href, i.Href);
@@ -300,7 +321,7 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
             h.Open(Tag.Span); h.T(i.TextKey); h.Close(Tag.Span);
             h.Close(Tag.A);
         }
-        h.Open(Tag.BSwipe); h.Close(Tag.BSwipe);
+        if (!Wrap) { h.Open(Tag.BSwipe); h.Close(Tag.BSwipe); }
         h.Close(Tag.Nav);
     }
 }
@@ -342,7 +363,7 @@ public sealed class ActionBar(string? textKey, string? iconName, params ICompone
         h.Close(Tag.Div);
     }
 
-    private void WriteSelection(ref Html h)
+    internal void WriteSelection(ref Html h)
     {
         if (!(Pill && SelectionForm is not null)) return;
         h.Use("c/ActionPill.js");
@@ -449,15 +470,32 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     public void Write(ref Html h) => WriteSlot(ref h, IconOnly, null);
 }
 
-/// <summary>The link to the next rows of a list (LIST-01): a cursor in the address, never an offset. Nothing is written when there is no next page.</summary>
+/// <summary>
+/// The link to the next rows of a list (LIST-01): a cursor in the address, never an offset. Nothing is written when there is no next page. With <see cref="Part"/> (the address of a <see cref="Base.Ui.Part"/> that answers the next
+/// rows, as one <c>ul</c> holding the items of the list followed by the next <see cref="Pager"/>) the rows load in place when the end comes near, as the days of a <see cref="DayList{TRow}"/> do (<c>Pager.js</c>), and the real link "Load more" stays
+/// for a click and for a page without script; the address of the page is kept. The pager stands right after the list it extends.
+/// </summary>
 public sealed class Pager(string? nextHref) : IComponent
 {
+    private static readonly Attr DataPart = Attr.UrlOf("data-part"), DataInto = Attr.Data("into");
+
+    /// <summary>The address of the part that answers the next rows; null is the plain link of the cursor.</summary>
+    public string? Part { get; init; }
+
+    /// <summary>The id of the list the rows are added to, when it does not stand right before the pager (a list inside a row, a grid): 1 to 40 characters of a-z, 0-9, dash, underscore. Null is the element right before the pager.</summary>
+    public string? Into { get; init; }
+
     public void Write(ref Html h)
     {
         if (nextHref is null) return;
+        if (Into is not null && !BottomSheet.IsId(Into)) throw new ArgumentException("A list id is 1 to 40 characters of a-z, 0-9, dash, underscore.", nameof(Into));
+        if (Part is not null) { h.Use("c/Pager.js"); h.Open(Tag.BPager); if (Into is not null) h.Set(DataInto, Into); }
         h.Open(Tag.Div); h.Class("pager"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("wide"u8); h.Set(Attr.Href, nextHref); h.Set(Attr.Rel, "next"); h.T("common.next"); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("wide"u8); h.Set(Attr.Href, nextHref); h.Set(Attr.Rel, "next");
+        if (Part is not null) h.Set(DataPart, Part);
+        h.T(Part is null ? "common.next" : "pager.more"); h.Close(Tag.A);
         h.Close(Tag.Div);
+        if (Part is not null) h.Close(Tag.BPager);
     }
 }
 
@@ -517,7 +555,7 @@ public sealed class DialogCard(string titleKey, string closeHref, IComponent[] b
         h.Use("kit.js"); h.Use("c/DialogHost.js");        // Escape follows the cross of the head (DIALOG-01)
         if (Over) { h.Open(Tag.Div); h.Class("sheet-scrim"u8); h.Close(Tag.Div); }
         h.Open(Tag.Dialog); h.Class("sheet"u8); if (!Over) h.Class("as-page"u8);
-        if (size == 's') h.Class("size-s"u8); else if (size == 'l') h.Class("size-l"u8);
+        if (size is 's' or 'f') h.Class("size-s"u8); if (size == 'f') h.Class("size-f"u8); else if (size == 'l') h.Class("size-l"u8);
         h.Set(Attr.AriaLabelledBy, "sheet-title"); h.Flag(Attr.Open);
         h.Open(Tag.Div); h.Class("sheet-head"u8);
         h.Open(Tag.H1); h.Class("sheet-title"u8); h.Set(Attr.Id, "sheet-title"); if (TitleValues is { } tv) h.T(titleKey, tv); else h.T(titleKey); h.Close(Tag.H1);

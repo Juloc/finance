@@ -279,7 +279,7 @@ var skippedBehaviours = new List<string>();
         if (r.Failed) Fault($"did not open ({r.Note})");
         if (r.Wide) Fault($"the page is {r.ScrollWidth} px wide in a window of {r.Width} px (MOBILE-02){(r.WideBy.Length > 0 ? "; furthest part: " + r.WideBy : "")}");
         if (r.Tables > 0) Fault("a table is wider than the window and no wrapper of its own holds it (MOBILE-02)");
-        if (r.Script && r.Shift > ShiftLimit) Fault($"the layout jumped while loading (shift {r.Shift:0.000}, limit {ShiftLimit:0.00}; SHELL-02)");
+        if (r.Script && r.Shift > ShiftLimit) Fault($"the layout jumped while loading (shift {r.Shift:0.000}, limit {ShiftLimit:0.00}; SHELL-02; what moved: {(r.ShiftInfo.Length > 700 ? r.ShiftInfo[..700] : r.ShiftInfo)})");
         if (!r.Script && !r.Failed && !r.HasContent) Fault("the page shows nothing without script (PAGE-01)");
         if (!r.Script && !r.Failed && !r.HasTitle) Fault("the page has no title and no heading without script (PAGE-01)");
         if (r.Script && r.DeferredPending > 0) Fault($"{r.DeferredPending} deferred part(s) had not arrived when the page was at rest (PERF-01)");
@@ -341,6 +341,19 @@ var skippedBehaviours = new List<string>();
     return distinct.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // the catalogue is one page per group (decision 816): opens the first group page that holds the selector (the groups as the bar of /base/catalog links them)
+    async Task OpenCatalogWith(string selector)
+    {
+        await Open(address + "/base/catalog");
+        var sel = System.Text.Json.JsonSerializer.Serialize(selector);
+        if (await Eval($"document.querySelector({sel}) !== null") == "true") return;
+        var groups = JsonNode.Parse(await Eval("JSON.stringify([...new Set([...document.querySelectorAll('a[href^=\"/base/catalog?group=\"]')].map(a => a.getAttribute('href')))])"))!.AsArray();
+        foreach (var g in groups.Select(n => (string)n!).Where(g => !g.Contains('&')))
+        {
+            await Open(address + g);
+            if (await Eval($"document.querySelector({sel}) !== null") == "true") return;
+        }
+    }
     // the Fetch domain pauses the requests of these patterns (a behaviour's own) and, with WALK_NODESK=1, the walk's top-level visits (keepPages); FetchOff keeps only the latter
     async Task FetchOn(params string[] patterns)
     {
@@ -623,6 +636,7 @@ var skippedBehaviours = new List<string>();
             r.Wide = r.ScrollWidth > (int)m["view"]! + 1;
             r.Tables = (int)m["tables"]!;
             r.Shift = (double)m["shift"]!;
+            r.ShiftInfo = (string)m["shiftInfo"]!;
             if ((r.Shift > ShiftLimit && Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "1") || Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "all") Console.Error.WriteLine($"shift {page} {view.Name} {r.Shift:0.000}: {(string)m["shiftInfo"]!}");
             r.FillCards = (int)m["fills"]!;
             r.Sticking.AddRange(m["outside"]!.AsArray().Select(n => (string)n!));
@@ -757,9 +771,9 @@ var skippedBehaviours = new List<string>();
         {
             await Open(address + seen[i]);
             var links = JsonNode.Parse(await Eval("JSON.stringify([...document.querySelectorAll('a[href]')].map((a) => { const u = new URL(a.href, location.href); return u.origin === location.origin ? u.pathname + u.search : ''; }).filter((p) => (p === '/base/catalog' || p.startsWith('/base/catalog?')) ))"))!.AsArray();
-            foreach (var l in links.Select(n => (string)n!).Where(l => l.StartsWith("/base/catalog?only=", StringComparison.Ordinal) && !l.Contains('&') && !seen.Contains(l))) seen.Add(l);
+            foreach (var l in links.Select(n => (string)n!).Where(l => (l.StartsWith("/base/catalog?only=", StringComparison.Ordinal) || l.StartsWith("/base/catalog?group=", StringComparison.Ordinal)) && !l.Contains('&') && !seen.Contains(l))) seen.Add(l);
         }
-        var cases = seen.Select(p => ((string Name, Func<bool, Task<bool>> Prepare))(p == "/base/catalog" ? "catalog" : "catalog-" + new string(p["/base/catalog?only=".Length..].Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '_').ToArray()), Page(p))).ToList();
+        var cases = seen.Select(p => ((string Name, Func<bool, Task<bool>> Prepare))(p == "/base/catalog" ? "catalog" : p.StartsWith("/base/catalog?group=", StringComparison.Ordinal) ? "catalog-group-" + new string(p["/base/catalog?group=".Length..].Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '_').ToArray()) : "catalog-" + new string(p["/base/catalog?only=".Length..].Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '_').ToArray()), Page(p))).ToList();
         const string desk = "/base/catalog/desk";
         async Task<bool> DeskOpen()
         {
@@ -1350,13 +1364,14 @@ var skippedBehaviours = new List<string>();
                   let a = 1;
                   if (c === 'transparent') a = 0;
                   else { const m = c.match(/\/\s*([\d.]+%?)\s*\)/) || c.match(/rgba\([^)]*,\s*([\d.]+)\s*\)/); if (m) a = m[1].endsWith('%') ? parseFloat(m[1]) / 100 : parseFloat(m[1]); }
-                  return { alpha: a, blur: (s.backdropFilter || s.webkitBackdropFilter || 'none') !== 'none', top: h.getBoundingClientRect().top, scrolled: scrollY };
+                  return { alpha: a, blur: (s.backdropFilter || s.webkitBackdropFilter || 'none') !== 'none', top: h.getBoundingClientRect().top, stick: parseFloat(s.top) || 0, scrolled: scrollY };
                 })()
                 """);
             expect(head is not null, "the page has no head on a phone");
             if (head is null) return;
             expect((double)head["scrolled"]! >= 300, $"the page did not scroll (only {head["scrolled"]} px): it is not long enough to show the head over its content");
-            expect(Math.Abs((double)head["top"]!) < 1, "the head did not stay at the top of the window while scrolled");
+            // look 3D: the head is a floating plate that sticks a little below the window's edge (its own `top`, the gap above it), not flush with it
+            expect(Math.Abs((double)head["top"]! - (double)head["stick"]!) < 1 && (double)head["stick"]! < 24, $"the head did not stay at the top of the window while scrolled (it is at {head["top"]} px, its sticky offset is {head["stick"]} px)");
             expect((double)head["alpha"]! >= 0.8, $"the head is see-through over scrolled content (background alpha {head["alpha"]}), so the app name stands on the page's text");
             // B2 has no glass: the head is the solid screen colour (alpha 1), so it needs no blur
             await Shot("head-scrolled-phone");
@@ -1365,7 +1380,8 @@ var skippedBehaviours = new List<string>();
 
         // the bell stands at the top right of the page on a wide screen; the guided-setup banner above the page head keeps room for it (fixed: the bell lay over the banner's right end)
         var noBanner = new List<int>();
-        await Behave("the bell on a wide screen does not touch the setup banner or anything in it, nor the ⋮ of the page head (900 and 1440 px)", async expect =>
+        // the bell is gone from the head of a wide screen (look 3D, no top bar there): the count of the notifications stands on the person's button (the row at the foot of the side list); that button is what is checked now
+        await Behave("the person's button with the notification count on a wide screen does not touch the setup banner or anything in it, nor the ⋮ of the page head (900 and 1440 px)", async expect =>
         {
             foreach (var w in new[] { 900, 1440 })
             {
@@ -1373,7 +1389,7 @@ var skippedBehaviours = new List<string>();
                 await Open(address + startPath);
                 var r = await Q("""
                     (() => {
-                      const bell = document.querySelector('.shell-head .head-bell'), banner = document.querySelector('.shell-main > .setup-banner');
+                      const bell = [...document.querySelectorAll('.person-button, .shell-head .head-bell')].find(e => e.getBoundingClientRect().width > 0), banner = document.querySelector('.shell-main > .setup-banner');
                       if (!bell) return { bell: false, banner: !!banner };
                       const box = e => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
                       const hit = (x, y) => x.l < y.r && y.l < x.r && x.t < y.b && y.t < x.b;
@@ -1382,16 +1398,16 @@ var skippedBehaviours = new List<string>();
                       return { bell: true, banner: !!banner, inside, more };
                     })()
                     """);
-                expect(r?["bell"]?.GetValue<bool>() == true, $"{w} px: the page has no bell");
+                expect(r?["bell"]?.GetValue<bool>() == true, $"{w} px: the page has no person button or bell on show");
                 // an app without guided steps shows no setup banner: then only the ⋮ of the page head is checked
                 if (r?["banner"]?.GetValue<bool>() != true) noBanner.Add(w);
                 if (r?["inside"] is not JsonArray inside) continue;
-                expect(inside.Count == 0, $"{w} px: the bell lies over the setup banner ({string.Join(", ", inside.Select(x => x?.ToString()))})");
-                expect(r["more"]!.GetValue<int>() == 0, $"{w} px: the bell lies over a button of the page head (the ⋮)");
+                expect(inside.Count == 0, $"{w} px: the person's button (bell) lies over the setup banner ({string.Join(", ", inside.Select(x => x?.ToString()))})");
+                expect(r["more"]!.GetValue<int>() == 0, $"{w} px: the person's button (bell) lies over a button of the page head (the ⋮)");
             }
             await SetView(1440, 900);
         });
-        if (noBanner.Count > 0) skippedBehaviours.Add($"Skipped in part: the bell against the setup banner at {string.Join(" and ", noBanner)} px (the instance shows no setup banner); the ⋮ of the page head was checked.");
+        if (noBanner.Count > 0) skippedBehaviours.Add($"Skipped in part: the person's button against the setup banner at {string.Join(" and ", noBanner)} px (the instance shows no setup banner); the ⋮ of the page head was checked.");
 
         await BehaveOwn("a click anywhere on a row opens the entry's own page (wide)", async expect =>
         {
@@ -1407,7 +1423,7 @@ var skippedBehaviours = new List<string>();
         await BehaveOwn("a link to a dialog opens it over the page with script; Escape closes it and the list stays (wide)", async expect =>
         {
             await Open(address + "/");
-            await Click("a[href='/items/new']", 0);
+            await Click(".actions-dock a[href='/items/new']", 0);
             expect(await Until("document.querySelector('dialog.sheet.blocking[open]') !== null", 4000), "the dialog did not open over the list");
             expect(await Eval("location.pathname") == "/", "the dialog changed the page's address");
             expect(await Eval("document.querySelector('dialog.sheet.blocking .sheet-title')?.textContent?.trim() ?? ''") != "", "the dialog has no title");
@@ -1452,7 +1468,7 @@ var skippedBehaviours = new List<string>();
             var formId = await Eval($"fetch({JsonSerializer.Serialize(href + "/edit")}, {{ credentials: 'same-origin' }}).then((r) => r.text()).then((t) => new DOMParser().parseFromString(t, 'text/html').querySelector('dialog.sheet form[id]')?.id ?? '')");
             expect(formId.Length > 0, "the edit dialog has no form with an id");
             await Eval($"(() => {{ const d = document.createElement('form'); d.id = {JsonSerializer.Serialize(formId)}; d.action = '/nowhere'; d.method = 'post'; d.hidden = true; document.body.prepend(d); return 'ok'; }})()");
-            await Click("a[href$='/edit'][data-dialog]", 0);
+            await Click(".actions-dock a[href$='/edit'][data-dialog]", 0);     // the page's actions stand in the dock; the head holds a hidden copy
             expect(await Until("document.querySelector('dialog.sheet.blocking[open] form [name=title]') !== null", 4000), "the edit dialog did not open over the entry's page");
             var title = "Changed in the dialog " + Environment.TickCount64;
             await Eval($"(() => {{ const f = document.querySelector('dialog.sheet.blocking[open] form [name=title]'); f.value = {JsonSerializer.Serialize(title)}; f.dispatchEvent(new Event('input', {{ bubbles: true }})); return 'ok'; }})()");
@@ -1514,7 +1530,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         await BehaveOwn("a right click on a table's header hides and shows a column the person may hide (wide)", async expect =>
         {
             // decision 445: the catalogue's explorer table marks its target and state columns Hideable
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("b-table[data-cols]");
             const string table = "b-table[data-cols]";
             expect(await Eval($"document.querySelectorAll('{table} thead th[data-col]').length >= 2") == "true", "the explorer of the catalogue has no column the person may hide");
             await Click($"{table} thead th.c-title", 0, button: "right");
@@ -1823,7 +1839,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         await Behave("dropdown with search: same room, filter as you type, arrows, Enter, Escape, nothing found (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("b-dropdown[data-search]");
             const string dd = "b-dropdown[data-search]";
             expect(await Eval($"document.querySelector('{dd} .dd-button') !== null") == "true", "no dropdown button was made over the select");
             var room = await Q($"(() => {{ const a = document.querySelector('{dd} select').getBoundingClientRect(), b = document.querySelector('{dd} .dd-button').getBoundingClientRect(); return [a.width, a.height, b.width, b.height]; }})()");
@@ -1851,8 +1867,9 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         await Behave("dropdown without search: type-ahead opens the list and jumps (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
-            const string dd = "b-dropdown:not([data-search])";
+            // the "View" dropdown of the Parts with script (the filter strip's dropdowns come first on other pages and have other entries)
+            await OpenCatalogWith("b-dropdown:not([data-search]):has(select[name=view])");
+            const string dd = "b-dropdown:not([data-search]):has(select[name=view])";
             await Eval($"document.querySelector('{dd} .dd-button').focus()");
             await Type("t");
             expect(await Eval("document.querySelector('.dd-list') !== null") == "true", "a letter did not open the list");
@@ -1864,7 +1881,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         await SetView(375, 812);
         await Behave("dropdown on a phone is a sheet from below with a scrim", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("b-dropdown[data-search]");
             await Click("b-dropdown[data-search] .dd-button");
             // the sheet slides up 24 px (sheet-in); under load it was measured mid-slide, 2 px below the edge, so wait for it to rest
             await Eval("Promise.all((document.querySelector('.dd-list')?.getAnimations() ?? []).map(a => a.finished)).then(() => 1)");
@@ -1928,54 +1945,58 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         // ---- step 7b: the chart, the day list, the category picker and the file drop of the catalogue (the live feed needs a stream of an app; its markup is tested, not walked) ----
         await Behave("chart: the tip with every value follows the pointer and the keys, and goes away (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
-            expect(await Eval("document.querySelector('.ch-svg .ch-layer') !== null") == "true", "the server drew no layer");
-            await Eval("document.querySelector('#c-chart').scrollIntoView()");
-            await Eval("(() => { const p = document.querySelector('b-chart .ch-plot'), r = p.getBoundingClientRect(); p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 20, pointerType: 'mouse' })); return 1; })()");
-            expect(await Eval("document.querySelector('.ch-tip') && !document.querySelector('.ch-tip').hidden") == "true", "the tip did not show on pointer move");
-            expect(await Eval("document.querySelectorAll('.ch-tip .ch-tip-row').length") == "5", "the tip has not four series and the total");
+            await OpenCatalogWith("#c-chart-with-legend");
+            expect(await Eval("document.querySelector('#c-chart-with-legend .ch-svg .ch-layer') !== null") == "true", "the server drew no layer");
+            await Eval("document.querySelector('#c-chart-with-legend').scrollIntoView()");
+            await Eval("(() => { const p = document.querySelector('#c-chart-with-legend b-chart .ch-plot'), r = p.getBoundingClientRect(); p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 20, pointerType: 'mouse' })); return 1; })()");
+            expect(await Eval("document.querySelector('#c-chart-with-legend .ch-tip') && !document.querySelector('#c-chart-with-legend .ch-tip').hidden") == "true", "the tip did not show on pointer move");
+            expect(await Eval("document.querySelectorAll('#c-chart-with-legend .ch-tip .ch-tip-row').length") == "5", "the tip has not four series and the total");
             await Shot("chart-tip");
-            await Eval("document.querySelector('b-chart .ch-plot').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerType: 'mouse' }))");
-            expect(await Eval("document.querySelector('.ch-tip').hidden") == "true", "the tip stayed after the pointer left");
-            await Eval("document.querySelector('b-chart .ch-plot').focus()");
+            await Eval("document.querySelector('#c-chart-with-legend b-chart .ch-plot').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerType: 'mouse' }))");
+            expect(await Eval("document.querySelector('#c-chart-with-legend .ch-tip').hidden") == "true", "the tip stayed after the pointer left");
+            await Eval("document.querySelector('#c-chart-with-legend b-chart .ch-plot').focus()");
             await Press("ArrowLeft");
-            expect(await Eval("document.querySelector('.ch-tip').hidden") == "false", "the arrow key did not show the tip");
+            expect(await Eval("document.querySelector('#c-chart-with-legend .ch-tip').hidden") == "false", "the arrow key did not show the tip");
         });
 
         await Behave("chart: the legend keys are buttons that hide and show a layer, the scale and the table stay (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("#c-chart-with-legend");
             // the script makes the keys buttons after the page loaded: wait for it, a busy machine is slow (the AI app's check, 13 Dec)
-            expect(await Until("document.querySelectorAll('#c-chart .ch-legend button.ch-key[aria-pressed=true]').length === 4", 8000), "the four legend keys are not buttons that are pressed");
-            var scale = await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')");
-            var cells = await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()");
-            var plot = await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()");
-            await Click("#c-chart .ch-legend button.ch-key", 1);
-            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key')[1].getAttribute('aria-pressed')") == "false", "the key is not unpressed after a click");
-            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") == "none", "the layer is still drawn");
-            expect(await Eval("document.querySelectorAll('#c-chart .ch-layer').length - [...document.querySelectorAll('#c-chart .ch-layer')].filter((l) => getComputedStyle(l).display === 'none').length") == "3", "more than one layer is hidden");
-            expect(await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')") == scale, "the scale changed when a layer was hidden");
-            expect(await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()") == cells, "the table lost cells");
-            expect(await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()") == plot, "the plot changed its height");
+            expect(await Until("document.querySelectorAll('#c-chart-with-legend .ch-legend button.ch-key[aria-pressed=true]').length === 4", 8000), "the four legend keys are not buttons that are pressed");
+            var scale = await Eval("[...document.querySelectorAll('#c-chart-with-legend .ch-y span')].map((s) => s.textContent).join('|')");
+            var cells = await Eval("document.querySelectorAll('#c-chart-with-legend table.ch-data td').length.toString()");
+            var plot = await Eval("Math.round(document.querySelector('#c-chart-with-legend .ch-plot').getBoundingClientRect().height).toString()");
+            // the keys are made buttons by the script after the load; on a busy runner a click that came before its listener was lost (one app a night, 20 Dec):
+            // the click is given once more when the first changed nothing, and the key must then be unpressed
+            const string key1 = "document.querySelectorAll('#c-chart-with-legend .ch-legend button.ch-key')[1].getAttribute('aria-pressed') === 'false'";
+            await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
+            if (!await Until(key1, 1500)) await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
+            expect(await Until(key1, 2000), "the key is not unpressed after a click");
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"1\"]')).display") == "none", "the layer is still drawn");
+            expect(await Eval("document.querySelectorAll('#c-chart-with-legend .ch-layer').length - [...document.querySelectorAll('#c-chart-with-legend .ch-layer')].filter((l) => getComputedStyle(l).display === 'none').length") == "3", "more than one layer is hidden");
+            expect(await Eval("[...document.querySelectorAll('#c-chart-with-legend .ch-y span')].map((s) => s.textContent).join('|')") == scale, "the scale changed when a layer was hidden");
+            expect(await Eval("document.querySelectorAll('#c-chart-with-legend table.ch-data td').length.toString()") == cells, "the table lost cells");
+            expect(await Eval("Math.round(document.querySelector('#c-chart-with-legend .ch-plot').getBoundingClientRect().height).toString()") == plot, "the plot changed its height");
             // decision 534: the layers that stay are stacked again from 0: layer 2 now starts (first point) at the height of layers 0 and 2 together, layer 0 did not move
             var top0 = "(l) => Number(l.getAttribute('d').match(/^M[\\d.\\-]+ ([\\d.\\-]+)/)[1])";
-            var want = await Eval("(() => { const v = (k) => document.querySelector('#c-chart .ch-layer[data-k=\"' + k + '\"]').dataset.v.split(',').map(Number)[0], top = Number(document.querySelector('#c-chart svg.ch-svg').dataset.top); return String(Math.round((100 - (v(0) + v(2)) / top * 100) * 100) / 100); })()");
-            var got = await Eval("String((" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"2\"]')))");
+            var want = await Eval("(() => { const v = (k) => document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"' + k + '\"]').dataset.v.split(',').map(Number)[0], top = Number(document.querySelector('#c-chart-with-legend svg.ch-svg').dataset.top); return String(Math.round((100 - (v(0) + v(2)) / top * 100) * 100) / 100); })()");
+            var got = await Eval("String((" + top0 + ")(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"2\"]')))");
             expect(got == want, "after hiding key 1 the top of layer 2 at the first point is " + got + ", it should be " + want + " (the rest must sit on 0 with no gap)");
-            var keep = await Eval("String(Math.round((100 - Number(document.querySelector('#c-chart .ch-layer[data-k=\"0\"]').dataset.v.split(',')[0]) / Number(document.querySelector('#c-chart svg.ch-svg').dataset.top) * 100) * 100) / 100 == (" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"0\"]')))");
+            var keep = await Eval("String(Math.round((100 - Number(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"0\"]').dataset.v.split(',')[0]) / Number(document.querySelector('#c-chart-with-legend svg.ch-svg').dataset.top) * 100) * 100) / 100 == (" + top0 + ")(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"0\"]')))");
             expect(keep == "true", "the layer under the hidden one moved");
             await Shot("chart-legend-off");
             // a second click shows the layer again; a key is a real button, so Enter and Space work as they do on any button
-            await Click("#c-chart .ch-legend button.ch-key", 1);
-            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
-            var back = await Eval("String((" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"2\"]')))");
+            await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
+            var back = await Eval("String((" + top0 + ")(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"2\"]')))");
             expect(back != want, "showing the layer again did not stack the layers above it back");
-            expect(await Eval("document.querySelector('#c-chart .ch-legend .ch-key').tagName") == "BUTTON", "a legend key is not a button");
+            expect(await Eval("document.querySelector('#c-chart-with-legend .ch-legend .ch-key').tagName") == "BUTTON", "a legend key is not a button");
         });
 
         await Behave("day list: select lives in the action bar, the group without a date is last (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("#c-day-list-without-a-date");
             var list = "#c-day-list-without-a-date b-days";
             expect(await Eval("document.querySelector('" + list + " .day-tools') === null") == "true", "the list kept its own Select button");
             expect(await Eval("document.querySelector('" + list + " section.day:last-child')?.dataset.day") == "none", "the group without a date is not the last one");
@@ -1991,7 +2012,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         await Behave("day list: the earlier days load in place through the part, the address stays, the link goes (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("#c-day-list");
             var before = int.Parse(await Eval("document.querySelectorAll('#c-day-list section.day').length"));
             await Eval("document.querySelector('#c-day-list .day-earlier a').scrollIntoView()");
             expect(await Until("document.querySelectorAll('#c-day-list section.day').length > " + before, 6000), "no earlier days came in place");
@@ -2002,7 +2023,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         await Behave("category picker: typing narrows the tree, no match says so (wide)", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("#c-category-picker");
             await Eval("(() => { const i = document.querySelector('#c-category-picker input[type=search]'); i.value = 'bak'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()");
             expect(await Eval("[...document.querySelectorAll('#c-category-picker b-picker:first-of-type .cp-row[data-id]')].filter((r) => !r.hidden).map((r) => r.dataset.id).join()") == "food,bakery", "typing 'bak' did not leave Food and Bakery");
             await Eval("(() => { const i = document.querySelector('#c-category-picker input[type=search]'); i.value = 'zzz'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()");
@@ -2066,7 +2087,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         await Behave("file drop: a dropped file is listed with its size and can be removed; a file that does not fit is refused", async expect =>
         {
-            await Open(address + "/base/catalog");
+            await OpenCatalogWith("#c-file-drop");
             expect(await Eval("document.querySelector('#c-file-drop .drop-send').disabled") == "true", "the send button is not disabled without a file");
             await Eval("(() => { const d = document.querySelector('#c-file-drop b-drop'), t = new DataTransfer(); t.items.add(new File(['a,b'], 'rows.csv', { type: 'text/csv' })); d.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t })); return 1; })()");
             expect(await Eval("document.querySelectorAll('#c-file-drop .drop-file').length") == "1", "the dropped file is not in the list");
@@ -2247,11 +2268,11 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                 await Settle();
                 break;
             case "expect text":
-                if (!await Wait($"{Fd}.body && {Fd}.body.innerText.replace(/\\s+/g, ' ').toLowerCase().includes({JsonSerializer.Serialize(name.ToLowerInvariant())})"))
+                if (!await Wait($"{Fd}.body && ({Fd}.body.innerText + ' ' + [...{Fd}.querySelectorAll('textarea[readonly], input[readonly]')].map((f) => f.value).join(' ')).replace(/\\s+/g, ' ').toLowerCase().includes({JsonSerializer.Serialize(name.ToLowerInvariant())})"))
                     throw new InvalidOperationException($"the text is not on the page {await Eval(Fd + ".location.pathname + " + Fd + ".location.search")}");
                 break;
             case "expect no text":
-                if (!await Wait($"{Fd}.body && !{Fd}.body.innerText.replace(/\\s+/g, ' ').toLowerCase().includes({JsonSerializer.Serialize(name.ToLowerInvariant())})"))
+                if (!await Wait($"{Fd}.body && !({Fd}.body.innerText + ' ' + [...{Fd}.querySelectorAll('textarea[readonly], input[readonly]')].map((f) => f.value).join(' ')).replace(/\\s+/g, ' ').toLowerCase().includes({JsonSerializer.Serialize(name.ToLowerInvariant())})"))
                     throw new InvalidOperationException($"the text is still on the page {await Eval(Fd + ".location.pathname + " + Fd + ".location.search")}");
                 break;
             case "expect url":
@@ -2317,7 +2338,10 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                 : 'button, a[href], summary, input[type=submit], input[type=button], input[type=reset], input[type=image], [role=button], [role=link], [role=menuitem], [role=tab]';
               D.querySelectorAll('[data-flow-target]').forEach((e) => e.removeAttribute('data-flow-target'));
               const seen = [...D.querySelectorAll(what)].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[inert]'));
-              const hits = seen.filter((e) => nameOf(e).toLowerCase() === norm(wanted).toLowerCase());
+              const wants = wanted.split(' | ').map((w) => norm(w).toLowerCase());     // "More | Menu": the name differs between a phone and a wide screen
+              // a "*" in a name stands for any text ("* Open": the count tile "12 Open", whose number changes)
+              const same = (n, w) => w.includes('*') ? new RegExp('^' + w.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(n) : n === w;
+              const hits = seen.filter((e) => wants.some((w) => same(nameOf(e).toLowerCase(), w)));
               const e = hits.find((x) => x.closest('dialog[open], [role=dialog], :popover-open')) || hits[0];
               if (!e) return 'no visible ' + kind + ' named "' + wanted + '" on ' + D.location.pathname + ' (there: ' + [...new Set(seen.map(nameOf).filter(Boolean))].slice(0, 25).join(', ') + ')';
               if (e.disabled) return 'the ' + kind + ' "' + wanted + '" is disabled';
@@ -2465,6 +2489,7 @@ sealed class View(string page, string name, int width)
     public bool Wide { get; set; }
     public int Tables { get; set; }
     public double Shift { get; set; }
+    public string ShiftInfo { get; set; } = "";
     public bool Failed { get; set; }
     public string? Note { get; set; }
     /// <summary>Whether the page's script ran in this view (PAGE-01: every page is also walked without it).</summary>

@@ -206,10 +206,19 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public bool SettingsBeside { get; init; }
 
     /// <summary>
+    /// The page's actions stand in a floating dock at the bottom of a wide screen (from 900 px, the menu frame): the main action and the "⋮" of every page's <c>ActionBar</c>, always visible, and the same dock turns into the selection bar (count and bulk actions)
+    /// while rows are chosen. A phone is unchanged (the top bar holds them). A page does nothing: it keeps writing its <c>ActionBar</c>. On by default (owner, 20 Dec, decision 837); off: the actions stand at the top of the page, in the head row.
+    /// </summary>
+    public bool ActionsDock { get; init; } = true;
+
+    /// <summary>
     /// The app's own tab of the person's AI area (decision 439, from the To-Do app): it stands first in the tab bar over the base's AI pages, and the area's entry ("AI") leads to it, so the app's AI
     /// switches and the base's pages are ONE area. The app's page writes the same bar with <see cref="AiTabs.Bar"/> and is no place of its own. Null (default): the base's pages alone.
     /// </summary>
     public AiAppTab? AiTab { get; init; }
+
+    /// <summary>The page of the app's AI (a path of the app, e.g. its "Ask" page): when set, the wide top bar shows the spark in the accent colour that leads there (look 3D, Part 12). Null (default): the app has no AI on and no spark is drawn.</summary>
+    public string? AiPage { get; init; }
 
     /// <summary>The base's own settings areas that need an administrator's permission carry the tag "Admin" (decision 441), as the app marks its own with <c>Place.TagKey = "shell.tag_admin"</c>. Default false: no tags.</summary>
     public bool TagAdminAreas { get; init; }

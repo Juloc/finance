@@ -16,9 +16,15 @@ capsule-and-tabs
 card
 card-variants
 category-picker
-chart
+chart-area-stacked
 chart-bars
-chart-horizontal-bars
+chart-bars-horizontal
+chart-bars-horizontal-stacked
+chart-bars-stacked
+chart-data-selector
+chart-donut
+chart-lines
+chart-with-legend
 check-list
 chips
 chips-with-a-label-and-numbers
@@ -45,16 +51,20 @@ el--text--t--say-and-sayat
 empty-state
 error-card
 explorer-table
+explorer-table-that-keeps-its-title
 facts
 field--help-and-button-in-one-line
 file-drop
 file-rows-and-file-tiles
+filter-bar
 filter-chips-with-counts
+filter-sheet
 flash
 folding-card
 foot-bar-of-a-step-flow
 form-dialog
 form-with-fields
+gallery
 grouped-list
 head-field
 hero-card-with-a-number-trio
@@ -80,6 +90,7 @@ mark-of-an-app
 menu
 menu-badge
 meter-with-a-threshold-mark
+monotext
 month-grid
 notices-and-badges
 notifications
@@ -87,6 +98,7 @@ number-boxes
 page-head
 page-head-with-two-actions
 pager
+pager-that-loads-in-place
 part-that-arrives-later
 passkey-button
 period-stepper
@@ -115,7 +127,9 @@ short-date
 side-menu
 side-panel
 small-bars
+sortable-list
 span-chooser
+spark-and-meter
 speak-button
 split-button
 start-by-script
@@ -125,18 +139,21 @@ state-empty
 state-error
 state-loading
 state-tag
+state-tiles-and-a-row-of-panels
 step-card
 table
 table-as-a-tree
 table-with-a-line-of-its-own-on-a-phone
 table-with-a-long-first-line
 table-with-a-switch
+table-with-card-rows
 table-with-detail
 table-with-groups
 table-with-row-keys
 table-with-tinted-rows
 taskbar--windows-of-an-app
 terminal-and-remote-desktop-screens
+text-cut-after-some-lines
 text-steps-and-flow-steps
 text-suggestions
 tick-button
@@ -160,3 +177,5 @@ weekday-chips
 widget-tiles
 words-of-time
 workspace--first-state
+# removed: chart - now "Chart area stacked" in the group Charts
+# removed: chart-horizontal-bars - now "Chart bars horizontal" in the group Charts

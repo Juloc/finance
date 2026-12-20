@@ -163,7 +163,7 @@ Long texts: `docs/history/RULES-2.0.1-dev.46.md` (older: `RULES-2.0.1-dev.6.md`)
 - **KIT-01 (GUIDE)** Icons come from the base's one icon file (`Icon`), one pack per app (`BaseAppOptions.IconPack`: `outline`, `filled`); no icon font or pasted SVG.
 - **KIT-02 (GUIDE)** Every part of the look has an entry in the catalogue `/base/catalog` (example and C# code).
 - **KIT-03 (GUIDE)** Text buttons in an action row (`.form-actions`), a sheet foot and a split button start with an icon (Cancel a cross, Save a tick).
-- **KIT-04 (GUIDE)** An app's icon on the desk is one kit symbol (`AppEntry.Symbol`) in the theme's tint, never a foreign picture.
+- **KIT-04 (GUIDE)** An app's icon on the desk is one kit symbol (`AppEntry.Symbol`) in the theme's tint, never a foreign picture. A picture is allowed only from the app's own origin, through the kit's parts (`AppEntry.ImageHref`, `AppLead.Image`, `Gallery`: a local path, no `//`, scheme, backslash or `..`), and only as the host re-encoded it (`IconImage`, a square WebP of at most 128 px, served with `nosniff`); the symbol or letter stays as the fallback.
 - **KIT-05 (GUIDE)** A list entry's state (active, attention, blocked, hidden, waiting) is a `StateTag`: soft tag with icon, never colour alone.
 - **KIT-06 (GUIDE)** Tags, chips, badges and pills keep a gap of at least 3 px to text and other parts (`h.Gap()`).
 - **KIT-07 (MUST)** No selector of the kit is redefined in the same context (the count in `tests/Base.Tests/css-overrides.txt` only goes down: change the one rule at its place); an app's CSS sets only its tokens on `:root` (colours and logo); an app uses no free class beyond the layout helpers (`stack`, `cluster`, `line`, `between`, `end`, `center`, `grow`, `page`, `narrow`, `columns`, `section-title`); today's hits stand on `scripts/ui-allow.txt`, a list that only shrinks; a missing part or variant is built in base on its own branch (CODE-07). *Why:* overrides kept breaking pages (the owner's decision of 16 December). *Test:* `CssOverrideTests.The_kit_gains_no_redefined_selector_and_the_count_only_falls` and the `check.sh` steps "ui guard" (`tools/ui-guard.sh`, `scripts/test-ui-guard.sh`) and "test count" (`tools/test-count.sh`: fewer tests than the target branch fail)
@@ -188,7 +188,7 @@ Long texts: `docs/history/RULES-2.0.1-dev.46.md` (older: `RULES-2.0.1-dev.6.md`)
 - **UI-09 (GUIDE)** A page has its title and at most three text sizes; monospace only for addresses and technical values.
 - **UI-10 (GUIDE)** The menu is a text side menu on a computer, the pill on a phone.
 - **UI-11 (GUIDE)** Sub-parts are tabs at the top, not menu entries.
-- **UI-12 (GUIDE)** Settings are one page listing the areas; on a wide screen the side menu swaps to "‹ app name" and the areas, or, with `BaseAppOptions.SettingsBeside` (decision 808), the areas stand beside the section inside the page and the side menu stays the app's.
+- **UI-12 (GUIDE)** Settings are one page listing the areas; on a wide screen the side menu swaps to "‹ app name" and the areas, or, with `BaseAppOptions.SettingsBeside` (decision 808), the areas stand beside the section inside the page and the side menu stays the app's; there the settings page itself, from 900 px, shows its first area (decision 830).
 - **UI-13 (GUIDE)** One way back at one fixed place (menu top, or top bar left on a phone).
 - **UI-14 (GUIDE)** The foot of the side menu holds only Settings and the person (Account, Look, Sign out); the bell is top right.
 - **UI-15 (GUIDE)** Settings areas: the app's own, System (people, connections, installation), Me (account, appearance, AI).
@@ -201,12 +201,12 @@ Long texts: `docs/history/RULES-2.0.1-dev.46.md` (older: `RULES-2.0.1-dev.6.md`)
 - **UI-22 (GUIDE)** A click on a row opens the item's own page: facts on top, actions in one row.
 - **UI-23 (GUIDE)** On a phone an entry has two lines (name, key fact) and the rest in a panel.
 - **UI-24 (withdrawn)** *Why:* merged into UI-03.
-- **UI-25 (GUIDE)** Page actions stand in the top bar (UI-30); the bottom pill holds only places.
+- **UI-25 (GUIDE)** Page actions stand in the bottom dock, a floating pill, on a wide screen (`BaseAppOptions.ActionsDock`, on by default; off: at the top of the page) and in the top bar on a phone (UI-30); the bottom pill of a phone holds only places.
 - **UI-26 (GUIDE)** One save per area, in the top bar.
 - **UI-27 (GUIDE)** Settings are one column of at most about 720 px.
 - **UI-28 (GUIDE)** The page keeps room at the bottom as high as the pill.
 - **UI-29 (GUIDE)** No chart without data: a short sentence instead.
-- **UI-30 (GUIDE)** The top bar holds the title, at most ONE main action, "⋮" for the others, then the profile; chosen rows turn it into the selection bar (`new ActionBar(...)`).
+- **UI-30 (GUIDE)** On a phone the top bar holds the title, at most ONE main action, "⋮" for the others, then the profile; chosen rows turn it into the selection bar (`new ActionBar(...)`), or, with `BaseAppOptions.ActionsDock`, in the bottom dock on a wide screen (from 900 px; the same dock becomes the selection bar; a phone keeps the top bar).
 - **UI-31 (GUIDE)** Every item kind has a list page and ONE page that creates, edits and deletes it (UI-22): actions in one row from positive to negative with icons, Delete apart at the far end, areas as tabs, fields that do not fit the chosen type hidden; a small item (about five fields) is a dialog.
 
 ## DOC: the README

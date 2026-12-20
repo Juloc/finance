@@ -1,6 +1,6 @@
 namespace Base.Ui;
 
-/// <summary>The size of a form dialog: <c>Small</c> (a few fields, one column) or <c>Large</c> (a whole definition; the body may use <see cref="DialogCols"/>).</summary>
+/// <summary>The size of a form dialog: <c>Small</c> (a few fields, one column) is the standard width, 720 px on a computer (decision 829); <c>Large</c> (a whole definition; the body may use <see cref="DialogCols"/>) is wider. Only a question (<c>DialogCard</c> size 's') is the small 480 px sheet.</summary>
 public enum FormSize { Small, Large }
 
 /// <summary>A dialog that has a way back (the page body takes its address as the page's way back, DIALOG-01).</summary>
@@ -13,7 +13,7 @@ internal interface IClosesTo
 /// The page pattern for editing and adding (docs/PLAN-UI-LAYER.md, step 6): one form in a dialog, the default for every edit. <typeparamref name="T"/> is what the form edits (a row, a view, a plain record, or <c>object</c> when there is
 /// none); <c>fields</c> turns it into the controls, so the page keeps the fields with their keys and rules and the pattern keeps everything else: one column, one save (UI-26), the foot (Cancel, then the main button at the right,
 /// optionally a Delete set apart at the left), the form's id so the foot can send it, and the hidden fields (a version, a return address). Problems stand at the field and on top of the form (<see cref="Form"/>).
-/// It is a <see cref="DialogCard"/> inside: small is the small dialog, large the large one; on a phone it is a sheet or a page like every dialog. Nothing in it sets a look; the values live in the tokens and the dialog's own rules.
+/// It is a <see cref="DialogCard"/> inside: small is the standard dialog (720 px), large the large one; on a phone it is a sheet or a page like every dialog. Nothing in it sets a look; the values live in the tokens and the dialog's own rules.
 /// </summary>
 public sealed class FormDialog<T>(string titleKey, string action, string closeHref, T model, Func<T, IEnumerable<IComponent>> fields) : IComponent, IClosesTo
 {
@@ -47,7 +47,7 @@ public sealed class FormDialog<T>(string titleKey, string action, string closeHr
     public T Model => model;
 
     /// <summary>The size as <see cref="DialogCard"/> knows it.</summary>
-    internal char SizeCode => Size == FormSize.Large ? 'l' : 's';
+    internal char SizeCode => Size == FormSize.Large ? 'l' : 'm';
 
     /// <summary>The children of the form: what <c>fields</c> makes of the model, then the hidden fields.</summary>
     internal IComponent[] Children()
@@ -61,7 +61,7 @@ public sealed class FormDialog<T>(string titleKey, string action, string closeHr
         new DialogCard(titleKey, closeHref,
             [new Form(action, Children()) { Id = FormId, Layout = "stack" }],
             Start,
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(SubmitKey, ButtonKind.Primary) { FormId = FormId, IconName = SubmitIcon }],
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Neutral) { IconName = Ic.X }, new Button(SubmitKey, ButtonKind.Primary) { FormId = FormId, IconName = SubmitIcon }],
             SizeCode) { Over = Over, TitleValues = TitleValues }.Write(ref h);
 }
 
