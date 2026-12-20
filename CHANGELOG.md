@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Buchungen: the dialog of a booking is built on the base's form dialog pattern (`FormDialog`): the facts first, then the fields and the rows to the pages of their own in one column; "Löschen" stays at the left of the foot, the way back reads "Abbrechen" there (it read "Schließen"); a person who may only read still sees the dialog without a save.
 - Buchungen (and the list of one account): the page is built on the base's list page pattern (bar, chips, menu, the one main action and the selection bar are written by the base); nothing changes on screen.
 - One booking: the page is built on the base's item page pattern; "Bearbeiten" now stands in the row of actions below the facts and the overview instead of in the facts card, the rest looks as before.
 - A booking made by hand shows its amount once: the amount in the head of its dialog is itself the field (base HeadField), its hint and error under the head; a bank's booking stays read-only.

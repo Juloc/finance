@@ -178,35 +178,46 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         var field = !guest && _write && b.IsManual
             ? new HeadField("amount", "booking.amount", Form, FormAmount.Show(b.Value, b.Currency)) { FormId = id, HintKey = "booking.amount_hint", Suffix = MoneyText.Sign(b.Currency), Inputmode = "decimal", Autocomplete = "off", Required = true, MaxLength = 30 }
             : null;
-        List<IComponent> body =
-        [
-            new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split, field?.Input),
-            .. field is null ? Array.Empty<IComponent>() : [field.Note],
-            new Form("/bookings/" + b.Id + "/edit",
-                [new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""),
-                 new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off"),
-                 .. guest ? Array.Empty<IComponent>() : [new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint")]]) { Id = id },
-            new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null),
-        ];
+        // a line for each thing that has a page of its own, below the fields
+        List<IComponent> after = [new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null)];
         if (b.CategorySource is "rule" or "learned" or "catalog" or "contract" && editor && !guest)
-            body.Add(new Form("/bookings/" + b.Id + "/edit", new HiddenField("do", "confirm"), new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check }) { Layout = "" });
-        if (editor) body.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
+            after.Add(new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check, Name = "do", Value = "confirm", NoValidate = true });
+        if (editor) after.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
         if (!guest)
         {
             var collections = _names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name).ToList();
-            body.Add(new LinkRow("booking.collections", string.Join(", ", collections), $"/bookings/{b.Id}/collections"));
-            body.Add(new LinkRow("booking.transfer_label", _view.TransferPartner is { } p ? (_names.Accounts.FirstOrDefault(a => a.Id == p.AccountId)?.Name ?? "") : null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none"));
-            if (amount > 0 || b.RefundOfId is not null) body.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
-            if (_view.Refunds.Count > 0) body.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
+            after.Add(new LinkRow("booking.collections", string.Join(", ", collections), $"/bookings/{b.Id}/collections"));
+            after.Add(new LinkRow("booking.transfer_label", _view.TransferPartner is { } p ? (_names.Accounts.FirstOrDefault(a => a.Id == p.AccountId)?.Name ?? "") : null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none"));
+            if (amount > 0 || b.RefundOfId is not null) after.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
+            if (_view.Refunds.Count > 0) after.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
             if (b.Status != "pending" || _view.Contract is not null || b.ContractSource is not null)
-                body.Add(new LinkRow("booking.contract_label", _view.Contract?.Name, _write ? $"/bookings/{b.Id}/contract" : _view.Contract is { } linked ? $"/contracts/{linked.Id}" : null, b.ContractSource == "none" ? "booking.contract_none" : "booking.contract_auto_none"));
-            foreach (var hit in _budgets) body.Add(new LinkRow("booking.counts_toward", hit.Name + ", " + PlanText.Period(hit.PeriodStart, hit.PeriodEnd), $"/budgets/{hit.Id}"));
+                after.Add(new LinkRow("booking.contract_label", _view.Contract?.Name, _write ? $"/bookings/{b.Id}/contract" : _view.Contract is { } linked ? $"/contracts/{linked.Id}" : null, b.ContractSource == "none" ? "booking.contract_none" : "booking.contract_auto_none"));
+            foreach (var hit in _budgets) after.Add(new LinkRow("booking.counts_toward", hit.Name + ", " + PlanText.Period(hit.PeriodStart, hit.PeriodEnd), $"/budgets/{hit.Id}"));
         }
-        if (b.Status == "pending" && b.EndedAt is not null) body.Add(new Notice("warn", new T("booking.gone_hint")));
+        if (b.Status == "pending" && b.EndedAt is not null) after.Add(new Notice("warn", new T("booking.gone_hint")));
+        IEnumerable<IComponent> Fields(BookingView _)
+        {
+            yield return new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split, field?.Input);
+            if (field is not null) yield return field.Note;
+            yield return new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off");
+            if (!guest) yield return new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint");
+            foreach (var row in after) yield return row;
+        }
         var remove = !guest && _write && (b.IsManual || (b.Status == "pending" && b.EndedAt is not null));
-        page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings/" + b.Id, [.. body],
-            remove ? [new LinkButton($"/bookings/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. editor ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
+        // somebody who may only read has no save: the same fields, the way back alone
+        if (!editor)
+        {
+            page.Title("booking.title").AddDialog(new DialogCard("booking.title", "/bookings/" + b.Id,
+                [new Form("/bookings/" + b.Id + "/edit", [.. Fields(_view), new HiddenField("shared", guest ? "1" : "0"), new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? "")]) { Id = id, Layout = "stack" }],
+                [], [new LinkButton("/bookings/" + b.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
+            return;
+        }
+        page.Title("booking.title").AddDialog(new FormDialog<BookingView>("booking.title", "/bookings/" + b.Id + "/edit", "/bookings/" + b.Id, _view, Fields)
+        {
+            Size = FormSize.Large, FormId = id,
+            Hidden = [("shared", guest ? "1" : "0"), ("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? "")],
+            Start = remove ? [new LinkButton($"/bookings/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
+        });
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
