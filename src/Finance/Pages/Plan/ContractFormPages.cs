@@ -225,8 +225,8 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-            h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.history"); h.Close(Tag.H2);
+            new Card("contract.history", new Piece((ref Html cw) =>
+            {
             if (changes.Count > 0)
                 new RowList(changes.Select(c => new ListRow(null,
                     new Piece((ref Html w) =>
@@ -240,11 +240,11 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
                     {
                         w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency));
                         if (write && c.CanUndo) PostButton.Write(ref w, "/contracts/" + contract.ToString("D"), "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
-                    })) { })).Write(ref h);
+                    })) { })).Write(ref cw);
             if (items.Count > 0)
                 new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
-                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref h);
-            h.Close(Tag.Section);
+                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref cw);
+            })).Write(ref h);
         }
     }
 
@@ -253,17 +253,17 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-            h.Open(Tag.H2); h.Class("card-title"u8); h.T("contract.payments"); h.Close(Tag.H2);
-            if (items.Count == 0) { new Muted("contract.no_payments").Write(ref h); h.Close(Tag.Section); return; }
+            new Card("contract.payments", new Piece((ref Html cw) =>
+            {
+            if (items.Count == 0) { new Muted("contract.no_payments").Write(ref cw); return; }
             // the overview of every payment of the contract (this list shows the last ones only)
-            new LinkButton("/overview?contractId=" + contract.ToString("D"), "contract.all_payments", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
-            if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref h);
+            new LinkButton("/overview?contractId=" + contract.ToString("D"), "contract.all_payments", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref cw);
+            if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref cw);
             new RowList(items.Select(p => new ListRow(null,
                 new Piece((ref Html w) => { if (p.Day is { } d) w.Text(PlanText.Day(d)); else w.T("bookings.no_day"); }),
                 p.Status == "pending" ? new T("booking.pending") : null,
-                new Piece((ref Html w) => MoneyText.Write(ref w, p.Amount, p.Currency, plusSign: true))) { Href = "/bookings/" + p.Id.ToString("D") })).Write(ref h);
-            h.Close(Tag.Section);
+                new Piece((ref Html w) => MoneyText.Write(ref w, p.Amount, p.Currency, plusSign: true))) { Href = "/bookings/" + p.Id.ToString("D") })).Write(ref cw);
+            })).Write(ref h);
         }
     }
 }

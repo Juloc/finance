@@ -193,7 +193,7 @@ internal sealed class Moves(ForecastView view, ForecastAddress address) : ICompo
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("card-title"u8); h.T("forecast.moves"); if (view.Day is { } day) { h.Text(" · "); h.Text(PlanText.Day(day)); } h.Close(Tag.H2);
+        new BlockTitle(new Piece((ref Html cw) => { cw.T("forecast.moves"); if (view.Day is { } day) { cw.Text(" · "); cw.Text(PlanText.Day(day)); } })).Write(ref h);
         if (view.Moves.Count == 0) { new Muted("forecast.no_moves").Write(ref h); }
         else
         {

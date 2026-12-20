@@ -188,7 +188,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             w.Close(Tag.Div);
         });
         page.Title("contract.view_title").AddDialog(new DialogCard("contract.view_title", "/contracts",
-            [new Notice("", new Piece((ref Html w) => w.Text(p.Name))), facts, answers, new Piece((ref Html w) => { w.Open(Tag.H2); w.Class("card-title"u8); w.T("contract.view_payments"); w.Close(Tag.H2); }), past], [],
+            [new Notice("", new Piece((ref Html w) => w.Text(p.Name))), facts, answers, new BlockTitle(new T("contract.view_payments")), past], [],
             [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 }

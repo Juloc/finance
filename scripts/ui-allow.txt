@@ -91,9 +91,6 @@ class	src/Finance/Pages/Analysis/AnalysisPages.cs	an-links
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	an-share
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	btn
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	btn
-class	src/Finance/Pages/Analysis/AnalysisPages.cs	card
-class	src/Finance/Pages/Analysis/AnalysisPages.cs	card
-class	src/Finance/Pages/Analysis/AnalysisPages.cs	card-title
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	ghost
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	ghost
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	icon-only
@@ -240,11 +237,6 @@ class	src/Finance/Pages/Ordnen/CategoryPages.cs	check
 class	src/Finance/Pages/Ordnen/MerchantPages.cs	row-end
 class	src/Finance/Pages/Ordnen/TransferPages.cs	muted
 class	src/Finance/Pages/Ordnen/TransferPages.cs	offer-foot
-class	src/Finance/Pages/Overview/AmountOverview.cs	card
-class	src/Finance/Pages/Overview/AmountOverview.cs	card
-class	src/Finance/Pages/Overview/AmountOverview.cs	card-title
-class	src/Finance/Pages/Overview/AmountOverview.cs	card-title
-class	src/Finance/Pages/Overview/AmountOverview.cs	card-title
 class	src/Finance/Pages/Overview/AmountOverview.cs	ov-compare
 class	src/Finance/Pages/Overview/AmountOverview.cs	ov-compare
 class	src/Finance/Pages/Overview/AmountOverview.cs	overview
@@ -261,17 +253,11 @@ class	src/Finance/Pages/Plan/BudgetPages.cs	muted
 class	src/Finance/Pages/Plan/BudgetPages.cs	muted
 class	src/Finance/Pages/Plan/BudgetPages.cs	rm
 class	src/Finance/Pages/Plan/BudgetPages.cs	row-end
-class	src/Finance/Pages/Plan/ContractActionPages.cs	card-title
 class	src/Finance/Pages/Plan/ContractActionPages.cs	row-actions
-class	src/Finance/Pages/Plan/ContractFormPages.cs	card
-class	src/Finance/Pages/Plan/ContractFormPages.cs	card
-class	src/Finance/Pages/Plan/ContractFormPages.cs	card-title
-class	src/Finance/Pages/Plan/ContractFormPages.cs	card-title
 class	src/Finance/Pages/Plan/ContractFormPages.cs	row-actions
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
 class	src/Finance/Pages/Plan/ForecastPage.cs	card
-class	src/Finance/Pages/Plan/ForecastPage.cs	card-title
 class	src/Finance/Pages/Plan/ForecastPage.cs	chip
 class	src/Finance/Pages/Plan/ForecastPage.cs	chip-x
 class	src/Finance/Pages/Plan/ForecastPage.cs	chips-apart
@@ -331,7 +317,6 @@ class	src/Finance/Pages/Tax/TaxFilePages.cs	tax-print
 class	src/Finance/Pages/Tax/TaxPage.cs	an-child
 class	src/Finance/Pages/Tax/TaxPage.cs	an-share
 class	src/Finance/Pages/Tax/TaxPage.cs	card
-class	src/Finance/Pages/Tax/TaxPage.cs	card-title
 class	src/Finance/Pages/Tax/TaxPage.cs	period-name
 class	src/Finance/Pages/Tax/TaxPage.cs	period-text
 class	src/Finance/Pages/Tax/TaxPage.cs	rm

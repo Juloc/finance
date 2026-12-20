@@ -69,11 +69,11 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
             return new BaseChartPoint(label, [(double)Math.Abs(b.Sum)], b.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
         }).ToArray();
         var language = h.Texts.Language;
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("card-title"u8); h.T("overview.chart"); h.Close(Tag.H2);
-        new Chips("overview.range", new Chip(Href(false), "overview.range_12", !all), new Chip(Href(true), "overview.range_all", all)).Write(ref h);
-        new Chart("overview-months", [ChartSeries.Keyed("overview.sum", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
-        h.Close(Tag.Section);
+        new Card("overview.chart", new Piece((ref Html cw) =>
+        {
+        new Chips("overview.range", new Chip(Href(false), "overview.range_12", !all), new Chip(Href(true), "overview.range_all", all)).Write(ref cw);
+        new Chart("overview-months", [ChartSeries.Keyed("overview.sum", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref cw);
+        })).Write(ref h);
     }
 
     private static string Change(decimal percent) => (percent >= 0 ? "+" : "−") + Math.Abs(percent).ToString("0", CultureInfo.InvariantCulture) + " %";
@@ -83,17 +83,17 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         var now = math.In(today);
         var (average, lastYear) = math.Comparison(today);
         var thisMonth = PlanText.Money(h, now, currency);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("card-title"u8); h.T("overview.compare"); h.Close(Tag.H2);
-        h.Open(Tag.P); h.Class("ov-compare"u8);
-        if (average.Percent is { } a) h.T("overview.vs_average", ("amount", thisMonth), ("change", Change(a)), ("average", PlanText.Money(h, average.Reference, currency)));
-        else h.T("overview.vs_average_none", "amount", thisMonth);
-        h.Close(Tag.P);
-        h.Open(Tag.P); h.Class("ov-compare"u8);
-        if (lastYear.Percent is { } y) h.T("overview.vs_last_year", ("change", Change(y)), ("before", PlanText.Money(h, lastYear.Reference, currency)));
-        else h.T("overview.vs_last_year_none");
-        h.Close(Tag.P);
-        h.Close(Tag.Section);
+        new Card("overview.compare", new Piece((ref Html cw) =>
+        {
+        cw.Open(Tag.P); cw.Class("ov-compare"u8);
+        if (average.Percent is { } a) cw.T("overview.vs_average", ("amount", thisMonth), ("change", Change(a)), ("average", PlanText.Money(cw, average.Reference, currency)));
+        else cw.T("overview.vs_average_none", "amount", thisMonth);
+        cw.Close(Tag.P);
+        cw.Open(Tag.P); cw.Class("ov-compare"u8);
+        if (lastYear.Percent is { } y) cw.T("overview.vs_last_year", ("change", Change(y)), ("before", PlanText.Money(cw, lastYear.Reference, currency)));
+        else cw.T("overview.vs_last_year_none");
+        cw.Close(Tag.P);
+        })).Write(ref h);
     }
 
     private void Flow(ref Html h, string currency)
@@ -125,7 +125,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
     private void Rows(ref Html h)
     {
         h.Open(Tag.Section); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("card-title"u8); h.T("overview.bookings"); h.Close(Tag.H2);
+        new BlockTitle(new T("overview.bookings")).Write(ref h);
         var rows = view.Rows.Select(b => new BRow(b, null, b.Currency, true)).ToList();
         var older = view.Older is { } o ? new DayMore(Href(all, o)) : (DayMore?)null;
         BookingRows.List(rows, today, "ov", older, null, false, null, new EmptyState(Ic.List, "overview.empty.title", "overview.empty.text")).Write(ref h);

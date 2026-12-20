@@ -200,27 +200,28 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress add
             return new NumberChange(text, n > 0 ? ChangeDirection.Up : n < 0 ? ChangeDirection.Down : ChangeDirection.Flat, n == 0 ? "" : (n > 0) == upIsGood ? "ok" : "warn");
         }
         var rate = f.SavingsRate is { } r && PlanText.Num(r) >= -1m ? (PlanText.Num(r) * 100m).ToString("0.#", info) + " %" : "–";      // below −100 % it says nothing (DECISIONS)
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
+        new Card(null, new Piece((ref Html cw) =>
+        {
         new NumberStrip("analysis.numbers",
             new NumberBox("down", Money(f.Income), "analysis.income", AnalysisLinks.Bookings(answer, address, "in")) { Change = Diff(c?.Income, true) },
             new NumberBox("up", Money(f.Spending), "analysis.spending", AnalysisLinks.Bookings(answer, address, "out", notSavings: true)) { Change = Diff(c?.Spending, false) },
             new NumberBox("piggy", f.Saved.Complete ? Money(f.Saved) : "–", "analysis.set_aside") { Change = f.Saved.Complete ? Diff(c?.Saved, true) : null },
-            new NumberBox("chart", rate, "analysis.rate") { Change = Diff(c?.SavingsRate, true, true) }).Write(ref h);
+            new NumberBox("chart", rate, "analysis.rate") { Change = Diff(c?.SavingsRate, true, true) }).Write(ref cw);
         // loan payments split into interest and principal (15.12): what paid the debt down is saved, shown here on its own under the saving (the strip holds four boxes)
         if (f.Debt is { } debt)
         {
-            h.Open(Tag.P); h.Class("an-debt"u8); h.T("analysis.debt_paid"); h.Text(": "); h.Open(Tag.B); h.Class("money"u8); h.Text(Money(debt)); h.Close(Tag.B); h.Close(Tag.P);
+            cw.Open(Tag.P); cw.Class("an-debt"u8); cw.T("analysis.debt_paid"); cw.Text(": "); cw.Open(Tag.B); cw.Class("money"u8); cw.Text(Money(debt)); cw.Close(Tag.B); cw.Close(Tag.P);
         }
         if (answer.Incomplete.Missing.Count > 0)
         {
-            new Muted(new Piece((ref Html mw) => { mw.T("analysis.incomplete", "what", WealthText.Missing(mw.Texts, answer.Incomplete.Missing.ToDictionary(m => m, _ => 1))); })).Write(ref h);
+            new Muted(new Piece((ref Html mw) => { mw.T("analysis.incomplete", "what", WealthText.Missing(mw.Texts, answer.Incomplete.Missing.ToDictionary(m => m, _ => 1))); })).Write(ref cw);
         }
         else if (answer.PreviousPeriod is { } before)
         {
-            new Muted(new Piece((ref Html mw) => { mw.T("analysis.same_days", ("from", PlanText.Day(before.From)), ("to", PlanText.Day(before.Through))); })).Write(ref h);
+            new Muted(new Piece((ref Html mw) => { mw.T("analysis.same_days", ("from", PlanText.Day(before.From)), ("to", PlanText.Day(before.Through))); })).Write(ref cw);
         }
-        if (answer.PendingNotCounted > 0) { new Muted(new Piece((ref Html mw) => { mw.Plural("analysis.pending", (int)Math.Min(answer.PendingNotCounted, int.MaxValue)); })).Write(ref h); }
-        h.Close(Tag.Section);
+        if (answer.PendingNotCounted > 0) { new Muted(new Piece((ref Html mw) => { mw.Plural("analysis.pending", (int)Math.Min(answer.PendingNotCounted, int.MaxValue)); })).Write(ref cw); }
+        })).Write(ref h);
     }
 }
 
@@ -244,15 +245,15 @@ internal sealed class AnalysisMonths(AnalysisAnswer answer, AnalysisAddress addr
         var currency = answer.Currency;
         var language = h.Texts.Language;
         h.Open(Tag.Div); h.Class("stack"u8);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("card-title"u8); h.T("analysis.by_month"); h.Close(Tag.H2);
-        new Chart("analysis-months", [ChartSeries.Keyed("analysis.income", -1, "ok"), ChartSeries.Keyed("analysis.spending", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
-        h.Open(Tag.Div); h.Class("an-links"u8);
-        new LinkButton(AnalysisLinks.Bookings(answer, address, "in"), "analysis.income_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
-        new LinkButton(AnalysisLinks.Bookings(answer, address, "out"), "analysis.spending_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
-        h.Close(Tag.Div);
-        if (answer.Period.Partial) { new Muted("analysis.cut_to_today").Write(ref h); }
-        h.Close(Tag.Section);
+        new Card("analysis.by_month", new Piece((ref Html cw) =>
+        {
+        new Chart("analysis-months", [ChartSeries.Keyed("analysis.income", -1, "ok"), ChartSeries.Keyed("analysis.spending", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref cw);
+        cw.Open(Tag.Div); cw.Class("an-links"u8);
+        new LinkButton(AnalysisLinks.Bookings(answer, address, "in"), "analysis.income_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref cw);
+        new LinkButton(AnalysisLinks.Bookings(answer, address, "out"), "analysis.spending_rows", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref cw);
+        cw.Close(Tag.Div);
+        if (answer.Period.Partial) { new Muted("analysis.cut_to_today").Write(ref cw); }
+        })).Write(ref h);
         if (!daily && answer.ByMonth.Count > 1)
             new Card("analysis.by_bucket", new RowList(answer.ByMonth.Select(b => Row(b, address)))) { Flush = false }.Write(ref h);
         h.Close(Tag.Div);
