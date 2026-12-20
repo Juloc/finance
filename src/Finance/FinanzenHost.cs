@@ -74,6 +74,7 @@ public static class FinanzenHost
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): the app is black and white
         AccentHue = 150,
         Start = "/",
+        SettingsBeside = true,                            // the settings areas stand beside the section, the frame writes the one way back (UI-12, UI-13)
         Embeddable = true,                                // JulOS shows Finanzen as a window of its desktop (SHELL-04): frame-ancestors is only the linked hub, nobody else
         AiToolsOffByDefault = true,                       // the AI tools are off until the person turns them on (setting ai.tools, page /settings/ai-tools)
         Migrations = [Migrations],
