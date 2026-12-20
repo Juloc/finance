@@ -138,7 +138,6 @@ class	src/Finance/Pages/Bookings/BookingRows.cs	bk-expected
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-meta
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-pending
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-sub-account
 class	src/Finance/Pages/Bookings/BookingRows.cs	cat-soft
 class	src/Finance/Pages/Bookings/BookingRows.cs	day-plan
@@ -271,7 +270,6 @@ class	src/Finance/Pages/Start/StartPage.cs	start-grid
 class	src/Finance/Pages/Start/StartPage.cs	start-w
 class	src/Finance/Pages/Start/StartPage.cs	w2
 class	src/Finance/Pages/Start/StartParts.cs	(expression)
-class	src/Finance/Pages/Start/StartParts.cs	bk-pending
 class	src/Finance/Pages/Start/StartParts.cs	card
 class	src/Finance/Pages/Start/StartParts.cs	chip
 class	src/Finance/Pages/Start/StartParts.cs	chips
@@ -355,7 +353,6 @@ css	src/Finance/Assets/app.css	.bk-expected
 css	src/Finance/Assets/app.css	.bk-incomplete
 css	src/Finance/Assets/app.css	.bk-meta
 css	src/Finance/Assets/app.css	.bk-meta
-css	src/Finance/Assets/app.css	.bk-pending
 css	src/Finance/Assets/app.css	.btile.btile > svg.icon
 css	src/Finance/Assets/app.css	.btile::before
 css	src/Finance/Assets/app.css	.budget-figures

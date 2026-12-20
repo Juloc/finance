@@ -234,7 +234,7 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
         {
             if (b.Names?.Category is { } category) { h.Text(category); h.Text(" · "); }
             if (b.Day is { } day) StartText.PastDay(ref h, day, today);
-            if (b.Status == "pending") { h.Text(" · "); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T("booking.pending"); h.Close(Tag.Span); }
+            if (b.Status == "pending") { h.Text(" · "); Badge.Write(ref h, "booking.pending", BadgeKind.Wait); }
         });
         return new ListRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, row)), sub, new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id };
     }
