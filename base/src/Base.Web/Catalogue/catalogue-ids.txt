@@ -6,9 +6,11 @@ ai-card
 app-grid-with-a-folder
 appearance-card
 apply-steps-with-states
+arrow-link
 attachments
 auth-card
 avatar
+badge-with-a-text
 bar-chart--donut-and-line-chart
 bottom-sheet
 buttons
@@ -39,6 +41,8 @@ context-menu
 copy-text
 country-list
 date--month-and-time-fields--and-a-choice-of-three
+day-balance
+day-lead
 day-list
 day-list-without-a-date
 dense-list
@@ -90,8 +94,10 @@ mark-of-an-app
 menu
 menu-badge
 meter-with-a-threshold-mark
+money
 monotext
 month-grid
+more-link
 notices-and-badges
 notifications
 number-boxes
@@ -174,6 +180,7 @@ wake-a-sleeping-resource
 week-grid-and-weekday-strip
 week-square-year-grid
 weekday-chips
+widget-grid
 widget-tiles
 words-of-time
 workspace--first-state

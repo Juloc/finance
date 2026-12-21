@@ -1442,3 +1442,4 @@ catalog.filterbar.only_due = Only with a due date
 catalog.filterbar.created = Created
 catalog.filterbar.week = This week
 catalog.filterbar.older = Older
+catalog.money.sub = 410,00 € interest, 230,00 € repayment

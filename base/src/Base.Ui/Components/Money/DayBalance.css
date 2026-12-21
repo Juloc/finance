@@ -1,0 +1,4 @@
+/* DayBalance: the balance at the end of a day. Tokens only. */
+.day-balance { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 500; }
+.day-balance.expected, .day-balance.expected .money { color: var(--text-2); font-weight: 400; }
+.day-balance-alert { display: inline-flex; color: var(--warn); }

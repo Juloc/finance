@@ -1442,3 +1442,4 @@ catalog.filterbar.only_due = Nur mit Fälligkeit
 catalog.filterbar.created = Erstellt
 catalog.filterbar.week = Diese Woche
 catalog.filterbar.older = Älter
+catalog.money.sub = 410,00 € Zinsen, 230,00 € Tilgung
