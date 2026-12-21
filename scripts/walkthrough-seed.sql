@@ -201,3 +201,5 @@ from generate_series(1, 2) n, (select id from users order by created_at limit 1)
 insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, created_at, updated_at)
 select ('00000000-0000-7000-8000-000000000f5' || n)::uuid, u.id, 2026, b.id, 'werbungskosten.fachliteratur', (array['suggested', 'confirmed'])[n], 100, 'keyword', 0.8, 'keyword', 'walk', now(), now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u, bookings b where b.key = 'walk' || (n * 2 + 1);
+-- the tax assistant is on for the test account, so the pages of a tax year and of a case have something to show
+insert into tax_settings (user_id, enabled, auto_suggest, updated_at) select id, true, true, now() from (select id from users order by created_at limit 1) u;

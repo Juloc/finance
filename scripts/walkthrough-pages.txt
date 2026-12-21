@@ -78,14 +78,11 @@
 /settings
 /settings/figures
 /analysis/choose/accounts
-/settings/banks/connect
 /settings/banks/fints
 /settings/banks/profile
-/settings/banks/reads
 /settings/banks/00000000-0000-7000-8000-000000000501/runs
 /settings/banks/00000000-0000-7000-8000-000000000501/renew
 /settings/banks/00000000-0000-7000-8000-000000000501/remove
-/bookings/review
 /bookings/filled/00000000-0000-7000-8000-000000000501
 /categories/tidy
 /categories/new
@@ -108,8 +105,6 @@
 /contracts/00000000-0000-7000-8000-000000000601/change
 /start/add
 /accounts/00000000-0000-7000-8000-000000000201/share
-/settings/sharing/00000000-0000-7000-8000-000000000201/leave
-/einrichtung
 /tax/2026
 /tax/mappings
 /tax/case/00000000-0000-7000-8000-000000000f51
@@ -137,5 +132,3 @@
 /wealth/loans/00000000-0000-7000-8000-000000000d11/schedule
 /wealth/loans/00000000-0000-7000-8000-000000000d11/contract
 /wealth/loans/00000000-0000-7000-8000-000000000d11/delete
-/legal/privacy
-/legal/terms
