@@ -216,7 +216,7 @@ public sealed class CollectionDeletePage(ReadCollections read, DeleteCollection 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("collection.delete_title").AddDialog(new Confirm("collection.delete_title", "collection.delete_text", "name", _row.Name, "common.delete", $"/collections/{_row.Id}/delete", $"/collections/{_row.Id}/edit"));
+        page.Title("collection.delete_title").AddDialog(new Confirm("collection.delete_title", "collection.delete_text", "name", _row.Name, "common.delete", $"/collections/{_row.Id}/delete", $"/collections/{_row.Id}/edit") { IconName = Ic.Trash });
 }
 
 /// <summary>Adds bookings to a collection: a search (the person's own words), then the bookings found, each a tick; those already in it are left out.</summary>

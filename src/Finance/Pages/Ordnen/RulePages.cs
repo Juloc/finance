@@ -266,7 +266,7 @@ public sealed class RuleDeletePage(DeleteRule delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("rule.delete_title").AddDialog(new Confirm("rule.delete_title", "rule.delete_text", null, null, "common.delete", $"/rules/{_id}/delete", "/rules"));
+        page.Title("rule.delete_title").AddDialog(new Confirm("rule.delete_title", "rule.delete_text", null, null, "common.delete", $"/rules/{_id}/delete", "/rules") { IconName = Ic.Trash });
 }
 
 /// <summary>Forgetting what a confirmed transfer taught asks first: the next booking of that counterparty is looked at afresh.</summary>
@@ -288,7 +288,7 @@ public sealed class TransferMemoryDeletePage(DeleteTransferMemory delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("rules.memory_forget").AddDialog(new Confirm("rules.memory_forget", "rules.memory_forget_text", null, null, "common.delete", $"/rules/memory/{_id}/delete", "/rules"));
+        page.Title("rules.memory_forget").AddDialog(new Confirm("rules.memory_forget", "rules.memory_forget_text", null, null, "common.delete", $"/rules/memory/{_id}/delete", "/rules") { IconName = Ic.Trash });
 }
 
 /// <summary>"Erneut anwenden": the check first (what would change, what stays because the person set it), then "Übernehmen". Both run beside the request and the page they lead to shows how far they are.</summary>

@@ -102,7 +102,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
         switch (_action)
         {
             case "delete":
-                page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { Fields = pairs });
+                page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { IconName = Ic.Trash, Fields = pairs });
                 return;
             case "category":
             {
@@ -127,5 +127,5 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
     }
 
     private DialogCard Dialog(string titleKey, IComponent[] body, string formId, bool canSave) =>
-        new(titleKey, _back, body, [], [new LinkButton(_back, "common.cancel", ButtonKind.Quiet), .. canSave ? [new Button("common.save", ButtonKind.Primary) { FormId = formId }] : Array.Empty<IComponent>()], 's');
+        new(titleKey, _back, body, [], [new LinkButton(_back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. canSave ? [new Button("common.save", ButtonKind.Primary) { FormId = formId, IconName = Ic.Check }] : Array.Empty<IComponent>()], 's');
 }

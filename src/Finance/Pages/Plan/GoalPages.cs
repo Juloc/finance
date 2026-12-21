@@ -104,7 +104,7 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
     {
         const string id = "dialog-form";
         page.Title("goal.new").AddDialog(new DialogCard("goal.new", "/goals", [new Form("/goals/new", GoalForm.Fields(Form, null)) { Id = id }], [],
-            [new LinkButton("/goals", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 'm'));
+            [new LinkButton("/goals", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 'm'));
     }
 }
 
@@ -153,7 +153,7 @@ public sealed class GoalPage(ReadSavingsGoal read, UpdateSavingsGoal update) : P
         ];
         page.Title("plan.goals").AddDialog(new DialogCard("plan.goals", "/goals", [.. body],
             _write ? [new LinkButton($"/goals/{g.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/goals", "common.close", ButtonKind.Quiet), .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 'm'));
+            [new LinkButton("/goals", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }] : Array.Empty<IComponent>()], 'm'));
     }
 }
 
@@ -177,5 +177,5 @@ public sealed class GoalDeletePage(ReadSavingsGoal read, DeleteSavingsGoal delet
     }
 
     public override void Define(PageBody page) =>
-        page.Title("goal.delete_title").AddDialog(new Confirm("goal.delete_title", "goal.delete_text", "name", _goal!.Name, "common.delete", $"/goals/{_goal.Id}/delete", $"/goals/{_goal.Id}"));
+        page.Title("goal.delete_title").AddDialog(new Confirm("goal.delete_title", "goal.delete_text", "name", _goal!.Name, "common.delete", $"/goals/{_goal.Id}/delete", $"/goals/{_goal.Id}") { IconName = Ic.Trash });
 }

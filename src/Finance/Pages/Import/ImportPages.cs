@@ -239,7 +239,7 @@ public sealed class ImportRollbackPage(ReadImportRun read, StartImportRollback r
 
     public override void Define(PageBody page) =>
         page.Title("import.rollback_title").AddDialog(new Confirm("import.rollback_title", "import.rollback_text", "name", _run!.FileName, "import.rollback",
-            ImportAddress.To("/settings/import/runs/" + _run.Id.ToString("D") + "/rollback", _back), ImportAddress.To("/settings/import", _back)));
+            ImportAddress.To("/settings/import/runs/" + _run.Id.ToString("D") + "/rollback", _back), ImportAddress.To("/settings/import", _back)) { IconName = Ic.Refresh });
 }
 
 /// <summary>"Neu einlesen" (Bisher): the kept original of an import (the id is a kept file's or a run's) is read again with today's reader and leads to the page of the new dry run, which is the upload's page.</summary>

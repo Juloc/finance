@@ -56,7 +56,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
             new FormControl("counterparty", "booking.counterparty", Form, maxLength: BookingLimits.Counterparty).Hints("off"),
             new FormControl("purpose", "booking.purpose", Form, ControlKind.Multiline, BookingLimits.Purpose),
             new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note)) { Id = id }], [],
-            [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }]));
+            [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 }
 
@@ -118,7 +118,7 @@ public sealed class BookingsFilterDialog(ReadBookingChoices choices) : Page
         foreach (var (name, value) in BookingsAddress.Pairs(q).Where(p => p.Name is "q" or "merchantId" or "counted" or "uncategorised" or "accountIds" or "notSavings" || (manyCategories && p.Name == "categoryIds"))) fields.Add(new HiddenField(name, value));
         var back = BookingsAddress.Href(_at, q, account: !onAccount);
         page.Title("filter.title").AddDialog(new DialogCard("filter.title", back, [new Form(_at, [.. fields]) { Id = id, Get = true }],
-            [new LinkButton(BookingsAddress.Href(_at, new BookingsQuery { Q = q.Q }), "filter.reset", ButtonKind.Quiet)],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("filter.apply", ButtonKind.Primary) { FormId = id }]));
+            [new LinkButton(BookingsAddress.Href(_at, new BookingsQuery { Q = q.Q }), "filter.reset", ButtonKind.Quiet) { IconName = Ic.Refresh }],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("filter.apply", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 }

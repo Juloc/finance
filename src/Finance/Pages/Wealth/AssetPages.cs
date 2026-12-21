@@ -280,7 +280,7 @@ public sealed class AssetDeletePage(ReadAsset read, DeleteAsset delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("asset.delete_title").AddDialog(new Confirm("asset.delete_title", "asset.delete_text", "name", _asset.Name, "common.delete", $"/wealth/assets/{_asset.Id}/delete", $"/wealth/assets/{_asset.Id}"));
+        page.Title("asset.delete_title").AddDialog(new Confirm("asset.delete_title", "asset.delete_text", "name", _asset.Name, "common.delete", $"/wealth/assets/{_asset.Id}/delete", $"/wealth/assets/{_asset.Id}") { IconName = Ic.Trash });
 }
 
 /// <summary>Delete one value of an asset (asks first); the value before it counts again.</summary>
@@ -309,5 +309,5 @@ public sealed class AssetValuationDeletePage(ReadAsset read, DeleteAssetValuatio
 
     public override void Define(PageBody page) =>
         page.Title("asset.delete_value_title").AddDialog(new Confirm("asset.delete_value_title", "asset.delete_value_text", "day", PlanText.Day(_value!.ValuedOn), "common.delete",
-            $"/wealth/assets/{_asset.Id}/valuations/{_value.Id}/delete", $"/wealth/assets/{_asset.Id}"));
+            $"/wealth/assets/{_asset.Id}/valuations/{_value.Id}/delete", $"/wealth/assets/{_asset.Id}") { IconName = Ic.Trash });
 }

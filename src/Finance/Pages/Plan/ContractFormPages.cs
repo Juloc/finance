@@ -288,7 +288,7 @@ public sealed class ContractDeletePage(ReadContract read, DeleteContract delete)
     }
 
     public override void Define(PageBody page) =>
-        page.Title("contract.delete_title").AddDialog(new Confirm("contract.delete_title", "contract.delete_text", "name", _contract!.Name, "common.delete", $"/contracts/{_contract.Id}/delete", $"/contracts/{_contract.Id}"));
+        page.Title("contract.delete_title").AddDialog(new Confirm("contract.delete_title", "contract.delete_text", "name", _contract!.Name, "common.delete", $"/contracts/{_contract.Id}/delete", $"/contracts/{_contract.Id}") { IconName = Ic.Trash });
 }
 
 /// <summary>

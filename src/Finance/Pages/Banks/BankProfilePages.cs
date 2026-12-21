@@ -78,5 +78,5 @@ public sealed class BankProfileDeletePage(DeleteBankProfile delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("banks.app.remove_title").AddDialog(new Confirm("banks.app.remove_title", "banks.app.remove_text", null, null, "banks.app.remove", "/settings/banks/profile/delete", "/settings/banks"));
+        page.Title("banks.app.remove_title").AddDialog(new Confirm("banks.app.remove_title", "banks.app.remove_text", null, null, "banks.app.remove", "/settings/banks/profile/delete", "/settings/banks") { IconName = Ic.Trash });
 }

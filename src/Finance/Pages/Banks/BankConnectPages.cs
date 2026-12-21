@@ -365,5 +365,5 @@ public sealed class BankRemovePage(ReadBankChoice read, RemoveBankConnection rem
     }
 
     public override void Define(PageBody page) =>
-        page.Title("banks.remove_title").AddDialog(new Confirm("banks.remove_title", "banks.remove_text", "bank", _connection!.Institution, "banks.action.remove", $"/settings/banks/{_connection.Id}/remove", "/settings/banks"));
+        page.Title("banks.remove_title").AddDialog(new Confirm("banks.remove_title", "banks.remove_text", "bank", _connection!.Institution, "banks.action.remove", $"/settings/banks/{_connection.Id}/remove", "/settings/banks") { IconName = Ic.X });
 }

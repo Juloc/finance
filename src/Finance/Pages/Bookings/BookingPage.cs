@@ -289,5 +289,5 @@ public sealed class BookingDeletePage(ReadBooking read, DeleteBooking delete) : 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("booking.delete_title").AddDialog(new Confirm("booking.delete_title", _booking!.Status == "pending" && _booking.EndedAt is not null ? "booking.delete_gone_text" : "booking.delete_text", null, null, "common.delete", $"/bookings/{_booking.Id}/delete", $"/bookings/{_booking.Id}/edit"));
+        page.Title("booking.delete_title").AddDialog(new Confirm("booking.delete_title", _booking!.Status == "pending" && _booking.EndedAt is not null ? "booking.delete_gone_text" : "booking.delete_text", null, null, "common.delete", $"/bookings/{_booking.Id}/delete", $"/bookings/{_booking.Id}/edit") { IconName = Ic.Trash });
 }

@@ -80,7 +80,7 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
         }
         var back = "/bookings/" + b.Id + "/edit";
         page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form(back + "/split", [.. fields]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("booking.split_save", ButtonKind.Primary) { FormId = id }]));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("booking.split_save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 }
 
@@ -121,7 +121,7 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
         page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
             [new Form(back + "/transfer", new FormSelect("to", "booking.transfer.to_label", Form, [.. options], start)) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = id }], 's'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 's'));
     }
 }
 
@@ -183,7 +183,7 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
             body.Add(new T("booking.refund_offer"));
             body.Add(new CandidateList(_offers, b.Id));
         }
-        page.Title("booking.refund_label").AddDialog(new DialogCard("booking.refund_label", back, [.. body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet)], 'l'));
+        page.Title("booking.refund_label").AddDialog(new DialogCard("booking.refund_label", back, [.. body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 
     private sealed class CandidateList(IReadOnlyList<RefundCandidate> offers, Guid booking) : IComponent

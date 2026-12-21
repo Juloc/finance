@@ -114,7 +114,7 @@ public sealed class ShareRemovePage(ReadShares read, RevokeShare revoke) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("share.remove_title").AddDialog(new Confirm("share.remove_title", "share.remove_text", "person", _share!.Person, "share.remove", $"/settings/sharing/{_share.AccountId}/{_share.PersonId}/remove", "/settings/sharing"));
+        page.Title("share.remove_title").AddDialog(new Confirm("share.remove_title", "share.remove_text", "person", _share!.Person, "share.remove", $"/settings/sharing/{_share.AccountId}/{_share.PersonId}/remove", "/settings/sharing") { IconName = Ic.Trash });
 }
 
 /// <summary>Leaving a share that was accepted, after one question: the person sees the account no more, and what they booked there stays on it.</summary>
@@ -138,7 +138,7 @@ public sealed class ShareLeavePage(ReadShares read, LeaveShare leave) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("share.leave_title").AddDialog(new Confirm("share.leave_title", "share.leave_text", "account", _share!.Account, "share.leave", $"/settings/sharing/{_share.AccountId}/leave", "/settings/sharing"));
+        page.Title("share.leave_title").AddDialog(new Confirm("share.leave_title", "share.leave_text", "account", _share!.Account, "share.leave", $"/settings/sharing/{_share.AccountId}/leave", "/settings/sharing") { IconName = Ic.Trash });
 }
 
 /// <summary>

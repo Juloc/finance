@@ -94,6 +94,6 @@ public sealed class BookingCollectionsPage(ReadBooking read, ReadBookingChoices 
         IComponent body = _choices.Collections.Count == 0
             ? new Notice("", new T("booking.no_collections"))
             : new Form(back + "/collections", new CheckList("collections", "booking.collections", Form, [.. _choices.Collections.Select(x => new CheckRow(x.Id.ToString(), null, _booking.CollectionIds.Contains(x.Id), x.Name))])) { Id = id };
-        page.Title("booking.collections").AddDialog(new DialogCard("booking.collections", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet), .. _choices.Collections.Count > 0 ? [new Button("common.save", ButtonKind.Primary) { FormId = id }] : Array.Empty<IComponent>()], 's'));
+        page.Title("booking.collections").AddDialog(new DialogCard("booking.collections", back, [body], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _choices.Collections.Count > 0 ? [new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }] : Array.Empty<IComponent>()], 's'));
     }
 }

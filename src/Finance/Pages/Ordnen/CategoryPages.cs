@@ -295,7 +295,7 @@ public sealed class CategoryDeletePage(ReadCategories read, DeleteCategory delet
         var back = "/categories";
         if (_inUse is null)
         {
-            page.Title("category.delete_title").AddDialog(new Confirm("category.delete_title", "category.delete_text", "name", _category.Name, "common.delete", $"/categories/{_category.Id}/delete", back));
+            page.Title("category.delete_title").AddDialog(new Confirm("category.delete_title", "category.delete_text", "name", _category.Name, "common.delete", $"/categories/{_category.Id}/delete", back) { IconName = Ic.Trash });
             return;
         }
         page.Title("category.delete_title").AddDialog(new DialogCard("category.delete_title", back,

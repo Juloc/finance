@@ -398,5 +398,5 @@ public sealed class LoanDeletePage(ReadLoan read, DeleteLoan delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("loan.delete_title").AddDialog(new Confirm("loan.delete_title", "loan.delete_text", "name", _loan.Name, "common.delete", $"/wealth/loans/{_loan.Id}/delete", $"/wealth/loans/{_loan.Id}"));
+        page.Title("loan.delete_title").AddDialog(new Confirm("loan.delete_title", "loan.delete_text", "name", _loan.Name, "common.delete", $"/wealth/loans/{_loan.Id}/delete", $"/wealth/loans/{_loan.Id}") { IconName = Ic.Trash });
 }

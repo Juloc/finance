@@ -343,5 +343,5 @@ public sealed class MerchantDeletePage(ReadMerchant read, DeleteMerchant delete)
     }
 
     public override void Define(PageBody page) =>
-        page.Title("merchant.delete_title").AddDialog(new Confirm("merchant.delete_title", "merchant.delete_text", "name", _merchant.Name, "common.delete", $"/merchants/{_merchant.Id}/delete", "/merchants/" + _merchant.Id));
+        page.Title("merchant.delete_title").AddDialog(new Confirm("merchant.delete_title", "merchant.delete_text", "name", _merchant.Name, "common.delete", $"/merchants/{_merchant.Id}/delete", "/merchants/" + _merchant.Id) { IconName = Ic.Trash });
 }

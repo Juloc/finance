@@ -446,5 +446,5 @@ public sealed class BudgetDeletePage(ReadBudget read, DeleteBudget delete) : Pag
     }
 
     public override void Define(PageBody page) =>
-        page.Title("budget.delete_title").AddDialog(new Confirm("budget.delete_title", "budget.delete_text", "name", _budget!.Name, "common.delete", $"/budgets/{_budget.Id}/delete", $"/budgets/{_budget.Id}"));
+        page.Title("budget.delete_title").AddDialog(new Confirm("budget.delete_title", "budget.delete_text", "name", _budget!.Name, "common.delete", $"/budgets/{_budget.Id}/delete", $"/budgets/{_budget.Id}") { IconName = Ic.Trash });
 }

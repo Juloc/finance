@@ -109,7 +109,7 @@ public sealed class AccountDeletePage(ReadAccountForm read, DeleteAccount delete
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.delete_title").AddDialog(new Confirm("account.delete_title", "account.delete_text", "name", _account!.Name, "common.delete", $"/accounts/{_account.Id}/delete", $"/accounts/{_account.Id}/edit"));
+        page.Title("account.delete_title").AddDialog(new Confirm("account.delete_title", "account.delete_text", "name", _account!.Name, "common.delete", $"/accounts/{_account.Id}/delete", $"/accounts/{_account.Id}/edit") { IconName = Ic.Trash });
 }
 
 /// <summary>A figure the person enters: what the bank or the wallet says, for a day that is not in the future.</summary>
@@ -206,7 +206,7 @@ public sealed class GroupDeletePage(ReadAccountForm read, DeleteGroup delete) : 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("group.delete_title").AddDialog(new Confirm("group.delete_title", "group.delete_text", "name", _group!.Name, "common.delete", $"/accounts/groups/{_group.Id}/delete", $"/accounts/groups/{_group.Id}"));
+        page.Title("group.delete_title").AddDialog(new Confirm("group.delete_title", "group.delete_text", "name", _group!.Name, "common.delete", $"/accounts/groups/{_group.Id}/delete", $"/accounts/groups/{_group.Id}") { IconName = Ic.Trash });
 }
 
 internal static class GroupForm
