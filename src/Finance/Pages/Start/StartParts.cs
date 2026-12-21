@@ -22,19 +22,9 @@ internal static class StartText
     }
 
     /// <summary>The lead of a day that is to come: "Heute", "Morgen" or the short weekday.</summary>
-    public static void NextDay(ref Html h, DateOnly day, DateOnly today)
-    {
-        var ahead = day.DayNumber - today.DayNumber;
-        if (ahead <= 0) h.T("day.today");
-        else if (ahead == 1) h.T("day.tomorrow");
-        else h.T("start.wd." + (int)day.DayOfWeek);
-    }
-
     public static void Link(ref Html h, string href, string key, string? icon = null)
     {
-        h.Open(Tag.P); h.Class("start-more"u8);
-        h.Open(Tag.A); h.Set(Attr.Href, href); h.T(key); Icon.Write(ref h, icon ?? Ic.Right); h.Close(Tag.A);
-        h.Close(Tag.P);
+        new MoreLink(href, key, icon ?? Ic.Right).Write(ref h);
     }
 
     public static void Open(ref Html h, string? cls = null)
@@ -199,7 +189,7 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, int count = 5, in
         var href = (n.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : n.Source == ExpectedGenerator.PendingSource ? "/bookings/" : "/contracts/") + n.RefId;
         var lead = new Piece((ref Html h) =>
         {
-            h.Open(Tag.Span); h.Class("start-day"u8); StartText.NextDay(ref h, n.Day, today); h.Close(Tag.Span);
+            new DayLead(n.Day, today).Write(ref h);
             new Lead(n.Source == ExpectedGenerator.BudgetSource ? "cart" : Ic.Clock).Write(ref h);
         });
         var sub = new Piece((ref Html h) =>

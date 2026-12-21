@@ -67,17 +67,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             return;
         }
         if (_screen.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
-        page.Add(new Piece((ref Html h) =>
-        {
-            h.Open(Tag.Div); h.Class("start-grid"u8);
-            foreach (var w in _screen.Layout)
-            {
-                h.Open(Tag.Div); h.Class("start-w"u8); if (w.Width == 2) h.Class("w2"u8);
-                Widget(w).Write(ref h);
-                h.Close(Tag.Div);
-            }
-            h.Close(Tag.Div);
-        }));
+        page.Add(new WidgetGrid([.. _screen.Layout.Select(w => (w.Width == 2 ? 2 : 1, Widget(w)))]));
         if (a.Failed.Count > 0) page.Add(new Muted("start.parts_incomplete"));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/?edit=1", "start.edit", ButtonKind.Quiet) { IconName = Ic.Sliders }, new LinkButton("/bookings/new", "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
     }

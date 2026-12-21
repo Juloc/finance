@@ -205,18 +205,13 @@ class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Start/StartPage.cs	card
 class	src/Finance/Pages/Start/StartPage.cs	pad
-class	src/Finance/Pages/Start/StartPage.cs	start-grid
-class	src/Finance/Pages/Start/StartPage.cs	start-w
-class	src/Finance/Pages/Start/StartPage.cs	w2
 class	src/Finance/Pages/Start/StartParts.cs	(expression)
 class	src/Finance/Pages/Start/StartParts.cs	card
 class	src/Finance/Pages/Start/StartParts.cs	ct
 class	src/Finance/Pages/Start/StartParts.cs	pad
 class	src/Finance/Pages/Start/StartParts.cs	rm
-class	src/Finance/Pages/Start/StartParts.cs	start-day
 class	src/Finance/Pages/Start/StartParts.cs	start-hero
 class	src/Finance/Pages/Start/StartParts.cs	start-hero-link
-class	src/Finance/Pages/Start/StartParts.cs	start-more
 class	src/Finance/Pages/Tax/TaxCasePages.cs	field-hint
 class	src/Finance/Pages/Tax/TaxCasePages.cs	tax-reason
 class	src/Finance/Pages/Tax/TaxFilePages.cs	btn
@@ -330,10 +325,6 @@ css	src/Finance/Pages/Plan/ForecastPage.css	.plan-notes p
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio > *
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio b
-css	src/Finance/Pages/Start/StartPage.css	.start-day
-css	src/Finance/Pages/Start/StartPage.css	.start-day
-css	src/Finance/Pages/Start/StartPage.css	.start-grid
-css	src/Finance/Pages/Start/StartPage.css	.start-grid
 css	src/Finance/Pages/Start/StartPage.css	.start-hero
 css	src/Finance/Pages/Start/StartPage.css	.start-hero .spark
 css	src/Finance/Pages/Start/StartPage.css	.start-hero-line
@@ -341,16 +332,9 @@ css	src/Finance/Pages/Start/StartPage.css	.start-hero-link
 css	src/Finance/Pages/Start/StartPage.css	.start-hero-link svg
 css	src/Finance/Pages/Start/StartPage.css	.start-month .meter-label
 css	src/Finance/Pages/Start/StartPage.css	.start-month .trio b .money, .start-hero .trio b .money
-css	src/Finance/Pages/Start/StartPage.css	.start-more
-css	src/Finance/Pages/Start/StartPage.css	.start-more .icon
-css	src/Finance/Pages/Start/StartPage.css	.start-more a
-css	src/Finance/Pages/Start/StartPage.css	.start-more a:hover
 css	src/Finance/Pages/Start/StartPage.css	.start-next .row .dot
 css	src/Finance/Pages/Start/StartPage.css	.start-next .row.wrap
 css	src/Finance/Pages/Start/StartPage.css	.start-next .row.wrap .g
-css	src/Finance/Pages/Start/StartPage.css	.start-w.w2
-css	src/Finance/Pages/Start/StartPage.css	.start-w:empty
-css	src/Finance/Pages/Start/StartPage.css	@media (min-width: 900px)
 css	src/Finance/Pages/Tax/TaxPage.css	.tax-actions
 css	src/Finance/Pages/Tax/TaxPage.css	.tax-cols
 css	src/Finance/Pages/Tax/TaxPage.css	.tax-cols

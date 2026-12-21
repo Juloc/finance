@@ -39,7 +39,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Equal(["available", "hints", "month", "upcoming", "recent"], await KindsAsync(p));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
         var html = await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Contains("start-grid", html);
+        Assert.Contains("widget-grid", html);
         Assert.Contains("Letzte Buchungen", html);
         Assert.Contains("href=\"/?edit=1\"", html);
     }
