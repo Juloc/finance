@@ -105,10 +105,10 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
             new BlockTitle(new T("start.edit")).Write(ref h);
-            h.Open(Tag.P); h.Class("rm"u8); h.Class("start-edit-note"u8); h.T("start.edit_count", ("n", layout.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("max", StartLayout.MaxWidgets.ToString(System.Globalization.CultureInfo.InvariantCulture))); h.Close(Tag.P);
+            new Muted(new Say("start.edit_count", ("n", layout.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("max", StartLayout.MaxWidgets.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);
             if (layout.Count == 0) { h.Open(Tag.P); h.T("start.edit_empty"); h.Close(Tag.P); }
             else new RowList(layout.Select((w, i) => Row(w, i, layout.Count))).Write(ref h);
-            h.Open(Tag.P); h.Class("rm"u8); h.Class("start-edit-note"u8); h.T("start.edit_phone"); h.Close(Tag.P);
+            new Muted("start.edit_phone").Write(ref h);
             h.Close(Tag.Section);
         }));
         page.Add(new ActionBar(null, null,
