@@ -43,10 +43,8 @@ public sealed class AccountList(AccountsView view, bool write) : IComponent
         if (view.Shared.Count > 0) new SharedCard(view.Shared).Write(ref h);
         if (view.Next is { } next)
         {
-            // the wrapper carries the address of the part that adds the next page in place (data-part); the link inside is the real one
-            h.Open(Tag.Div); h.Set(Attr.UrlOf("data-part"), "/accounts/more?after=" + Uri.EscapeDataString(next)); h.Flag(Attr.Data("more"));
-            new LinkButton("/accounts?after=" + Uri.EscapeDataString(next), "accounts.next_page", ButtonKind.Quiet) { Wide = true }.Write(ref h);
-            h.Close(Tag.Div);
+            // the link is the real one; with script it carries the address of the part that adds the next page in place (data-part)
+            new LinkButton("/accounts?after=" + Uri.EscapeDataString(next), "accounts.next_page", ButtonKind.Quiet) { Wide = true, Rel = "next", Data = [("data-part", "/accounts/more?after=" + Uri.EscapeDataString(next))] }.Write(ref h);
         }
     }
 

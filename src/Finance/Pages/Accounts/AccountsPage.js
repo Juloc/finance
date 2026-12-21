@@ -6,7 +6,7 @@ import { fragment } from '../c/dom.js';
 const template = document.querySelector('[data-fold] form');
 
 function bind(wrap) {
-  const group = wrap.querySelector('details');
+  const group = wrap.matches('details') ? wrap : wrap.querySelector('details');
   if (!template || !group) return;
   wrap.dataset.was = String(group.open);
   group.addEventListener('toggle', () => {
@@ -21,7 +21,7 @@ function bind(wrap) {
   });
 }
 
-for (const wrap of document.querySelectorAll('div[data-group]:not([data-continued])')) bind(wrap);
+for (const wrap of document.querySelectorAll('[data-group]:not([data-continued])')) bind(wrap);
 
 let busy = false;
 let watch = null;
@@ -30,11 +30,11 @@ async function more(link, fallback) {
   if (busy || !link?.isConnected) return;
   busy = true;
   try {
-    const address = new URL(link.closest('[data-more]').dataset.part, location.href);
+    const address = new URL(link.dataset.part, location.href);
     if (address.origin !== location.origin) throw new Error('accounts come from this server only');
     const answer = await fetch(address, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' }, signal: AbortSignal.timeout(20000) });
     if (!answer.ok) throw new Error('status ' + answer.status);
-    put(link.closest('[data-more]'), fragment(await answer.text()));
+    put(link, fragment(await answer.text()));
   } catch {
     watch?.disconnect();
     if (fallback && link.isConnected) location.assign(link.href);
@@ -44,33 +44,33 @@ async function more(link, fallback) {
 }
 
 function put(edge, piece) {
-  const cards = [...document.querySelectorAll('div[data-group]:not([data-continued])')];
+  const cards = [...document.querySelectorAll('[data-group]:not([data-continued])')];
   const last = cards[cards.length - 1];
   // the rest of the group that stands last joins its card: its rows go in, its quiet head is not needed
-  const rest = piece.querySelector('div[data-continued]');
+  const rest = piece.querySelector('[data-continued]');
   if (rest && last && rest.dataset.group === last.dataset.group) {
     last.querySelector('ul.list').append(...rest.querySelectorAll('ul.list > li'));
     rest.remove();
   }
-  const next = piece.querySelector('[data-more]');
+  const next = piece.querySelector('a[data-part]');
   next?.remove();
   edge.before(...piece.childNodes);
-  for (const wrap of edge.parentElement.querySelectorAll('div[data-group]:not([data-continued])')) if (!wrap.dataset.was) bind(wrap);
+  for (const wrap of edge.parentElement.querySelectorAll('[data-group]:not([data-continued])')) if (!wrap.dataset.was) bind(wrap);
   if (next) { edge.replaceWith(next); observe(); } else edge.remove();
 }
 
 function observe() {
-  const link = document.querySelector('[data-more] a');
-  if (link && watch) watch.observe(link.closest('[data-more]'));
+  const link = document.querySelector('a[data-part]');
+  if (link && watch) watch.observe(link);
 }
 
 if (typeof IntersectionObserver === 'function') {
-  watch = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) more(e.target.querySelector('a'), false); }, { rootMargin: '0px 0px 600px 0px' });
+  watch = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) more(e.target, false); }, { rootMargin: '0px 0px 600px 0px' });
   observe();
 }
 
 document.addEventListener('click', (e) => {
-  const link = e.target.closest?.('[data-more] a');
+  const link = e.target.closest?.('a[data-part]');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
   e.preventDefault();
   more(link, true);

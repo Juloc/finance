@@ -28,8 +28,10 @@ public static class BookingRows
         {
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
             Dense = true,
-            Columns = [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)],
-            SubHiddenInColumns = static (ref Html h, BRow r) => SubAccount(ref h, r),
+            // a list of one account has no column for the account (and no copy of it in the sub line)
+            Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)]
+                : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide)],
+            SubHiddenInColumns = rows.Count > 0 && rows[0].ShowAccount ? static (ref Html h, BRow r) => SubAccount(ref h, r) : null,
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
