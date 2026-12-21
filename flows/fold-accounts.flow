@@ -1,0 +1,11 @@
+# Folding a group of accounts is remembered (AccountsPage.js posts it): after a reload the group stays folded, and it opens again.
+open /accounts
+expect text Tagesgeld
+press Konten 6 accounts 12,368.73 €
+expect no text Tagesgeld
+open /accounts
+expect no text Tagesgeld
+press Konten 6 accounts 12,368.73 €
+expect text Tagesgeld
+open /accounts
+expect text Tagesgeld
