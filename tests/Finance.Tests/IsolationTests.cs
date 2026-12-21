@@ -284,7 +284,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Post($"/api/bank/connections/{id}/tan", new { tan = FakeFinTsBank.TanCode }));
         await NotFound(ben.Post($"/api/bank/connections/{id}/poll"));
         await NotFound(ben.Post($"/api/bank/connections/{id}/cancel"));
-        await NotFound(ben.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }));
+        await NotFound(ben.Put($"/api/bank/connections/{id}/pin", new { pin = FakeFinTsBank.ChangedPin }));
         await NotFound(ben.Post($"/api/bank/connections/{id}/sync"));
         await NotFound(ben.Delete($"/api/bank/connections/{id}"));
         // an Enable Banking connection is not a FinTS one: its id is "not found" on the FinTS routes, for its own person too
@@ -292,7 +292,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("update users set password_hash = $2 where id = $1", CancellationToken.None, other.Person.Id, hash);
         await NotFound(other.Person.Get($"/api/bank/connections/{other.ConnectionId}/challenge"));
         await NotFound(other.Person.Post($"/api/bank/connections/{other.ConnectionId}/tan", new { tan = "123456" }));
-        await NotFound(other.Person.Put($"/api/bank/connections/{other.ConnectionId}/pin", new { pin = "99999" }));
+        await NotFound(other.Person.Put($"/api/bank/connections/{other.ConnectionId}/pin", new { pin = FakeFinTsBank.ChangedPin }));
 
         Assert.Equal((before, asked), (await BankSnapshotAsync(anna.Id), app.FinTs.Requests.Count));
         Assert.Contains("TAN", (await anna.OkAsync(anna.Get($"/api/bank/connections/{id}/challenge"))).GetProperty("text").GetString());       // hers, still

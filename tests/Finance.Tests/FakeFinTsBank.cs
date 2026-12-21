@@ -12,7 +12,7 @@ namespace Finance.Tests;
 /// </summary>
 public sealed class FakeFinTsBank : IFinTsTransport
 {
-    public const string Login = "testlogin", FirstPin = "97531", TanCode = "802468", SampleIban = "DE89370400440532013000";
+    public const string Login = "testlogin", FirstPin = "wPx97531q", ChangedPin = "wPx86420q", TanCode = "wTx802468q", SampleIban = "DE89370400440532013000";
 
     private readonly object _gate = new();
     private int _dialogs;

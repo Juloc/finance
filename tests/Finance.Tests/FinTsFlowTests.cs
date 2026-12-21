@@ -432,7 +432,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var person = await PersonAsync();
         ExampleRows();
         var (id, _, _) = await LinkedAsync(person);
-        Bank.Pin = "99999";
+        Bank.Pin = FakeFinTsBank.ChangedPin;
         // only this connection's runs fail to be written: the tests of the other classes share the database
         var name = "refuse_run_" + id.ToString("N");
         await app.Db.ExecAsync($"create function {name}() returns trigger language plpgsql as $$ begin if new.connection_id = '{id}' then raise exception 'no run'; end if; return new; end $$", None);
@@ -455,7 +455,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         ExampleRows();
         Bank.Pin = Own;                                            // a PIN no other test has: a read that outlives its test sends its own
         var (id, _, _) = await LinkedAsync(person, Own);
-        Bank.Pin = "99999";                                         // the person changed it at the bank
+        Bank.Pin = FakeFinTsBank.ChangedPin;                       // the person changed it at the bank
 
         var run = await SyncAsync(person, id);
 
@@ -474,7 +474,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         // a new PIN needs a fresh confirmation (since base 2.0 the button on /confirm, base decision 418), and sets the connection due at once
         Assert.Equal(1, Bank.WrongPinsOf(Own));
-        var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }));
+        var changed = await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = FakeFinTsBank.ChangedPin }));
         Assert.Equal("active", changed.GetProperty("state").GetString());
         Assert.True(Has(changed.GetProperty("connection"), "nextRunAt"));
         Assert.False(Has(changed.GetProperty("connection"), "errorCode"));
@@ -566,7 +566,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var person = await PersonAsync();
         Bank.Pin = Own;                                            // a PIN no other test has: a read that outlives its test sends its own
         var (id, _, _) = await LinkedAsync(person, Own);
-        Bank.Pin = "99999";
+        Bank.Pin = FakeFinTsBank.ChangedPin;
         await SyncAsync(person, id);
 
         await person.OkAsync(person.Put($"/api/bank/connections/{id}/pin", new { pin = "11111" }));
@@ -681,13 +681,13 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await Take(person.Post($"/api/bank/connections/{id}/sync"));                                       // a TAN in the middle of the read
         await Take(person.Post($"/api/bank/connections/{id}/tan", new { tan = FakeFinTsBank.TanCode }));
         await Take(person.Post($"/api/bank/connections/{id}/sync"));
-        Bank.Pin = "99999";
+        Bank.Pin = FakeFinTsBank.ChangedPin;
         await Take(person.Post($"/api/bank/connections/{id}/sync"));                                       // a wrong PIN
-        await Take(person.Put($"/api/bank/connections/{id}/pin", new { pin = "99999" }));
+        await Take(person.Put($"/api/bank/connections/{id}/pin", new { pin = FakeFinTsBank.ChangedPin }));
         await Take(person.Get($"/api/bank/connections/{id}/runs"));
         await Take(person.Get("/api/bank/connections"));
 
-        string[] secrets = [FakeFinTsBank.Login, FakeFinTsBank.FirstPin, "99999", FakeFinTsBank.TanCode, "SYSTEM-ID-1"];
+        string[] secrets = [FakeFinTsBank.Login, FakeFinTsBank.FirstPin, FakeFinTsBank.ChangedPin, FakeFinTsBank.TanCode, "SYSTEM-ID-1"];
         foreach (var secret in secrets)
         {
             Assert.DoesNotContain(secret, answers.ToString());
@@ -702,7 +702,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var secret in secrets.Take(3)) Assert.DoesNotContain(secret, Encoding.Latin1.GetString(sealedSecret));
         var box = app.Services.GetRequiredService<SecretBox>();
         var opened = box.Open("bank_connections", "secret", id, sealedSecret)!;
-        Assert.Contains("\"pin\":\"99999\"", opened);
+        Assert.Contains("\"pin\":\"" + FakeFinTsBank.ChangedPin + "\"", opened);
         Assert.Null(box.Open("bank_connections", "secret", Guid.NewGuid(), sealedSecret));
         Assert.Null(box.Open("bank_profiles", "private_key", id, sealedSecret));
         // the rows of a booking are sealed too, and carry none of it
