@@ -16,51 +16,53 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
 {
     public void Write(ref Html h)
     {
+        // the wrapper only carries what the script needs (data-group, and data-inverse for a group whose key says "open"): the base's cards have no data attributes of their own
+        h.Open(Tag.Div); h.Set(Attr.Data("group"), key);
         if (continued)
         {
             // the rest of a group that stands on the page before: its name again, quietly, and its accounts; it folds with the group above it, not by itself
-            h.Open(Tag.Section); h.Class("group-card"u8); h.Class("continued"u8); h.Set(Attr.Data("group"), key);
-            h.Open(Tag.Div); h.Class("group-head"u8); h.Class("quiet"u8);
-            h.Open(Tag.Span); h.Class("group-name"u8); if (titleKey is not null) h.T(titleKey); else if (name.Length > 0) h.Text(name); else h.T("group.default"); h.Close(Tag.Span);
+            h.Flag(Attr.Data("continued"));
+            new Card(null, new BlockTitle(new Piece(Name)), Rows()) { Flush = true }.Write(ref h);
             h.Close(Tag.Div);
-            WriteRows(ref h);
-            h.Close(Tag.Section);
             return;
         }
-        h.Open(Tag.Details); h.Class("group-card"u8); h.Set(Attr.Data("group"), key); if (openIsListed) h.Flag(Attr.Data("inverse")); if (!folded) h.Flag(Attr.Open);
-        h.Open(Tag.Summary); h.Class("group-head"u8);
-        Icon.Write(ref h, Ic.Down);
-        h.Open(Tag.Span); h.Class("group-name"u8); if (titleKey is not null) h.T(titleKey); else if (name.Length > 0) h.Text(name); else h.T("group.default"); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("group-count"u8); h.Plural("accounts.count", info?.Count ?? accounts.Count); h.Close(Tag.Span);
-        // the tools of the group, quiet icons in the head after the count (a click on them does not fold): ONE refresh for all the bank connections its accounts come from (a read is per connection, the post starts each), and the rename, both quiet icons
+        if (openIsListed) h.Flag(Attr.Data("inverse"));
+        // the tools of the group, quiet icons in the head (a click on them does not fold): ONE refresh for all the bank connections its accounts come from (a read is per connection, the post starts each), and the rename
         var connections = accounts.Where(a => a.Bank is { } b && b.ConnectionId != Guid.Empty).Select(a => a.Bank!.ConnectionId).Distinct().ToList();
-        if (write && (connections.Count > 0 || groupId is not null))
+        List<IComponent> tools = [];
+        if (write && connections.Count > 0)
         {
-            h.Open(Tag.Div); h.Class("group-tools"u8);
-            if (connections.Count > 0)
-            {
-                var fields = new List<(string, string)>(connections.Count + 1) { ("back", "/accounts") };
-                foreach (var cid in connections) fields.Add(("id", cid.ToString()));
-                PostButton.Write(ref h, "/settings/banks/refresh", "accounts.refresh_group", ButtonKind.Quiet, Ic.Refresh, true, fields.ToArray());
-            }
-            if (groupId is { } gid) new LinkButton("/accounts/groups/" + gid, "group.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true }.Write(ref h);
-            h.Close(Tag.Div);
+            var fields = new List<(string, string)>(connections.Count + 1) { ("back", "/accounts") };
+            foreach (var cid in connections) fields.Add(("id", cid.ToString()));
+            var posted = fields.ToArray();
+            tools.Add(new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/refresh", "accounts.refresh_group", ButtonKind.Quiet, Ic.Refresh, true, posted)));
         }
-        if (!openIsListed) { h.Open(Tag.Span); h.Class("group-sum"u8); Sums(ref h, info, accounts); h.Close(Tag.Span); }
-        h.Close(Tag.Summary);
+        if (write && groupId is { } gid) tools.Add(new LinkButton("/accounts/groups/" + gid, "group.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true });
+        var count = info?.Count ?? accounts.Count;
+        var number = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var counted = System.Text.Encoding.UTF8.GetString(h.Texts.GetPlural("accounts.count", count)).Replace("{n}", number, StringComparison.Ordinal);
+        new FoldCard(titleKey ?? (name.Length > 0 ? "" : "group.default"), Rows())
+        {
+            TitleText = titleKey is null && name.Length > 0 ? name : null,
+            SubText = System.Net.WebUtility.HtmlDecode(counted),
+            Values = openIsListed ? null : new Piece((ref Html w) => Sums(ref w, info, accounts)),
+            Actions = [.. tools],
+            Open = !folded,
+        }.Write(ref h);
         // the head is the one way to fold (the browser's own); the script tells the server through this form, which is never shown
-        h.Open(Tag.Div); h.Class("fold-post"u8);
+        h.Open(Tag.Div); h.Flag(Attr.Hidden); h.Flag(Attr.Data("fold"));
         PostButton.Write(ref h, "/accounts", folded ? "accounts.unfold" : "accounts.fold", ButtonKind.Quiet, folded ? Ic.Plus : Ic.Minus, false, [("do", "fold"), ("group", key), ("folded", (openIsListed ? !folded : folded) ? "0" : "1")]);
         h.Close(Tag.Div);
-        WriteRows(ref h);
-        h.Close(Tag.Details);
+        h.Close(Tag.Div);
     }
 
-    private void WriteRows(ref Html h)
+    private void Name(ref Html h) { if (titleKey is not null) h.T(titleKey); else if (name.Length > 0) h.Text(name); else h.T("group.default"); }
+
+    private IComponent Rows()
     {
         // two accounts of a group with one name (a bank's "Extra-Konto") are told apart by the last digits right after the name
         var twins = accounts.GroupBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        new RowList(accounts.Select(a => Row(a, write, twins.Contains(a.Name)))).Write(ref h);
+        return new RowList(accounts.Select(a => Row(a, write, twins.Contains(a.Name))));
     }
 
     /// <summary>What the group holds, added per currency (never across currencies: a conversion is a derived value, and a missing rate is no 1:1): the whole group's when it is known, else what the card shows.</summary>
@@ -84,7 +86,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         // a depot has no bookings of its own: its row leads to its positions
         var href = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
         IComponent name = twin && a.IbanLast4 is { } digits
-            ? new Piece((ref Html h) => { h.Text(a.Name); h.Text(" "); h.Open(Tag.Span); h.Class("row-twin"u8); h.Text("…"); h.Text(digits); h.Close(Tag.Span); })
+            ? new Piece((ref Html h) => { h.Text(a.Name); h.Text(" …"); h.Text(digits); })
             : new Text(a.Name);
         var sub = new Piece((ref Html h) =>
         {

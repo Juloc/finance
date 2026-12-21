@@ -46,7 +46,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Contains("Girokonto Seite", html);
         Assert.Contains("Franken Seite", html);
         Assert.Contains($"href=\"/accounts/{giro}#today\"", html);                  // the account's page is its list of bookings
-        Assert.Contains("class=\"group-sum\"", html);
+        Assert.Contains("class=\"fold-values\"", html);
         // hiding goes through the page's own form and ends in a redirect; the account is then in the group that is folded at first
         var hidden = await PostAsync(p, "/accounts", ("do", "hide"), ("id", franc.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, hidden.Status);
@@ -186,7 +186,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var more = MoreAccounts().Match(first);
         Assert.True(more.Success, "no Mehr link");
         Assert.Contains("data-part=\"/accounts/more?after=", first);                       // with script the next page is added in place
-        Assert.Single(Regex.Matches(first, @"class=""group-sum"""));
+        Assert.Single(Regex.Matches(first, @"class=""fold-values"""));
         var seen = Regex.Matches(first, @"Konto 1\d\d").Select(m => m.Value).ToList();
         var address = System.Net.WebUtility.HtmlDecode(more.Groups[1].Value);
         string html = first;
@@ -194,8 +194,8 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         {
             (_, html) = await GetAsync(p, address);
             seen.AddRange(Regex.Matches(html, @"Konto 1\d\d").Select(m => m.Value));
-            Assert.DoesNotContain("class=\"group-sum\"", html);                            // the group started on the first page and has its sum there
-            Assert.Contains("group-card continued", html);                                  // and goes on as the same group, with its name shown quietly
+            Assert.DoesNotContain("class=\"fold-values\"", html);                            // the group started on the first page and has its sum there
+            Assert.Contains("data-continued", html);                                  // and goes on as the same group, with its name shown quietly
             var next = MoreAccounts().Match(html);
             if (!next.Success) break;
             address = System.Net.WebUtility.HtmlDecode(next.Groups[1].Value);
@@ -205,7 +205,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var cursor = System.Web.HttpUtility.ParseQueryString(new Uri("http://x" + System.Net.WebUtility.HtmlDecode(more.Groups[1].Value)).Query)["after"]!;
         var (partStatus, part) = await GetAsync(p, "/accounts/more?after=" + Uri.EscapeDataString(cursor));
         Assert.Equal(HttpStatusCode.OK, partStatus);
-        Assert.Contains("group-card continued", part);
+        Assert.Contains("data-continued", part);
         // an account's form does not depend on the page of the list it stands on
         var last = await app.Db.ScalarAsync<Guid>("select id from accounts where user_id = $1 and name = 'Konto 144'", None, p.Id);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/accounts/{last}/edit")).Status);

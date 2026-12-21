@@ -3,24 +3,25 @@
 // the real link, which still works.
 import { fragment } from '../c/dom.js';
 
-const template = document.querySelector('.fold-post form');
+const template = document.querySelector('[data-fold] form');
 
-function bind(group) {
-  if (!template) return;
-  group.dataset.was = String(group.open);
+function bind(wrap) {
+  const group = wrap.querySelector('details');
+  if (!template || !group) return;
+  wrap.dataset.was = String(group.open);
   group.addEventListener('toggle', () => {
-    if (String(group.open) === group.dataset.was) return;
-    group.dataset.was = String(group.open);
+    if (String(group.open) === wrap.dataset.was) return;
+    wrap.dataset.was = String(group.open);
     const data = new FormData(template);
     // a group whose key says "open" lists its open state (the group that starts folded)
-    const folded = 'inverse' in group.dataset ? group.open : !group.open;
-    data.set('group', group.dataset.group);
+    const folded = 'inverse' in wrap.dataset ? group.open : !group.open;
+    data.set('group', wrap.dataset.group);
     data.set('folded', folded ? '1' : '0');
     fetch(template.action, { method: 'POST', body: data, redirect: 'manual', credentials: 'same-origin' }).catch(() => {});
   });
 }
 
-for (const group of document.querySelectorAll('details.group-card[data-group]')) bind(group);
+for (const wrap of document.querySelectorAll('div[data-group]:not([data-continued])')) bind(wrap);
 
 let busy = false;
 let watch = null;
@@ -43,10 +44,10 @@ async function more(link, fallback) {
 }
 
 function put(edge, piece) {
-  const cards = [...document.querySelectorAll('.group-card[data-group]')].filter((card) => !card.classList.contains('continued'));
+  const cards = [...document.querySelectorAll('div[data-group]:not([data-continued])')];
   const last = cards[cards.length - 1];
   // the rest of the group that stands last joins its card: its rows go in, its quiet head is not needed
-  const rest = piece.querySelector('section.group-card.continued');
+  const rest = piece.querySelector('div[data-continued]');
   if (rest && last && rest.dataset.group === last.dataset.group) {
     last.querySelector('ul.list').append(...rest.querySelectorAll('ul.list > li'));
     rest.remove();
@@ -54,7 +55,7 @@ function put(edge, piece) {
   const next = piece.querySelector('.acc-more');
   next?.remove();
   edge.before(...piece.childNodes);
-  for (const group of edge.parentElement.querySelectorAll('details.group-card[data-group]')) if (!group.dataset.was) bind(group);
+  for (const wrap of edge.parentElement.querySelectorAll('div[data-group]:not([data-continued])')) if (!wrap.dataset.was) bind(wrap);
   if (next) { edge.replaceWith(next); observe(); } else edge.remove();
 }
 

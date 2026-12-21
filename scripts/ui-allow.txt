@@ -11,24 +11,11 @@ class	src/Finance/Components/BankRows.cs	rm
 class	src/Finance/Components/BankRows.cs	row-end
 class	src/Finance/Components/GroupCard.cs	(expression)
 class	src/Finance/Components/GroupCard.cs	bank-concern
-class	src/Finance/Components/GroupCard.cs	continued
-class	src/Finance/Components/GroupCard.cs	fold-post
-class	src/Finance/Components/GroupCard.cs	group-card
-class	src/Finance/Components/GroupCard.cs	group-card
-class	src/Finance/Components/GroupCard.cs	group-count
-class	src/Finance/Components/GroupCard.cs	group-head
-class	src/Finance/Components/GroupCard.cs	group-head
-class	src/Finance/Components/GroupCard.cs	group-name
-class	src/Finance/Components/GroupCard.cs	group-name
-class	src/Finance/Components/GroupCard.cs	group-sum
-class	src/Finance/Components/GroupCard.cs	group-tools
 class	src/Finance/Components/GroupCard.cs	muted
 class	src/Finance/Components/GroupCard.cs	muted
-class	src/Finance/Components/GroupCard.cs	quiet
 class	src/Finance/Components/GroupCard.cs	rm
 class	src/Finance/Components/GroupCard.cs	row-end
 class	src/Finance/Components/GroupCard.cs	row-end
-class	src/Finance/Components/GroupCard.cs	row-twin
 class	src/Finance/Components/HiddenHeading.cs	sr-only
 class	src/Finance/Components/JobPanel.cs	card
 class	src/Finance/Components/JobPanel.cs	job
@@ -385,18 +372,6 @@ css	src/Finance/Assets/app.css	.day-list .day-rows
 css	src/Finance/Assets/app.css	.day-list .day-sub
 css	src/Finance/Assets/app.css	.day-list .day-title
 css	src/Finance/Assets/app.css	.day-list :is(.day-text, .day-amount)
-css	src/Finance/Assets/app.css	.fold-post
-css	src/Finance/Assets/app.css	.group-card
-css	src/Finance/Assets/app.css	.group-card[open] > .group-head > .icon
-css	src/Finance/Assets/app.css	.group-count
-css	src/Finance/Assets/app.css	.group-head
-css	src/Finance/Assets/app.css	.group-head > .icon
-css	src/Finance/Assets/app.css	.group-head.quiet
-css	src/Finance/Assets/app.css	.group-head::-webkit-details-marker
-css	src/Finance/Assets/app.css	.group-name
-css	src/Finance/Assets/app.css	.group-sum
-css	src/Finance/Assets/app.css	.group-tools
-css	src/Finance/Assets/app.css	.group-tools > form
 css	src/Finance/Assets/app.css	.loan-split
 css	src/Finance/Assets/app.css	.money
 css	src/Finance/Assets/app.css	.money.in
@@ -432,7 +407,6 @@ css	src/Finance/Assets/app.css	.pc-sw-faint
 css	src/Finance/Assets/app.css	.pc-sw-line
 css	src/Finance/Assets/app.css	.pc-zero
 css	src/Finance/Assets/app.css	.row-actions
-css	src/Finance/Assets/app.css	.row-twin
 css	src/Finance/Assets/app.css	.start-hero-link
 css	src/Finance/Assets/app.css	.swatch-dot.none
 css	src/Finance/Assets/app.css	.swatch-dot.swatch-cat
