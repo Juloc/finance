@@ -248,3 +248,14 @@ public class DepotTests
         Assert.Null(PriceFeed.ParseSymbol("""{"quotes":[{"symbol":"../../etc"}]}"""u8.ToArray()));          // a symbol that is no symbol is never put into an address
     }
 }
+
+public class TradeFormNumberTests
+{
+    [Fact]
+    public void A_trade_form_number_gets_the_comma_without_culture_data()
+    {
+        Assert.Equal("1234,5", Finance.Pages.TradeForm.Comma(1234.5m, "0.######"));
+        Assert.Equal("10", Finance.Pages.TradeForm.Comma(10m, "0.########"));
+        Assert.Equal("0,125", Finance.Pages.TradeForm.Comma(0.125m, "0.########"));
+    }
+}

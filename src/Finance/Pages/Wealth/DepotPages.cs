@@ -11,6 +11,12 @@ namespace Finance.Pages;
 /// <summary>The form of a trade and its translation to the request of the service. The security is chosen from the person's own or named by an ISIN (a new one is made); a type without a security leaves both out.</summary>
 internal static class TradeForm
 {
+    // the server runs without culture data (globalization-invariant), so "de-DE" cannot be made (it answered 500): the German comma is set by hand
+    private static readonly NumberFormatInfo CommaFormat = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "" };
+
+    /// <summary>A number as the trade form shows it: the German comma, no grouping, without the culture data of the machine.</summary>
+    internal static string Comma(decimal x, string format) => x.ToString(format, CommaFormat);
+
     public static IComponent[] Fields(FormState state, IReadOnlyList<SecurityDto> securities, string currency, TradeDto? t)
     {
         string Amount(string? x) => x is null ? "" : FormAmount.Show(PlanText.Num(x), currency);
@@ -23,8 +29,8 @@ internal static class TradeForm
             new FormControl("isin", "trade.isin", state, ControlKind.Text, 12, "").Raw("characters").Hint("trade.isin_hint"),
             new FormControl("name", "trade.name", state, ControlKind.Text, 200, ""),
             new FormControl("day", "trade.day", state, ControlKind.Date, start: t?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Required(),
-            new FormControl("quantity", "trade.quantity", state, ControlKind.Text, 30, t?.Quantity is { } q ? PlanText.Num(q).ToString("0.########", CultureInfo.GetCultureInfo("de-DE")) : "").Hints("off", "decimal").Hint("trade.split_hint"),
-            new FormControl("price", "trade.price", state, ControlKind.Text, 30, t?.Price is { } p ? PlanText.Num(p).ToString("0.######", CultureInfo.GetCultureInfo("de-DE")) : "").Hints("off", "decimal"),
+            new FormControl("quantity", "trade.quantity", state, ControlKind.Text, 30, t?.Quantity is { } q ? Comma(PlanText.Num(q), "0.########") : "").Hints("off", "decimal").Hint("trade.split_hint"),
+            new FormControl("price", "trade.price", state, ControlKind.Text, 30, t?.Price is { } p ? Comma(PlanText.Num(p), "0.######") : "").Hints("off", "decimal"),
             new FormControl("amount", "trade.amount", state, ControlKind.Text, 30, Amount(t?.Amount)).Hints("off", "decimal").Hint("trade.amount_hint"),
             new FormControl("fees", "trade.fees", state, ControlKind.Text, 30, t is null ? "" : Amount(t.Fees)).Hints("off", "decimal"),
             new FormControl("taxes", "trade.taxes", state, ControlKind.Text, 30, t is null ? "" : Amount(t.Taxes)).Hints("off", "decimal"),
@@ -140,7 +146,7 @@ public sealed class TradeDeletePage(ReadTrade read, DeleteTrade delete) : Page
 
     public override void Define(PageBody page) =>
         page.Title("trade.delete_title").AddDialog(new Confirm("trade.delete_title", "trade.delete_text", "day", PlanText.Day(_trade.Day), "common.delete",
-            $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}/delete", $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}"));
+            $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}/delete", $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}") { IconName = Ic.Trash });
 }
 
 /// <summary>The pieces of a purchase the booking suggests when the booking does not say them: the person enters them and the trade is made.</summary>
