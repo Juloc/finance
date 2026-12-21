@@ -159,10 +159,10 @@ public static class BookingRows
         if (first.Expected is { Amount: { } expected } coming)
         {
             // a day that is still to come: what the balance is expected to be at its end, as a sentence (never the figure alone, so it cannot be read as measured)
-            new Base.Ui.DayBalance(h.Plain("bookings.expected_balance").Replace("{amount}", PlanText.Money(h, expected, first.Currency), StringComparison.Ordinal), Base.Ui.MoneyTone.Plain, true, coming.Complete ? null : incomplete).Write(ref h);
+            new Base.Ui.DayEndAmount(h.Plain("bookings.expected_balance").Replace("{amount}", PlanText.Money(h, expected, first.Currency), StringComparison.Ordinal), Base.Ui.MoneyTone.Plain, true, coming.Complete ? null : incomplete).Write(ref h);
             return;
         }
         if (first.End is not { Amount: { } amount } end) return;
-        new Base.Ui.DayBalance(MoneyText.Shown(ref h, amount, first.Currency), MoneyText.Tone(amount), false, end.Complete ? null : incomplete).Write(ref h);
+        new Base.Ui.DayEndAmount(MoneyText.Shown(ref h, amount, first.Currency), MoneyText.Tone(amount), false, end.Complete ? null : incomplete).Write(ref h);
     }
 }
