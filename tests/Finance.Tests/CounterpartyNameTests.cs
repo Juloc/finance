@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
 using Finance.Bookings;
 
 namespace Finance.Tests;
@@ -42,4 +44,41 @@ public class CounterpartyNameTests
     [InlineData("MUSTER MARKT", false, null, "")]
     public void A_purpose_reads_short(string purpose, bool card, string? wallet, string text) =>
         Assert.Equal((card, wallet, text), CounterpartyName.Purpose(purpose, "Muster Markt"));
+
+    // a match timeout is real time: on a busy machine it ended a harmless match and /bookings answered 500; linear patterns need none
+    [Fact]
+    public void The_patterns_are_linear_and_have_no_time_limit()
+    {
+        var patterns = typeof(CounterpartyName).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            .Where(m => m.ReturnType == typeof(Regex) && m.GetParameters().Length == 0).Select(m => (m.Name, Regex: (Regex)m.Invoke(null, null)!)).ToList();
+        Assert.Equal(5, patterns.Count);
+        Assert.All(patterns, p =>
+        {
+            Assert.True(p.Regex.Options.HasFlag(RegexOptions.NonBacktracking), p.Name);
+            Assert.Equal(Regex.InfiniteMatchTimeout, p.Regex.MatchTimeout);
+        });
+    }
+
+    // long odd bank texts: status words, dashes, dotted endings, card words
+    public static TheoryData<string> Hostile() => new()
+    {
+        string.Concat(Enumerable.Repeat("- ( pendin ", 40_000)) + "x",
+        "AB" + string.Concat(Enumerable.Repeat(".CO", 60_000)) + "1",
+        "NR " + new string('X', 200_000) + " 1",
+        string.Concat(Enumerable.Repeat("GOOGLE  ", 30_000)) + "PAYX",
+    };
+
+    [Theory]
+    [MemberData(nameof(Hostile))]
+    public void A_long_hostile_bank_text_is_read_in_time(string raw)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var shown = CounterpartyName.Display(raw);
+        var purpose = CounterpartyName.Purpose(raw, shown);
+        var code = CounterpartyName.IsCode(shown);
+        watch.Stop();
+        Assert.False(string.IsNullOrEmpty(shown));
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
+        _ = (purpose, code);
+    }
 }

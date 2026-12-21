@@ -132,6 +132,20 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
     }
 
     [Fact]
+    public async Task Buchungen_answers_with_a_booking_whose_bank_text_is_long_and_odd()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("lang" + Guid.NewGuid().ToString("N")[..6]);
+        var account = await p.AccountAsync("Lange Seite");
+        var id = await p.BookingAsync(account, "2026-11-10", -3.4m, "Lange Bank");
+        await app.Db.ExecAsync("update bookings set counterparty = $2, purpose = $2 where id = $1", None, id, string.Concat(Enumerable.Repeat("- ( pendin ", 400)) + "Ende Lang");
+        var list = await GetAsync(p, "/bookings");
+        Assert.Equal(HttpStatusCode.OK, list.Status);
+        Assert.Contains("Ende Lang", list.Html);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/bookings/" + id)).Status);
+    }
+
+    [Fact]
     public async Task The_page_of_a_booking_saves_its_note_and_a_person_with_a_share_sees_the_shared_list_while_a_stranger_finds_nothing()
     {
         FinanceApp.SkipIfMissing();
