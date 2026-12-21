@@ -9,10 +9,11 @@ namespace Finance.Bookings;
 /// a status word the bank glued on ("- pending") and a card prefix ("VISA", "Debitkartenumsatz") dropped, a card string cut at its slash (city and reference) and at
 /// its double dot (product), country codes and reference numbers at the end dropped, a word that stands twice in a row once, and ALL CAPS in title case.
 /// A text that is not all upper case keeps its own spelling. When nothing is left the trimmed bank text stands.
+/// Every pattern is <see cref="RegexOptions.NonBacktracking"/> (its time grows only with the length of the text) and has no match timeout: a timeout is real time, so on a busy machine it ends a harmless match and fails the page.
 /// </summary>
 public static partial class CounterpartyName
 {
-    [GeneratedRegex(@"\s*(?:[-–—:]\s*|\(\s*)?(?:pending|vorgemerkt|reserved|reserviert)\s*\)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"\s*(?:[-–—:]\s*|\(\s*)?(?:pending|vorgemerkt|reserved|reserviert)\s*\)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Status();
 
     private static readonly HashSet<string> CardWords = new(StringComparer.OrdinalIgnoreCase)
@@ -62,9 +63,9 @@ public static partial class CounterpartyName
         return joined.Any(char.IsLower) ? joined : Title(joined);
     }
 
-    [GeneratedRegex(@"KAUFUMSATZ|DEBITKARTENUMSATZ|KARTENEINSATZ|KARTENZAHLUNG|\bARN\d{8,}|\bNR\s+X{3,}\s*\d{3,}|\bVISA\s+CARD\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"KAUFUMSATZ|DEBITKARTENUMSATZ|KARTENEINSATZ|KARTENZAHLUNG|\bARN\d{8,}|\bNR\s+X{3,}\s*\d{3,}|\bVISA\s+CARD\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex CardText();
-    [GeneratedRegex(@"(GOOGLE|APPLE)\s*PAY\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"(GOOGLE|APPLE)\s*PAY\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Wallet();
 
     /// <summary>
@@ -85,7 +86,7 @@ public static partial class CounterpartyName
     }
 
     // "A-1a2b3c4d5e6f": a letter, a dash, a run of letters and digits
-    [GeneratedRegex(@"^[A-Za-z]-[A-Za-z0-9]{4,}$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^[A-Za-z]-[A-Za-z0-9]{4,}$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex ReferencePattern();
 
     /// <summary>The text after a star is a name when at least one of its words is a word: no digit in it and not the pattern of a reference. One reference token ("A-1a2b3c4d5e6f", "2X3Y4Z") is the processor's, not a name.</summary>
@@ -110,7 +111,7 @@ public static partial class CounterpartyName
         return string.Join(' ', words);
     }
 
-    [GeneratedRegex(@"^([A-Z0-9-]{2,})((?:\.[A-Z]{2,6})+)$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^([A-Z0-9-]{2,})((?:\.[A-Z]{2,6})+)$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Domain();
 
     private static string TitleWord(string word)
