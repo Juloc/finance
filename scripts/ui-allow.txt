@@ -88,20 +88,7 @@ class	src/Finance/Pages/Banks/BankReadPages.cs	bank-reading
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-step
 class	src/Finance/Pages/Banks/BankReadPages.cs	muted
 class	src/Finance/Pages/Bookings/BookingLinkPages.cs	row-end
-class	src/Finance/Pages/Bookings/BookingRows.cs	(expression)
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-account
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-balance
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-balance
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-chip
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-contract
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-expected
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-meta
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-sub-account
-class	src/Finance/Pages/Bookings/BookingRows.cs	cat-soft
 class	src/Finance/Pages/Bookings/BookingRows.cs	day-plan
-class	src/Finance/Pages/Bookings/BookingRows.cs	guess
 class	src/Finance/Pages/Data/DataPages.cs	list
 class	src/Finance/Pages/Data/DataPages.cs	list
 class	src/Finance/Pages/Data/DataPages.cs	list
@@ -274,14 +261,6 @@ class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-note
 css	src/Finance/Assets/app.css	.bank-asking
 css	src/Finance/Assets/app.css	.bank-reading
 css	src/Finance/Assets/app.css	.bank-step
-css	src/Finance/Assets/app.css	.bk-balance
-css	src/Finance/Assets/app.css	.bk-chip
-css	src/Finance/Assets/app.css	.bk-chip.guess
-css	src/Finance/Assets/app.css	.bk-contract, .bk-account
-css	src/Finance/Assets/app.css	.bk-expected
-css	src/Finance/Assets/app.css	.bk-incomplete
-css	src/Finance/Assets/app.css	.bk-meta
-css	src/Finance/Assets/app.css	.bk-meta
 css	src/Finance/Assets/app.css	.btile.btile > svg.icon
 css	src/Finance/Assets/app.css	.btile::before
 css	src/Finance/Assets/app.css	.budget-figures
@@ -290,27 +269,6 @@ css	src/Finance/Assets/app.css	.budget-spent
 css	src/Finance/Assets/app.css	.budget-total
 css	src/Finance/Assets/app.css	.card.stack.pair-card
 css	src/Finance/Assets/app.css	.chips-apart
-css	src/Finance/Assets/app.css	.day-amount
-css	src/Finance/Assets/app.css	.day-list
-css	src/Finance/Assets/app.css	.day-list .bk-account
-css	src/Finance/Assets/app.css	.day-list .bk-chip
-css	src/Finance/Assets/app.css	.day-list .bk-contract
-css	src/Finance/Assets/app.css	.day-list .bk-meta
-css	src/Finance/Assets/app.css	.day-list .day
-css	src/Finance/Assets/app.css	.day-list .day-amount > .money
-css	src/Finance/Assets/app.css	.day-list .day-days
-css	src/Finance/Assets/app.css	.day-list .day-head
-css	src/Finance/Assets/app.css	.day-list .day-item + .day-item::before
-css	src/Finance/Assets/app.css	.day-list .day-lead .avatar.av-row
-css	src/Finance/Assets/app.css	.day-list .day-lead .avatar.av-row .icon
-css	src/Finance/Assets/app.css	.day-list .day-lead.has-mark
-css	src/Finance/Assets/app.css	.day-list .day-row
-css	src/Finance/Assets/app.css	.day-list .day-row > *
-css	src/Finance/Assets/app.css	.day-list .day-row:has(.bk-account) .bk-sub-account
-css	src/Finance/Assets/app.css	.day-list .day-rows
-css	src/Finance/Assets/app.css	.day-list .day-sub
-css	src/Finance/Assets/app.css	.day-list .day-title
-css	src/Finance/Assets/app.css	.day-list :is(.day-text, .day-amount)
 css	src/Finance/Assets/app.css	.offer-foot
 css	src/Finance/Assets/app.css	.offer-foot .muted
 css	src/Finance/Assets/app.css	.pair-card .alias
@@ -348,8 +306,6 @@ css	src/Finance/Assets/app.css	.swatch-dot.swatch-cat
 css	src/Finance/Assets/app.css	.swatch-dot.swatch-symbol
 css	src/Finance/Assets/app.css	.swatch-dot.swatch-symbol .icon
 css	src/Finance/Assets/app.css	.tan-text
-css	src/Finance/Assets/app.css	@media (min-width: 1100px)
-css	src/Finance/Assets/app.css	@media (min-width: 820px)
 css	src/Finance/Assets/app.css	form.asking .bank-asking
 css	src/Finance/Pages/Analysis/AnalysisPage.css	.an-child
 css	src/Finance/Pages/Analysis/AnalysisPage.css	.an-cols

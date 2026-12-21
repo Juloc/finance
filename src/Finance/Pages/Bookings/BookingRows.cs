@@ -27,6 +27,9 @@ public static class BookingRows
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
+            Dense = true,
+            Columns = [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)],
+            SubHiddenInColumns = static (ref Html h, BRow r) => SubAccount(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
@@ -57,7 +60,6 @@ public static class BookingRows
             // what comes by itself: its source in one word, and "überfällig" when its day has passed
             Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
-            if (r.ShowAccount && plan.AccountId is not null && b.Names?.Account is { } planAccount) { Dot(ref h, ref first); h.Text(planAccount); }
             return;
         }
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
@@ -77,9 +79,44 @@ public static class BookingRows
         if (b.RefundOfId is not null) { Dot(ref h, ref first); h.T("booking.refund"); }
         if (b.IsManual) { Dot(ref h, ref first); h.T("booking.by_hand"); }
         if (b.CollectionIds.Count > 0) { Dot(ref h, ref first); h.Plural("booking.in_collections", b.CollectionIds.Count); }
-        // the account has its own column on a wide screen (the stylesheet hides this copy there), so (last in the line, so hiding it leaves no stray dot) the dot and the name are one element
-        if (r.ShowAccount && b.Names?.Account is { } account) { h.Open(Tag.Span); h.Class("bk-sub-account"u8); Dot(ref h, ref first); h.Text(account); h.Close(Tag.Span); }
     }
+
+    /// <summary>The account the row shows (null for none): of a booking when the list shows accounts, of what is expected only when it has one.</summary>
+    private static string? AccountOf(BRow r) => r.ShowAccount && (r.Plan is null || r.Plan.AccountId is not null) ? r.B.Names?.Account : null;
+
+    /// <summary>Whether the line under the title holds something before the account (so the account needs its dot).</summary>
+    private static bool SubHasText(BRow r)
+    {
+        var b = r.B;
+        if (r.Plan is not null) return true;
+        if (b.Names?.ViaProvider == true) return true;
+        if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)
+        {
+            var (card, _, text) = CounterpartyName.Purpose(b.PurposeShown, Name(b));
+            if (card || text.Length > 0) return true;
+        }
+        return b.ShownDay is not null || b.Status == "pending" || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
+    }
+
+    /// <summary>The account in the line under the title; a wide screen has a column of its own and hides this copy.</summary>
+    private static void SubAccount(ref Html h, BRow r)
+    {
+        if (AccountOf(r) is not { } account) return;
+        if (SubHasText(r)) h.Text(" · ");
+        h.Text(account);
+    }
+
+    private static void CategoryCell(ref Html h, BRow r)
+    {
+        if (r.Plan is not null || r.B.Names?.Category is not { } category) return;
+        var b = r.B;
+        if (b.Names.CategoryColor is { } color) Badge.CategoryText(ref h, category, color, b.CategorySource is "rule" or "learned" or "catalog" or "contract");
+        else Badge.Text(ref h, category, "");
+    }
+
+    private static void ContractCell(ref Html h, BRow r) { if (r.Plan is null && r.B.Names?.Contract is { } contract) new QuietMark(contract).Write(ref h); }
+
+    private static void AccountCell(ref Html h, BRow r) { if (AccountOf(r) is { } account) new QuietMark(account).Write(ref h); }
 
     private static void Dot(ref Html h, ref bool first)
     {
@@ -89,19 +126,7 @@ public static class BookingRows
 
     private static void Amount(ref Html h, BRow r)
     {
-        var b = r.B;
-        if (r.Plan is not null) { MoneyText.Write(ref h, b.Value, b.Currency); return; }
-        h.Open(Tag.Span); h.Class("bk-meta"u8);
-        if (b.Names?.Category is { } category)
-        {
-            h.Open(Tag.Span); h.Class("bk-chip"u8); if (b.CategorySource is "rule" or "learned" or "catalog" or "contract") h.Class("guess"u8);
-            if (b.Names.CategoryColor is { } color) { h.Class("cat-" + color); h.Class("cat-soft"u8); }
-            h.Text(category); h.Close(Tag.Span);
-        }
-        if (b.Names?.Contract is { } contract) { h.Open(Tag.Span); h.Class("bk-contract"u8); h.Text(contract); h.Close(Tag.Span); }
-        if (r.ShowAccount && b.Names?.Account is { } account) { h.Open(Tag.Span); h.Class("bk-account"u8); h.Text(account); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
-        MoneyText.Write(ref h, b.Value, b.Currency);
+        MoneyText.Write(ref h, r.B.Value, r.B.Currency);
     }
 
     /// <summary>The round mark of a booking, for a list or the page of one booking.</summary>
@@ -128,19 +153,14 @@ public static class BookingRows
     private static void EndOfDay(ref Html h, BRow first)
     {
         if (first.Today) { h.Open(Tag.Span); h.Set(Attr.Id, "today"); h.Close(Tag.Span); }
+        var incomplete = h.Plain("bookings.incomplete");
         if (first.Expected is { Amount: { } expected } coming)
         {
             // a day that is still to come: what the balance is expected to be at its end, as a sentence (never the figure alone, so it cannot be read as measured)
-            h.Open(Tag.Span); h.Class("bk-balance"u8); h.Class("bk-expected"u8);
-            h.T("bookings.expected_balance", "amount", PlanText.Money(h, expected, first.Currency));
-            if (!coming.Complete) { h.Open(Tag.Span); h.Class("bk-incomplete"u8); h.AttrT(Attr.Title, "bookings.incomplete"); h.AttrT(Attr.AriaLabel, "bookings.incomplete"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Alert); h.Close(Tag.Span); }
-            h.Close(Tag.Span);
+            new Base.Ui.DayBalance(h.Plain("bookings.expected_balance").Replace("{amount}", PlanText.Money(h, expected, first.Currency), StringComparison.Ordinal), Base.Ui.MoneyTone.Plain, true, coming.Complete ? null : incomplete).Write(ref h);
             return;
         }
         if (first.End is not { Amount: { } amount } end) return;
-        h.Open(Tag.Span); h.Class("bk-balance"u8);
-        MoneyText.Write(ref h, amount, first.Currency);
-        if (!end.Complete) { h.Open(Tag.Span); h.Class("bk-incomplete"u8); h.AttrT(Attr.Title, "bookings.incomplete"); h.AttrT(Attr.AriaLabel, "bookings.incomplete"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Alert); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
+        new Base.Ui.DayBalance(MoneyText.Shown(ref h, amount, first.Currency), MoneyText.Tone(amount), false, end.Complete ? null : incomplete).Write(ref h);
     }
 }
