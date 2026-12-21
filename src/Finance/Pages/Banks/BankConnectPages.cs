@@ -73,7 +73,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
                 BankSignInPage.Needed(b, psu)
                     ? new LinkButton(BankSignInPage.Address(b.Name, country, psu), "banks.pick.choose", ButtonKind.Tonal) { IconName = Ic.Right }
                     : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))))).Write(ref h);
-            if (more) { h.Open(Tag.P); h.Class("muted"u8); h.Class("bank-more"u8); h.T("banks.pick.more"); h.Close(Tag.P); }
+            if (more) new Muted(new T("banks.pick.more")).Write(ref h);
         }
     }
 }
@@ -323,7 +323,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
     {
         const string id = "dialog-form";
         var open = _view.Connection.Accounts.Where(a => a.AccountId is null).ToList();
-        List<IComponent> fields = [];
+        List<IComponent> rows = [];
         foreach (var a in open)
         {
             List<Choice> options = [];
@@ -331,12 +331,12 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
             options.AddRange(_view.Own.Where(x => a.Currency is null || x.Currency == a.Currency).Select(x => new Choice("existing:" + x.Id, "", Text: x.Name)));
             options.Add(new Choice("skip", "banks.choose.skip"));
             // one row per account: its name with "...last4 · currency" as its label, the select under it; the select's own label ("Damit soll geschehen") is kept for readers but not shown
-            fields.Add(new El(Tag.Div,
-                new El(Tag.H3, new Text(a.DisplayName)).Class("bank-account-name"),
-                new El(Tag.P, new Text((a.IbanLast4 is { } last ? "…" + last : "") + (a.IbanLast4 is not null && a.Currency is not null ? " · " : "") + (a.Currency ?? ""))).Class("muted bank-account-meta"),
+            var meta = (a.IbanLast4 is { } last ? "…" + last : "") + (a.IbanLast4 is not null && a.Currency is not null ? " · " : "") + (a.Currency ?? "");
+            rows.Add(new ListRow(null, new Text(a.DisplayName), new Text(meta)) { Extra = [
                 new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 },
-                a.Currency is null ? new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") : new Text("")).Class("bank-account-row"));
+                .. a.Currency is null ? new IComponent[] { new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") } : []] });
         }
+        IComponent[] fields = [new RowList(rows)];
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
             [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],

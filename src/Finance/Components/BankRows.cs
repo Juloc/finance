@@ -26,6 +26,20 @@ public readonly record struct BankConcern(string Tone, string Key, string? Actio
         _ => "accounts.bank.failed",
     };
 
+    /// <summary>The words of the concern as plain text (the plural with its days), for a part that takes text.</summary>
+    public string Words(ref Html h, bool brief)
+    {
+        var key = brief && Days < 0 ? ShortKey : Key;
+        var bytes = Days >= 0 ? h.Texts.GetPlural(key, Days) : h.Texts.Get(key);
+        return System.Net.WebUtility.HtmlDecode(System.Text.Encoding.UTF8.GetString(bytes).Replace("{n}", Days.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    /// <summary>The short concern under an account on Konten: a tag with the alert mark, warn or danger.</summary>
+    public IComponent Tag() { var me = this; return new Piece((ref Html h) => new StateTag(me.Tone == "warn" ? "warn" : "blocked") { Text = me.Words(ref h, true), Icon = Ic.Alert }.Write(ref h)); }
+
+    /// <summary>The whole sentence on Bankverbindungen: a notice, warn or danger.</summary>
+    public IComponent Notice() { var me = this; return new Piece((ref Html h) => (me.Tone == "warn" ? Base.Ui.Notice.Warn(new Text(me.Words(ref h, false))) : Base.Ui.Notice.Danger(new Text(me.Words(ref h, false)))).Write(ref h)); }
+
     public static BankConcern? Of(BankConnection c, DateTimeOffset now) => Of(c.Provider, c.State, c.ErrorCode, c.ValidUntil, Unchosen(c), now);
 
     /// <summary>The same for the connection of an account on Konten, which says only what is wrong and has no accounts to choose.</summary>
@@ -80,16 +94,9 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
             if (c.Failures > 0) { h.Text(" · "); h.Plural("banks.failures", c.Failures); }
         });
         List<IComponent> extra = [];
-        if (concern is { } problem)
-            extra.Add(new Piece((ref Html h) =>
-            {
-                h.Open(Tag.Span); h.Class("rm"u8); h.Class("bank-concern"u8); h.Class(problem.Tone);
-                Icon.Write(ref h, Ic.Alert);
-                if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.Key);
-                h.Close(Tag.Span);
-            }));
-        if (c.Accounts.Count > 0) extra.Add(new Piece((ref Html h) => Accounts(ref h, c, write)));
-        if (runs.TryGetValue(c.Id, out var list) && list.Count > 0) extra.Add(new Piece((ref Html h) => Runs(ref h, c, list)));
+        if (concern is { } problem) extra.Add(problem.Notice());
+        if (c.Accounts.Count > 0) extra.Add(Accounts(c, write));
+        if (runs.TryGetValue(c.Id, out var list) && list.Count > 0) extra.Add(Runs(c, list));
         return new ListRow(new Avatar(c.Institution) { IconName = "bank", Cat = 4 }, name, facts, write ? [new Piece((ref Html h) => Actions(ref h, c, concern))] : []) { Extra = extra };
     }
 
@@ -122,49 +129,29 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
         h.Close(Tag.Span);
     }
 
-    private static void Accounts(ref Html h, BankConnection c, bool write)
+    private static IComponent Accounts(BankConnection c, bool write) => new RowList(c.Accounts.Select(a =>
     {
-        h.Open(Tag.Ul); h.Class("bank-accounts"u8);
-        foreach (var a in c.Accounts)
+        var title = new Piece((ref Html h) => { h.Text(a.DisplayName); if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); } });
+        var sub = new Piece((ref Html h) =>
         {
-            h.Open(Tag.Li);
-            if (a.AccountId is { } id) { h.Open(Tag.A); h.Set(Attr.Href, "/accounts/" + id.ToString() + "#today"); }
-            h.Text(a.DisplayName);
-            if (a.IbanLast4 is { } last) { h.Text(" …"); h.Text(last); }
-            if (a.Currency is { } currency) { h.Text(" · "); h.Text(currency); }
-            if (a.AccountId is not null) h.Close(Tag.A);
-            if (a.AccountId is null)
-            {
-                h.Text(" · "); h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped");
-                if (!a.Sync && write) { h.Text(" · "); h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/choose/" + c.Id.ToString()); h.T("banks.account.turn_on"); h.Close(Tag.A); }
-            }
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-    }
+            if (a.Currency is { } currency) h.Text(currency);
+            if (a.AccountId is not null) return;
+            if (a.Currency is not null) h.Text(" · ");
+            h.T(a.Sync ? "banks.state.unchosen" : "banks.account.skipped");
+            if (!a.Sync && write) { h.Text(" · "); h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/choose/" + c.Id.ToString()); h.T("banks.account.turn_on"); h.Close(Tag.A); }
+        });
+        return new ListRow(null, title, a.Currency is not null || a.AccountId is null ? sub : null) { Href = a.AccountId is { } id ? "/accounts/" + id.ToString() + "#today" : null };
+    }));
 
-    private static void Runs(ref Html h, BankConnection c, IReadOnlyList<SyncRun> list)
-    {
-        h.Open(Tag.Details); h.Class("bank-runs"u8);
-        h.Open(Tag.Summary); h.T("banks.runs"); h.Close(Tag.Summary);
-        h.Open(Tag.Ul);
-        foreach (var run in list) RunLine(ref h, run);
-        h.Close(Tag.Ul);
-        h.Open(Tag.P); h.Class("bank-more"u8);
-        h.Open(Tag.A); h.Set(Attr.Href, "/settings/banks/" + c.Id.ToString() + "/runs"); h.T("banks.runs_all"); h.Close(Tag.A);
-        h.Close(Tag.P);
-        h.Close(Tag.Details);
-    }
+    private static IComponent Runs(BankConnection c, IReadOnlyList<SyncRun> list) =>
+        new FoldCard("banks.runs", new RowList(list.Select(Run)), new LinkButton("/settings/banks/" + c.Id.ToString() + "/runs", "banks.runs_all", ButtonKind.Quiet));
 
     /// <summary>One run: when, how it began, how it ended, what it brought; a partial or failed one says why in the person's words.</summary>
-    public static void RunLine(ref Html h, SyncRun run)
+    public static ListRow Run(SyncRun run) => new(null, new Piece((ref Html h) => h.Ago(run.StartedAt)), new Piece((ref Html h) =>
     {
-        h.Open(Tag.Li);
-        h.Ago(run.StartedAt);
-        h.Text(" · "); h.T("banks.run.trigger." + run.Trigger);
+        h.T("banks.run.trigger." + run.Trigger);
         h.Text(" · "); h.T("banks.run.result." + (run.Result ?? "running"));
         if (run.Counts.ValueKind == JsonValueKind.Object && run.Counts.TryGetProperty("new", out var n) && n.TryGetInt32(out var added) && added > 0) { h.Text(" · "); h.Plural("banks.run.new", added); }
         if (run.ErrorCode is { } code) { h.Text(" · "); if (!h.TryT("err." + code)) h.T("err.bank.sync_failed"); }
-        h.Close(Tag.Li);
-    }
+    }), []);
 }

@@ -98,10 +98,7 @@ public sealed class GroupCard(string key, string name, IReadOnlyList<AccountDto>
         // what is wrong with the bank that fills the account is a line of its own: the line above wraps on a phone, and a warning must not be cut off
         var concern = new Piece((ref Html h) =>
         {
-            if (a.Bank is not { } bank || BankConcern.Of(bank, h.Context.Now) is not { } problem) return;
-            h.Open(Tag.Span); h.Class("rm"u8); h.Class("bank-concern"u8); h.Class(problem.Tone); Icon.Write(ref h, Ic.Alert);
-            if (problem.Days >= 0) h.Plural(problem.Key, problem.Days); else h.T(problem.ShortKey);
-            h.Close(Tag.Span);
+            if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem) problem.Tag().Write(ref h);
         });
         var balances = new Piece((ref Html h) =>
         {

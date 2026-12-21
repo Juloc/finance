@@ -1,15 +1,6 @@
-class	src/Finance/Components/BankRows.cs	(expression)
-class	src/Finance/Components/BankRows.cs	bank-accounts
-class	src/Finance/Components/BankRows.cs	bank-concern
-class	src/Finance/Components/BankRows.cs	bank-more
-class	src/Finance/Components/BankRows.cs	bank-runs
-class	src/Finance/Components/BankRows.cs	rm
 class	src/Finance/Components/BankRows.cs	row-end
-class	src/Finance/Components/GroupCard.cs	(expression)
-class	src/Finance/Components/GroupCard.cs	bank-concern
 class	src/Finance/Components/GroupCard.cs	muted
 class	src/Finance/Components/GroupCard.cs	muted
-class	src/Finance/Components/GroupCard.cs	rm
 class	src/Finance/Components/GroupCard.cs	row-end
 class	src/Finance/Components/GroupCard.cs	row-end
 class	src/Finance/Components/HiddenHeading.cs	sr-only
@@ -84,16 +75,10 @@ class	src/Finance/Pages/Analysis/AnalysisPages.cs	period-text
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	rm
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	row-end
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	step
-class	src/Finance/Pages/Banks/BankConnectPages.cs	bank-account-meta
-class	src/Finance/Pages/Banks/BankConnectPages.cs	bank-account-name
-class	src/Finance/Pages/Banks/BankConnectPages.cs	bank-account-row
-class	src/Finance/Pages/Banks/BankConnectPages.cs	bank-more
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field-hint
 class	src/Finance/Pages/Banks/BankConnectPages.cs	field-hint
 class	src/Finance/Pages/Banks/BankConnectPages.cs	input
-class	src/Finance/Pages/Banks/BankConnectPages.cs	muted
-class	src/Finance/Pages/Banks/BankConnectPages.cs	muted
 class	src/Finance/Pages/Banks/BankConnectPages.cs	sign-method
 class	src/Finance/Pages/Banks/BankFinTsPages.cs	bank-asking
 class	src/Finance/Pages/Banks/BankFinTsPages.cs	btn
@@ -105,9 +90,6 @@ class	src/Finance/Pages/Banks/BankProfilePages.cs	steps-text
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-reading
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-step
 class	src/Finance/Pages/Banks/BankReadPages.cs	muted
-class	src/Finance/Pages/Banks/SettingsBanksPage.cs	(expression)
-class	src/Finance/Pages/Banks/SettingsBanksPage.cs	bank-run-list
-class	src/Finance/Pages/Banks/SettingsBanksPage.cs	muted
 class	src/Finance/Pages/Bookings/BookingLinkPages.cs	row-end
 class	src/Finance/Pages/Bookings/BookingPage.cs	loan-split
 class	src/Finance/Pages/Bookings/BookingPage.cs	rm
@@ -311,23 +293,8 @@ class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-arrow
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-debt
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-history
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-note
-css	src/Finance/Assets/app.css	.bank-account-meta
-css	src/Finance/Assets/app.css	.bank-account-name
-css	src/Finance/Assets/app.css	.bank-account-row
-css	src/Finance/Assets/app.css	.bank-account-row > .bank-account-name
-css	src/Finance/Assets/app.css	.bank-account-row label
-css	src/Finance/Assets/app.css	.bank-accounts
-css	src/Finance/Assets/app.css	.bank-app-id
 css	src/Finance/Assets/app.css	.bank-asking
-css	src/Finance/Assets/app.css	.bank-concern
-css	src/Finance/Assets/app.css	.bank-concern.danger
-css	src/Finance/Assets/app.css	.bank-concern.warn
-css	src/Finance/Assets/app.css	.bank-more
 css	src/Finance/Assets/app.css	.bank-reading
-css	src/Finance/Assets/app.css	.bank-run-list
-css	src/Finance/Assets/app.css	.bank-runs
-css	src/Finance/Assets/app.css	.bank-runs > summary
-css	src/Finance/Assets/app.css	.bank-runs ul, .bank-run-list
 css	src/Finance/Assets/app.css	.bank-step
 css	src/Finance/Assets/app.css	.bk-balance
 css	src/Finance/Assets/app.css	.bk-chip

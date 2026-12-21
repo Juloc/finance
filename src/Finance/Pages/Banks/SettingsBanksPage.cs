@@ -95,13 +95,13 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
     {
         var p = _view.Profile;
         var has = p.AppId is not null;
-        List<IComponent> body = [new El(Tag.P, has ? new Text(p.AppId!) : new T("banks.app.none")).Class(has ? "bank-app-id" : "muted")];
+        List<IComponent> body = [];
         if (has)
         {
-            body.Add(new El(Tag.P, new T("banks.env." + p.Environment), new Text(" · "), new SayAt("banks.app.checked", "ago", p.VerifiedAt ?? default)).Class("muted"));
+            body.Add(new RowList(new ListRow(new Lead(Ic.Key), new Text(p.AppId!), new Piece((ref Html h) => { h.T("banks.env." + p.Environment); h.Text(" · "); new SayAt("banks.app.checked", "ago", p.VerifiedAt ?? default).Write(ref h); }))));
             if (p.Active == false) body.Add(new Notice("warn", new T("banks.app.inactive")));
         }
-        else body.Add(new Muted(new T("banks.app.intro")));
+        else { body.Add(new Muted(new T("banks.app.none"))); body.Add(new Muted(new T("banks.app.intro"))); }
         if (_write)
         {
             List<IComponent> actions = [new LinkButton("/settings/banks/profile", has ? "banks.app.change" : "banks.app.enter", ButtonKind.Tonal) { IconName = Ic.Key }];
@@ -132,16 +132,12 @@ public sealed class BankRunsPage(ReadBankRuns read) : Page
     public override void Define(PageBody page)
     {
         page.Title("banks.runs").Back("/settings/banks").Layout("narrow stack");
-        page.Add(_runs.Count == 0 ? new EmptyState(Ic.Clock, "banks.runs_none") : new Card(null, new RunList(_runs)));
+        page.Add(_runs.Count == 0 ? new EmptyState(Ic.Clock, "banks.runs_none") : new Card(null, new RunList(_runs)) { Flush = true });
     }
 
     private sealed class RunList(IReadOnlyList<SyncRun> runs) : IComponent
     {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Ul); h.Class("bank-run-list"u8);
-            foreach (var run in runs) BankRows.RunLine(ref h, run);
-            h.Close(Tag.Ul);
-        }
+        public void Write(ref Html h) => new RowList(runs.Select(BankRows.Run)).Write(ref h);
     }
+
 }
