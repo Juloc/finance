@@ -12,8 +12,8 @@ public sealed record EbFieldLook(string? LabelKey, string? HintKey, string Input
 /// </summary>
 public static class EbFieldTexts
 {
-    private static readonly Regex Secret = new("pin|passw|kennw|secret|pwd", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    private static readonly Regex Phone = new("phone|mobile|msisdn|telefon|handy|mobil", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static readonly Regex Secret = new("pin|passw|kennw|secret|pwd", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex Phone = new("phone|mobile|msisdn|telefon|handy|mobil", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>The look of one field. Phone before PIN, as a title such as "Mobile PIN" is more a PIN than a number: the order is the one of the table, a PIN wins when both match.</summary>
     public static EbFieldLook Of(string bank, EbCredentialField field)

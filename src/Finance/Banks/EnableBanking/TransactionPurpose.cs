@@ -18,22 +18,33 @@ public static partial class TransactionPurpose
     public const int MaxLength = 500;
     private static readonly char[] Separators = ['|', ';', '\n', '\r'];
 
-    [GeneratedRegex(@"^(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM|ENDTOEND\w*|MANDATE\w*|CREDITOR\w*|DEBTOR\w*|TRANSACTION(?:\s+ID)?|TXID|REFERENCE|REF)\s*[:+=]", RegexOptions.IgnoreCase, 100)]
+    [GeneratedRegex(@"^(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM|ENDTOEND\w*|MANDATE\w*|CREDITOR\w*|DEBTOR\w*|TRANSACTION(?:\s+ID)?|TXID|REFERENCE|REF)\s*[:+=]", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex Technical();
 
-    [GeneratedRegex(@"^(?:REMITTANCE(?:INFORMATION)?|SVWZ|VERWENDUNGSZWECK|PURPOSE)\s*[:+=]\s*", RegexOptions.IgnoreCase, 100)]
+    [GeneratedRegex(@"^(?:REMITTANCE(?:INFORMATION)?|SVWZ|VERWENDUNGSZWECK|PURPOSE)\s*[:+=]\s*", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex Label();
 
-    [GeneratedRegex(@"(?:^|\s)SVWZ\+(.*?)(?=\s+(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM)\+|\s*[|;]\s*|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline, 100)]
-    private static partial Regex SepaPurpose();
+    // the SEPA purpose runs from "SVWZ+" to the next SEPA tag, a separator or the end; found in two linear steps (a lookahead is not linear)
+    [GeneratedRegex(@"(?:^|\s)SVWZ\+", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
+    private static partial Regex SepaStart();
 
-    [GeneratedRegex(@"\s+", RegexOptions.None, 100)]
+    [GeneratedRegex(@"\s+(?:EREF|MREF|KREF|CRED|DEBT|ABWA|ABWE|PURP|COAM)\+|\s*[|;]", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
+    private static partial Regex SepaEnd();
+
+    private static string? SepaPurpose(string raw)
+    {
+        if (SepaStart().Match(raw) is not { Success: true } start) return null;
+        var rest = raw[(start.Index + start.Length)..];
+        return SepaEnd().Match(rest) is { Success: true } end ? rest[..end.Index] : rest;
+    }
+
+    [GeneratedRegex(@"\s+", RegexOptions.NonBacktracking)]
     private static partial Regex White();
 
-    [GeneratedRegex(@"^\d{14,}$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^\d{14,}$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex LongNumber();
 
-    [GeneratedRegex(@"^[0-9A-F]{20,}$", RegexOptions.IgnoreCase, 100)]
+    [GeneratedRegex(@"^[0-9A-F]{20,}$", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex LongHex();
 
     /// <summary>The readable purpose, or null when nothing readable is left. The counterparty is not repeated beneath itself.</summary>
@@ -41,7 +52,7 @@ public static partial class TransactionPurpose
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         // SVWZ+ is the explicit SEPA purpose; when it is there, the question is answered
-        if (Part(SepaPurpose().Match(raw) is { Success: true } sepa ? sepa.Groups[1].Value : null) is { Length: > 0 } purpose) return Limit(purpose);
+        if (Part(SepaPurpose(raw)) is { Length: > 0 } purpose) return Limit(purpose);
 
         var kept = new List<string>();
         foreach (var piece in raw.Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

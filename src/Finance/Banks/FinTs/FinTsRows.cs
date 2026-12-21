@@ -12,7 +12,7 @@ namespace Finance.Banks.FinTs;
 /// </summary>
 public static partial class FinTsRows
 {
-    [GeneratedRegex(@"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex IbanShape();
 
     public static bool CanBeKeyed(FinTsAccount a) => !string.IsNullOrWhiteSpace(a.Iban) || !string.IsNullOrWhiteSpace(a.AccountNumber);

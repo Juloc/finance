@@ -19,9 +19,9 @@ public static partial class AccountIds
 {
     public const string Iban = "iban", Email = "email", Acct = "acct", Depot = "depot", Account = "account", Other = "other", Pan = "pan";
 
-    [GeneratedRegex(@"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex IbanShape();
-    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex EmailIn();
 
     /// <summary>Digits without leading zeros ("0012" is "12"); null when it holds anything but digits or fewer than four.</summary>

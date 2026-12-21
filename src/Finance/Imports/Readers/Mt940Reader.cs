@@ -18,18 +18,18 @@ public static partial class Mt940Reader
     /// <c>:61:</c>: value date, optional entry date, debit/credit mark, optional funds code, amount, type, then the references. D is money out, and a
     /// leading R (reversal) flips the mark.
     /// </summary>
-    [GeneratedRegex(@"^(?<value>\d{6})(?<entry>\d{4})?(?<mark>[RE]?[CD])(?<funds>[A-Z])?(?<amount>[0-9][0-9,]{0,14})(?<type>[A-Z][A-Z0-9]{3})(?<rest>.*)$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^(?<value>\d{6})(?<entry>\d{4})?(?<mark>[RE]?[CD])(?<funds>[A-Z])?(?<amount>[0-9][0-9,]{0,14})(?<type>[A-Z][A-Z0-9]{3})(?<rest>.*)$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex LinePattern();
 
     /// <summary><c>:60F:</c>, <c>:62F:</c> and their intermediate forms: mark, date, currency, amount.</summary>
-    [GeneratedRegex(@"^(?<mark>[CD])(?<date>\d{6})(?<currency>[A-Z]{3})(?<amount>[0-9][0-9,]{0,14})$", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"^(?<mark>[CD])(?<date>\d{6})(?<currency>[A-Z]{3})(?<amount>[0-9][0-9,]{0,14})$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex BalancePattern();
 
     /// <summary>The SEPA labels inside a purpose; the purpose itself is the text after <c>SVWZ+</c>.</summary>
-    [GeneratedRegex(@"(?<tag>EREF|KREF|MREF|CRED|DEBT|SVWZ|ABWA|ABWE|IBAN|BIC|COAM|OAMT)\+", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"(?<tag>EREF|KREF|MREF|CRED|DEBT|SVWZ|ABWA|ABWE|IBAN|BIC|COAM|OAMT)\+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex SepaTag();
 
-    [GeneratedRegex(@"\s{2,}", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"\s{2,}", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Spaces();
 
     private sealed class Statement

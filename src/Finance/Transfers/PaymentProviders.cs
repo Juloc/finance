@@ -48,7 +48,7 @@ public static class PaymentProviders
         $"(position('paypal' in lower({alias}.name || ' ' || {alias}.institution)) > 0 or {alias}.name ~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$')";
 
     /// <summary>The whole value is one e-mail address (x@y.z): the PayPal account of a Finanzguru export is named by its login, with no "paypal" in it.</summary>
-    public static bool IsEmail(string? value) => value is { Length: > 0 } v && System.Text.RegularExpressions.Regex.IsMatch(v, @"^[^@\s]+@[^@\s]+\.[^@\s]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    public static bool IsEmail(string? value) => value is { Length: > 0 } v && System.Text.RegularExpressions.Regex.IsMatch(v, @"^[^@\s]+@[^@\s]+\.[^@\s]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking);
 
     public static bool NamesProvider(string counterpartyNorm) =>
         counterpartyNorm.Length > 0 && counterpartyNorm.Split(' ').Any(t => Tokens.Contains(t, StringComparer.Ordinal));
