@@ -10,12 +10,12 @@ public static class MoneyText
 {
     public static void Write(ref Html h, decimal amount, string currency, bool plusSign = false)
     {
-        h.Open(Tag.Span); h.Class("money"u8); h.Class(amount > 0 ? "in"u8 : amount < 0 ? "out"u8 : "zero"u8);
-        if (plusSign && amount > 0) h.Text("+");
-        h.Num((double)amount, 2);
-        h.Text(" "); h.Text(Sign(currency));
-        h.Close(Tag.Span);
+        var shown = (plusSign && amount > 0 ? "+" : "") + Shown(ref h, amount, currency);
+        Base.Ui.Money.Write(ref h, shown, Tone(amount));
     }
+
+    /// <summary>How an amount reads: in for money that came in, out for money that went out, zero for none.</summary>
+    public static Base.Ui.MoneyTone Tone(decimal amount) => amount > 0 ? Base.Ui.MoneyTone.In : amount < 0 ? Base.Ui.MoneyTone.Out : Base.Ui.MoneyTone.Zero;
 
     /// <summary>An amount as words in a line of text ("1.234,50 €"): the person's number format, never the invariant "1234.50".</summary>
     public static string Shown(ref Html h, decimal amount, string currency)

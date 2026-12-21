@@ -210,7 +210,7 @@ internal sealed class AnalysisFigures(AnalysisAnswer answer, AnalysisAddress add
         // loan payments split into interest and principal (15.12): what paid the debt down is saved, shown here on its own under the saving (the strip holds four boxes)
         if (f.Debt is { } debt)
         {
-            cw.Open(Tag.P); cw.Class("an-debt"u8); cw.T("analysis.debt_paid"); cw.Text(": "); cw.Open(Tag.B); cw.Class("money"u8); cw.Text(Money(debt)); cw.Close(Tag.B); cw.Close(Tag.P);
+            cw.Open(Tag.P); cw.Class("an-debt"u8); cw.T("analysis.debt_paid"); cw.Text(": "); cw.Open(Tag.B); Base.Ui.Money.Write(ref cw, Money(debt)); cw.Close(Tag.B); cw.Close(Tag.P);
         }
         if (answer.Incomplete.Missing.Count > 0)
         {

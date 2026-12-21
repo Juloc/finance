@@ -23,8 +23,6 @@ class	src/Finance/Components/MarkChoice.cs	swatch-pick
 class	src/Finance/Components/MarkChoice.cs	swatch-symbol
 class	src/Finance/Components/MarkChoice.cs	swatches
 class	src/Finance/Components/MarkChoice.cs	swatches
-class	src/Finance/Components/MoneyText.cs	(expression)
-class	src/Finance/Components/MoneyText.cs	money
 class	src/Finance/Components/NamedSelect.cs	dd
 class	src/Finance/Components/NamedSelect.cs	field
 class	src/Finance/Components/NamedSelect.cs	field-hint
@@ -69,7 +67,6 @@ class	src/Finance/Pages/Analysis/AnalysisPages.cs	ghost
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	ghost
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	icon-only
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	icon-only
-class	src/Finance/Pages/Analysis/AnalysisPages.cs	money
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	period-name
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	period-text
 class	src/Finance/Pages/Analysis/AnalysisPages.cs	rm
@@ -91,8 +88,6 @@ class	src/Finance/Pages/Banks/BankReadPages.cs	bank-reading
 class	src/Finance/Pages/Banks/BankReadPages.cs	bank-step
 class	src/Finance/Pages/Banks/BankReadPages.cs	muted
 class	src/Finance/Pages/Bookings/BookingLinkPages.cs	row-end
-class	src/Finance/Pages/Bookings/BookingPage.cs	loan-split
-class	src/Finance/Pages/Bookings/BookingPage.cs	rm
 class	src/Finance/Pages/Bookings/BookingRows.cs	(expression)
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-account
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-balance
@@ -121,7 +116,6 @@ class	src/Finance/Pages/Data/DataPages.cs	row-main
 class	src/Finance/Pages/Data/DataPages.cs	row-main
 class	src/Finance/Pages/Data/DataPages.cs	sr-only
 class	src/Finance/Pages/Import/ImportUploadPage.cs	(expression)
-class	src/Finance/Pages/Import/ImportUploadPage.cs	(expression)
 class	src/Finance/Pages/Import/ImportUploadPage.cs	alias
 class	src/Finance/Pages/Import/ImportUploadPage.cs	amt
 class	src/Finance/Pages/Import/ImportUploadPage.cs	card
@@ -145,8 +139,6 @@ class	src/Finance/Pages/Import/ImportUploadPage.cs	hint
 class	src/Finance/Pages/Import/ImportUploadPage.cs	in
 class	src/Finance/Pages/Import/ImportUploadPage.cs	list
 class	src/Finance/Pages/Import/ImportUploadPage.cs	list
-class	src/Finance/Pages/Import/ImportUploadPage.cs	money
-class	src/Finance/Pages/Import/ImportUploadPage.cs	money
 class	src/Finance/Pages/Import/ImportUploadPage.cs	muted
 class	src/Finance/Pages/Import/ImportUploadPage.cs	muted
 class	src/Finance/Pages/Import/ImportUploadPage.cs	pad
@@ -181,7 +173,6 @@ class	src/Finance/Pages/Import/ImportUploadPage.cs	wrap
 class	src/Finance/Pages/Import/ImportUploadPage.cs	wrap
 class	src/Finance/Pages/Import/ImportUploadPage.cs	wrap
 class	src/Finance/Pages/Import/ImportUploadPage.cs	wrap
-class	src/Finance/Pages/Import/ImportUploadPage.cs	zero
 class	src/Finance/Pages/Ordnen/CategoryPages.cs	check
 class	src/Finance/Pages/Ordnen/MerchantPages.cs	row-end
 class	src/Finance/Pages/Ordnen/TransferPages.cs	muted
@@ -233,8 +224,6 @@ class	src/Finance/Pages/Start/StartPage.cs	w2
 class	src/Finance/Pages/Start/StartParts.cs	(expression)
 class	src/Finance/Pages/Start/StartParts.cs	card
 class	src/Finance/Pages/Start/StartParts.cs	ct
-class	src/Finance/Pages/Start/StartParts.cs	in
-class	src/Finance/Pages/Start/StartParts.cs	money
 class	src/Finance/Pages/Start/StartParts.cs	pad
 class	src/Finance/Pages/Start/StartParts.cs	rm
 class	src/Finance/Pages/Start/StartParts.cs	start-day
@@ -322,10 +311,6 @@ css	src/Finance/Assets/app.css	.day-list .day-rows
 css	src/Finance/Assets/app.css	.day-list .day-sub
 css	src/Finance/Assets/app.css	.day-list .day-title
 css	src/Finance/Assets/app.css	.day-list :is(.day-text, .day-amount)
-css	src/Finance/Assets/app.css	.loan-split
-css	src/Finance/Assets/app.css	.money
-css	src/Finance/Assets/app.css	.money.in
-css	src/Finance/Assets/app.css	.money.zero
 css	src/Finance/Assets/app.css	.offer-foot
 css	src/Finance/Assets/app.css	.offer-foot .muted
 css	src/Finance/Assets/app.css	.pair-card .alias

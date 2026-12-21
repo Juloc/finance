@@ -257,17 +257,14 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         /// <summary>The amount at the right of the head; a loan payment is its interest and its principal (ARCHITECTURE 15.12), shown whatever the switch for the sums says.</summary>
         public static void Amount(ref Html w, BookingDto b, decimal amount, Finance.Loans.PaymentSplit? split)
         {
-            MoneyText.Write(ref w, amount, b.Currency);
-            if (split is not null) Split(ref w, b, split);
+            new Base.Ui.Money(MoneyText.Shown(ref w, amount, b.Currency), MoneyText.Tone(amount)) { Sub = split is null ? null : SplitText(b, split) }.Write(ref w);
         }
 
-        /// <summary>A loan payment's interest and principal, under the amount or under its field.</summary>
-        public static void Split(ref Html w, BookingDto b, Finance.Loans.PaymentSplit split)
-        {
-            w.Open(Tag.Span); w.Class("rm"u8); w.Class("loan-split"u8);
-            w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency)));
-            w.Close(Tag.Span);
-        }
+        /// <summary>A loan payment's interest and principal, under the amount or under its field (the money's second line).</summary>
+        public static void Split(ref Html w, BookingDto b, Finance.Loans.PaymentSplit split) => new Base.Ui.Money("") { Sub = SplitText(b, split) }.Write(ref w);
+
+        private static IComponent SplitText(BookingDto b, Finance.Loans.PaymentSplit split) => new Piece((ref Html w) =>
+            w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency))));
     }
 }
 

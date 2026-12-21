@@ -669,7 +669,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             h.Open(Tag.Span); h.Class("rn"u8); h.Open(Tag.Strong); h.Text(fileName); h.Close(Tag.Strong); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("rm"u8); h.T("import.review_skipped"); h.Close(Tag.Span);
             h.Close(Tag.Div);
-            h.Open(Tag.Span); h.Class("money"u8); h.Class("zero"u8); h.Text("+0"); h.Close(Tag.Span);
+            Base.Ui.Money.Write(ref h, "+0", Base.Ui.MoneyTone.Zero);
             h.Close(Tag.A);
             h.Close(Tag.Li);
             return;
@@ -705,7 +705,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             h.Open(Tag.Span); h.Class("rm"u8); h.T("import.currency_differs", ("file", a.Currency ?? ""), ("account", target?.Currency ?? "")); h.Close(Tag.Span);
         }
         h.Close(Tag.Div);
-        h.Open(Tag.Span); h.Class("money"u8); h.Class(plus > 0 ? "in"u8 : "zero"u8); h.Text("+" + Fmt.Number(ref h, plus, 0)); h.Close(Tag.Span);
+        Base.Ui.Money.Write(ref h, "+" + Fmt.Number(ref h, plus, 0), plus > 0 ? Base.Ui.MoneyTone.In : Base.Ui.MoneyTone.Zero);
         h.Close(Tag.A);
         h.Close(Tag.Li);
     }

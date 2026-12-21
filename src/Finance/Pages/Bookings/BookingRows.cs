@@ -6,12 +6,12 @@ using Finance.Expected;
 namespace Finance.Pages;
 
 /// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), whether the list shows the account of each row, and whether its day is the one the list opens at (the first day that is not in the future: its head holds the anchor <c>#today</c>).</summary>
-public sealed record BRow(BookingDto B, DayBalance? End, string Currency, bool ShowAccount, bool Today = false, ExpectedItem? Plan = null, DayBalance? Expected = null)
+public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string Currency, bool ShowAccount, bool Today = false, ExpectedItem? Plan = null, Finance.Bookings.DayBalance? Expected = null)
 {
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
 
     /// <summary>A row of what contracts and budgets expect: the booking it stands for is drawn from the item (nothing is stored of it), and it opens its contract or budget.</summary>
-    public static BRow OfPlan(ExpectedItem i, bool showAccount, DayBalance? expected) => new(
+    public static BRow OfPlan(ExpectedItem i, bool showAccount, Finance.Bookings.DayBalance? expected) => new(
         new BookingDto(i.RefId, i.AccountId ?? Guid.Empty, "expected", i.Day, null, null, MoneyJson.Text(i.Amount), i.Currency, i.Label, "", "", false, null, null, false, null, i.CategoryId, null, null, false, null, [], false, null, null) { Value = i.Amount },
         null, i.Currency, showAccount, false, i, expected);
 }

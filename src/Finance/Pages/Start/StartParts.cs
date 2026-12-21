@@ -143,7 +143,7 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         var items = new List<TrioItem>
         {
             // each figure opens the overview of the bookings it sums: the counted rows of the month so far (the spending without what is set aside), as the analysis counts them
-            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "in", false)); w.Open(Tag.Span); w.Class("money"u8); w.Class("in"u8); w.Text(PlanText.Whole(w, income, f.Income.Currency)); w.Close(Tag.Span); w.Close(Tag.A); }), new T("start.in")),
+            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "in", false)); Base.Ui.Money.Write(ref w, PlanText.Whole(w, income, f.Income.Currency), Base.Ui.MoneyTone.In); w.Close(Tag.A); }), new T("start.in")),
             new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "out", true)); w.Text(PlanText.Whole(w, spending, f.Spending.Currency)); w.Close(Tag.A); }), new T("start.out")),
         };
         // a rate below −100 % (spent more than twice the income, as early in a month before the salary) says nothing: it is left out (DECISIONS)

@@ -12,10 +12,6 @@
 .btile::before { content: ""; width: 22px; height: 12px; background: var(--accent-ink); mask: url(fullworth-logo.svg) center / contain no-repeat; }
 
 /* Money, the day list's extra columns, the group cards of Konten. Tokens only (COLOR-01); the rows are the base's (ListRow), the rest of the look too. */
-.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.loan-split { display: block; text-align: end; }
-.money.in { color: var(--income); font-weight: 600; }
-.money.zero { color: var(--text-2); }
 
 .bk-meta { display: none; align-items: center; gap: var(--s3); min-width: 0; color: var(--text-2); font-size: var(--text-s); }
 .bk-chip { padding: 2px var(--s2); border-radius: var(--r-full); background: var(--surface-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14em; }
