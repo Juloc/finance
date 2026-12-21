@@ -30,11 +30,11 @@ async function more(link, fallback) {
   if (busy || !link?.isConnected) return;
   busy = true;
   try {
-    const address = new URL(link.dataset.part, location.href);
+    const address = new URL(link.closest('[data-more]').dataset.part, location.href);
     if (address.origin !== location.origin) throw new Error('accounts come from this server only');
     const answer = await fetch(address, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' }, signal: AbortSignal.timeout(20000) });
     if (!answer.ok) throw new Error('status ' + answer.status);
-    put(link.closest('.acc-more'), fragment(await answer.text()));
+    put(link.closest('[data-more]'), fragment(await answer.text()));
   } catch {
     watch?.disconnect();
     if (fallback && link.isConnected) location.assign(link.href);
@@ -52,7 +52,7 @@ function put(edge, piece) {
     last.querySelector('ul.list').append(...rest.querySelectorAll('ul.list > li'));
     rest.remove();
   }
-  const next = piece.querySelector('.acc-more');
+  const next = piece.querySelector('[data-more]');
   next?.remove();
   edge.before(...piece.childNodes);
   for (const wrap of edge.parentElement.querySelectorAll('div[data-group]:not([data-continued])')) if (!wrap.dataset.was) bind(wrap);
@@ -60,17 +60,17 @@ function put(edge, piece) {
 }
 
 function observe() {
-  const link = document.querySelector('.acc-more a[data-part]');
-  if (link && watch) watch.observe(link.closest('.acc-more'));
+  const link = document.querySelector('[data-more] a');
+  if (link && watch) watch.observe(link.closest('[data-more]'));
 }
 
 if (typeof IntersectionObserver === 'function') {
-  watch = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) more(e.target.querySelector('a[data-part]'), false); }, { rootMargin: '0px 0px 600px 0px' });
+  watch = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) more(e.target.querySelector('a'), false); }, { rootMargin: '0px 0px 600px 0px' });
   observe();
 }
 
 document.addEventListener('click', (e) => {
-  const link = e.target.closest?.('.acc-more a[data-part]');
+  const link = e.target.closest?.('[data-more] a');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
   e.preventDefault();
   more(link, true);

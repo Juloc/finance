@@ -52,7 +52,6 @@
 }
 
 
-.acc-more { display: flex; justify-content: center; padding: var(--s2) 0; }
 
 /* Bankverbindungen: the accounts and the last runs of a connection, inside its row. */
 .bank-concern { display: flex; align-items: flex-start; gap: var(--s1); }

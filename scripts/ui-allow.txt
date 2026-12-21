@@ -1,7 +1,3 @@
-class	src/Finance/Components/AccountList.cs	acc-more
-class	src/Finance/Components/AccountList.cs	btn
-class	src/Finance/Components/AccountList.cs	ghost
-class	src/Finance/Components/AccountList.cs	wide
 class	src/Finance/Components/BankRows.cs	(expression)
 class	src/Finance/Components/BankRows.cs	bank-accounts
 class	src/Finance/Components/BankRows.cs	bank-concern
@@ -315,7 +311,6 @@ class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-arrow
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-debt
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-history
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-note
-css	src/Finance/Assets/app.css	.acc-more
 css	src/Finance/Assets/app.css	.bank-account-meta
 css	src/Finance/Assets/app.css	.bank-account-name
 css	src/Finance/Assets/app.css	.bank-account-row
