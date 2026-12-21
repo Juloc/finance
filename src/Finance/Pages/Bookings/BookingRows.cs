@@ -70,7 +70,7 @@ public static class BookingRows
             else if (text.Length > 0) { Dot(ref h, ref first); h.Text(text); }
         }
         if (b.ShownDay is { } shownDay) { Dot(ref h, ref first); h.Text(shownDay.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture)); }
-        if (b.Status == "pending") { Dot(ref h, ref first); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T(b.EndedAt is null ? "booking.pending" : "booking.gone"); h.Close(Tag.Span); }
+        if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
         if (b.HasLines) { Dot(ref h, ref first); h.T("booking.split"); }

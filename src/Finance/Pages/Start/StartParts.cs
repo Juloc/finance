@@ -85,19 +85,19 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
     {
         if (hints.Items.Count > 0)
         {
-            h.Open(Tag.Div); h.Class("chips"u8); h.Class("start-chips"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "start.hints");      // no swipe: a hint is read, and a strip cut its words off at the edge of a phone
+            // no swipe: a hint is read, and a strip cut its words off at the edge of a phone
+            var chips = new List<Chip>();
             foreach (var hint in hints.Items.Take(rows))
             {
                 var args = Args(h, hint);
                 // a count of one has its own text where the language needs it ("1 possible transfer is waiting"): the key with "_one", else the key itself
                 var key = hint.Args.GetValueOrDefault("n") == "1" && h.Texts.TryGet(hint.Code + "_one", out _) ? hint.Code + "_one" : hint.Code;
-                h.Open(Tag.A); h.Class("chip"u8); if (hint.Rank == HintRules.Over) h.Class("danger"u8); h.Set(Attr.Href, hint.Link);      // an overdrawn budget is red (the base's danger chip)
-                 h.AttrT(Attr.Title, key, args);
-                Icon.Write(ref h, hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info);
-                h.Open(Tag.Span); h.T(key, args); h.Close(Tag.Span);
-                h.Close(Tag.A);
+                var text = h.Plain(key);
+                foreach (var (name, value) in args) text = text.Replace("{" + name + "}", value, StringComparison.Ordinal);
+                // an overdrawn budget is red (the base's danger chip)
+                chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
             }
-            h.Close(Tag.Div);
+            new Chips("start.hints", [.. chips]) { Wrap = true }.Write(ref h);
         }
         if (hints.Incomplete) { new Muted("start.hints_incomplete").Write(ref h); }
     }
@@ -131,7 +131,6 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         if (income > 0)
         {
-            h.Open(Tag.Div); h.Class("start-bar"u8);
             new Meter((double)Math.Min(100m, spending / income * 100m), 100)
             {
                 LabelKey = "start.month_bar", Tone = spending > income ? "danger" : "",
@@ -140,7 +139,6 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
                 Text = spending > income ? h.Plain("start.month_bar_over")
                     : h.Plain("start.month_bar_text").Replace("{percent}", decimal.Round(spending / income * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal),
             }.Write(ref h);
-            h.Close(Tag.Div);
         }
         var items = new List<TrioItem>
         {
@@ -234,7 +232,7 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
         {
             if (b.Names?.Category is { } category) { h.Text(category); h.Text(" · "); }
             if (b.Day is { } day) StartText.PastDay(ref h, day, today);
-            if (b.Status == "pending") { h.Text(" · "); h.Open(Tag.Span); h.Class("bk-pending"u8); h.T("booking.pending"); h.Close(Tag.Span); }
+            if (b.Status == "pending") { h.Text(" · "); Badge.Write(ref h, "booking.pending", BadgeKind.Wait); }
         });
         return new ListRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, row)), sub, new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id };
     }

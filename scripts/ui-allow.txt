@@ -103,7 +103,6 @@ class	src/Finance/Pages/Bookings/BookingRows.cs	bk-expected
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-incomplete
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-meta
-class	src/Finance/Pages/Bookings/BookingRows.cs	bk-pending
 class	src/Finance/Pages/Bookings/BookingRows.cs	bk-sub-account
 class	src/Finance/Pages/Bookings/BookingRows.cs	cat-soft
 class	src/Finance/Pages/Bookings/BookingRows.cs	day-plan
@@ -228,26 +227,16 @@ class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Sharing/SharingPages.cs	row-end
 class	src/Finance/Pages/Start/StartPage.cs	card
 class	src/Finance/Pages/Start/StartPage.cs	pad
-class	src/Finance/Pages/Start/StartPage.cs	rm
-class	src/Finance/Pages/Start/StartPage.cs	rm
-class	src/Finance/Pages/Start/StartPage.cs	start-edit-note
-class	src/Finance/Pages/Start/StartPage.cs	start-edit-note
 class	src/Finance/Pages/Start/StartPage.cs	start-grid
 class	src/Finance/Pages/Start/StartPage.cs	start-w
 class	src/Finance/Pages/Start/StartPage.cs	w2
 class	src/Finance/Pages/Start/StartParts.cs	(expression)
-class	src/Finance/Pages/Start/StartParts.cs	bk-pending
 class	src/Finance/Pages/Start/StartParts.cs	card
-class	src/Finance/Pages/Start/StartParts.cs	chip
-class	src/Finance/Pages/Start/StartParts.cs	chips
 class	src/Finance/Pages/Start/StartParts.cs	ct
-class	src/Finance/Pages/Start/StartParts.cs	danger
 class	src/Finance/Pages/Start/StartParts.cs	in
 class	src/Finance/Pages/Start/StartParts.cs	money
 class	src/Finance/Pages/Start/StartParts.cs	pad
 class	src/Finance/Pages/Start/StartParts.cs	rm
-class	src/Finance/Pages/Start/StartParts.cs	start-bar
-class	src/Finance/Pages/Start/StartParts.cs	start-chips
 class	src/Finance/Pages/Start/StartParts.cs	start-day
 class	src/Finance/Pages/Start/StartParts.cs	start-hero
 class	src/Finance/Pages/Start/StartParts.cs	start-hero-link
@@ -304,7 +293,6 @@ css	src/Finance/Assets/app.css	.bk-expected
 css	src/Finance/Assets/app.css	.bk-incomplete
 css	src/Finance/Assets/app.css	.bk-meta
 css	src/Finance/Assets/app.css	.bk-meta
-css	src/Finance/Assets/app.css	.bk-pending
 css	src/Finance/Assets/app.css	.btile.btile > svg.icon
 css	src/Finance/Assets/app.css	.btile::before
 css	src/Finance/Assets/app.css	.budget-figures
@@ -401,13 +389,8 @@ css	src/Finance/Pages/Plan/ForecastPage.css	.plan-notes p
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio > *
 css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio b
-css	src/Finance/Pages/Start/StartPage.css	.start-bar
-css	src/Finance/Pages/Start/StartPage.css	.start-chips
-css	src/Finance/Pages/Start/StartPage.css	.start-chips .chip
-css	src/Finance/Pages/Start/StartPage.css	.start-chips .chip > span
 css	src/Finance/Pages/Start/StartPage.css	.start-day
 css	src/Finance/Pages/Start/StartPage.css	.start-day
-css	src/Finance/Pages/Start/StartPage.css	.start-edit-note
 css	src/Finance/Pages/Start/StartPage.css	.start-grid
 css	src/Finance/Pages/Start/StartPage.css	.start-grid
 css	src/Finance/Pages/Start/StartPage.css	.start-hero
