@@ -254,7 +254,7 @@ internal sealed class PersonRolePage(ReadPerson read, ReadPersonWithRoles readWi
                 new Muted(new Say("people.role_of", ("name", p.Name))),
                 new Form($"/people/{p.Id}/role", new RoleSelect("role", Form, _roles, p.Role ?? "")) { Id = id },
             ],
-            [], [new LinkButton($"/people/{p.Id}", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], size: 's'));
+            [], [new LinkButton($"/people/{p.Id}", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 }
 

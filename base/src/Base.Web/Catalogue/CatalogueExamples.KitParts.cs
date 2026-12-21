@@ -165,13 +165,13 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Messages", "State chip, countdown, late text and tint dot", "Small marks of a state: the chip of a step that is not final (a ring that turns, a check, a cross), the tag that counts down to a moment (calm, amber within the hour, red when passed), the red words of something late (no tag) and the dot in the colour of a calendar.", typeof(StateChip), typeof(CountdownTag), typeof(LateText), typeof(TintDot))]
+    [Example("Messages", "State chip, countdown, late text and tint dot", "Small marks of a state: the chip of a step that is not final (a ring that turns, a check, a cross, a quiet pause mark), the tag that counts down to a moment (calm, amber within the hour, red when passed), the red words of something late (no tag) and the dot in the colour of a calendar.", typeof(StateChip), typeof(CountdownTag), typeof(LateText), typeof(TintDot))]
     private static IComponent KitMarksExample()
     {
         // show
         var now = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
         return new El(Tag.Div,
-            new El(Tag.Div, new StateChip("catalog.kp.state.asked"), new StateChip("catalog.kp.state.pending"), new StateChip("catalog.kp.state.done", "ok"), new StateChip("catalog.kp.state.failed", "fail")).Class("elrow"),
+            new El(Tag.Div, new StateChip("catalog.kp.state.asked"), new StateChip("catalog.kp.state.pending"), new StateChip("catalog.kp.state.done", "ok"), new StateChip("catalog.kp.state.failed", "fail"), StateChip.OfText("Paused", "paused")).Class("elrow"),
             new El(Tag.Div, new CountdownTag(now.AddHours(5)) { Now = now }, new CountdownTag(now.AddMinutes(12)) { Now = now }, new CountdownTag(now.AddMinutes(-20)) { Now = now }).Class("elrow"),
             new El(Tag.P, new LateText("catalog.kp.late")),
             new El(Tag.P, new TintDot(0), new Text(" "), new TintDot(3), new Text(" "), new TintDot(6), new Text(" "), new TintDot(8))).Class("stack");

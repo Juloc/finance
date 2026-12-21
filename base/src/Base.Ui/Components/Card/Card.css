@@ -11,7 +11,7 @@
    - rules whose subject is something inside a card: `.card .list`, `.card .empty`, `.card .grp-rows`, `.card.hero2 > .meter-row`, `.card.pad > :is(p, form, .muted):first-child`, `.page.narrow .card .form-actions`, `.page.narrow .card .btn`, `.card-head > .ct`.
    - `.card .notice` is in Notice.css. */
 /* ---------- card ---------- */
-.card-head { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+.card-head { -webkit-user-select: none; user-select: none; display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
 .card.flush > :is(.card-head, .ct) { padding: var(--s3) var(--s4) 0; }     /* a flush card's title keeps its room from the round edge (JulOS) */
 @media (min-width: 900px) { .card.flush > :is(.card-head, .ct) { padding: var(--s4) var(--s5) 0; } }
 .card.pad { padding: 12px 18px 14px; }
@@ -19,5 +19,5 @@
 .card.hero2 { padding: 16px 18px 14px; }
 .els .el > .card, .els .el > .stack > .card { margin: 0; }
 .card.stack { gap: 0; }
-.card.flush:has(> .list) { padding: 8px 18px 10px; overflow: visible; }
+.card.flush:has(> .list) { padding: 8px 18px var(--s2); overflow: visible; }
 .card.flush:has(> .list) > .card-head { padding: 0; }

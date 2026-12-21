@@ -15,10 +15,16 @@ public sealed class Lead(string icon, string? tone = null) : IComponent
 /// </summary>
 public sealed class AppLead(string name, string? symbol = null) : IComponent
 {
+    /// <summary>
+    /// A picture of THIS server (KIT-04, decision 824): a local path (one slash, no "//", no scheme, no backslash, no ".."), else an exception when the part is written. It is drawn at the size of the lead (the stylesheet's, 36 px) over the
+    /// letter or symbol, which stays as the fallback when the picture does not load. Hosts store such a picture re-encoded (<c>IconImage</c>).
+    /// </summary>
+    public string? Image { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Span); h.Class("app-lead"u8); h.Set(Attr.AriaHidden, "true");
-        new AppIcon("/", name, symbol).Write(ref h);
+        new AppIcon("/", name, symbol, Image).Write(ref h);
         h.Close(Tag.Span);
     }
 }
@@ -32,7 +38,10 @@ public sealed class ListRow(IComponent? lead, IComponent title, IComponent? sub,
     public string? Href { get; init; }
     public bool Danger { get; init; }
 
-    /// <summary>What stands under the second line, inside the text column (a meter, a line of small numbers).</summary>
+    /// <summary>
+    /// What stands under the second line, inside the text column (a meter, a line of small numbers). This is the place for a <see cref="Meter"/> (progress): the column shrinks with the row, so the bar keeps the width
+    /// that is left at 375 px, where a meter at the row's end would squeeze the name. The end (<c>params end</c>) is for small tags.
+    /// </summary>
     public IReadOnlyList<IComponent>? Extra { get; init; }
 
     /// <summary>The same row from the parts the stopgap of docker-app took: an icon name (null for none), the tone of its tile, the address of the whole row, the tint.</summary>
@@ -139,7 +148,7 @@ public sealed class FilterChips(string labelKey, params CountChip[] items) : ICo
 {
     public void Write(ref Html h)
     {
-        h.Use("c/Swipe.js"); h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Use("c/Swipe.js"); h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8); h.Class("cl-1"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var c in items)
         {
             h.Gap(); h.Open(Tag.A); h.Class("chip"u8); if (c.On) h.Class("on"u8);

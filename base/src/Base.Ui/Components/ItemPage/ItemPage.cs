@@ -104,6 +104,9 @@ public sealed class ItemSpec
 
     public IReadOnlyList<ItemFact> Facts { get; init; } = [];
 
+    /// <summary>The heading above the box of the facts (a text key, "Details"); null for none.</summary>
+    public string? FactsTitleKey { get; init; }
+
     public IReadOnlyList<ItemSection> Sections { get; init; } = [];
 
     /// <summary>The actions in one row, in the order given: the secondary and the primary at the left.</summary>
@@ -153,19 +156,39 @@ public sealed class ItemBody(ItemSpec spec) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("stack"u8);          // the page's own layout is a stack too; this keeps the body one block with the same spaces wherever it is written (the catalogue)
+        h.Open(Tag.Div); h.Class("stack"u8); h.Class("item-body"u8);          // the page's own layout is a stack too; this keeps the body one block with the same spaces wherever it is written (the catalogue)
         if (spec.Head is { } head)
         {
+            h.Open(Tag.Div); h.Class("item-head"u8);
             new Card(null, new RowList(new ListRow(head.Lead, head.Name!, head.Sub, head.End is null ? [] : [head.End]))) { Flush = true }.Write(ref h);
+            h.Close(Tag.Div);
             head.Under?.Write(ref h);
         }
-        if (spec.Facts.Count > 0) new Card(null, new Facts(spec.Facts)).Write(ref h);
-        foreach (var s in spec.Sections)
+        // the boxes: the facts and the sections, a heading above each box, indented to the text inside it; a wide screen puts the facts and the sections side by side (ItemPage.css)
+        if (spec.Facts.Count > 0 || spec.Sections.Count > 0)
         {
-            var title = s.Title ?? (s.TitleKey is null ? null : new T(s.TitleKey));
-            IComponent heading = title is null ? new Text("") : new Heading(title);
-            if (s.Bare) { if (title is not null) heading.Write(ref h); s.Body.Write(ref h); }
-            else new Card(null, title is null ? [s.Body] : [heading, s.Body]).Write(ref h);
+            h.Open(Tag.Div); h.Class("item-cols"u8);
+            if (spec.Facts.Count > 0)
+            {
+                h.Open(Tag.Div); h.Class("item-box"u8);
+                if (spec.FactsTitleKey is { } factsTitle) new Heading(new T(factsTitle)).Write(ref h);
+                new Card(null, new Facts(spec.Facts)).Write(ref h);
+                h.Close(Tag.Div);
+            }
+            if (spec.Sections.Count > 0)
+            {
+                h.Open(Tag.Div); h.Class("item-col"u8);
+                foreach (var s in spec.Sections)
+                {
+                    var title = s.Title ?? (s.TitleKey is null ? null : new T(s.TitleKey));
+                    h.Open(Tag.Div); h.Class("item-box"u8);
+                    if (title is not null) new Heading(title).Write(ref h);
+                    if (s.Bare) s.Body.Write(ref h); else new Card(null, s.Body).Write(ref h);
+                    h.Close(Tag.Div);
+                }
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
         }
         if (spec.Actions.Count > 0 || spec.Delete is not null)
         {

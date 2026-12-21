@@ -167,6 +167,9 @@ public sealed class PageContext
         return _request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
     }
 
+    /// <summary>Every value of a name that the query repeats (<c>?created=week&amp;created=month</c>), in the order given; empty when there is none. A caller checks each against what it offers.</summary>
+    public string[] QueryAll(string name) => _request.Query.TryGetValue(name, out var v) ? [.. v.OfType<string>()] : [];
+
     /// <summary>A value of the query that was given exactly once; null when it is missing or given more than once (nobody may hide a second value behind the first).</summary>
     public string? QueryOnce(string name)
     {
@@ -288,6 +291,9 @@ public sealed class PageBody
     internal string LayoutClasses { get; private set; } = "stack";
     internal bool IsDialog { get; private set; }
     internal bool NoHead { get; private set; }
+
+    /// <summary>The page drew itself no head with <see cref="WithoutHead"/> (it writes its own heading, or an unseen one): the shell bar then shows no title either, so nothing stands twice.</summary>
+    internal bool NoBarTitle { get; private set; }
 
     /// <summary>The place this page says it belongs to (<see cref="Place"/>); null when it says none.</summary>
     internal string? NamedPlace { get; private set; }
@@ -485,6 +491,7 @@ public sealed class PageBody
     public PageBody WithoutHead()
     {
         NoHead = true;
+        NoBarTitle = true;
         return this;
     }
 

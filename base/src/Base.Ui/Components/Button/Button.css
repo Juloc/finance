@@ -16,12 +16,12 @@
 .btn.sm::after { content: ""; position: absolute; inset: -5px -2px; }
 @media (min-width: 900px) { .btn.top-act.top-main { background: var(--accent-fill); color: var(--on-accent); } }
 @media (pointer: coarse), (max-width: 899px) { .btn.sm { min-height: var(--touch); height: var(--touch); min-width: var(--touch); } }
-.btn { min-height: 40px; }
+.btn { line-height: 1.45; min-height: 40px; }
 .btn:not(.sm):not(.icon-only) { height: auto; }
 @media (pointer: coarse), (max-width: 899px) { .btn { min-height: var(--touch); } }
 /* a button with a text keeps its icon ON the line of the text (a grid stacked the icon above it); on a phone the label is hidden and the icon is centred */
 .btn.top-act:not(.no-icon) { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; white-space: nowrap; }
 /* the loading spinner sits over the label, which keeps its width (color: transparent), so a button never changes its size */
 .btn.busy { overflow: hidden; }
-.btn.busy::after { inset: 0; margin: auto; }
+.btn.busy::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text); border-top-color: transparent; background: none; transform: none; animation: spin 0.7s linear infinite; inset: 0; margin: auto; }
 .btn.sm.icon-only { width: 34px; }

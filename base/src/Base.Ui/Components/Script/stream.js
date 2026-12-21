@@ -4,6 +4,8 @@
 // Sharing across frames: the topmost document of this origin in the tab (the desk's page; its windows are same-origin frames) exposes a small hub on its window under the fixed, non-enumerable name __baseStreams ({ v: 1, subscribe });
 // a document inside such a frame subscribes there instead of opening its own EventSource, and takes its listeners away again when its page goes (pagehide; a page restored from the back/forward cache subscribes again). A listener of a
 // frame that is gone throws when called: the hub catches that and drops it. Without a hub (the top is of another origin, or has not loaded this script, or the browser refuses access) the document opens its own, as a page alone does.
+import { backoffMs, inDeskFrame } from './stream-plan.js';
+
 const HUB = '__baseStreams';
 const VERSION = 1;
 const open = new Map();
@@ -14,8 +16,9 @@ function local(address, eventName, listener, foreign) {
   const key = url.href;
   let shared = open.get(key);
   if (!shared) {
-    shared = { source: new EventSource(url), listeners: new Map() };
+    shared = { source: null, listeners: new Map(), handlers: new Map(), failures: 0, timer: null, closed: false };
     open.set(key, shared);
+    connect(shared, url);
   }
   const mine = shared;
   let set = mine.listeners.get(eventName);
@@ -23,14 +26,16 @@ function local(address, eventName, listener, foreign) {
     set = new Set();
     mine.listeners.set(eventName, set);
     const live = set;
-    mine.source.addEventListener(eventName, (event) => {
+    const handler = (event) => {
       for (const each of [...live]) {
         try { each(event.data); } catch (error) {
           if (foreignListeners.has(each)) live.delete(each);                    // a window that is gone (whoever opened this event name first)
           else queueMicrotask(() => { throw error; });
         }
       }
-    });
+    };
+    mine.handlers.set(eventName, handler);
+    mine.source?.addEventListener(eventName, handler);
   }
   set.add(listener);
   let done = false;
@@ -40,9 +45,27 @@ function local(address, eventName, listener, foreign) {
     set.delete(listener);
     foreign.delete(listener);
     for (const each of mine.listeners.values()) if (each.size) return;
-    mine.source.close();
+    mine.closed = true;
+    clearTimeout(mine.timer);
+    mine.source?.close();
     if (open.get(key) === mine) open.delete(key);
   };
+}
+
+// opens the EventSource of a connection. A stream the server refuses (429, 401, a proxy's page) is CLOSED by the browser and never retried by it: it is opened again after a back-off (5 s up to 60 s, with jitter), and
+// the document is never reloaded for it (a region still asks again by its own poll). A stream that merely dropped is retried by the browser itself.
+function connect(shared, url) {
+  if (shared.closed) return;
+  const source = new EventSource(url);
+  shared.source = source;
+  for (const [name, handler] of shared.handlers) source.addEventListener(name, handler);
+  source.addEventListener('open', () => { shared.failures = 0; });
+  source.addEventListener('error', () => {
+    if (source.readyState !== EventSource.CLOSED || shared.closed || shared.source !== source) return;
+    source.close();
+    shared.failures += 1;
+    shared.timer = setTimeout(() => connect(shared, url), backoffMs(shared.failures));
+  });
 }
 
 const foreignListeners = new Set();
@@ -82,6 +105,9 @@ addEventListener('pageshow', (event) => {
   hidden = false;
   for (const each of held) each.attach();
 });
+
+/** True in a page that a desk shows in a frame of the same origin (the desk keeps the connection and shows the notices). */
+export const framed = () => inDeskFrame(window);
 
 export function subscribe(address, eventName, listener) {
   if (typeof EventSource !== 'function' || !address) return () => {};
