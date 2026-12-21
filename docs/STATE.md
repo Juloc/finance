@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-21)
+
+- **dev = 523f616:** base is the tag v2.0.1-dev.67 (07e9b64b, lifted by the night tag; build and test on dev green). The last dev pre-release is v1.0.5-dev.44 (ac8ba41, image on ghcr). base/VERSION on dev names a real base tag; a work branch may sync a base branch, but it merges into dev only once base has tagged what it uses.
+- **Waiting on base:** branch `css-w2` (CSS waves 2 and 3 plus the new base parts Money, DayEndAmount, Badge text, QuietMark, WidgetGrid, MoreLink, DayLead, DayList Dense, FoldCard/LinkButton/Card Data) runs on base branch `feat/finance-parts` (untagged dev.68). It goes into dev after base merges that batch and tags it.
+- **Not checked:** the "Mehr" load-in on Konten with more accounts than one page (the seed has six); dark pictures of the wave 2/3 pages.
+
 ## Where it stands (2026-12-14, v1.0.0 released)
 
 - **v1.0.0 is released** (main = dev = 3a52119, tag v1.0.0, GitHub Release, image `ghcr.io/juloc/finance:1.0.0`), with the owner's yes (2026-12-13 here, and the release round of 2026-12-14 through the coordinator). Before the tag every page was walked at 375/820/1440 px, light and dark: no error; the /tax bar that was cut off is fixed (5f2f0c2). Installed from the store on the home server on 2026-12-14: one stack, healthy, 70 migrations; the address finance points to finance:8080 behind Caddy (the old redirect on that name was removed, the owner's choice), trusted proxy is Caddy's proxy network, time zone Europe/Berlin. A first try left an empty database that blocked the next install (`db_exists`); it was removed by hand.
