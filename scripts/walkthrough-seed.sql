@@ -170,3 +170,34 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select '00000000-0000-7000-8000-0000000007a1'::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'manual:walk-hand', 'booked', date '2026-11-28', -23.40, 'EUR',
        'Wochenmarkt Beispiel', 'WOCHENMARKT BEISPIEL', 'Bar bezahlt', now(), now()
 from (select id from users order by created_at limit 1) u;
+
+-- Pages that had nothing to show (the walk of every page): two merchants (one with a spelling and a booking), a collection with a booking, an own rule, a flat with a valuation, a tax suggestion and a confirmed one (invented).
+insert into merchants (id, user_id, name, name_norm, color, icon, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000f0' || n)::uuid, u.id, (array['Markthalle', 'Bäckerei Beispiel'])[n], (array['markthalle', 'bäckerei beispiel'])[n], n, 'cart', now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+insert into merchant_spellings (id, user_id, merchant_id, spelling_norm, created_at)
+select ('00000000-0000-7000-8000-000000000f1' || n)::uuid, u.id, ('00000000-0000-7000-8000-000000000f0' || n)::uuid, (array['MARKTHALLE', 'BÄCKEREI BEISPIEL'])[n], now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+update bookings set merchant_id = '00000000-0000-7000-8000-000000000f01' where counterparty_norm = 'MARKTHALLE';
+update bookings set merchant_id = '00000000-0000-7000-8000-000000000f02' where counterparty_norm = 'BÄCKEREI BEISPIEL';
+
+insert into collections (id, user_id, name, name_norm, note, color, icon, starts_on, ends_on, status, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000f21', u.id, 'Urlaub Beispiel', 'urlaub beispiel', 'Eine erfundene Sammlung', 3, 'ticket', current_date - 30, current_date + 30, 'active', now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into booking_collections (user_id, collection_id, booking_id, added_at)
+select u.id, '00000000-0000-7000-8000-000000000f21', b.id, now() from bookings b, (select id from users order by created_at limit 1) u where b.key in ('walk1', 'walk2', 'walk3');
+
+insert into category_rules (id, user_id, origin, priority, is_enabled, match_field, match_mode, pattern, direction, category_id, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000f31', u.id, 'own', 100, true, 'counterparty', 'contains', 'Markthalle', 'out', '00000000-0000-7000-8000-000000000401', now(), now()
+from (select id from users order by created_at limit 1) u;
+
+insert into assets (id, user_id, kind, name, currency, share_percent, in_net_worth, acquired_on, purchase_price, facts, note, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000f41', u.id, 'real_estate', 'Wohnung Beispiel', 'EUR', 100, true, current_date - 900, 200000, '{}', '', now(), now()
+from (select id from users order by created_at limit 1) u;
+insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method, note)
+select ('00000000-0000-7000-8000-000000000f4' || (1 + n))::uuid, u.id, '00000000-0000-7000-8000-000000000f41', 200000 + n * 8000, current_date - (n * 200), now(), 'estimate', ''
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000f5' || n)::uuid, u.id, 2026, b.id, 'werbungskosten.fachliteratur', (array['suggested', 'confirmed'])[n], 100, 'keyword', 0.8, 'keyword', 'walk', now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u, bookings b where b.key = 'walk' || (n * 2 + 1);
