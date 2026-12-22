@@ -115,7 +115,9 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
             }
             points.Add(new(day, MoneyJson.Text(point.Rounded), allMeasured, parts?.ToDictionary(p => p.Key, p => p.Value.Point() is { } x ? MoneyJson.Text(x.Rounded) : null)));
         }
-        var starts = series.Where(s => s.First is { } f && f > start && f <= end).Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
+        // one line for an account, whatever the number of its currencies: it joins on its first day in any of them
+        var starts = series.Where(s => s.First is not null).GroupBy(s => s.Source.Key).Select(g => g.MinBy(s => s.First)!).Where(s => s.First > start && s.First <= end)
+            .Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
         return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance));
     }
 
@@ -126,7 +128,9 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     private async Task<(List<Series> Series, List<string> NoBalance)> SeriesAsync(Guid userId, PriceBook prices, CancellationToken ct)
     {
         var (result, noBalance) = (new List<Series>(), new List<string>());
-        var counted = (await accounts.AllAsync(userId, ct)).Where(WealthSources.Counts).ToList();
+        var all = await accounts.AllAsync(userId, ct);
+        var named = AccountStore.Named(all);
+        var counted = all.Where(WealthSources.Counts).ToList();
         var ids = counted.Select(a => a.Id).ToArray();
         var anchors = (await balances.BookedAnchorsAsync(userId, ids, ct)).ToLookup(b => (b.AccountId, b.Currency));
         var sums = (await bookings.DailySumsAllAsync(userId, ids, ct)).ToLookup(s => (s.AccountId, s.Currency));
@@ -140,7 +144,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 foreach (var c in valuer.Currencies)
                 {
                     var currencyOfSeries = c;
-                    result.Add(new(new("depot", "depots", a.Id, null, null, a.Name, c, null), d =>
+                    result.Add(new(new("depot", "depots", a.Id, null, null, named(a), c, null), d =>
                     {
                         if (valuer.FirstDay is { } first && d < first) return Cast.None;      // before the depot's first trade or snapshot there is no depot, and no quantity to be unknown
                         var (values, unpriced) = valuer.At(d);
@@ -162,10 +166,10 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 if (walk.Anchored) walks.Add((currency, walk));
             }
             // booked rows and not one figure in any currency: nothing to walk from, so the account is left out of the history by name (a booking in a currency the account holds no figure in moves nothing)
-            if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(a.Name);
+            if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(named(a));
             var loan = a.Kind == "loan";
             foreach (var (currency, walk) in walks)
-                result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, a.Name, currency, null),
+                result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, named(a), currency, null),
                     d => walk.At(d) is { } v ? (loan ? -Math.Abs(v) : v) : Cast.None, walk.FirstDay));
         }
         foreach (var a in await assets.ListAsync(userId, ct))

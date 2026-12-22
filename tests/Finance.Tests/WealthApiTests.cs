@@ -194,6 +194,24 @@ public class WealthApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- the history
 
     [Fact]
+    public async Task The_notes_of_the_history_name_each_account_once_and_tell_two_of_one_name_apart()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var (first, second, joins) = (await AccountOfKindAsync(p, "Extra-Konto", "current"), await AccountOfKindAsync(p, "Extra-Konto", "savings"), await AccountOfKindAsync(p, "Reisekonto", "current"));
+        await app.Db.ExecAsync("update accounts set iban_last4 = '1111' where id = $1", None, first);
+        await app.Db.ExecAsync("update accounts set iban_last4 = '2222' where id = $1", None, second);
+        await p.BookingAsync(first, Ago(20), -5m);
+        await p.BookingAsync(second, Ago(20), -5m);                                                     // booked rows and no balance: left out of the history by name
+        foreach (var (currency, days) in new[] { ("EUR", 30), ("USD", 10) })
+            await p.OkAsync(p.Post($"/api/accounts/{joins}/balances", new { amount = 10m, currency, asOf = Ago(days) }));
+        var history = await p.OkAsync(p.Get($"/api/wealth/history?from={Ago(100)}&currency=EUR"));
+        Assert.Equal(["Extra-Konto …1111", "Extra-Konto …2222"], history.GetProperty("gaps").GetProperty("noBalance").EnumerateArray().Select(n => n.GetString()!).Order());
+        var start = Assert.Single(history.GetProperty("starts").EnumerateArray().ToList());
+        Assert.Equal(("Reisekonto", Ago(30)), (Text(start, "name"), Text(start, "day")));
+    }
+
+    [Fact]
     public async Task The_history_is_a_back_cast_per_source_and_its_last_point_is_the_headline()
     {
         FinanceApp.SkipIfMissing();

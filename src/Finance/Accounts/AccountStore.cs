@@ -53,6 +53,13 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         return all;
     }
 
+    /// <summary>How an account is named beside the others: accounts that share a name (two "Extra-Konto" of one bank) carry their last digits, as in the pickers, so two lines never read the same.</summary>
+    public static Func<Account, string> Named(IReadOnlyList<Account> all)
+    {
+        var shared = all.GroupBy(a => a.Name.ToLowerInvariant()).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        return a => a.IbanLast4 is { } last && shared.Contains(a.Name.ToLowerInvariant()) ? a.Name + " …" + last : a.Name;
+    }
+
     public Task<Account?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from accounts where user_id = $1 and id = $2", Read, ct, userId, id);
 
