@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Depot: holdings the bank names without an ISIN or WKN, or without a quantity, are no longer left out silently. They stand under "Nicht zugeordnet" with their number and the bank's value, and the depot's value and the net worth say that they are missing. The newest report of every depot is read once more after the update.
+- Depot: a database that does not answer for a moment no longer makes a bank report count as unreadable.
 - Bank import and reading (MT940, FinTS, Enable Banking, IBAN and account numbers) no longer break on a busy machine: every pattern that reads bank data runs in linear time, and no pattern of the app has a time limit.
 - Buchungen no longer fails on a busy machine: the patterns that clean the names of the bank run in linear time and have no time limit.
 - Look: paragraphs of quiet text and the small titles of blocks use the base parts (`Muted`, `BlockTitle`) instead of the classes `muted`, `rm` and `ct` named in the app; the app names fewer CSS classes of its own (ui-allow list shorter).
