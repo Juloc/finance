@@ -30,7 +30,7 @@ public sealed class ReadAsset(AssetService assets) : StoreRead<ById, AssetRow>
 }
 
 /// <summary>Writes down an asset, with its first value when an amount and the day it is true for come with it.</summary>
-[NoTool("assets are written down on their page; the tools read them")]
+[Tool]
 public sealed class CreateAsset(AssetStore assets, TimeProvider time) : Service<AssetRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -48,7 +48,7 @@ public sealed class CreateAsset(AssetStore assets, TimeProvider time) : Service<
     }
 }
 
-[NoTool("assets are changed on their page")]
+[Tool]
 public sealed class UpdateAsset(AssetStore assets) : Service<AssetChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -66,7 +66,7 @@ public sealed class UpdateAsset(AssetStore assets) : Service<AssetChange, None>
     }
 }
 
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteAsset(AssetStore assets) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -79,7 +79,7 @@ public sealed class DeleteAsset(AssetStore assets) : Service<ById, None>
 }
 
 /// <summary>A new value of an asset on a day the person names. The amount is in the asset's own currency (a value has none), so the asset is read first: another person's asset is "not found" before any field is judged.</summary>
-[NoTool("values are entered on the asset's page")]
+[Tool]
 public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Service<ValuationChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -94,7 +94,7 @@ public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Se
     }
 }
 
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteAssetValuation(AssetStore assets) : Service<ValuationRef, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -107,7 +107,7 @@ public sealed class DeleteAssetValuation(AssetStore assets) : Service<ValuationR
 }
 
 /// <summary>The loans this asset is the security of (each with the share of the debt it carries). A loan that is not the person's is "not found".</summary>
-[NoTool("the loans of an asset are chosen on its page")]
+[Tool]
 public sealed class SetAssetDebts(AssetStore assets) : Service<DebtsChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

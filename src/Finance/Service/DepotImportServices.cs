@@ -60,7 +60,7 @@ public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending
 
 /// <summary>The waiting read of a depot file against the ledger as it is now: each trade new or already there, the rows refused, and a position the write would take below zero.</summary>
 // stopgap (move to base 1.0): see ReadDepots
-[NoTool("the preview of a depot file is the import page's")]
+[Tool]
 public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, SecurityStore securities, DepotImportPending pending, TimeProvider time, ILogger<ReadDepotImport> log) : StoreRead<DepotImportRef, DepotImportView>
 {
     protected override async ValueTask<Result<DepotImportView>> Run(Call<DepotImportRef> c)
@@ -73,7 +73,7 @@ public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, Sec
 }
 
 /// <summary>Writes the new trades of the waiting file (source <c>file</c>): all or none, never a position below zero, never a trade the ledger has already.</summary>
-[NoTool("a depot file is imported on the depot's import page, after looking at it")]
+[Tool]
 public sealed class ApplyDepotImport(DepotStore depot, SecurityStore securities, DepotImportPending pending, AppAuditStore audit, TimeProvider time, ILogger<ApplyDepotImport> log) : Service<DepotImportRef, DepotImported>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

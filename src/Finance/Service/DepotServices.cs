@@ -72,7 +72,7 @@ public sealed class ReadTrade : Service<TradeRef, TradeDto>
 }
 
 /// <summary>A trade the person says happened. A security is named by its id or by an ISIN (a new one is made); a sale that would take a position below zero on any day is refused with <c>depot.oversell</c>. The id of the new trade.</summary>
-[NoTool("trades are entered on the depot's page")]
+[Tool]
 public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeAdd, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -97,7 +97,7 @@ public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimePro
 }
 
 /// <summary>Changes a trade. A trade made from a booking stays a buy.</summary>
-[NoTool("trades are changed on their page")]
+[Tool]
 public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeUpdate, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -124,7 +124,7 @@ public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, Time
 }
 
 /// <summary>Takes a trade out of the ledger. Taking out a buy that a later sale needs is refused with <c>depot.oversell</c>, and nothing changes.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteTrade(DepotStore depot) : Service<TradeRef, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -164,7 +164,7 @@ public sealed class AcceptProposals(DepotService depots, AccountStore accounts) 
 }
 
 /// <summary>"Kein Wertpapierkauf": the bookings are not proposed again. A booking that is not the person's is left out.</summary>
-[NoTool("a proposal is set aside on the depot's page")]
+[Tool]
 public sealed class DismissProposals(DepotStore depot) : Service<ProposalsDismiss, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -210,7 +210,7 @@ public sealed class ReadSecurities : Service<None, List<SecurityDto>>
 }
 
 /// <summary>Renames a security and sets the symbol its prices are asked by (empty: found again by the ISIN).</summary>
-[NoTool("securities are changed on the page of the depot")]
+[Tool]
 public sealed class UpdateSecurity(SecurityStore securities) : Service<SecurityChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -235,7 +235,7 @@ public sealed class UpdateSecurity(SecurityStore securities) : Service<SecurityC
 }
 
 /// <summary>Deletes a security that no trade and no report names; one that is named is a conflict.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteSecurity(SecurityStore securities) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -248,7 +248,7 @@ public sealed class DeleteSecurity(SecurityStore securities) : Service<ById, Non
 }
 
 /// <summary>A price the person types for a security on a day (one per day: a new one replaces it). The day is a day that has been.</summary>
-[NoTool("a price is entered on the depot's page")]
+[Tool]
 public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time) : Service<PriceChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -274,7 +274,7 @@ public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time
 /// how many securities it asked. A source that is off, a minute with too many asks, or a refresh that is already running ends the job with that reason.
 /// </summary>
 // Op.Execute: it calls another server (the price source) and holds no connection of the request while it waits; the run is the price service of 0.x, with its pace, its limits and its codes
-[NoTool("asks a price source on the internet; the person starts it on the depot's page")]
+[Tool]
 public sealed class StartPriceRefresh(PriceService prices, JobRegistry jobs) : Service<None, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);

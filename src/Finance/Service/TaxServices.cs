@@ -172,10 +172,10 @@ public sealed class ReadTaxView(TaxStore store, TaxService service, TimeProvider
 
 /// <summary>"Jahr prüfen": starts the rules over a year as a job beside the request (the person's scan lock is taken here, so a second run is answered at once and released when the job ends). Its id leads to the page that shows the progress.</summary>
 // Op.Execute: it starts work that outlives the request and holds no connection of it
-[NoTool("a check of the year is started from the page; it rewrites the suggestions")]
+[Tool]
 public sealed class StartTaxCheck(TaxStore store, TaxService service, JobRegistry jobs) : Service<TaxYearQuery, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(TaxYearQuery input) => TaxInput.Year(input.Year);
 
@@ -276,7 +276,7 @@ public sealed class DeleteTaxMapping(TaxStore store) : StoreWrite<ById, None>
 /// The file of a tax year (CSV or JSON, the confirmed cases and, when asked, the suggestions, marked as such). The proof that it is the person is asked (AUTH-15); ten an hour, audited without amounts. The file is written to the
 /// disk once, kept ten minutes (or until it is sent) under the id this answers, and offered by the page that answers a file (<c>/settings/data/export/{id}/file</c>).
 /// </summary>
-[NoTool("a tax export is made on the page, after the person's second factor")]
+[Tool]
 public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimiter limiter, JobRegistry jobs, TimeProvider time) : Service<TaxExportAsk, TaxExported>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);

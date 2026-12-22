@@ -165,10 +165,6 @@ public sealed class CategoryFillStore(NpgsqlDataSource db, Assigner assigner, Ti
             return categories.Concat(marks).Distinct().LongCount();
         }, ct);
 
-    /// <summary>"Ausblenden": the notice goes, the fill stays as it is (and stays listed by its address).</summary>
-    public async Task<Result> DismissAsync(Guid userId, Guid runId, CancellationToken ct) =>
-        await db.ExecAsync("update category_fills set closed_at = $3, closed_by = 'dismissed' where user_id = $1 and id = $2 and closed_at is null", ct, userId, runId, time.GetUtcNow()) == 1 ? Result.Success : Error.NotFound();
-
     private sealed record Row(Guid Id, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency, DateOnly? Day,
         Guid? ContractId, string? ContractSource, Guid? CategoryId, bool IsTransfer, string? TransferSource, bool Linked);
 }
