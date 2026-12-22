@@ -3,6 +3,7 @@ using Base.Data;
 using Base.Service;
 using Base.Web.Settings;
 using Finance.Categories;
+using Finance.Logic;
 using Finance.Merchants;
 using Npgsql;
 
@@ -67,93 +68,102 @@ public sealed class ReadCommonCounterparties : Service<None, List<Proposal>>
     protected override async ValueTask<Result<List<Proposal>>> Run(Call<None> c) => await MerchantsRead.CommonAsync(c.Sql, c.UserId, c.Ct);
 }
 
-// The merchant writes below are Op.Execute: they decide the bookings again through the Assigner, the one engine of categories that the import and the sync share and that runs on a connection and a transaction of its own;
-// stopgap (move to base 1.0): M2/M3 (import and sync become Logic) make the Assigner take the call's transaction, and these become Op.Write.
+// The merchant writes are one transaction with the deciding again of the bookings they concern (the Assigner, the one engine of categories the import and the sync share): all of it or nothing.
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class CreateMerchant(MerchantStore merchants) : StoreWrite<MerchantInput, MerchantDetail>
+[Tool]
+public sealed class CreateMerchant(MerchantStore merchants) : Service<MerchantInput, MerchantDetail>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(MerchantInput input) => input.Check(out _);
 
-    protected override async ValueTask<Result<MerchantDetail>> Write(Call<MerchantInput> c)
+    protected override async ValueTask<Result<MerchantDetail>> Run(Call<MerchantInput> c)
     {
         c.In.Check(out var fields);
-        return await merchants.CreateAsync(c.UserId, fields, c.Ct);
+        return await merchants.CreateAsync(new TxDb(c.Tx), c.UserId, fields, c.Ct);
     }
 }
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class UpdateMerchant(MerchantStore merchants) : StoreWrite<MerchantUpdate, MerchantDetail>
+[Tool]
+public sealed class UpdateMerchant(MerchantStore merchants) : Service<MerchantUpdate, MerchantDetail>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(MerchantUpdate input) => input.Fields.Check(out _);
 
-    protected override async ValueTask<Result<MerchantDetail>> Write(Call<MerchantUpdate> c)
+    protected override async ValueTask<Result<MerchantDetail>> Run(Call<MerchantUpdate> c)
     {
         c.In.Fields.Check(out var fields);
-        return await merchants.UpdateAsync(c.UserId, c.In.Id, fields, c.Ct);
+        return await merchants.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, fields, c.Ct);
     }
 }
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class DeleteMerchant(MerchantStore merchants) : StoreWrite<ById, None>
+[Tool]
+public sealed class DeleteMerchant(MerchantStore merchants) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
-    protected override async ValueTask<Result<None>> Write(Call<ById> c)
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
-        var done = await merchants.DeleteAsync(c.UserId, c.In.Id, c.Ct);
+        var done = await merchants.DeleteAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class MergeMerchant(MerchantStore merchants) : StoreWrite<MerchantMerge, None>
+[Tool]
+public sealed class MergeMerchant(MerchantStore merchants) : Service<MerchantMerge, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(MerchantMerge input) { var v = new Validator(); if (input.TargetId is null) v.Fail("targetId", Validator.Required); return v.Error; }
 
-    protected override async ValueTask<Result<None>> Write(Call<MerchantMerge> c)
+    protected override async ValueTask<Result<None>> Run(Call<MerchantMerge> c)
     {
-        var done = await merchants.MergeAsync(c.UserId, c.In.Id, c.In.TargetId!.Value, c.Ct);
+        var done = await merchants.MergeAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.TargetId!.Value, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class AddMerchantSpelling(MerchantStore merchants) : StoreWrite<SpellingInput, MerchantDetail>
+[Tool]
+public sealed class AddMerchantSpelling(MerchantStore merchants) : Service<SpellingInput, MerchantDetail>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("text", input.Text, 200); return v.Error; }
 
-    protected override async ValueTask<Result<MerchantDetail>> Write(Call<SpellingInput> c)
+    protected override async ValueTask<Result<MerchantDetail>> Run(Call<SpellingInput> c)
     {
         var v = new Validator();
-        return await merchants.AddSpellingAsync(c.UserId, c.In.Id, v.Text("text", c.In.Text, 200), c.Ct);
+        return await merchants.AddSpellingAsync(new TxDb(c.Tx), c.UserId, c.In.Id, v.Text("text", c.In.Text, 200), c.Ct);
     }
 }
 
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class RemoveMerchantSpelling(MerchantStore merchants) : StoreWrite<SpellingInput, MerchantDetail>
+[Tool]
+public sealed class RemoveMerchantSpelling(MerchantStore merchants) : Service<SpellingInput, MerchantDetail>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("spelling", input.Text, 200); return v.Error; }
 
-    protected override async ValueTask<Result<MerchantDetail>> Write(Call<SpellingInput> c)
+    protected override async ValueTask<Result<MerchantDetail>> Run(Call<SpellingInput> c)
     {
         var v = new Validator();
-        return await merchants.RemoveSpellingAsync(c.UserId, c.In.Id, v.Text("spelling", c.In.Text, 200), c.Ct);
+        return await merchants.RemoveSpellingAsync(new TxDb(c.Tx), c.UserId, c.In.Id, v.Text("spelling", c.In.Text, 200), c.Ct);
     }
 }
 
 /// <summary>"Dazunehmen" adds the proposed text as a spelling; "Nein" remembers it so it is not proposed again.</summary>
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class AnswerMerchantProposal(MerchantStore merchants) : StoreWrite<ProposalAnswer, MerchantDetail>
+[Tool]
+public sealed class AnswerMerchantProposal(MerchantStore merchants) : Service<ProposalAnswer, MerchantDetail>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(ProposalAnswer input) { var v = new Validator(); v.Text("spelling", input.Spelling, 200); return v.Error; }
 
-    protected override async ValueTask<Result<MerchantDetail>> Write(Call<ProposalAnswer> c)
+    protected override async ValueTask<Result<MerchantDetail>> Run(Call<ProposalAnswer> c)
     {
         var v = new Validator();
-        return await merchants.AnswerProposalAsync(c.UserId, c.In.Id, v.Text("spelling", c.In.Spelling, 200), c.In.Accept ?? false, c.Ct);
+        return await merchants.AnswerProposalAsync(new TxDb(c.Tx), c.UserId, c.In.Id, v.Text("spelling", c.In.Spelling, 200), c.In.Accept ?? false, c.Ct);
     }
 }
 

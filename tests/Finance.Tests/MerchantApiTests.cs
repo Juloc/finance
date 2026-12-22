@@ -125,6 +125,42 @@ public class MerchantApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_failure_in_the_middle_of_a_merchant_write_leaves_nothing_half_written()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("h" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync();
+        var booking = await p.BookingAsync(account, "2026-11-01", -5m, "KIOSK ECKE 3");
+        var (source, target) = (await MerchantAsync(p, "Kiosk Ecke"), await MerchantAsync(p, "Imbiss"));
+
+        // the second spelling is taken after the merchant and its first spellings were written
+        var refused = await p.Post("/api/merchants", new { name = "Neuer Laden", spellings = new[] { "Laden Eins", "Imbiss" } });
+        Assert.Equal((HttpStatusCode.Conflict, "merchant.spelling_taken"), (refused.Status, refused.Body.GetProperty("error").GetString()));
+        Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from merchants where user_id = $1", None, p.Id));
+        Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from merchant_spellings where user_id = $1", None, p.Id));
+
+        // the merge's last statement fails: what it had moved and decided again is as before
+        var trigger = "stop_" + source.ToString("N");
+        await app.Db.ExecAsync($"create function {trigger}() returns trigger language plpgsql as $f$ begin raise exception 'stopped by the test'; end $f$", None);
+        await app.Db.ExecAsync($"create trigger {trigger} before delete on merchants for each row when (old.id = '{source}') execute function {trigger}()", None);
+        try
+        {
+            var status = HttpStatusCode.OK;
+            var thrown = await Record.ExceptionAsync(async () => status = (await p.Post($"/api/merchants/{source}/merge", new { targetId = target })).Status);
+            Assert.True(thrown is not null || status == HttpStatusCode.InternalServerError, status.ToString());
+        }
+        finally
+        {
+            await app.Db.ExecAsync($"drop trigger {trigger} on merchants", None);
+            await app.Db.ExecAsync($"drop function {trigger}()", None);
+        }
+        Assert.Equal(source, await MerchantOfAsync(booking));
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from merchant_spellings where merchant_id = $1", None, source));
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from merchant_spellings where merchant_id = $1", None, target));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action = 'merchant.merged'", None, p.Id));
+    }
+
+    [Fact]
     public async Task Proposals_name_the_same_provider_and_a_no_is_remembered_and_the_common_recipients_start_the_list()
     {
         FinanceApp.SkipIfMissing();
