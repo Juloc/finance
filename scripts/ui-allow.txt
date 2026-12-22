@@ -253,11 +253,11 @@ class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-arrow
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-debt
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-history
 class	src/Finance/Pages/Wealth/WealthParts.cs	wealth-note
+css	src/Finance/Assets/app.css	.auth-head > .btile > svg.icon
+css	src/Finance/Assets/app.css	.auth-head > .btile::before
 css	src/Finance/Assets/app.css	.bank-asking
 css	src/Finance/Assets/app.css	.bank-reading
 css	src/Finance/Assets/app.css	.bank-step
-css	src/Finance/Assets/app.css	.btile.btile > svg.icon
-css	src/Finance/Assets/app.css	.btile::before
 css	src/Finance/Assets/app.css	.budget-figures
 css	src/Finance/Assets/app.css	.budget-spark .spark
 css	src/Finance/Assets/app.css	.budget-spent
