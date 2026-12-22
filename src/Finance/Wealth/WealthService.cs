@@ -67,7 +67,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First);
 
     /// <param name="live">What counts toward the net worth today, when the caller has read it already (the start page).</param>
-    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null)
+    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null, DepotHoldings? held = null)
     {
         var (today, currency) = (Today, await report.ResolveAsync(userId, requested, ct));
         var end = to is { } t && t < today ? t : today;
@@ -76,9 +76,10 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var chosen = StepFor(start, end, step);
         var days = Days(start, end, chosen);
 
-        var prices = await depots.PricesAsync(userId, ct);
-        live ??= await sources.TodayAsync(userId, ct, prices);
-        var (series, noBalance) = await SeriesAsync(userId, prices, ct);
+        var mine = await accounts.AllAsync(userId, ct);
+        if (held is null && mine.Any(a => a.Kind == "depot")) held = await depots.ReadAsync(userId, ct);      // once for today and for the past
+        live ??= await sources.TodayAsync(userId, ct, held);
+        var (series, noBalance) = await SeriesAsync(userId, mine, held, ct);
         var measured = (await store.PartsAsync(userId, start, end, ct)).ToLookup(p => (p.Day, p.Kind, p.SourceId, p.Currency));
         var book = await rates.LoadAsync(series.Select(s => s.Source.Currency).Concat(live.Select(s => s.Currency)).Append(currency), start, end, ct);
 
@@ -125,17 +126,16 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     /// The sources that count now, each with its back-cast: the balance walk of every (account, currency) with a booked figure or a booked row, the valuations of an asset, the timeline of a loan that is no
     /// loan account's. The flags are the <b>current</b> ones: a person who says "this does not count" means it for all days.
     /// </summary>
-    private async Task<(List<Series> Series, List<string> NoBalance)> SeriesAsync(Guid userId, PriceBook prices, CancellationToken ct)
+    private async Task<(List<Series> Series, List<string> NoBalance)> SeriesAsync(Guid userId, IReadOnlyList<Account> all, DepotHoldings? held, CancellationToken ct)
     {
         var (result, noBalance) = (new List<Series>(), new List<string>());
-        var all = await accounts.AllAsync(userId, ct);
         var named = AccountStore.Named(all);
         var counted = all.Where(WealthSources.Counts).ToList();
         var ids = counted.Select(a => a.Id).ToArray();
         var anchors = (await balances.BookedAnchorsAsync(userId, ids, ct)).ToLookup(b => (b.AccountId, b.Currency));
         var sums = (await bookings.DailySumsAllAsync(userId, ids, ct)).ToLookup(s => (s.AccountId, s.Currency));
         var latest = (await balances.LatestDayAsync(userId, ids, ct)).ToLookup(b => b.AccountId);
-        var valuers = await depots.ValuersAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, prices);
+        var valuers = await depots.ValuersAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, held);
         foreach (var a in counted)
         {
             if (valuers.TryGetValue(a.Id, out var valuer))

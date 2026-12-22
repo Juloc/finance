@@ -10,6 +10,7 @@ using Finance.Accounts;
 using Finance.Bookings;
 using Finance.Categories;
 using Base.Core;
+using Finance.Depot;
 
 namespace Finance.Start;
 
@@ -31,7 +32,7 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
 /// <b>A part that fails does not take the page with it:</b> its tile is null, <see cref="StartAnswer.Failed"/> names it and the log has the kind of failure.
 /// </summary>
 public sealed class StartService(AccountStore accounts, ReportCurrency report, WealthService wealth, WealthSources wealthSources, ForecastService forecast, AnalysisService analysis, BudgetStore budgets, ExpectedStore expected,
-    BookingStore bookings, CategoryStore categories, ContractStore contracts, HintService hints, TimeProvider time, ILogger<StartService> log)
+    BookingStore bookings, CategoryStore categories, ContractStore contracts, HintService hints, DepotService depots, TimeProvider time, ILogger<StartService> log)
 {
     public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364;
 
@@ -58,8 +59,10 @@ public sealed class StartService(AccountStore accounts, ReportCurrency report, W
         }
 
         // what several parts need, read side by side
+        var heldTask = all.Any(a => a.Kind == "depot") ? depots.ReadAsync(userId, ct) : Task.FromResult<DepotHoldings>(null!);
+        async Task<List<SourceValue>> SourcesAsync() => await wealthSources.TodayAsync(userId, ct, await heldTask);
         var (snapshotTask, comingTask, sourcesTask, savingsTask) = (budgets.SnapshotAsync(userId, today, today.AddDays(NextDays), ct), bookings.ComingAsync(userId, [.. all.Select(a => a.Id)], today, ct),
-            wealthSources.TodayAsync(userId, ct), categories.SavingsIdsAsync(userId, ct));
+            SourcesAsync(), categories.SavingsIdsAsync(userId, ct));
         var snapshot = await Part("budgets", () => snapshotTask);
         var rowsTask = snapshot is null ? Task.FromResult<ExpectedRows?>(null) : Part("expected", async () => await expected.RowsAsync(userId, today, today.AddDays(NextDays), null, ct, snapshot));
         var sources = await Part("wealth", async () => (IReadOnlyList<SourceValue>)await sourcesTask);
@@ -72,7 +75,7 @@ public sealed class StartService(AccountStore accounts, ReportCurrency report, W
         var forecastTask = snapshot is null || coming is null ? Task.FromResult<ForecastAnswer?>(null)
             : Part("forecast", () => forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
         var hintsTask = Part("hints", () => hints.AllAsync(userId, ct, new(forecastTask, budgetRows ?? [], currency, all, sources ?? [], savings ?? [])));
-        var wealthTask = sources is null ? Task.FromResult<WealthTile?>(null) : Part("wealth", () => WealthTileAsync(userId, today, sources, ct));
+        var wealthTask = sources is null ? Task.FromResult<WealthTile?>(null) : Part("wealth", async () => await WealthTileAsync(userId, today, currency, sources, await heldTask, ct));
         var monthTask = savings is null ? Task.FromResult<MonthTile?>(null) : Part("month", async () =>
         {
             var month = await analysis.MonthFiguresAsync(userId, ct, currency, savings);
@@ -92,11 +95,11 @@ public sealed class StartService(AccountStore accounts, ReportCurrency report, W
     }
 
     /// <summary>The net worth today (from the sources the caller read) and its figure of 30 days ago with a sparkline of 90 days from the history, which holds today's figure itself as its last point.</summary>
-    private async Task<WealthTile?> WealthTileAsync(Guid userId, DateOnly today, IReadOnlyList<SourceValue> sources, CancellationToken ct)
+    private async Task<WealthTile?> WealthTileAsync(Guid userId, DateOnly today, string currency, IReadOnlyList<SourceValue> sources, DepotHoldings? held, CancellationToken ct)
     {
-        var now = await wealth.TodayAsync(userId, null, ct, sources);
+        var now = await wealth.TodayAsync(userId, currency, ct, sources);
         if (now.Parts.Count == 0) return null;
-        var points = (await wealth.HistoryAsync(userId, today.AddDays(-90), today, "day", null, false, ct, sources)).Points;
+        var points = (await wealth.HistoryAsync(userId, today.AddDays(-90), today, "day", currency, false, ct, sources, held)).Points;
         var thirty = points.FirstOrDefault(p => p.Day == today.AddDays(-30))?.Total;
         return new(now, now.Total.Complete ? thirty : null, [.. points.Where((p, i) => p.Total is not null && (i % 3 == 0 || i == points.Count - 1)).Select(p => p.Total!)]);
     }

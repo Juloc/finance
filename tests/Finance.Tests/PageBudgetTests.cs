@@ -91,7 +91,7 @@ public partial class PageBudgetTests
         // picks plans that pair every row with every row (the overview of a year's counted spending: 26 s on CI), a fault of the test, not of the page
         await db.ExecAsync("analyze", CancellationToken.None);
         var asked = 0;
-        // the depot is seeded after the fixed addresses were asked: the start page (M7) reads it with trips of its own, and its budget is not this slice's
+        // the depot is seeded after the fixed addresses were asked; the start page is asked again at the end, with the full mix
         var depotSeeded = false;
         foreach (var route in routes.Concat(withIds))
         {
@@ -113,5 +113,25 @@ public partial class PageBudgetTests
             Assert.True(int.Parse(counts.Groups[4].Value) <= int.Parse(budget.Groups[3].Value) * 1000, $"{route}: {counts.Groups[4]} bytes of HTML, budget {budget.Groups[3]} kB");
         }
         Assert.True(asked > 0, "no page answered 200: the test asked nothing");
+
+        // the start page with a person's mix: three depots with trades and the bank's report, a loan account and a second name. What it reads must not grow with every depot
+        var group = await db.ScalarAsync<Guid>("select group_id from accounts where user_id = $1 limit 1", CancellationToken.None, admin.Id);
+        for (var n = 1; n <= 3; n++)
+        {
+            var (depot, snapshot) = (Guid.Parse($"00000000-0000-7000-8000-00000000e00{n}"), Guid.CreateVersion7());
+            if (n > 1)
+            {
+                await db.ExecAsync("insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at) values ($2, $1, $3, 'depot', 'Depot Test', 'Musterbank', 'EUR', 'manual', now(), now())", CancellationToken.None, admin.Id, depot, group);
+                await db.ExecAsync("insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, fees, taxes, currency, source, note, created_at) select gen_random_uuid(), $1, $2, '00000000-0000-7000-8000-00000000e101', 'buy', current_date - g, 1, 100, 100, 0, 0, 'EUR', 'manual', '', now() from generate_series(1, 100) g", CancellationToken.None, admin.Id, depot);
+            }
+            await db.ExecAsync("insert into depot_snapshots (id, user_id, account_id, as_of, captured_at) values ($3, $1, $2, current_date - 1, now())", CancellationToken.None, admin.Id, depot, snapshot);
+            await db.ExecAsync("insert into depot_snapshot_positions (snapshot_id, user_id, security_id, quantity) select $2, $1, id, 60 from securities where user_id = $1", CancellationToken.None, admin.Id, snapshot);
+        }
+        await db.ExecAsync("insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at) values (gen_random_uuid(), $1, $2, 'loan', 'Darlehenskonto', 'Musterbank', 'EUR', 'manual', now(), now()), (gen_random_uuid(), $1, $2, 'savings', 'Konto 1', 'Musterbank', 'EUR', 'manual', now(), now())", CancellationToken.None, admin.Id, group);
+        await db.ExecAsync("analyze", CancellationToken.None);
+        var start = await kit.Client.SendAsync(kit.Get("/", admin.Token));
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        var (made, allowed) = (Counts().Match(start.Headers.GetValues("X-Base-Counts").Single()), Budget().Match(start.Headers.GetValues("X-Base-Budget").Single()));
+        Assert.True(int.Parse(made.Groups[2].Value) <= int.Parse(allowed.Groups[2].Value), $"/ with several depots: {made.Groups[2]} trips to the database, budget {allowed.Groups[2]}");
     }
 }

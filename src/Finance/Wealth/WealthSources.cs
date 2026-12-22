@@ -18,13 +18,13 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
 
     public static string GroupOf(string kind) => kind switch { "depot" => "depots", "loan" => "debts", _ => "accounts" };
 
-    public async Task<List<SourceValue>> TodayAsync(Guid userId, CancellationToken ct, PriceBook? prices = null)
+    public async Task<List<SourceValue>> TodayAsync(Guid userId, CancellationToken ct, DepotHoldings? held = null)
     {
         var sources = new List<SourceValue>();
         var counted = (await accounts.AllAsync(userId, ct)).Where(Counts).ToList();
         var latest = (await balances.LatestDayAsync(userId, [.. counted.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
         // a depot with positions (a trade or a snapshot) is valued by them; its entered balance is only the fallback of a depot with none, never both (P1-7)
-        var valued = await depots.SourcesAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, prices);
+        var valued = await depots.SourcesAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, held);
         foreach (var a in counted)
         {
             if (valued.TryGetValue(a.Id, out var fromPositions)) { sources.AddRange(fromPositions); continue; }

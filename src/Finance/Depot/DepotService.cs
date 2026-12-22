@@ -19,6 +19,13 @@ public sealed record UnassignedView(string Name, string? Quantity, string? Value
 public sealed record DepotSummary(Guid AccountId, string Name, string Institution, string Currency, DateOnly? LastReport, int Positions, TotalDto Value, bool FromBalance);
 public sealed record ProposalView(Guid BookingId, DateOnly Day, string Text, Guid SecurityId, string SecurityName, string Gross, string Currency, string? Quantity, bool Confident);
 
+/// <summary>Everything the positions of every depot of a person are made of, read once (the net worth and its history need the same): a fixed number of trips, whatever the number of depots.</summary>
+public sealed record DepotHoldings(IReadOnlyDictionary<Guid, Security> Known, PriceBook Book, ILookup<Guid, Trade> Trades, ILookup<Guid, Snapshot> Snapshots)
+{
+    /// <summary>The depot has a trade or a snapshot: its value comes from its positions.</summary>
+    public bool Has(Guid accountId) => Trades.Contains(accountId) || Snapshots.Contains(accountId);
+}
+
 /// <summary>
 /// The depot as a whole (ARCHITECTURE 15.4): the snapshots made from the bank's reports, the positions with their prices and values, the proposals from the giro bookings, the performance, and the sources the net
 /// worth adds up. A position is computed when asked (<see cref="DepotPositions"/>): nothing of it is stored but the bank's snapshot and the person's trades.
@@ -247,17 +254,16 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     /// The value sources of the depots that have positions (a trade or a snapshot), by account: one per currency the prices are in, an amount of 0 when everything was sold, and a part with no amount, named by the
     /// security, for a position without a price. A depot with none of this is not in the answer: its entered balance is its fallback ("von Hand"), <b>never both</b> (P1-7).
     /// </summary>
-    public async Task<Dictionary<Guid, List<Wealth.SourceValue>>> SourcesAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, PriceBook? prices = null)
+    public async Task<Dictionary<Guid, List<Wealth.SourceValue>>> SourcesAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, DepotHoldings? held = null)
     {
         var result = new Dictionary<Guid, List<Wealth.SourceValue>>();
         if (depots.Count == 0) return result;
-        var (today, known) = (Today, (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
-        var book = prices ?? await securities.BookAsync(userId, ct);
-        var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
-        foreach (var a in depots.Where(a => withPositions.Contains(a.Id)))
+        var today = Today;
+        held ??= await ReadAsync(userId, ct);
+        foreach (var a in depots.Where(a => held.Has(a.Id)))
         {
-            var ctx = await LoadAsync(userId, a.Id, ct);
-            var (_, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
+            var ctx = Of(held, a.Id);
+            var (_, raw, unknown) = Build(ctx, today, held.Known, held.Book, null, a.Currency);
             var list = raw.Where(r => r.Price is not null).GroupBy(r => r.Price!.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price))).ToList();
             list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + SecurityName.Readable(r.Security.Name))));
@@ -269,8 +275,11 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         return result;
     }
 
-    /// <summary>The prices of a person, read once: a request that needs them twice (the history) hands them to both.</summary>
-    public Task<PriceBook> PricesAsync(Guid userId, CancellationToken ct) => securities.BookAsync(userId, ct);
+    /// <summary>What every depot of the person is made of, once: a caller that needs it twice (today and the history) hands it to both.</summary>
+    public async Task<DepotHoldings> ReadAsync(Guid userId, CancellationToken ct) => new((await securities.ListAsync(userId, ct)).ToDictionary(x => x.Id), await securities.BookAsync(userId, ct),
+        (await depot.AllOfPersonAsync(userId, ct)).ToLookup(t => t.AccountId), (await depot.SnapshotsAsync(userId, null, ct)).ToLookup(x => x.AccountId));
+
+    private static Ctx Of(DepotHoldings held, Guid accountId) => new([.. held.Trades[accountId]], [.. held.Snapshots[accountId]]);
 
     /// <summary>
     /// The depots whose newest report gave no snapshot (it named no usable holding, or did not open) and that no later snapshot covers: one part with no amount, named by the depot, so the total reads incomplete
@@ -284,18 +293,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     }
 
     /// <summary>The value of a depot on any day, for the history: the positions of that day times the price of that day, by price currency; what could not be priced is named. What the bank's report could not assign is named by today's value only: it is no reason to leave every day of the line empty.</summary>
-    public async Task<Dictionary<Guid, DepotValuer>> ValuersAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, PriceBook? prices = null)
+    public async Task<Dictionary<Guid, DepotValuer>> ValuersAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, DepotHoldings? held = null)
     {
         var result = new Dictionary<Guid, DepotValuer>();
         if (depots.Count == 0) return result;
-        var known = (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id);
-        var book = prices ?? await securities.BookAsync(userId, ct);
-        var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
-        foreach (var a in depots.Where(a => withPositions.Contains(a.Id)))
-        {
-            var ctx = await LoadAsync(userId, a.Id, ct);
-            result[a.Id] = new(ctx.Trades, ctx.Snapshots, known, book, a.Currency);
-        }
+        held ??= await ReadAsync(userId, ct);
+        foreach (var a in depots.Where(a => held.Has(a.Id)))
+            result[a.Id] = new([.. held.Trades[a.Id]], [.. held.Snapshots[a.Id]], held.Known, held.Book, a.Currency);
         return result;
     }
 

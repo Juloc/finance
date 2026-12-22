@@ -46,23 +46,24 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     public async Task<Trade?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         await db.FirstAsync($"select {Columns} from depot_trades where user_id = $1 and id = $2", Read, ct, userId, id);
 
-    public async Task<List<Snapshot>> SnapshotsAsync(Guid userId, Guid accountId, CancellationToken ct = default)
+    /// <summary>The snapshots of one depot, or with no account of all of them (two trips either way).</summary>
+    public async Task<List<Snapshot>> SnapshotsAsync(Guid userId, Guid? accountId, CancellationToken ct = default)
     {
         // the positions and what could not be assigned in one trip: a row without a security is of the second kind, and only it has a name
         var rows = await db.QueryAsync(
             """
             select p.snapshot_id, p.security_id, p.quantity, p.price, p.price_currency, p.price_day, p.market_value, p.value_currency, p.cost_price, p.cost_currency, null::text as name
-            from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id where s.user_id = $1 and s.account_id = $2
+            from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
             union all
             select n.snapshot_id, null, n.quantity, null, null, null, n.market_value, n.value_currency, null, null, n.name
-            from depot_snapshot_unassigned n join depot_snapshots s on s.user_id = n.user_id and s.id = n.snapshot_id where s.user_id = $1 and s.account_id = $2
+            from depot_snapshot_unassigned n join depot_snapshots s on s.user_id = n.user_id and s.id = n.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
             """, r => (Snapshot: r.GetGuid(0),
                 Position: r.IsDBNull(1) ? null : new SnapPosition(r.GetGuid(1), r.GetDecimal(2), r.IsDBNull(3) ? null : r.GetDecimal(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5),
                     r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.TextOrNull(9)),
                 Apart: r.IsDBNull(1) ? new Unassigned(r.GetString(10), r.IsDBNull(2) ? null : r.GetDecimal(2), r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7)) : null), ct, userId, accountId);
         var positions = rows.Where(r => r.Position is not null).ToLookup(r => r.Snapshot, r => r.Position!);
         var unassigned = rows.Where(r => r.Apart is not null).OrderBy(r => r.Apart!.Name, StringComparer.Ordinal).ToLookup(r => r.Snapshot, r => r.Apart!);
-        return await db.QueryAsync("select id, account_id, as_of from depot_snapshots where user_id = $1 and account_id = $2 order by as_of",
+        return await db.QueryAsync("select id, account_id, as_of from depot_snapshots where user_id = $1 and ($2::uuid is null or account_id = $2) order by as_of",
             r => new Snapshot(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), [.. positions[r.GetGuid(0)]]) { Unassigned = [.. unassigned[r.GetGuid(0)]] }, ct, userId, accountId);
     }
 
