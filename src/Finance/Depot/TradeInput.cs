@@ -11,7 +11,7 @@ public sealed record DismissRequest(Guid[]? BookingIds);
 public sealed record SecurityRequest(string? Name, string? PriceSymbol);
 public sealed record ManualPriceRequest(DateOnly? Day, decimal? Price, string? Currency);
 public sealed record SecurityDto(Guid Id, string? Isin, string? Wkn, string Name, string? PriceSymbol, string? PriceError);
-public sealed record PerformanceDto(DateOnly From, DateOnly To, string? Twr, string? Mwr, string? Reason);
+public sealed record PerformanceDto(DateOnly From, DateOnly To, string? Twr, string? Mwr, string? Reason, IReadOnlyList<MissingPieces>? Missing = null);
 
 /// <summary>The depots' words in and out (ARCHITECTURE 15.7): what a trade is made of by the person, and the pieces of it the services look at. A depot is an account of kind <c>depot</c>: any other id of an account is "not found" for every service of the depot.</summary>
 public static class TradeInput

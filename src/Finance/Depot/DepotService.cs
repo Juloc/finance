@@ -387,7 +387,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             }
             if (flow is null) incomplete = true; else flows.Add(new(t.Day, flow.Value));
         }
-        return (incomplete ? new(null, null, DepotPerformance.Incomplete) : DepotPerformance.Compute(start, to, ValueAt, flows, dividends), start);
+        var result = incomplete ? new(null, null, DepotPerformance.Incomplete) : DepotPerformance.Compute(start, to, ValueAt, flows, dividends);
+        // pieces no payment of the ledger explains: the money-weighted return is a figure of the payments, so there is none; pieces that appear inside the window also spoil the time-weighted one
+        var gaps = ids.Select(id => (Id: id, Gap: DepotPositions.Missing(id, from, to, ctx.Trades, ctx.Snapshots))).Where(x => x.Gap.Pieces != 0m).ToList();
+        if (gaps.Count > 0)
+            result = new(gaps.Any(x => x.Gap.Appeared) ? null : result.Twr, null, DepotPerformance.Purchases,
+                [.. gaps.Select(x => new MissingPieces(known.TryGetValue(x.Id, out var s) ? SecurityName.Readable(s.Name) : "?", x.Gap.Pieces)).OrderBy(x => x.Name, StringComparer.Ordinal)]);
+        return (result, start);
 
         decimal? InDay(decimal amount, Trade t) => amount == 0m ? 0m : Convert(amount, t.Currency, t.Day);
         static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;

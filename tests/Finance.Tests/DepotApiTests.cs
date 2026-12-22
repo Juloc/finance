@@ -221,6 +221,25 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((0, true), (view.GetProperty("unassigned").GetArrayLength(), view.GetProperty("value").GetProperty("complete").GetBoolean()));
     }
 
+    [Fact]
+    public async Task Pieces_without_a_purchase_give_no_money_weighted_figure_and_the_page_names_them()
+    {
+        FinanceApp.SkipIfMissing();
+        await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
+        var p = await PersonAsync();
+        var depot = await DepotAsync(p);
+        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-10)));      // the bank holds 12.5 pieces
+        await ReadAsync();
+        await app.Db.ExecAsync("update depot_snapshots set as_of = current_date - 10 where user_id = $1", None, p.Id);
+        var window = $"/api/depots/{depot}/performance?from={Ago(40)}&to={Today}";
+        var result = await p.OkAsync(p.Get(window));
+        Assert.Equal("performance.purchases", Text(result, "reason"));
+        Assert.False(result.TryGetProperty("mwr", out _));
+        Assert.Equal(12.5m, result.GetProperty("missing")[0].GetProperty("pieces").GetDecimal());
+        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("Kauf von 12,5 Stück", page);
+    }
+
     // ---- the name as it is shown
 
     [Fact]

@@ -23,7 +23,8 @@ public static class PerformanceMath
         return factor - 1m;
     }
 
-    public static decimal? Xirr(IReadOnlyList<DatedCashFlow> cashFlows)
+    /// <param name="daysPerPeriod">The time the rate is for: 365 (the default) gives the rate per year; the days of a window give the return of that window.</param>
+    public static decimal? Xirr(IReadOnlyList<DatedCashFlow> cashFlows, int daysPerPeriod = 365)
     {
         if (cashFlows.Count < 2) return null;
         var ordered = cashFlows.OrderBy(flow => flow.Date).ToArray();
@@ -34,7 +35,7 @@ public static class PerformanceMath
         {
             if (rate <= -1d) return double.NaN;
             var total = 0d;
-            foreach (var flow in ordered) total += (double)flow.Amount / Math.Pow(1d + rate, (flow.Date.DayNumber - firstDate.DayNumber) / 365.0d);
+            foreach (var flow in ordered) total += (double)flow.Amount / Math.Pow(1d + rate, (flow.Date.DayNumber - firstDate.DayNumber) / (double)daysPerPeriod);
             return total;
         }
         // a grid finds the brackets without relying on a start value; more than one sign change is more than one mathematical rate, which is not safe to show as a personal return
@@ -78,7 +79,9 @@ public static class PerformanceMath
     }
 }
 
-public sealed record PerformanceResult(decimal? Twr, decimal? Mwr, string? Reason);
+/// <summary>Pieces of a security that no purchase (more than zero) or no sale (less than zero) in the ledger explains.</summary>
+public sealed record MissingPieces(string Name, decimal Pieces);
+public sealed record PerformanceResult(decimal? Twr, decimal? Mwr, string? Reason, IReadOnlyList<MissingPieces>? Missing = null);
 
 /// <summary>
 /// The inputs of the two returns for one window (ARCHITECTURE 15.4). <b>The portfolio is the securities</b> (cash is not part of it). External flows are buys (the value plus the fees, entering), sells (the value
@@ -88,7 +91,7 @@ public sealed record PerformanceResult(decimal? Twr, decimal? Mwr, string? Reaso
 /// </summary>
 public static class DepotPerformance
 {
-    public const string Incomplete = "performance.incomplete", NoData = "performance.no_data";
+    public const string Incomplete = "performance.incomplete", NoData = "performance.no_data", Purchases = "performance.purchases";
 
     /// <param name="valueAt">The value of the portfolio at the end of a day, null when a position is unpriced or unknown that day.</param>
     /// <param name="flows">The external flows in (from, to] as the investor sees them: entering is negative for the investor, leaving positive; plus the day's dividends in <paramref name="dividends"/>.</param>
@@ -118,7 +121,8 @@ public static class DepotPerformance
         all.AddRange(flows.Where(f => f.Date >= from && f.Date <= to));
         all.AddRange(dividends.Where(d => d.Date >= from && d.Date <= to));
         all.Add(new(to, endValue.Value));
-        var mwr = PerformanceMath.Xirr(all);
+        // over the window, as the time-weighted one is: a rate per year beside it reads 3 % of two weeks as more than 100 %
+        var mwr = all.Count < 2 ? null : PerformanceMath.Xirr(all, Math.Max(1, to.DayNumber - all.Min(f => f.Date).DayNumber));
         return new(twr, mwr, twr is null && mwr is null ? Incomplete : null);
     }
 }

@@ -184,6 +184,15 @@ public class DepotTests
         Assert.Equal(DepotPerformance.NoData, DepotPerformance.Compute(D("2026-01-01"), D("2026-01-01"), Value, flows, []).Reason);
     }
 
+    [Fact]
+    public void The_money_weighted_return_of_a_short_window_is_the_return_of_the_window_not_a_rate_per_year()
+    {
+        // 100 grows to 103 in two weeks: 3 % (as a rate per year it is above 100 %)
+        var result = DepotPerformance.Compute(D("2026-03-01"), D("2026-03-14"), d => d < D("2026-03-14") ? 100m : 103m, [], []);
+        Assert.Equal(0.03m, result.Twr);
+        Assert.InRange(result.Mwr!.Value, 0.0299m, 0.0301m);
+    }
+
     // ---- proposals from the giro bookings
 
     private static readonly SecurityCandidate Etf = new(Fund, "XS0000000017", "ABC123");

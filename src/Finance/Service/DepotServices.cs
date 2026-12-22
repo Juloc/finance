@@ -200,7 +200,7 @@ public sealed class ReadPerformance(DepotService depots, AccountStore accounts, 
         if (begin >= end) return Error.Invalid("invalid", "Some fields are not valid.");
         var (result, start) = await depots.PerformanceAsync(c.UserId, c.In.Id, c.In.SecurityId, begin, end, c.Ct);
         string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
-        return new PerformanceDto(start, end, Fraction(result.Twr), Fraction(result.Mwr), result.Reason);
+        return new PerformanceDto(start, end, Fraction(result.Twr), Fraction(result.Mwr), result.Reason, result.Missing);
     }
 }
 
@@ -335,7 +335,7 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
             {
                 var (result, start) = await depots.PerformanceAsync(c.UserId, summary.AccountId, null, from, today, c.Ct);
                 string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
-                performance = new PerformanceDto(start, today, Fraction(result.Twr), Fraction(result.Mwr), result.Reason);
+                performance = new PerformanceDto(start, today, Fraction(result.Twr), Fraction(result.Mwr), result.Reason, result.Missing);
             }
             cards.Add(new(summary, view, proposals, [.. trades.Items.Select(TradeInput.ToDto)], performance));
         }

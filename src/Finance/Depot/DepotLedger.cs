@@ -77,6 +77,32 @@ public static class DepotPositions
         return new(quantity, Math.Max(0m, gap), gap < 0m);
     }
 
+    /// <summary>
+    /// The pieces the ledger does not explain in a window (more than zero: purchases are missing; less: sales): what the bank held on its first day beyond the replay of the ledger, and what changed between two
+    /// snapshots of the window beyond the trades between them. The changes are added up, so a trade the bank books a few days later cancels itself. <c>Appeared</c> says that pieces came or went
+    /// inside the window without a trade: a value that moves for no payment, so no return over it is right.
+    /// </summary>
+    public static (decimal Pieces, bool Appeared) Missing(Guid security, DateOnly from, DateOnly to, IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots)
+    {
+        if (snapshots.Count == 0) return (0m, false);
+        var ordered = snapshots.OrderBy(s => s.AsOf).ToList();
+        var events = Events(trades, security).ToList();
+        decimal Held(Snapshot s) => s.Positions.FirstOrDefault(p => p.SecurityId == security)?.Quantity ?? 0m;
+        decimal between = 0;
+        for (var i = 1; i < ordered.Count; i++)
+        {
+            var (a, b) = (ordered[i - 1], ordered[i]);
+            if (a.AsOf < from.AddDays(-1) || a.AsOf >= to) continue;      // the change shows on the day after the earlier snapshot
+            var expected = events.Where(e => e.Day > a.AsOf && e.Day <= b.AsOf).Aggregate(Held(a), Apply);
+            between += Held(b) - expected;
+        }
+        var held = QuantityAt(security, from.AddDays(-1), trades, snapshots) is > 0m || QuantityAt(security, to, trades, snapshots) is > 0m || events.Any(e => e.Day >= from && e.Day <= to);
+        var first = held && Replay(events, ordered[0].AsOf) is { } replayed ? Held(ordered[0]) - replayed : 0m;
+        var missing = first > 0m ? first + Math.Max(0m, between) : first + between;
+        const decimal dust = 0.000001m;      // a split leaves fractions
+        return Math.Abs(missing) < dust ? (0m, false) : (missing, Math.Abs(between) >= dust);
+    }
+
     /// <summary>The securities the person has any quantity event for or the bank reported.</summary>
     public static IEnumerable<Guid> Securities(IReadOnlyList<Trade> trades, IReadOnlyList<Snapshot> snapshots) =>
         trades.Where(t => t.SecurityId is not null && TradeTypes.MovesQuantity(t.Type)).Select(t => t.SecurityId!.Value).Concat(snapshots.SelectMany(s => s.Positions.Select(p => p.SecurityId))).Distinct();

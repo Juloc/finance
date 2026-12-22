@@ -69,6 +69,14 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         }.Write(ref h);
     }
 
+    private static string Pieces(in Html h, IReadOnlyList<MissingPieces> gaps)
+    {
+        var parts = new List<string>();
+        foreach (var g in gaps)
+            parts.Add(h.Plain(g.Pieces > 0 ? "depot.missing_buy" : "depot.missing_sale").Replace("{n}", DepotText.Pieces(h, Math.Abs(g.Pieces)), StringComparison.Ordinal).Replace("{name}", g.Name, StringComparison.Ordinal));
+        return string.Join(", ", parts);
+    }
+
     private Piece Performance(string rangeKey) => new((ref Html w) => Performance(ref w, rangeKey));
 
     private void Performance(ref Html w, string rangeKey)
@@ -88,7 +96,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         new NumberTrio(
             new(new Piece((ref Html x) => { if (twr is not null) x.Text(twr); else x.T("depot.unavailable"); }), new T("depot.twr")),
             new(new Piece((ref Html x) => { if (mwr is not null) x.Text(mwr); else x.T("depot.unavailable"); }), new T("depot.mwr"))).Write(ref w);
-        if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { new Muted(new Piece((ref Html mw) => { if (!mw.TryT("depot.reason." + reason)) mw.T("depot.reason.other"); })).Write(ref w); }
+        if (p is { Reason: { } reason } && (p.Twr is null || p.Mwr is null)) { new Muted(new Piece((ref Html mw) => { if (p.Missing is { Count: > 0 } gaps) mw.T("depot.reason." + reason, "what", Pieces(mw, gaps)); else if (!mw.TryT("depot.reason." + reason)) mw.T("depot.reason.other"); })).Write(ref w); }
     }
 }
 
