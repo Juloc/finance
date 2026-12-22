@@ -74,7 +74,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
 }
 
 /// <summary>Another account for some of the file's accounts: every open run of the upload is planned again, as a job. Its id is the job's (the upload keeps its own).</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportMapIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -99,7 +99,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zone
 }
 
 /// <summary>Applies the runs of an upload, as a job: the digest of each is what the person saw, "keep" are the probably-same rows taken in anyway.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportApplyIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -124,7 +124,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
 }
 
 /// <summary>"Neu einlesen": the kept original of an earlier upload is read again with today's reader and planned as a new dry run, exactly like an upload (the same job, the same pages), without the file being sent again. The id is the kept file's.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceStore kept, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ById, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -144,16 +144,16 @@ public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceSto
 }
 
 /// <summary>The kept import files of the person: name, day, size and how many runs of each are applied.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadKeptFiles(Finance.Sources.SourceStore kept) : Service<None, IReadOnlyList<Finance.Sources.KeptFile>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Sources.KeptFile>>> Run(Call<None> c) => await kept.FilesAsync(c.UserId, c.Ct);
 }
 
 /// <summary>Takes an applied run back, as a job (a run of 100 000 rows takes a while).</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Service<ById, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -167,16 +167,16 @@ public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Ser
 }
 
 /// <summary>Where a job is (what its page shows while it runs and how it ended); another person's id is "not found". The id of an upload answers its latest apply or map first, running or ended (a page opened without the job's id). Reads the memory of the registry, no database.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>((jobs.FindLatestAbout(c.UserId, c.In.Id) ?? jobs.Find(c.UserId, c.In.Id)) is { } view ? view : Error.NotFound());
 }
 
 /// <summary>The runs of the person, newest first, page by page (LIST-01). A plan older than its lifetime counts as expired here before anything has written that down: a read does not write.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery, Page<ImportRun>>
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
@@ -204,37 +204,37 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
 }
 
 /// <summary>The column step of a CSV that waits (its first rows, the roles proposed or remembered): memory only, the file is never stored.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportColumns(ImportPending pending) : Service<ById, ColumnsDto>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override ValueTask<Result<ColumnsDto>> Run(Call<ById> c) => ValueTask.FromResult<Result<ColumnsDto>>(pending.Find(c.UserId, c.In.Id) is { } waiting ? waiting.Columns : Error.NotFound());
 }
 
 /// <summary>The bank accounts of the person's live connections, which the account step offers beside the accounts (one not turned on yet is turned on when the import is applied).</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Service<None, IReadOnlyList<Finance.Banks.BankAccountOffer>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Banks.BankAccountOffer>>> Run(Call<None> c) => await banks.OffersAsync(c.UserId, c.Ct);
 }
 
 /// <summary>The dry run of an upload as the page shows it, read from the stored plans (sealed, in pieces: opening them is the work of this call, not a plain statement). Not found for an upload that is not the person's.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c) => await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
 }
 
 /// <summary>One list of a dry run, a page of it (the coming days beyond a cursor, the rows probably the same, the rows refused). A cursor cut from other plans is refused (409), never read against a list it does not belong to.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, Page<ImportRowDto>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportRowsQuery input)
     {
@@ -251,10 +251,10 @@ public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, P
 public sealed record ImportPairsQuery(Guid Upload, int Skip, int Take, bool Details);
 
 /// <summary>The rows of an upload that are probably there already, each next to the booking it is probably the same as. Not found for an upload that is not the person's.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportPairsQuery input)
     {
@@ -271,10 +271,10 @@ public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery,
 public sealed record ImportRunRowsQuery(Guid Upload, Guid Run, int Skip, int Take);
 
 /// <summary>The bookings that come in for one account of a file (the review opens an account to show them). Not found for an upload that is not the person's.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportRunRowsQuery input)
     {
@@ -292,7 +292,7 @@ public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQu
 public sealed record UploadRun(ImportRun Run, string Account);
 
 /// <summary>The runs of one upload (one per account of its file), oldest first, each with its account's name: the details of a row of "Frühere Dateien".</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadUploadRuns : Service<ById, UploadRun[]>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -310,7 +310,7 @@ public sealed class ReadUploadRuns : Service<ById, UploadRun[]>
     }
 }
 
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadImportRun : Service<ById, ImportRun>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);

@@ -72,7 +72,7 @@ public sealed class ConvertCollections(RateStore rates, ReportCurrency report) :
     }
 }
 
-[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
+[Tool]
 public sealed class CreateCollection(TimeProvider time) : Service<CollectionInput, CollectionRow>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -86,7 +86,7 @@ public sealed class CreateCollection(TimeProvider time) : Service<CollectionInpu
     }
 }
 
-[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
+[Tool]
 public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpdate, CollectionRow>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -101,7 +101,7 @@ public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpda
 }
 
 /// <summary>Deletes the collection; the bookings stay. One that a budget's scope names is refused (<c>collection.in_use</c>).</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -114,7 +114,7 @@ public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 }
 
 /// <summary>Adds bookings to a collection or takes them out (up to 500; those that are not the person's are counted, never named).</summary>
-[NoTool("the person arranges collections on the page (bulk_order adds bookings to one)")]
+[Tool]
 public sealed class ChangeCollectionMembers(TimeProvider time) : Service<MembersChange, BulkOutcome>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

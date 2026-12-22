@@ -120,7 +120,7 @@ public enum ColumnWidth { Auto, Narrow, Medium }
 
 /// <summary>
 /// A column: the key of its header text, and how a row writes its cell. <see cref="Link"/> turns the cell into a link to the row's page; <see cref="From"/> shows the column only from a width on;
-/// <see cref="End"/> aligns numbers to the right; <see cref="PhoneHide"/> keeps a column out of the second line of a phone row; <see cref="OwnLine"/> gives a column a line of its own there. The first column is the title of a phone row, the others its second line.
+/// <see cref="End"/> aligns numbers to the right; <see cref="PhoneHide"/> keeps a column out of the second line of a phone row; <see cref="OwnLine"/> gives a column a line of its own there; <see cref="PhoneOrder"/> sets its place there. The first column is the title of a phone row, the others its second line.
 /// </summary>
 public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
 {
@@ -152,6 +152,9 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
 
     /// <summary>On a phone row this column stands on a line of its own under the title (the others share one line, side by side with dots): for a cell that is a sentence or a status with its own parts, so each cell of a row has one line.</summary>
     public bool OwnLine { get; init; }
+
+    /// <summary>Opt-in: the place of this column in the second line of a phone row; columns are put in the order of these numbers; a column without one counts as its place in the wide order (the first after the title is 1), so a high number moves a column to the end and a low one to the front. The first column stays the title. Wide, the order of the columns does not change. Null (the default) keeps the wide order.</summary>
+    public int? PhoneOrder { get; init; }
 
     /// <summary>
     /// On a phone row the title (the first column) may break over several lines instead of ending in dots, anywhere in a word: for a first line that is content and cannot be short (an IPv6 address, a path, a host name) and that a cut would make unreadable.
@@ -287,11 +290,13 @@ public sealed class Table<TRow> : IComponent
     private readonly IReadOnlyList<TableGroup<TRow>>? _groups;
     private readonly Column<TRow>[] columns;
     private readonly string emptyKey;
+    private readonly int[] phoneOrder;     // the indexes 1..n-1 in the order of the phone row's second line (Column.PhoneOrder), made once when the table is built
 
     public Table(IReadOnlyList<TRow> rows, Column<TRow>[] columns, string emptyKey)
     {
         _rows = rows;
         this.columns = columns;
+        phoneOrder = PhoneOrderOf(columns);
         this.emptyKey = emptyKey;
     }
 
@@ -301,6 +306,7 @@ public sealed class Table<TRow> : IComponent
         _rows = [];
         _groups = groups.Items;
         this.columns = columns;
+        phoneOrder = PhoneOrderOf(columns);
         this.emptyKey = emptyKey;
     }
 
@@ -785,11 +791,26 @@ public sealed class Table<TRow> : IComponent
         else WriteCell(ref h, col, row, withLink: false);
     }
 
+    /// <summary>The columns after the title by their phone key: <see cref="Column{TRow}.PhoneOrder"/>, or for a column without one its place in the wide order (1, 2, 3 ...); the same number keeps the wide order, and a number comes before a column without one at that place (insertion sort, stable).</summary>
+    private static int[] PhoneOrderOf(Column<TRow>[] columns)
+    {
+        var order = new int[Math.Max(columns.Length - 1, 0)];
+        for (var i = 0; i < order.Length; i++)
+        {
+            var at = i;
+            while (at > 0 && PhoneKey(columns, i + 1) < PhoneKey(columns, order[at - 1])) { order[at] = order[at - 1]; at--; }
+            order[at] = i + 1;
+        }
+        return order;
+    }
+
+    private static long PhoneKey(Column<TRow>[] columns, int c) => columns[c].PhoneOrder is { } n ? n * 2L : c * 2L + 1;     // a number comes before a column without one at the same place
+
     private void WriteSecondLine(ref Html h, TRow row)
     {
         // the second line of a phone row: the columns side by side in one block; a column that says OwnLine closes that block and stands in a block of its own (class t-own), the next ones start a new block
         var opened = false;
-        for (var c = 1; c < columns.Length; c++)
+        foreach (var c in phoneOrder)
         {
             if (columns[c].PhoneHide || columns[c].Hidden) continue;     // a column hidden at first stays out of a phone row (the header's menu is for a wide table)
             if (columns[c].OwnLine)

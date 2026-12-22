@@ -43,14 +43,17 @@ public sealed class UndoFill(CategoryFillStore store) : StoreWrite<FillRef, Fill
 public sealed record FillUndone(long Count);
 
 /// <summary>"Ausblenden": the notice goes; what the fill did stays.</summary>
-[NoTool("the person hides a notice on the page")]
-public sealed class DismissFill(CategoryFillStore store) : StoreWrite<FillRef, None>
+[Tool]
+public sealed class DismissFill(TimeProvider time) : Service<FillRef, None>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(FillRef input) => input.Id is null ? Error.NotFound() : null;
 
-    protected override async ValueTask<Result<None>> Write(Call<FillRef> c)
+    protected override async ValueTask<Result<None>> Run(Call<FillRef> c)
     {
-        var done = await store.DismissAsync(c.UserId, c.In.Id!.Value, c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        var closed = await c.Tx.ExecAsync("update category_fills set closed_at = $3, closed_by = 'dismissed' where user_id = $1 and id = $2 and closed_at is null", c.Ct, c.UserId, c.In.Id!.Value, time.GetUtcNow());
+        if (closed != 1) return Error.NotFound();
+        return new None();
     }
 }

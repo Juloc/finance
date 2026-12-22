@@ -62,7 +62,7 @@ public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : S
 public sealed record BudgetScopeQuery(Guid Id, string Kind);
 
 /// <summary>The rows of one kind a budget could count, with what it counts now (the page of its scope). One trip. A kind that is none of the four is "not found": it is an address, not a field of a form.</summary>
-[NoTool("only feeds the form of a page")]
+[Tool]
 public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQuery, BudgetScopeChoices>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -87,7 +87,7 @@ public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) :
 }
 
 /// <summary>The categories a budget could be offered for (the proposals on Budgets): regular spending, no budget yet, not fixed costs, not said no to. One trip. Only the page asks, and only a person who may write.</summary>
-[NoTool("only feeds the proposals of a page")]
+[Tool]
 public sealed class ReadBudgetProposals(BudgetStore budgets) : Service<None, IReadOnlyList<BudgetOffer>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Write);
@@ -98,7 +98,7 @@ public sealed class ReadBudgetProposals(BudgetStore budgets) : Service<None, IRe
 public sealed record BudgetProposalAnswer(Guid CategoryId);
 
 /// <summary>"Nein" to the proposal of a category: remembered per person, so it is not offered again.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetProposalAnswer, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -110,7 +110,7 @@ public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetP
     }
 }
 
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -125,7 +125,7 @@ public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Servi
         await budgets.CreateAsync(new TxDb(c.Tx), c.UserId, BudgetInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
 }
 
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -143,7 +143,7 @@ public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Servi
     }
 }
 
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -217,7 +217,7 @@ public sealed class ReadContract(ContractStore contracts) : Service<ById, Contra
     protected override async ValueTask<Result<ContractDetail>> Run(Call<ById> c) => await contracts.DetailAsync(c.Sql, c.UserId, c.In.Id, c.Ct) is { } detail ? detail : Error.NotFound();
 }
 
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class CreateContract(ContractStore contracts, TimeProvider time) : Service<ContractRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -232,7 +232,7 @@ public sealed class CreateContract(ContractStore contracts, TimeProvider time) :
         await contracts.CreateAsync(new TxDb(c.Tx), c.UserId, ContractInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
 }
 
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class UpdateContract(ContractStore contracts, TimeProvider time) : Service<ContractChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -250,7 +250,7 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
     }
 }
 
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteContract(ContractStore contracts) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -263,7 +263,7 @@ public sealed class DeleteContract(ContractStore contracts) : Service<ById, None
 }
 
 /// <summary>"Anlegen": the person's yes to one proposal, found again by what identifies it. The id of the contract.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -279,7 +279,7 @@ public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRe
 }
 
 /// <summary>"Nein" to a proposal: remembered per size, so it is not offered again; one provider's other plan still is.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class DismissProposal(ContractStore contracts) : Service<ProposalRequest, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -298,7 +298,7 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
 }
 
 /// <summary>"Gekündigt": the proposal is added as a contract that has already ended, on the given day or the day of its last payment.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider time) : Service<ProposalEnded, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -316,7 +316,7 @@ public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider ti
 }
 
 /// <summary>"Gehört zu": the proposal is the same contract as an existing one with a new amount and/or account. The id of that contract.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAttach, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -334,7 +334,7 @@ public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAt
 }
 
 /// <summary>"Geändert ab": a contract takes a new amount and/or another account from a day (default today); a new amount is kept as a price change in its history.</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider time) : Service<ContractChangeFrom, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -356,7 +356,7 @@ public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider tim
 }
 
 /// <summary>Two rows for one provider become one: the survivor stays, the others' payments move to it. With <c>Preview</c> nothing is written.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class MergeContracts(ContractStore contracts) : Service<MergeRequest, MergePreview>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -374,7 +374,7 @@ public sealed class MergeContracts(ContractStore contracts) : Service<MergeReque
 }
 
 /// <summary>"Übernehmen" or "Ignorieren" for a price change; another person's change is "not found".</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceChangeAnswer, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -387,7 +387,7 @@ public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceC
 }
 
 /// <summary>By hand: the contract a booking pays (manual), "not a payment of any contract" (none), or back to what the app judges (neither).</summary>
-[NoTool("budgets and contracts are set up on their pages")]
+[Tool]
 public sealed class SetBookingContract(ContractStore contracts) : Service<BookingContractChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -500,7 +500,7 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
 }
 
 /// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed.</summary>
-[NoTool("contracts are set up on their pages")]
+[Tool]
 public sealed class UndoContractChange(ContractStore contracts) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -513,7 +513,7 @@ public sealed class UndoContractChange(ContractStore contracts) : Service<ById, 
 }
 
 /// <summary>The past payments a proposal stands for (newest first), for its page.</summary>
-[NoTool("contracts are set up on their pages")]
+[Tool]
 public sealed class ReadProposalPayments(ContractStore contracts) : Service<ProposalRequest, IReadOnlyList<ProposalPayment>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);

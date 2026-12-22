@@ -169,4 +169,25 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0L, await store.RunAsync(p.Id, None));                                  // what was taken back is not filled again
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(kioskOpen));
     }
+
+    [Fact]
+    public async Task Hiding_the_notice_closes_the_persons_own_fill_and_never_the_one_of_somebody_else()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, other, run) = (await PersonAsync(), await PersonAsync(), Guid.NewGuid());
+        await app.Db.ExecAsync("insert into category_fills (id, user_id, created_at) values ($1, $2, now())", None, run, p.Id);
+
+        async Task<System.Net.HttpStatusCode> HideAsync(Person who)
+        {
+            var request = Person.Request(HttpMethod.Post, $"/bookings/filled/{run}/dismiss", null, who.Cookie);
+            request.Content = new FormUrlEncodedContent([new("_", "1")]);
+            return (await who.SendRawAsync(request)).StatusCode;
+        }
+        Task<string?> ClosedAsync() => app.Db.ScalarAsync<string?>("select closed_by from category_fills where id = $1", None, run);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, await HideAsync(other));
+        Assert.Null(await ClosedAsync());
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, await HideAsync(p));
+        Assert.Equal("dismissed", await ClosedAsync());
+    }
 }

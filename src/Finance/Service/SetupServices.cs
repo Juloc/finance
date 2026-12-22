@@ -49,7 +49,7 @@ public sealed class ReadSetup(BankConfig banks, RatesConfig rates, ILegalLinks l
 }
 
 /// <summary>Saves the way the person chose (Enable Banking, FinTS or both) in their own row (DATA-03). The old marks (skipped, confirmed, dismissed) are no longer written: the base's frame keeps them.</summary>
-[NoTool("the guided setup is a page for the person")]
+[Tool]
 public sealed class SaveSetupWay(TimeProvider time) : Service<string?, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

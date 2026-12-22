@@ -9,11 +9,11 @@ namespace Finance.Secrets;
 public static partial class IbanMask
 {
     /// <summary>An IBAN, with or without its groups of four.</summary>
-    [GeneratedRegex(@"[A-Za-z]{2}\d{2}(?:[ _-]?[A-Za-z0-9]{4}){2,7}(?:[ _-]?[A-Za-z0-9]{1,3})?", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"[A-Za-z]{2}\d{2}(?:[ _-]?[A-Za-z0-9]{4}){2,7}(?:[ _-]?[A-Za-z0-9]{1,3})?", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex IbanShaped();
 
     /// <summary>Ten digits or more in a row, also with the spaces or dashes a name puts between them.</summary>
-    [GeneratedRegex(@"\d(?:[ _-]?\d){9,}", RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"\d(?:[ _-]?\d){9,}", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex LongNumber();
 
     public static string Mask(string text) => LongNumber().Replace(IbanShaped().Replace(text, "…"), "…");

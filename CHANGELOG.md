@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Bank import and reading (MT940, FinTS, Enable Banking, IBAN and account numbers) no longer break on a busy machine: every pattern that reads bank data runs in linear time, and no pattern of the app has a time limit.
 - Buchungen no longer fails on a busy machine: the patterns that clean the names of the bank run in linear time and have no time limit.
 - Look: paragraphs of quiet text and the small titles of blocks use the base parts (`Muted`, `BlockTitle`) instead of the classes `muted`, `rm` and `ct` named in the app; the app names fewer CSS classes of its own (ui-allow list shorter).
 - Look: amounts, the category chip, contract and account columns, the balance of a day, the dense list on a PC, the Start widgets and the Konten groups use the base parts (`Money`, `Badge`, `QuietMark`, `DayBalance`, `DayList` dense, `WidgetGrid`, `MoreLink`, `DayLead`, `FoldCard` data); the app CSS for them is gone. On a PC the columns show from 1100 px, the Start day word is the short date.

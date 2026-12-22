@@ -39,7 +39,7 @@ internal sealed record Mt940Information(
 {
     private static readonly Regex SepaTag = new(
         @"(?<tag>EREF|KREF|MREF|CRED|DEBT|SVWZ|ABWA|ABWE|IBAN|BIC|COAM|OAMT)\+",
-        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>Zerlegt den Inhalt von <c>:86:</c> - mit oder ohne die harten Zeilenumbrueche.</summary>
     internal static Mt940Information Parse(string? field)
@@ -96,7 +96,7 @@ internal sealed record Mt940Information(
     private static string? Clean(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
-        var collapsed = Regex.Replace(value.Trim(), @"\s{2,}", " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        var collapsed = Regex.Replace(value.Trim(), @"\s{2,}", " ", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
         return collapsed.Length == 0 ? null : collapsed;
     }
 }

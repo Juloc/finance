@@ -40,7 +40,7 @@ public sealed class ReadLoanSchedule(LoanStore loans) : StoreRead<ById, Schedule
 }
 
 /// <summary>Writes down a loan with the remaining debt on a day (or the loan account whose balance is the debt).</summary>
-[NoTool("loans are written down on their page; the tools read them")]
+[Tool]
 public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<LoanRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -58,7 +58,7 @@ public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<Loa
     }
 }
 
-[NoTool("loans are changed on their page")]
+[Tool]
 public sealed class UpdateLoan(LoanStore loans) : Service<LoanChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -76,7 +76,7 @@ public sealed class UpdateLoan(LoanStore loans) : Service<LoanChange, None>
     }
 }
 
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteLoan(LoanStore loans) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -89,7 +89,7 @@ public sealed class DeleteLoan(LoanStore loans) : Service<ById, None>
 }
 
 /// <summary>A new remaining debt on a day (after a special repayment, a rate change): it re-bases the plan. A second figure for the same day replaces the first. The loan is read first (its currency), so another person's loan is "not found" before any field is judged.</summary>
-[NoTool("the remaining debt is entered on the loan's page")]
+[Tool]
 public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<FigureChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -106,7 +106,7 @@ public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<
 }
 
 /// <summary>"Vertrag aus der Rate anlegen": the contract that expects the payments of the loan's plan, linked to the loan; the id of the contract.</summary>
-[NoTool("a contract is made on the loan's page")]
+[Tool]
 public sealed class MakeLoanContract(LoanService loans) : Service<ById, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

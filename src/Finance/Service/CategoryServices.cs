@@ -36,7 +36,7 @@ public sealed class ReadCategories : Service<None, CategoriesRead>
 }
 
 /// <summary>Makes the person's default categories once (a person who has them already costs nothing but the marker's check).</summary>
-[NoTool("the person arranges the category tree on the page")]
+[Tool]
 public sealed class SeedCategories(TimeProvider time) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -48,7 +48,7 @@ public sealed class SeedCategories(TimeProvider time) : Service<None, None>
     }
 }
 
-[NoTool("the person arranges the category tree on the page")]
+[Tool]
 public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, Category>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -64,7 +64,7 @@ public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, C
     }
 }
 
-[NoTool("the person arranges the category tree on the page")]
+[Tool]
 public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, Category>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -83,7 +83,7 @@ public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, 
 }
 
 /// <summary>Deletes a category nothing uses; otherwise <c>category.in_use</c> says what does.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -96,7 +96,7 @@ public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 }
 
 /// <summary>Everything of a category goes to another one (bookings, split lines, rules, budgets, contracts, children); the first is archived or deleted.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -116,7 +116,7 @@ public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, No
     }
 }
 
-[NoTool("the person arranges the category tree on the page")]
+[Tool]
 public sealed class MoveCategory : Service<CategoryMove, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -166,7 +166,7 @@ public sealed class ReadCategoryTidy : Service<None, IReadOnlyList<TidyProposal>
 }
 
 /// <summary>Merges the ticked proposals of <see cref="ReadCategoryTidy"/> into their catalogue categories, all in one transaction; the sources are deleted.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class MergeCategories(TimeProvider time) : Service<CategoriesMerge, CategoriesMerged>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
