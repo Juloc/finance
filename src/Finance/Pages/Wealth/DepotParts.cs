@@ -14,8 +14,7 @@ internal static class DepotText
 
     public static string Pieces(bool german, decimal quantity)
     {
-        var text = quantity.ToString("0.########", CultureInfo.InvariantCulture);
-        return german ? text.Replace('.', ',') : text;
+        return PlanText.Number(german, quantity, "0.########");
     }
 }
 
@@ -86,13 +85,11 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
         var path = rangeKey == "1y" ? "/wealth" : "/wealth?range=" + rangeKey;
         new Chips("depot.window", [.. ReadDepotCards.Windows.Select(k => new Chip(Chips.Pick(path, "pw", k == "ytd" ? null : k), "depot.window." + k, k == cards.Window))]).Write(ref w);
         var p = card.Performance;
-        // the server runs without culture data (globalization-invariant), so "de-DE" cannot be made: the German comma is set by hand
-        var comma = w.Texts.Language == "de";
+        var german = w.Texts.Language == "de";
         string? Fraction(string? x)
         {
             if (x is null) return null;
-            var t = (PlanText.Num(x) * 100m).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
-            return (comma ? t.Replace('.', ',') : t) + " %";
+            return PlanText.Number(german, PlanText.Num(x) * 100m, "+0.0;-0.0;0.0") + " %";
         }
         var (twr, mwr) = (Fraction(p?.Twr), Fraction(p?.Mwr));
         new NumberTrio(

@@ -265,6 +265,24 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- price changes and the job
 
     [Fact]
+    public async Task A_fall_of_a_price_reads_cheaper_and_a_rise_dearer_with_a_comma_and_no_minus()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, Contract());
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values (gen_random_uuid(), $1, $2, 10, 7.92, -20.8, current_date, now())", None, p.Id, contract);
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values (gen_random_uuid(), $1, $2, 10, 11.25, 12.5, current_date, now())", None, p.Id, contract);
+        foreach (var url in new[] { "/", "/contracts" })
+        {
+            var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None));
+            Assert.Contains("20,8 % günstiger", page);
+            Assert.Contains("12,5 % teurer", page);
+            Assert.DoesNotContain("-20", page);
+        }
+    }
+
+    [Fact]
     public async Task The_daily_job_proposes_a_price_change_a_yes_changes_the_contract_and_a_no_is_not_asked_again()
     {
         FinanceApp.SkipIfMissing();

@@ -176,7 +176,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         if (row.MissingSince is not null) body.Add(new Notice("warn", new T("contract.missing")));
         if (_detail.PriceChange is { } change)
         {
-            body.Add(new Notice("", new Piece((ref Html w) => new Say("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(change.OldAmount), change.Currency)), ("to", PlanText.Money(w, PlanText.Num(change.NewAmount), change.Currency)), ("percent", (change.Percent > 0 ? "+" : "") + change.Percent.ToString("0.#", CultureInfo.InvariantCulture))).Write(ref w))));
+            body.Add(new Notice("", new Piece((ref Html w) => new Say("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(change.OldAmount), change.Currency)), ("to", PlanText.Money(w, PlanText.Num(change.NewAmount), change.Currency)), ("change", PlanText.PriceChange(w, change.Percent))).Write(ref w))));
             if (_write)
                 body.Add(new Row(new PostButton("/contracts/" + row.Id, "contract.price_yes") { Kind = ButtonKind.Tonal, Fields = [("do", "price_confirm"), ("change", change.Id.ToString())] },
                     new PostButton("/contracts/" + row.Id, "contract.price_no") { Fields = [("do", "price_ignore"), ("change", change.Id.ToString())] }));
@@ -243,7 +243,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
                     })) { })).Write(ref cw);
             if (items.Count > 0)
                 new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
-                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture))))))).Write(ref cw);
+                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent))))))).Write(ref cw);
             })).Write(ref h);
         }
     }

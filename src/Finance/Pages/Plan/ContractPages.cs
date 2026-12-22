@@ -167,7 +167,7 @@ internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : ICo
 
     public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
         new Piece((ref Html w) => PlanText.Mark(ref w, p.ContractName, p.ContractId, "clock")), new Link("/contracts/" + p.ContractId.ToString("D"), new Text(p.ContractName)),
-        new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("percent", (p.Percent > 0 ? "+" : "") + p.Percent.ToString("0.#", CultureInfo.InvariantCulture)))),
+        new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent)))),
         new Piece((ref Html w) =>
         {
             w.Open(Tag.Span); w.Class("row-end"u8);

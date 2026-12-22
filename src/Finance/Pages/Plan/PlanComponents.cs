@@ -45,6 +45,13 @@ public static class PlanText
 
     private static readonly NumberFormatInfo German = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "." }, English = NumberFormatInfo.InvariantInfo;
 
+    /// <summary>A number as a sentence says it, the comma in German: the server runs without culture data, so "de-DE" cannot be made and the comma is set by hand.</summary>
+    public static string Number(bool german, decimal value, string format) => value.ToString(format, german ? German : English);
+
+    /// <summary>"20,8 % teurer" for a rise, "20,8 % günstiger" for a fall: the word says the direction, so the figure has no sign.</summary>
+    public static string PriceChange(in Html h, decimal percent) =>
+        h.Plain(percent < 0 ? "contract.price_down" : "contract.price_up").Replace("{percent}", Number(h.Texts.Language == "de", Math.Abs(percent), "0.#"), StringComparison.Ordinal);
+
     /// <summary>An amount as a sentence says it ("1.234,56 €"): two decimals, the sign of the currency after it, in the language of the request (written by hand: the app may run without globalization data).</summary>
     public static string Money(in Html h, decimal amount, string currency) => Money(h.Texts.Language == "de", amount, currency);
 

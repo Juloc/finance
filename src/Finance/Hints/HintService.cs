@@ -90,7 +90,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
                 hints.Add(new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}"));
         }
         foreach (var p in await contracts.PriceChangesAsync(userId, ct))
-            hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(p.Percent, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"/contracts/{p.ContractId}"));
+            hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, p.Percent < 0 ? "hint.contract.price_down" : "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(Math.Abs(p.Percent), 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"/contracts/{p.ContractId}"));
         return hints;
     }
 

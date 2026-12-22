@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Price changes: a fall reads "… % günstiger", a rise "… % teurer", with the German comma and no minus sign.
 - Depot: on a phone every number of a position has its word (Stück, Wert, Kurs, Einstand, Gewinn), and the price is shown there too.
 - Depot: the money-weighted return is the return of the chosen window, as the time-weighted one is (it was a rate per year and could read +300 % beside +3 %). Without the purchases or sales that explain the pieces there is no figure, and the page says which are missing.
 - Depot: a bank's securities number in front of a name ("/DE/…") is not shown any more, anywhere a security is named; the stored name stays.

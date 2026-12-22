@@ -103,6 +103,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
             var value = a.Value;
             if (a.Key == "day" && DateOnly.TryParseExact(a.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) value = PlanText.Day(d);
             else if (a.Key is "amount" or "usual" && PlanText.TryNum(a.Value, out var n)) value = PlanText.Money(h, n, currency);
+            else if (a.Key == "percent" && PlanText.TryNum(a.Value, out var share)) value = PlanText.Number(h.Texts.Language == "de", share, "0.#");
             list.Add((a.Key, value));
         }
         return [.. list];
