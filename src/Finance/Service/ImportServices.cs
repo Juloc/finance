@@ -147,7 +147,7 @@ public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceSto
 [Tool]
 public sealed class ReadKeptFiles(Finance.Sources.SourceStore kept) : Service<None, IReadOnlyList<Finance.Sources.KeptFile>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Sources.KeptFile>>> Run(Call<None> c) => await kept.FilesAsync(c.UserId, c.Ct);
 }
@@ -170,7 +170,7 @@ public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Ser
 [Tool]
 public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>((jobs.FindLatestAbout(c.UserId, c.In.Id) ?? jobs.Find(c.UserId, c.In.Id)) is { } view ? view : Error.NotFound());
 }
@@ -207,7 +207,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
 [Tool]
 public sealed class ReadImportColumns(ImportPending pending) : Service<ById, ColumnsDto>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override ValueTask<Result<ColumnsDto>> Run(Call<ById> c) => ValueTask.FromResult<Result<ColumnsDto>>(pending.Find(c.UserId, c.In.Id) is { } waiting ? waiting.Columns : Error.NotFound());
 }
@@ -216,7 +216,7 @@ public sealed class ReadImportColumns(ImportPending pending) : Service<ById, Col
 [Tool]
 public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Service<None, IReadOnlyList<Finance.Banks.BankAccountOffer>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Banks.BankAccountOffer>>> Run(Call<None> c) => await banks.OffersAsync(c.UserId, c.Ct);
 }
@@ -225,7 +225,7 @@ public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Serv
 [Tool]
 public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c) => await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
 }
@@ -234,7 +234,7 @@ public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 [Tool]
 public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, Page<ImportRowDto>>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportRowsQuery input)
     {
@@ -254,7 +254,7 @@ public sealed record ImportPairsQuery(Guid Upload, int Skip, int Take, bool Deta
 [Tool]
 public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportPairsQuery input)
     {
@@ -274,7 +274,7 @@ public sealed record ImportRunRowsQuery(Guid Upload, Guid Run, int Skip, int Tak
 [Tool]
 public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(ImportRunRowsQuery input)
     {

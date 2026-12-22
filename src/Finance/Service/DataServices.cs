@@ -132,7 +132,7 @@ public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, Expo
 /// The step of a restore that needs the proof, asked for before the file is chosen: the confirm page leads back here, and the person picks the file with the proof standing (a file does not survive a trip to the confirm page). The post of the
 /// file asks again, and a proof that ran out meanwhile (a very slow upload) is a new trip to the confirm page.
 /// </summary>
-[Tool]
+[NoTool("the proof before a restore is the person's own, on the page")]
 public sealed class ReadRestoreGate : Service<None, None>
 {
     // no database: it only says whether the proof stands

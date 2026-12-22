@@ -304,7 +304,6 @@ read_upload_runs = Lists the runs one upload is made of. No change.
 read_import_run = Reads one earlier import run. No change.
 read_export_info = Reads what an export would hold and the limits of exports. No change.
 start_export = Starts the export of all the person's data as a file. Returns a job id; the person fetches the file on the page.
-read_restore_gate = Says whether the proof of the person stands that a restore needs. No change.
 read_account_shares = Lists who has a share in one account. No change.
 read_shares = Lists the shares the person gave and received. No change.
 read_invitations = Lists the invitations to a share that wait for an answer. No change.

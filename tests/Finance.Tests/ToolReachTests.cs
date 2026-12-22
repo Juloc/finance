@@ -1,3 +1,4 @@
+using System.Reflection;
 using Base.Core;
 using Base.Data;
 using Base.Service;
@@ -89,5 +90,14 @@ public class ToolReachTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(unlinked.Ok);
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from contracts where id = $1", None, w.Contract));
         Assert.Equal(link, await app.Db.ScalarAsync<Guid?>("select contract_id from bookings where id = $1", None, w.Contracted));
+    }
+
+    [Fact]
+    public void A_tool_named_read_is_a_read_for_the_door_and_so_never_waits_for_an_approval()
+    {
+        FinanceApp.SkipIfMissing();
+        var tools = typeof(Finance.Services.ReadBookings).Assembly.GetTypes().Where(t => t.GetCustomAttribute<ToolAttribute>() is not null && t.Name.StartsWith("Read", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(tools);
+        Assert.Empty(tools.Where(t => ((ServiceInfo)t.GetProperty("Info")!.GetValue(app.Services.GetRequiredService(t))!).Op != Op.Read).Select(t => t.Name));
     }
 }
