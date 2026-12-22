@@ -240,6 +240,20 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Kauf von 12,5 Stück", page);
     }
 
+    [Fact]
+    public async Task A_phone_row_of_a_position_names_every_number()
+    {
+        FinanceApp.SkipIfMissing();
+        await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
+        var p = await PersonAsync();
+        var depot = await DepotAsync(p);
+        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
+        await ReadAsync();
+        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
+        var phone = System.Net.WebUtility.HtmlDecode(string.Concat(System.Text.RegularExpressions.Regex.Matches(page, "<div class=\"t-sub-m[^\"]*\">.*?</div>").Select(m => m.Value)));
+        foreach (var word in new[] { "12,5 Stück", "Wert ", "Kurs " }) Assert.Contains(word, phone);
+    }
+
     // ---- the name as it is shown
 
     [Fact]

@@ -10,10 +10,12 @@ namespace Finance.Pages;
 /// <summary>Pieces as the person reads them: up to eight decimals, the decimal comma in German (the server has no culture data, so the comma is set by hand as the returns' is).</summary>
 internal static class DepotText
 {
-    public static string Pieces(in Html h, decimal quantity)
+    public static string Pieces(in Html h, decimal quantity) => Pieces(h.Texts.Language == "de", quantity);
+
+    public static string Pieces(bool german, decimal quantity)
     {
         var text = quantity.ToString("0.########", CultureInfo.InvariantCulture);
-        return h.Texts.Language == "de" ? text.Replace('.', ',') : text;
+        return german ? text.Replace('.', ',') : text;
     }
 }
 
@@ -105,6 +107,11 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
 {
     public void Write(ref Html h)
     {
+        // a phone row has no header: there every number carries its word (Column.PhoneText), price and gain on lines of their own
+        var texts = h.Texts;
+        var german = texts.Language == "de";
+        string Word(string key, string what) => WealthText.Say(texts, key) + " " + what;
+        string Money(string amount, string? currency) => PlanText.Money(german, PlanText.Num(amount), currency ?? "EUR");
         var columns = new Column<PositionView>[]
         {
             new("depot.col.security", static (ref Html w, PositionView p) =>
@@ -116,16 +123,24 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
                 if (PlanText.Num(p.Unexplained) != 0) { w.Open(Tag.Span); w.Class("rm"u8); w.Text(" · "); w.T("depot.unexplained", "n", DepotText.Pieces(w, PlanText.Num(p.Unexplained))); w.Close(Tag.Span); }
                 w.Close(Tag.Span);
             }),
-            new("depot.col.pieces", static (ref Html w, PositionView p) => { if (p.Quantity is { } q) w.Text(DepotText.Pieces(w, PlanText.Num(q))); }) { End = true },
+            new("depot.col.pieces", static (ref Html w, PositionView p) => { if (p.Quantity is { } q) w.Text(DepotText.Pieces(w, PlanText.Num(q))); })
+            { End = true, PhoneOrder = 1, PhoneText = p => p.Quantity is { } q ? WealthText.Say(texts, "depot.pieces").Replace("{n}", DepotText.Pieces(german, PlanText.Num(q)), StringComparison.Ordinal) : null },
             new("depot.col.price", static (ref Html w, PositionView p) =>
             {
                 if (p.Price is not { } price) { w.T("depot.no_price"); return; }
                 w.Text(PlanText.Money(w, PlanText.Num(price.Price), price.Currency)); w.Text(" · " + PlanText.Day(price.Day));
                 if (price.Stale) { w.Text(" · "); w.T("depot.stale"); }
-            }) { PhoneHide = true },
-            new("depot.col.value", static (ref Html w, PositionView p) => { if (p.Value is { } v) w.Text(PlanText.Money(w, PlanText.Num(v), p.ValueCurrency ?? "EUR")); }) { End = true },
-            new("depot.col.cost", static (ref Html w, PositionView p) => { if (p.CostPrice is { } c) w.Text(PlanText.Money(w, PlanText.Num(c), p.ValueCurrency ?? "EUR")); }) { From = ColumnFrom.M, End = true },
-            new("depot.gain", static (ref Html w, PositionView p) => { if (p.Gain is { } g) w.Text(PlanText.Money(w, PlanText.Num(g), p.ValueCurrency ?? "EUR")); }) { From = ColumnFrom.M, End = true },
+            })
+            {
+                PhoneOrder = 3, OwnLine = true,
+                PhoneText = p => p.Price is { } price ? Word("depot.col.price", Money(price.Price, price.Currency)) + " · " + PlanText.Day(price.Day) + (price.Stale ? " · " + WealthText.Say(texts, "depot.stale") : "") : null,
+            },
+            new("depot.col.value", static (ref Html w, PositionView p) => { if (p.Value is { } v) w.Text(PlanText.Money(w, PlanText.Num(v), p.ValueCurrency ?? "EUR")); })
+            { End = true, PhoneOrder = 2, PhoneText = p => p.Value is { } v ? Word("depot.col.value", Money(v, p.ValueCurrency)) : null },
+            new("depot.col.cost", static (ref Html w, PositionView p) => { if (p.CostPrice is { } c) w.Text(PlanText.Money(w, PlanText.Num(c), p.ValueCurrency ?? "EUR")); })
+            { From = ColumnFrom.M, End = true, PhoneOrder = 4, PhoneText = p => p.CostPrice is { } c ? Word("depot.col.cost", Money(c, p.ValueCurrency)) : null },
+            new("depot.gain", static (ref Html w, PositionView p) => { if (p.Gain is { } g) w.Text(PlanText.Money(w, PlanText.Num(g), p.ValueCurrency ?? "EUR")); })
+            { From = ColumnFrom.M, End = true, PhoneOrder = 5, PhoneText = p => p.Gain is { } g ? Word("depot.gain", Money(g, p.ValueCurrency)) : null },
         };
         new Table<PositionView>(items, columns, "depot.no_positions") { LabelKey = "depot.positions.label" }.Write(ref h);
     }
