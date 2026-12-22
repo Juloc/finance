@@ -104,7 +104,9 @@ public sealed record FinTsHolding(
     decimal? CostPrice = null,
     string? CostCurrency = null,
     /// <summary>Der Kurs ist ein Prozentsatz des Nennwerts (<c>90A::MRKT//PRCT/</c>), kein Betrag je Stueck; die Menge ist dann der Nennwert.</summary>
-    bool PricePercent = false);
+    bool PricePercent = false,
+    /// <summary>The report gave a quantity that could be read; without it <see cref="Quantity"/> is 0 and says nothing.</summary>
+    bool QuantityRead = true);
 
 public sealed record FinTsTanMethod(
     string SecurityFunction,

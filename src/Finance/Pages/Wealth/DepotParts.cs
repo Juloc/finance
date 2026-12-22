@@ -42,6 +42,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
             new Piece((ref Html w) => { w.Open(Tag.H3); w.Class("grp"u8); w.T("depot.positions.title"); w.Close(Tag.H3); }),
             new Positions(card.View?.Positions ?? []),
         ];
+        if (card.View is { Unassigned.Count: > 0 } view) body.Add(new UnassignedHoldings(view.Unassigned));
         if (card.Proposals.Count > 0) body.Add(new ProposalsCard(s.AccountId, card.Proposals, write));
         body.Add(new Trades(s.AccountId, card.Trades, cards.Names, write));
         if (write) body.Add(new ActionBar(null, null,
@@ -120,6 +121,17 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
         };
         new Table<PositionView>(items, columns, "depot.no_positions") { LabelKey = "depot.positions.label" }.Write(ref h);
     }
+}
+
+/// <summary>What the bank's newest report named and no security could be made of: name, pieces and the bank's value, with their number and the words that the depot's value lacks them.</summary>
+internal sealed class UnassignedHoldings(IReadOnlyList<UnassignedView> items) : IComponent
+{
+    public void Write(ref Html h) => new FoldCard("depot.unassigned",
+        new Muted(new T("depot.unassigned_hint")),
+        new RowList(items.Select(u => (IComponent)new ListRow(new Lead(Sym.Chart), u.Name.Length > 0 ? new Text(u.Name) : new T("depot.unnamed"),
+            new Piece((ref Html w) => { if (u.Quantity is { } q) w.T("depot.pieces", "n", DepotText.Pieces(w, PlanText.Num(q))); else w.T("depot.unassigned_no_quantity"); }),
+            u.Value is { } v ? [new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Num(v), u.ValueCurrency ?? "EUR"))] : []))))
+    { Open = true, SubText = items.Count.ToString(CultureInfo.InvariantCulture) }.Write(ref h);
 }
 
 /// <summary>"Käufe aus Kontobuchungen (3)", folded: a row per proposal with the booking's day and text, the pieces (or a link to enter them) and "Take it" / "Not a purchase"; "Take all sure ones" under them when some are confident.</summary>

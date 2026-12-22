@@ -89,6 +89,9 @@ public static class Mt535Parser
     public static IReadOnlyList<FinTsHolding> Parse(string statement) =>
         Blocks(statement).Select(Build).OfType<FinTsHolding>().ToArray();
 
+    /// <summary>How many holdings the statement has, also those <see cref="Parse"/> can make nothing of: the difference is what it left out.</summary>
+    public static int Count(string statement) => Blocks(statement).Count();
+
     /// <summary>
     /// Die FIN-Bloecke der Aufstellung, jeder als seine Felder. Nur die Zerlegung, keine Deutung.
     ///
@@ -216,7 +219,8 @@ public static class Mt535Parser
             exchange,
             costPrice,
             costCurrency,
-            pricePercent);
+            pricePercent,
+            quantity is not null);
     }
 
     /// <summary>

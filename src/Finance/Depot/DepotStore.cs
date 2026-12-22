@@ -54,8 +54,13 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
             from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id where s.user_id = $1 and s.account_id = $2
             """, r => (r.GetGuid(0), new SnapPosition(r.GetGuid(1), r.GetDecimal(2), r.IsDBNull(3) ? null : r.GetDecimal(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5),
                 r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.TextOrNull(9))), ct, userId, accountId)).ToLookup(p => p.Item1, p => p.Item2);
+        var unassigned = (await db.QueryAsync(
+            """
+            select n.snapshot_id, n.name, n.quantity, n.market_value, n.value_currency
+            from depot_snapshot_unassigned n join depot_snapshots s on s.user_id = n.user_id and s.id = n.snapshot_id where s.user_id = $1 and s.account_id = $2 order by n.name, n.id
+            """, r => (r.GetGuid(0), new Unassigned(r.GetString(1), r.IsDBNull(2) ? null : r.GetDecimal(2), r.IsDBNull(3) ? null : r.GetDecimal(3), r.TextOrNull(4))), ct, userId, accountId)).ToLookup(p => p.Item1, p => p.Item2);
         return await db.QueryAsync("select id, account_id, as_of from depot_snapshots where user_id = $1 and account_id = $2 order by as_of",
-            r => new Snapshot(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), [.. positions[r.GetGuid(0)]]), ct, userId, accountId);
+            r => new Snapshot(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), [.. positions[r.GetGuid(0)]]) { Unassigned = [.. unassigned[r.GetGuid(0)]] }, ct, userId, accountId);
     }
 
     /// <summary>The depot accounts of the person that have any trade or snapshot: the ones whose value comes from positions (an entered balance is only the fallback of a depot with none).</summary>

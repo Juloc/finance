@@ -115,6 +115,7 @@ public static class ExportKinds
         new("depot_snapshots", "depot_snapshots", [U("id"), U("account_id", "accounts"), D("as_of"), T("captured_at")], Id),
         new("depot_snapshot_positions", "depot_snapshot_positions", [U("snapshot_id", "depot_snapshots"), U("security_id", "securities"), N("quantity"), N("price"), S("price_currency"), D("price_day"), N("market_value"),
             S("value_currency"), N("cost_price"), S("cost_currency")], ["snapshot_id", "security_id"]),
+        new("depot_snapshot_unassigned", "depot_snapshot_unassigned", [U("id"), U("snapshot_id", "depot_snapshots"), S("name"), N("quantity"), N("market_value"), S("value_currency")], Id),
         new("depot_booking_dismissals", "depot_booking_dismissals", [U("booking_id", "bookings"), T("at")], ["booking_id"]),
         new("tax_candidates", "tax_candidates", [U("id"), I("tax_year"), U("booking_id", "bookings"), U("line_id", "booking_lines"), S("tax_code"), S("status"), N("eligible_percent"), S("source"), N("confidence"), S("reason"), S("rule_version"), S("note"),
             T("created_at"), T("updated_at"), T("reviewed_at")], Id),

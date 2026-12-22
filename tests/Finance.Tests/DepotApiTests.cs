@@ -187,6 +187,40 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from bank_raw_reports where user_id = $1 and read_at is null", None, p.Id));
     }
 
+    [Fact]
+    public async Task A_holding_the_bank_names_without_a_number_or_a_quantity_is_shown_counted_and_named_by_the_value_it_is_missing_from()
+    {
+        FinanceApp.SkipIfMissing();
+        await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
+        var p = await PersonAsync();
+        var depot = await DepotAsync(p);
+        static string Block(params string[] fields) => string.Join("\r\n", [":16R:FIN", .. fields, ":16S:FIN"]);
+        string Report(params string[] blocks) => string.Join("\r\n", [":16R:GENL", ":28E:1/ONLY", ":98A::STAT//20260101", ":16S:GENL", .. blocks]);
+        var known = Block(":35B:ISIN DE000EXMPL01", "FONDS BEISPIEL", ":93B::AGGR//UNIT/10,", ":90B::MRKT//ACTU/EUR20,", ":19A::HOLD//EUR200,");
+        await StoreReportAsync(p, depot, Report(known,
+            Block(":35B:SPARBRIEF BEISPIEL", ":93B::AGGR//UNIT/3,", ":19A::HOLD//EUR300,"),                             // no ISIN and no WKN
+            Block(":35B:ISIN DE000EXMPL09", "ANLEIHE BEISPIEL", ":19A::HOLD//EUR50,"),                                   // no quantity
+            Block(":93B::AGGR//UNIT/1,"),                                                                              // not even a name
+            Block(":35B:ISIN DE000EXMPL17", "VERKAUFT BEISPIEL", ":93B::AGGR//UNIT/0,")));                               // the bank holds none of it: nothing is missing
+        await ReadAsync();
+        var view = await DetailAsync(p, depot);
+        Assert.Equal(1, view.GetProperty("positions").GetArrayLength());
+        var apart = view.GetProperty("unassigned").EnumerateArray().ToList();
+        Assert.Equal(["", "ANLEIHE BEISPIEL", "SPARBRIEF BEISPIEL"], apart.Select(u => Text(u, "name")));
+        Assert.Equal(("3", "300", "EUR"), (Text(apart[2], "quantity"), Text(apart[2], "value"), Text(apart[2], "valueCurrency")));
+        Assert.False(apart[1].TryGetProperty("quantity", out _));                                                      // unknown, never 0
+        var value = view.GetProperty("value");
+        Assert.Equal(("200", false), (Text(value, "amount"), value.GetProperty("complete").GetBoolean()));
+        Assert.Equal(["unassigned:ANLEIHE BEISPIEL", "unassigned:SPARBRIEF BEISPIEL", "unnamed:"], value.GetProperty("missing").EnumerateObject().Select(m => m.Name).Order(StringComparer.Ordinal));
+        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("SPARBRIEF BEISPIEL", page);
+
+        await StoreReportAsync(p, depot, Report(known));                                                               // the next report assigns everything
+        await ReadAsync();
+        view = await DetailAsync(p, depot);
+        Assert.Equal((0, true), (view.GetProperty("unassigned").GetArrayLength(), view.GetProperty("value").GetProperty("complete").GetBoolean()));
+    }
+
     // ---- proposals from the giro bookings
 
     [Fact]

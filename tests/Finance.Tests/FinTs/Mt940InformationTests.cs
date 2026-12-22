@@ -94,13 +94,9 @@ public sealed class Mt940InformationTests
     [InlineData("fr-FR")]
     public void The_key_ignores_the_culture(string culture)
     {
-        var (before, after) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.GetCultureInfo(culture));
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = after;
-            Assert.Equal("20260905|20260905|1234.5|EUR|X|text", FinTsKeys.Material(new DateOnly(2026, 9, 5), new DateOnly(2026, 9, 5), 1234.50m, "EUR", "X", "text"));
-        }
-        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+        using var _ = new CultureScope(culture);
+        Assert.Equal("1234,5", 1234.5m.ToString().Replace('.', culture == "en-US" ? ',' : '.'));      // the culture is really on
+        Assert.Equal("20260905|20260905|1234.5|EUR|X|text", FinTsKeys.Material(new DateOnly(2026, 9, 5), new DateOnly(2026, 9, 5), 1234.50m, "EUR", "X", "text"));
     }
 
     private static string Mt940(string field86)

@@ -13,7 +13,9 @@ namespace Finance.Depot;
 public sealed record PriceView(string Price, string Currency, DateOnly Day, string Source, bool Stale);
 public sealed record PositionView(Guid SecurityId, string? Isin, string? Wkn, string Name, string? Quantity, string Unexplained, bool Overexplained, PriceView? Price, string? Value, string? ValueCurrency,
     string? CostPrice, string? Gain, string? PriceError, string? CostMissing = null);
-public sealed record DepotView(Guid AccountId, string Name, string Institution, string Currency, DateOnly On, DateOnly? LastReport, TotalDto Value, IReadOnlyList<PositionView> Positions);
+public sealed record DepotView(Guid AccountId, string Name, string Institution, string Currency, DateOnly On, DateOnly? LastReport, TotalDto Value, IReadOnlyList<PositionView> Positions, IReadOnlyList<UnassignedView> Unassigned);
+/// <summary>A holding the bank named without a number a security is known by (or without a quantity): shown, never part of the value.</summary>
+public sealed record UnassignedView(string Name, string? Quantity, string? Value, string? ValueCurrency);
 public sealed record DepotSummary(Guid AccountId, string Name, string Institution, string Currency, DateOnly? LastReport, int Positions, TotalDto Value, bool FromBalance);
 public sealed record ProposalView(Guid BookingId, DateOnly Day, string Text, Guid SecurityId, string SecurityName, string Gross, string Currency, string? Quantity, bool Confident);
 
@@ -30,32 +32,36 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
 
     /// <summary>
     /// The job <c>depot_snapshots</c>: at most 20 unread reports, oldest first, each into a snapshot of its capture day in one transaction with the person's lock and the depot's. A holding is a security by ISIN (WKN
-    /// when there is none); <b>a holding with neither is counted and the run is partial, never dropped silently</b>; the bank's price becomes a <c>bank</c> price row (<see cref="HoldingPrice"/>: a bond priced in percent
+    /// when there is none); <b>a holding with neither, or with no quantity to read, stands beside the snapshot as not assigned</b> (shown, counted, and named by the value it is missing from); the bank's price becomes a <c>bank</c> price row (<see cref="HoldingPrice"/>: a bond priced in percent
     /// is priced per unit of its nominal), and a holding with a market value and no price gets the value over the quantity. A report of the same day replaces that day's positions. <b>A report that gives no usable
     /// holding makes no snapshot</b> (an empty one would value the depot at 0 and call it complete): it is marked read with its problem and the net worth names the depot until a later report makes a snapshot. A report
-    /// that cannot be read is marked read anyway (it would fail at every tick), and the raw report stays for the last-10 rule. Only counts are logged.
+    /// that cannot be read is marked read anyway (it would fail at every tick), and the raw report stays for the last-10 rule; a database that did not answer is no unreadable report: it is read at a later tick. Only
+    /// counts are logged.
     /// </summary>
     public async Task ReadReportsAsync(CancellationToken ct)
     {
         foreach (var report in await reports.NextUnreadReportsAsync(20, ct))
         {
-            var (made, skipped) = (0, 0);
+            var (made, apart) = (0, new List<Unassigned>());
             try
             {
                 var holdings = report.Body is null ? [] : Mt535Parser.Parse(report.Body);
                 await db.InTransactionAsync(async (conn, tx) =>
                 {
+                    apart.Clear();
                     await PersonLock.TakeAsync(conn, tx, report.UserId, ct);
                     await conn.ExecAsync(tx, AccountLock.Sql, ct, report.AccountId);
                     var asOf = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(report.CapturedAt, time.LocalTimeZone).DateTime);
                     var positions = new Dictionary<Guid, SnapPosition>();
+                    // a block the parser made nothing of has neither a name nor a number: still one holding of the bank
+                    for (var i = report.Body is null ? 0 : Mt535Parser.Count(report.Body) - holdings.Count; i > 0; i--) apart.Add(new("", null, null, null));
                     foreach (var h in holdings)
                     {
+                        if (h.QuantityRead && h.Quantity == 0m) continue;      // the bank says it holds none of it: nothing is missing
                         string? isin = Isin.HasShape(h.Isin) ? h.Isin : null, wkn = Isin.IsWkn(h.Wkn) ? h.Wkn : null;
-                        if (isin is null && wkn is null) { skipped++; continue; }
+                        if ((isin is null && wkn is null) || h.Quantity <= 0m) { apart.Add(Apart(h)); continue; }
                         var security = await securities.FindOrCreateAsync(conn, tx, report.UserId, isin, wkn, h.Name.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 200)] : isin ?? wkn!, ct);
-                        if (!security.Ok) { skipped++; continue; }
-                        if (h.Quantity <= 0m) { skipped++; continue; }
+                        if (!security.Ok) { apart.Add(Apart(h)); continue; }
                         var (price, priceCurrency) = HoldingPrice(h);
                         var mine = new SnapPosition(security.Value.Id, h.Quantity, price, priceCurrency, h.PriceDate ?? asOf, h.MarketValue, h.MarketValueCurrency, h.CostPrice, h.CostCurrency);
                         positions[mine.SecurityId] = positions.TryGetValue(mine.SecurityId, out var again) ? mine with { Quantity = again.Quantity + mine.Quantity, MarketValue = null, CostPrice = null } : mine;
@@ -71,6 +77,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                     if (snapshot is { } existing)
                     {
                         await conn.ExecAsync(tx, "delete from depot_snapshot_positions where user_id = $1 and snapshot_id = $2", ct, report.UserId, existing);
+                        await conn.ExecAsync(tx, "delete from depot_snapshot_unassigned where user_id = $1 and snapshot_id = $2", ct, report.UserId, existing);
                         await conn.ExecAsync(tx, "update depot_snapshots set report_id = $3, captured_at = $4 where user_id = $1 and id = $2", ct, report.UserId, existing, report.Id, report.CapturedAt);
                     }
                     else
@@ -92,9 +99,17 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                                 on conflict (security_id, day, source) do update set price = excluded.price, currency = excluded.currency
                                 """, ct, report.UserId, p.SecurityId, p.PriceDay ?? asOf, p.Price, c);
                     }
+                    foreach (var u in apart)
+                        await conn.ExecAsync(tx, "insert into depot_snapshot_unassigned (id, user_id, snapshot_id, name, quantity, market_value, value_currency) values ($1, $2, $3, $4, $5, $6, $7)", ct,
+                            Ids.New(), report.UserId, snapshot, u.Name, u.Quantity, u.MarketValue, u.ValueCurrency);
                     made = positions.Count;
                     await FinTsStore.MarkReadAsync(conn, tx, report.UserId, report.Id, time.GetUtcNow(), null, ct);
                 }, ct);
+            }
+            catch (NpgsqlException e) when (e.IsTransient)
+            {
+                log.LogWarning("A depot report waits for the next run: the database did not answer ({Type})", e.GetType().Name);
+                return;
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -102,8 +117,14 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                 log.LogWarning("A depot report could not be read: {Type}", e.GetType().Name);
                 await db.ExecAsync("update bank_raw_reports set read_at = $3, read_problem = 'unreadable' where user_id = $1 and id = $2 and read_at is null", ct, report.UserId, report.Id, time.GetUtcNow());
             }
-            log.LogInformation("A depot report was read: {Positions} position(s), {Skipped} without an identifier or a quantity", made, skipped);
+            log.LogInformation("A depot report was read: {Positions} position(s), {Apart} not assigned", made, apart.Count);
         }
+    }
+
+    private static Unassigned Apart(FinTsHolding h)
+    {
+        var name = h.Name.Trim();
+        return new(name[..Math.Min(name.Length, 200)], h.QuantityRead ? h.Quantity : null, h.MarketValue, h.MarketValueCurrency is { Length: 3 } c ? c : null);
     }
 
     /// <summary>
@@ -178,12 +199,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             .Concat(book.Currencies(DepotPositions.Securities(ctx.Trades, ctx.Snapshots))).Append(accountCurrency).Append(currency),
             ctx.Trades.Select(t => t.Day).Concat(ctx.Snapshots.Select(s => s.AsOf)).Append(day).Min(), day, ct);
 
-    private static TotalDto Total(IEnumerable<(Security Security, decimal Quantity, PricePoint? Price)> raw, IEnumerable<Security> unknown, RateBook rates, string currency, DateOnly day)
+    private static TotalDto Total(IEnumerable<(Security Security, decimal Quantity, PricePoint? Price)> raw, IEnumerable<Security> unknown, IEnumerable<Unassigned> apart, RateBook rates, string currency, DateOnly day)
     {
         var sum = new Sum(currency);
         foreach (var (security, q, price) in raw)
             if (price is null) sum.Leave("price:" + security.Name); else sum.Add(rates.Convert(q * price.Price, price.Currency, currency, day));
         foreach (var security in unknown) sum.Leave("quantity:" + security.Name);
+        foreach (var u in apart) sum.Leave(u.Gap);
         return TotalDto.From(sum.Total());
     }
 
@@ -200,7 +222,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             var ctx = await LoadAsync(userId, a.Id, ct);
             var (views, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var rateBook = await rates.LoadAsync(raw.Where(r => r.Price is not null).Select(r => r.Price!.Currency).Append(currency), today, today, ct);
-            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, rateBook, currency, today), !withPositions.Contains(a.Id)));
+            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, Unassigned.On(ctx.Snapshots, today), rateBook, currency, today), !withPositions.Contains(a.Id)));
         }
         return result;
     }
@@ -214,7 +236,9 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         var book = await securities.BookAsync(userId, ct);
         var rateBook = await RatesForAsync(ctx, book, account.Currency, currency, day, ct);
         var (views, raw, unknown) = Build(ctx, day, known, book, rateBook, account.Currency);
-        return new(accountId, account.Name, account.Institution, account.Currency, day, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, Total(raw, unknown, rateBook, currency, day), views);
+        var apart = Unassigned.On(ctx.Snapshots, day);
+        return new(accountId, account.Name, account.Institution, account.Currency, day, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, Total(raw, unknown, apart, rateBook, currency, day), views,
+            [.. apart.Select(u => new UnassignedView(u.Name, u.Quantity is { } q ? MoneyJson.Text(q) : null, u.MarketValue is { } v ? MoneyJson.Text(v) : null, u.ValueCurrency))]);
     }
 
     // ---- what the net worth adds up
@@ -232,11 +256,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
         foreach (var a in depots.Where(a => withPositions.Contains(a.Id)))
         {
-            var (_, raw, unknown) = Build(await LoadAsync(userId, a.Id, ct), today, known, book, null, a.Currency);
+            var ctx = await LoadAsync(userId, a.Id, ct);
+            var (_, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var list = raw.Where(r => r.Price is not null).GroupBy(r => r.Price!.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price))).ToList();
             list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + r.Security.Name)));
             list.AddRange(unknown.Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "quantity:" + u.Name)));
+            list.AddRange(Unassigned.On(ctx.Snapshots, today).Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, u.Gap)));
             if (list.Count == 0) list.Add(new("depot", "depots", a.Id, null, null, a.Name, a.Currency, 0m));
             result[a.Id] = list;
         }
@@ -257,7 +283,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         return [.. depots.Where(a => open.Contains(a.Id)).Select(a => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "report:" + a.Name))];
     }
 
-    /// <summary>The value of a depot on any day, for the history: the positions of that day times the price of that day, by price currency; what could not be priced is named.</summary>
+    /// <summary>The value of a depot on any day, for the history: the positions of that day times the price of that day, by price currency; what could not be priced is named. What the bank's report could not assign is named by today's value only: it is no reason to leave every day of the line empty.</summary>
     public async Task<Dictionary<Guid, DepotValuer>> ValuersAsync(Guid userId, IReadOnlyList<Account> depots, CancellationToken ct, PriceBook? prices = null)
     {
         var result = new Dictionary<Guid, DepotValuer>();

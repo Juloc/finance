@@ -4,8 +4,7 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>Finance.Tests</RootNamespace>
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>   <!-- the tests do not cancel -->
-    <!-- The app runs invariant; the tests switch to real cultures to show that the import parsers never listen to one. -->
-    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- No InvariantGlobalization here: the tests run without culture data, like the server (Directory.Build.props). A test that needs a foreign culture builds one (CultureScope). -->
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

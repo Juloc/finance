@@ -10,7 +10,21 @@ public sealed record Trade(Guid Id, Guid AccountId, Guid? SecurityId, string Typ
 public sealed record SnapPosition(Guid SecurityId, decimal Quantity, decimal? Price, string? PriceCurrency, DateOnly? PriceDay, decimal? MarketValue, string? ValueCurrency, decimal? CostPrice, string? CostCurrency);
 
 /// <summary>What the bank said a depot held at the end of a day: a measurement, like a balance.</summary>
-public sealed record Snapshot(Guid Id, Guid AccountId, DateOnly AsOf, IReadOnlyList<SnapPosition> Positions);
+public sealed record Snapshot(Guid Id, Guid AccountId, DateOnly AsOf, IReadOnlyList<SnapPosition> Positions)
+{
+    /// <summary>What the report named and no security could be made of: no position and no part of the value, but shown and named by every total.</summary>
+    public IReadOnlyList<Unassigned> Unassigned { get; init; } = [];
+}
+
+/// <summary>A holding of the bank's report without an ISIN or WKN, or without a quantity that could be read. The name is empty when the bank gave none.</summary>
+public sealed record Unassigned(string Name, decimal? Quantity, decimal? MarketValue, string? ValueCurrency)
+{
+    /// <summary>The key a total names it by (<c>TotalDto.Missing</c>).</summary>
+    public string Gap => Name.Length == 0 ? "unnamed:" : "unassigned:" + Name;
+
+    /// <summary>What the newest report on or before the day could not assign: an older report's leftovers are answered by the newer one.</summary>
+    public static IReadOnlyList<Unassigned> On(IReadOnlyList<Snapshot> snapshots, DateOnly day) => snapshots.Where(s => s.AsOf <= day).MaxBy(s => s.AsOf)?.Unassigned ?? [];
+}
 
 public sealed record PricePoint(decimal Price, string Currency, DateOnly Day, string Source, bool Stale);
 
