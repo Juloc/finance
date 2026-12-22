@@ -78,7 +78,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(all.IndexOf("Vorbei Seite", StringComparison.Ordinal) > fold);                                          // the ended one only inside it
         Assert.Contains("Beendet (1)", all);
         Assert.DoesNotMatch(@"<details[^>]*fold-card[^>]*\bopen\b", all[fold..]);
-        Assert.DoesNotContain("777", all[..fold]);                                                                          // the numbers strip does not count it
+        Assert.DoesNotContain("777,00", all[..fold]);                                                                       // the numbers strip does not count it (with the comma: a random name may hold 777)
         Assert.Contains("120,00", all[..fold]);                                                                              // 10 a month, 120 a year: the running one only
         var ended = (await GetAsync(p, "/contracts?state=ended")).Html;
         Assert.Contains("Vorbei Seite", ended);
