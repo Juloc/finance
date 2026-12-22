@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Finance.Logic;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Banks.FinTs;
@@ -296,8 +297,8 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
 
     private static string TextOf(string raw) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(raw, @"\?\d{2}", ""), @"\s+", " ").Trim();
 
-    /// <summary>Makes the trades the person said yes to: one per booking (<c>source = booking</c>), the quantity of the proposal or the one typed. A proposal with no quantity and none typed is refused.</summary>
-    public async Task<Result<int>> AcceptAsync(Guid userId, Guid accountId, IReadOnlyList<(Guid BookingId, decimal? Quantity)> chosen, CancellationToken ct)
+    /// <summary>Makes the trades the person said yes to: one per booking (<c>source = booking</c>), all in the caller's transaction, the quantity of the proposal or the one typed. A proposal with no quantity and none typed is refused.</summary>
+    public async Task<Result<int>> AcceptAsync(IWriteDb w, Guid userId, Guid accountId, IReadOnlyList<(Guid BookingId, decimal? Quantity)> chosen, CancellationToken ct)
     {
         var proposals = (await MatchesAsync(userId, accountId, ct)).ToDictionary(x => x.M.BookingId, x => x.M);
         var made = 0;
@@ -306,11 +307,11 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             if (!proposals.TryGetValue(bookingId, out var p)) return Error.NotFound();
             var quantity = typed ?? p.Quantity;
             if (quantity is not > 0m) return Error.Invalid("depot.quantity_required", "The number of pieces is needed.");
-            var trade = await depot.AddAsync(userId, accountId, new(p.SecurityId, "buy", p.Day, quantity, null, p.Gross, 0m, 0m, p.Currency, null, ""), "booking", bookingId, ct);
+            var trade = await depot.AddAsync(w, userId, accountId, new(p.SecurityId, "buy", p.Day, quantity, null, p.Gross, 0m, 0m, p.Currency, null, ""), "booking", bookingId, ct);
             if (!trade.Ok) return trade.Error!;
             made++;
         }
-        await db.InTransactionAsync(async (conn, tx) => await audit.AddAsync(conn, tx, userId, "depot.proposals_accepted", accountId, new Dictionary<string, string> { ["count"] = made.ToString() }, ct), ct);
+        await audit.AddAsync(w, userId, "depot.proposals_accepted", accountId, new Dictionary<string, string> { ["count"] = made.ToString() }, ct);
         return made;
     }
 

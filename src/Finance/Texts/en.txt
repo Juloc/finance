@@ -2906,3 +2906,6 @@ aitool.revoke_share.title = Revoke a share
 aitool.revoke_share.text = Takes a share or an invitation away from a person.
 aitool.leave_share.title = Leave a share
 aitool.leave_share.text = Leaves a share given to you, or turns an invitation down.
+# part C
+aitool.accept_proposals.title = Take over depot purchases
+aitool.accept_proposals.text = Records the suggested bookings as purchases in the depot.

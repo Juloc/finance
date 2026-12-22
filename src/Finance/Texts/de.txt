@@ -2906,3 +2906,6 @@ aitool.revoke_share.title = Freigabe entziehen
 aitool.revoke_share.text = Nimmt einer Person die Freigabe oder Einladung zurück.
 aitool.leave_share.title = Freigabe verlassen
 aitool.leave_share.text = Verlässt eine Freigabe, die dir gegeben wurde, oder lehnt eine Einladung ab.
+# part C
+aitool.accept_proposals.title = Käufe ins Depot übernehmen
+aitool.accept_proposals.text = Legt für vorgeschlagene Buchungen die Käufe im Depot an.

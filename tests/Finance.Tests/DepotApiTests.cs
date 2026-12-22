@@ -206,6 +206,9 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(1, (await p.OkAsync(p.Get($"/api/depots/{depot}/trades"))).GetProperty("items").GetArrayLength());   // nothing happened by itself
 
         Assert.Equal(HttpStatusCode.BadRequest, (await p.Post($"/api/depots/{depot}/proposals/accept", new { items = new[] { new { bookingId = buy } } })).Status);     // no quantity
+        // one of the chosen is no proposal: none of them is made
+        Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/depots/{depot}/proposals/accept", new { items = new[] { new { bookingId = buy, quantity = 4m }, new { bookingId = Guid.NewGuid(), quantity = 1m } } })).Status);
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from depot_trades where user_id = $1", CancellationToken.None, p.Id));
         var accepted = await p.OkAsync(p.Post($"/api/depots/{depot}/proposals/accept", new { items = new[] { new { bookingId = buy, quantity = 4m } } }));
         Assert.Equal(1, accepted.GetProperty("made").GetInt32());
         var trades = (await p.OkAsync(p.Get($"/api/depots/{depot}/trades"))).GetProperty("items").EnumerateArray().ToList();

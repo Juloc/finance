@@ -106,23 +106,6 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         return checkd.Ok ? id : checkd.Error!;
     }
 
-    /// <summary>The trade written on its own (the proposals' accept, the tests): its own transaction, the row as it is.</summary>
-    public async Task<Result<Trade>> AddAsync(Guid userId, Guid accountId, TradeFields f, string source, Guid? bookingId, CancellationToken ct = default)
-    {
-        try
-        {
-            var made = await db.InTransactionAsync<Result<Guid>>(async (conn, tx) =>
-            {
-                var r = await AddAsync(new ConnDb(conn, tx), userId, accountId, f, source, bookingId, ct);
-                return r.Ok ? r : throw new Refused(r.Error!);
-            }, ct);
-            return (await FindAsync(userId, made.Value, ct))!;
-        }
-        catch (Refused e) { return e.Error; }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("depot.booking_used", "That booking is a trade already."); }
-    }
-
     public async Task<Result> UpdateAsync(IWriteDb w, Guid userId, Guid id, TradeFields f, CancellationToken ct = default)
     {
         var owner = await w.QueryAsync("select account_id from depot_trades where user_id = $1 and id = $2", r => r.GetGuid(0), ct, userId, id);

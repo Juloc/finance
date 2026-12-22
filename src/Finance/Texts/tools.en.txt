@@ -367,3 +367,5 @@ read_invitations = Lists the invitations to a share that wait for an answer. No 
 lower_share = Takes the right to change away from a person on a shared account, so they can only read. This takes rights away.
 revoke_share = Takes a share or an invitation away from a person; their next request finds nothing. This takes rights away.
 leave_share = The person leaves a share given to them, or turns an invitation down. This takes access away.
+# part C
+accept_proposals = Takes over suggested depot purchases as trades: for each booking id from read_proposals one buy, with the pieces of the suggestion or the ones given. All of them or none; use it only for purchases the person confirmed.
