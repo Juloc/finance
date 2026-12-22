@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: the line under "Verfügbar" has one dot between its parts; "Ausblick" stands at its end.
 - Vermögen: the notes under the chart name each account once; accounts of one name carry their last digits.
 - Price changes: a fall reads "… % günstiger", a rise "… % teurer", with the German comma and no minus sign.
 - Depot: on a phone every number of a position has its word (Stück, Wert, Kurs, Einstand, Gewinn), and the price is shown there too.

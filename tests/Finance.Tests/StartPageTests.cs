@@ -78,6 +78,20 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_line_under_the_available_figure_has_one_dot_between_its_parts()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Giro Zeile");
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 100m, currency = "EUR", asOf = Day(0) }));
+        var html = WebUtility.HtmlDecode(await HtmlAsync(p));
+        var from = html.IndexOf("Bis Monatsende", StringComparison.Ordinal);
+        var line = html[from..html.IndexOf("Ausblick", from, StringComparison.Ordinal)];
+        Assert.Contains("Vermögen", line);
+        Assert.Equal(2, line.Count(c => c == '·'));      // end of month · wealth · outlook
+    }
+
+    [Fact]
     public async Task No_link_of_the_page_starts_with_a_hash_not_even_a_hint()
     {
         FinanceApp.SkipIfMissing();
