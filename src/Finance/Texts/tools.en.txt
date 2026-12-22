@@ -299,3 +299,4 @@ reset_legal.kind = privacy or terms.
 dismiss_hint = Hides one hint of the app for the person for 30 days.
 dismiss_hint.key = The key of the hint, as the hints read gives it.
 dismiss_fill = Hides the notice about what the app filled in; what it filled in stays.
+preview_rule = Shows which bookings a category rule would match, without changing anything. Use before create_rule or start_reapply.
