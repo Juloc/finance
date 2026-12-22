@@ -2907,6 +2907,8 @@ aitool.revoke_share.text = Nimmt einer Person die Freigabe oder Einladung zurüc
 aitool.leave_share.title = Freigabe verlassen
 aitool.leave_share.text = Verlässt eine Freigabe, die dir gegeben wurde, oder lehnt eine Einladung ab.
 # part C
+aitool.update_account.title = Konto ändern
+aitool.update_account.text = Ändert Name, Gruppe, Art, IBAN und weitere Angaben eines Kontos.
 aitool.accept_proposals.title = Käufe ins Depot übernehmen
 aitool.accept_proposals.text = Legt für vorgeschlagene Buchungen die Käufe im Depot an.
 aitool.set_tax_settings.title = Steuerhelfer ein- oder ausschalten

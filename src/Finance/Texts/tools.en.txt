@@ -368,6 +368,7 @@ lower_share = Takes the right to change away from a person on a shared account, 
 revoke_share = Takes a share or an invitation away from a person; their next request finds nothing. This takes rights away.
 leave_share = The person leaves a share given to them, or turns an invitation down. This takes access away.
 # part C
+update_account = Changes the name, group, kind, reference (IBAN) and other fields of one account; the id says which. Send the whole set of fields as the page would. After giving an IBAN, use detect_transfers to find the transfers it makes possible. This changes data.
 accept_proposals = Takes over suggested depot purchases as trades: for each booking id from read_proposals one buy, with the pieces of the suggestion or the ones given. All of them or none; use it only for purchases the person confirmed.
 set_tax_settings = Switches the tax assistant and its daily suggestions on or off. Switching it off hides its cases; use it only when the person asks for it.
 change_tax_candidate = Decides about one tax case (from read_tax_candidates): confirm, reject or reopen it, set its tax code, the deductible share in percent and a note; learn makes the decision a rule for later suggestions.

@@ -100,10 +100,12 @@ public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanTo
     }
 }
 
-// stopgap (move to base 1.0): replace with Op.Read/Op.Write over the request's connection in M3 (the accounts become Logic with the bank connections; the look for transfers is M4)
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class UpdateAccount(AccountStore accounts, AccountGroupStore groups, TransferService transfers) : StoreWrite<AccountChange, AccountDto>
+/// <summary>Changes an account. Whoever gave it a reference runs <see cref="LookForAccountTransfers"/> afterwards: the pairs it makes possible are looked for after the commit.</summary>
+[Tool]
+public sealed class UpdateAccount(TimeProvider time, IbanToken tokens) : Service<AccountChange, AccountDto>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(AccountChange input)
     {
         var v = new Validator();
@@ -112,15 +114,26 @@ public sealed class UpdateAccount(AccountStore accounts, AccountGroupStore group
         return v.Error;
     }
 
-    protected override async ValueTask<Result<AccountDto>> Write(Call<AccountChange> c)
+    protected override async ValueTask<Result<AccountDto>> Run(Call<AccountChange> c)
     {
-        var fields = c.In.Fields.Fields(new Validator(), (await groups.DefaultAsync(c.UserId, c.Ct)).Id)!;
-        // the change and the figures it answers with are one transaction; the look for transfers comes after the commit by design (best effort, a failure of it never undoes the change)
-        var updated = await accounts.UpdateAsync(c.UserId, c.In.Id, fields, c.Ct);
-        if (!updated.Ok) return updated.Error!;
-        // an account that got its reference can now be found as the other leg of a transfer: look for the pairs it makes possible
-        if (c.In.Fields.Iban is { Length: > 0 }) await transfers.DetectAfterAsync(c.UserId, [c.In.Id]);
-        return AccountDto.Of(updated.Value.Account, CurrentBalance.Choose(updated.Value.Latest, updated.Value.Account.Currency));
+        var fields = c.In.Fields.Fields(new Validator(), (await AccountsWrite.DefaultGroupAsync(c.Tx, c.UserId, c.Ct)).Id)!;
+        var updated = await AccountsWrite.UpdateAsync(c.Tx, time, tokens, c.UserId, c.In.Id, fields, c.Ct);
+        return updated.Ok ? AccountDto.Of(updated.Value.Account, CurrentBalance.Choose(updated.Value.Latest, updated.Value.Account.Currency)) : updated.Error!;
+    }
+}
+
+/// <summary>An account that got its reference can now be found as the other leg of a transfer: links the pairs that link by themselves. Best effort, a failure of it never fails the change before it.</summary>
+// Op.Execute: it links in transactions of its own, after the commit of the change
+[NoTool("the page's step after a change; the tool for it is detect_transfers")]
+public sealed class LookForAccountTransfers(TransferService transfers) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        await transfers.DetectAfterAsync(c.UserId, [c.In.Id]);
+        c.Wrote();
+        return new None();
     }
 }
 

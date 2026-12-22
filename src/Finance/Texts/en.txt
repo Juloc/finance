@@ -2907,6 +2907,8 @@ aitool.revoke_share.text = Takes a share or an invitation away from a person.
 aitool.leave_share.title = Leave a share
 aitool.leave_share.text = Leaves a share given to you, or turns an invitation down.
 # part C
+aitool.update_account.title = Change an account
+aitool.update_account.text = Changes the name, group, kind, IBAN and other fields of an account.
 aitool.accept_proposals.title = Take over depot purchases
 aitool.accept_proposals.text = Records the suggested bookings as purchases in the depot.
 aitool.set_tax_settings.title = Switch the tax assistant

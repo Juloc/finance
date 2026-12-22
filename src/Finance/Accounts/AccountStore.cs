@@ -18,7 +18,7 @@ public sealed record AccountFields(string Name, string Kind, string Institution,
 /// The accounts of a person. Every statement names the owner (DATA-03), and a group or a "counts as" account of somebody else is refused by the
 /// composite keys of the table, so it ends as "not found", exactly like an id that does not exist.
 /// </summary>
-public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanToken tokens, TimeProvider time)
+public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvider time)
 {
     public static readonly string[] Kinds = ["current", "savings", "credit_card", "wallet", "cash", "depot", "loan", "other"];
 
@@ -70,44 +70,6 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, IbanT
         if (string.IsNullOrWhiteSpace(typed)) return (null, null);
         var normal = IbanToken.Normalise(typed);
         return (Convert.FromHexString(tokens.Of(typed)), normal.Length >= 4 ? normal[^4..] : null);
-    }
-
-    /// <summary>The change and the figures the account holds now, in ONE transaction: the answer is what the account is after the change, never a mixture of two moments.</summary>
-    public async Task<Result<(Account Account, List<Balance> Latest)>> UpdateAsync(Guid userId, Guid id, AccountFields f, CancellationToken ct = default)
-    {
-        try
-        {
-            return await db.InTransactionAsync<Result<(Account, List<Balance>)>>(async (conn, tx) =>
-            {
-                var reference = Reference(tokens, f.Iban);
-                Account account;
-                await using (var update = conn.Cmd(tx,
-                    $"""
-                     update accounts set name = $3, group_id = $4, in_net_worth = $5, counts_as_id = $6,
-                       kind = case when source = 'manual' then $7 else kind end,
-                       institution = case when source = 'manual' then $8 else institution end,
-                       iban_token = case when $10 and source in ('manual', 'file') then $11 else iban_token end,
-                       iban_last4 = case when $10 and source in ('manual', 'file') then $12 else iban_last4 end,
-                       updated_at = $9
-                     where user_id = $1 and id = $2 returning {Columns}
-                     """, userId, id, f.Name, f.GroupId, f.InNetWorth, f.CountsAsId, f.Kind, f.Institution, time.GetUtcNow(), f.Iban is not null, reference.Token, reference.Last4))
-                await using (var r = await update.ExecuteReaderAsync(ct))
-                {
-                    if (!await r.ReadAsync(ct)) return Error.NotFound();
-                    account = Read(r);
-                }
-                var latest = new List<Balance>();
-                await using var figures = conn.Cmd(tx,
-                    $"""
-                     select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.account_id = $2
-                       and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id = $2 group by account_id, currency)
-                     """, userId, id);
-                await using (var r = await figures.ExecuteReaderAsync(ct))
-                    while (await r.ReadAsync(ct)) latest.Add(BalanceStore.Read(r));
-                return (account, latest);
-            }, ct);
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
     /// <summary>
