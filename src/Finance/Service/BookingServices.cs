@@ -47,7 +47,7 @@ public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolRe
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
-[NoTool("an amount or the split of a booking is entered by the person on the page")]
+[Tool]
 public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Service<BookingRequest, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -63,7 +63,7 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
 }
 
 /// <summary>The note and the ignore mark of any booking of the person's own, and the amount of one made by hand. A sync or an import never writes these.</summary>
-[NoTool("hides a booking from the sums among other things; the page does it (set_booking_note changes the note)")]
+[Tool]
 public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -85,7 +85,7 @@ public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, Bo
 }
 
 /// <summary>Deletes a booking made by hand, or a pending row the bank no longer reports; any other is ignored instead (the next import would only bring it back).</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
@@ -159,7 +159,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 }
 
 [GuestMay(SharedAction.Split)]
-[NoTool("an amount or the split of a booking is entered by the person on the page")]
+[Tool]
 public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -308,7 +308,7 @@ public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutc
 }
 
 /// <summary>Deletes the chosen rows that may be deleted (made by hand, or a pending row the bank dropped), in ONE transaction; the others are counted as kept.</summary>
-[NoTool("deletes data")]
+[Tool]
 public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Service<IdsBulk, BulkOutcome>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };

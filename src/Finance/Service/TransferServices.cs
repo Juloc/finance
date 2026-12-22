@@ -32,7 +32,7 @@ public sealed class ReadTransferOffers(TimeProvider time) : Service<None, Transf
 }
 
 /// <summary>"Verknüpfen": the person says these two bookings are the two legs of one transfer.</summary>
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -47,7 +47,7 @@ public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
 }
 
 /// <summary>Takes a transfer apart (either leg names it).</summary>
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -60,7 +60,7 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 }
 
 /// <summary>"Keine Umbuchung" (ARCHITECTURE 16.11): the pair is never offered again and never counted by the hint. A person with a share cannot say it (the owner's own work).</summary>
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class DismissTransferPair(TimeProvider time) : Service<PairInput, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -76,7 +76,7 @@ public sealed class DismissTransferPair(TimeProvider time) : Service<PairInput, 
 
 /// <summary>Looks again for transfers after, for instance, an account got its reference: the preview says how many pairs would link, the apply links them.</summary>
 // Op.Execute: it reads every candidate on a connection of its own and links the sure pairs one transaction each under their accounts' locks (the same flow the import and the sync run after their writes)
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class DetectTransfers(TransferService transfers) : Service<DetectInput, DetectSummary>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -94,7 +94,7 @@ public sealed class DetectTransfers(TransferService transfers) : Service<DetectI
 /// transaction first.
 /// </summary>
 // Op.Execute: the look for a partner must come after the commit (it links in transactions of its own, which would wait for this one's row locks), so the service owns its transaction
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, TransferService transfers) : Service<TransferChange, None>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
@@ -115,7 +115,7 @@ public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, Transfe
 }
 
 /// <summary>Makes a positive booking the refund of an outgoing one, or lets it go (no original).</summary>
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class SetRefundOf(TimeProvider time) : Service<RefundChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
@@ -137,7 +137,7 @@ public sealed class ReadRefundCandidates : Service<ById, List<RefundCandidate>>
 }
 
 /// <summary>"Nicht diese Ausgabe": the original is not offered for this refund again.</summary>
-[NoTool("links bookings to each other; the person decides on the page")]
+[Tool]
 public sealed class DismissRefundCandidate : Service<RefundChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);

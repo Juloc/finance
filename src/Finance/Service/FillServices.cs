@@ -43,7 +43,7 @@ public sealed class UndoFill(CategoryFillStore store) : StoreWrite<FillRef, Fill
 public sealed record FillUndone(long Count);
 
 /// <summary>"Ausblenden": the notice goes; what the fill did stays.</summary>
-[NoTool("the person hides a notice on the page")]
+[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
 public sealed class DismissFill(CategoryFillStore store) : StoreWrite<FillRef, None>
 {
     protected override Error? Validate(FillRef input) => input.Id is null ? Error.NotFound() : null;

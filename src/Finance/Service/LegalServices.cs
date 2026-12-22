@@ -32,7 +32,7 @@ internal static class LegalPaths
 }
 
 /// <summary>The person's own legal texts and entries for the settings page. They are the person's own whatever the role, as the settings are.</summary>
-[NoTool("the texts are published under the person's name; they are written by the person on the page")]
+[Tool]
 public sealed class ReadLegal(LegalStore store) : Service<None, LegalView>
 {
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);
@@ -48,7 +48,7 @@ public sealed class ReadLegal(LegalStore store) : Service<None, LegalView>
 /// Saves the entries and the two texts. A text that is empty or the same as the prepared one of the chosen language is stored as null, so it follows the prepared text and keeps its placeholders. Saving marks the texts as looked at (<see cref="LegalLinks.Reviewed"/>).
 /// Only the person's own row is changed (the person is the caller's).
 /// </summary>
-[NoTool("the texts are published under the person's name; they are written by the person on the page")]
+[Tool]
 public sealed class SaveLegal(LegalStore store) : Service<LegalSave, None>
 {
     public const int MaxText = 20000;
@@ -84,10 +84,10 @@ public sealed class SaveLegal(LegalStore store) : Service<LegalSave, None>
 }
 
 /// <summary>Puts one text back to the prepared one.</summary>
-[NoTool("the texts are published under the person's name; they are written by the person on the page")]
+[Tool]
 public sealed class ResetLegal(LegalStore store) : Service<LegalReset, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(LegalReset input)
     {

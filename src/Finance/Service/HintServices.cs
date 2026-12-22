@@ -33,7 +33,7 @@ public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPa
 }
 
 /// <summary>Hides one hint for 30 days (the key names the specific thing, so the next period's hint is a new one). Hiding it again only moves the day; at most 500 hints are hidden at a time.</summary>
-[NoTool("the person hides a hint on the page; a hint is no order to anybody else")]
+[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
 public sealed class DismissHint(HintStore store, TimeProvider time) : StoreWrite<HintDismiss, None>
 {
     protected override Error? Validate(HintDismiss input)

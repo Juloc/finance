@@ -39,7 +39,7 @@ public sealed record StartLayoutEdit(string? Do, string? Id = null, string? Kind
 /// "Anpassen" (ARCHITECTURE 16.11): changes the person's own layout of the start page in one transaction under the person's lock, so two changes at once do not lose one. What is stored passes <see cref="StartLayout"/> or is refused as
 /// <c>start.layout_invalid</c> naming the field. A widget that is not the person's own layout does not exist: another person's layout is never read or written (the statements name the person, DATA-03).
 /// </summary>
-[NoTool("the person arranges their own page")]
+[Tool]
 public sealed class EditStartLayout : Service<StartLayoutEdit, None>
 {
     private static readonly string[] Actions = ["up", "down", "remove", "add", "set", "order", "reset"];
