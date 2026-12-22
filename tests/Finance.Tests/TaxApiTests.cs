@@ -551,6 +551,10 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await ben.OkAsync(ben.Delete("/api/tax/data"));
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1", None, ben.Id));
 
+        // the switches are his own: turning his off leaves hers on
+        await ben.OkAsync(ben.Put("/api/tax/settings", new { enabled = false }));
+        Assert.True((await anna.OkAsync(anna.Get("/api/tax/settings"))).GetProperty("enabled").GetBoolean());
+
         Assert.Equal(before, (await StateAsync(anna.Id), await app.Db.ScalarAsync<long>("select count(*) from tax_mappings where user_id = $1", None, anna.Id)));
         Assert.Equal(hers.Length, (await ListAsync(anna, "year=2026")).Count);
     }

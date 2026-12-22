@@ -173,9 +173,10 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
         return new([.. page.Items.Select(c => Dto(c, book, similar.GetValueOrDefault(c.Id), answers))], page.Next);
     }
 
-    public async Task<TaxCandidateDto> DtoAsync(Guid userId, TaxCandidate c, CancellationToken ct, bool withSimilar = true)
+    /// <param name="w">The transaction that just changed the case, so the count of similar ones sees it.</param>
+    public async Task<TaxCandidateDto> DtoAsync(Guid userId, TaxCandidate c, CancellationToken ct, bool withSimilar = true, Finance.Logic.IWriteDb? w = null)
     {
-        var similar = withSimilar ? await store.SimilarAsync(userId, [c.Id], ct) : [];
+        var similar = !withSimilar ? [] : w is null ? await store.SimilarAsync(userId, [c.Id], ct) : await store.SimilarAsync(w, userId, [c.Id], ct);
         var answers = c.Status == "confirmed" ? await receipts.HaveAsync(userId, [c.BookingId], ct) : null;
         return Dto(c, await BookAsync([c], ct), similar.GetValueOrDefault(c.Id), answers);
     }

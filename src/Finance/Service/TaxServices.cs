@@ -2,13 +2,14 @@ using Base.Core;
 using Base.Service;
 using Finance.Export;
 using Finance.Jobs;
+using Finance.Logic;
 using Finance.Tax;
 
 namespace Finance.Services;
 
 // Analyse › Steuern (M6c): the tax sorter's routes of 0.x as services (ARCHITECTURE 20.6). All of them are the person's own rows only, and all but the switches and the deletion answer "not found, tax.disabled" while the person has the
-// assistant switched off: it then has no page, no job and no call, and its rows stay hidden. The store keeps its own connections (the daily runner and the job share them), so the services are Op.Execute wrappers; stopgap of the move:
-// they become Op.Read and Op.Write when the store takes the call's transaction (marked in each file of the store).
+// assistant switched off: it then has no page, no job and no call, and its rows stay hidden. What a person writes is a real Op.Write over the call's transaction; the reads go through the store's own connections (StoreRead), as the daily
+// runner and the job do; deleting the tax data is still an Op.Execute wrapper.
 
 public sealed record TaxYearQuery(int? Year = null);
 public sealed record TaxSettingsView(bool Enabled, bool AutoSuggest, IReadOnlyList<int> Years, IReadOnlyList<int> SupportedYears);
@@ -74,13 +75,15 @@ public sealed class ReadTaxSettings(TaxStore store, TimeProvider time) : StoreRe
 }
 
 /// <summary>Sets the assistant on or off and its daily suggestions on or off. One of the two at least has to be named.</summary>
-[NoTool("the switches of the tax assistant are the person's own, set on the settings page")]
-public sealed class SetTaxSettings(TaxStore store, TimeProvider time) : StoreWrite<TaxSettingsChange, TaxSettingsView>
+[Tool]
+public sealed class SetTaxSettings(TaxStore store, TimeProvider time) : Service<TaxSettingsChange, TaxSettingsView>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(TaxSettingsChange input) => input.Enabled is null && input.AutoSuggest is null ? TaxInput.Fields("enabled", Validator.Required) : null;
 
-    protected override async ValueTask<Result<TaxSettingsView>> Write(Call<TaxSettingsChange> c) =>
-        TaxInput.Settings(await store.SetSettingsAsync(c.UserId, c.In.Enabled, c.In.AutoSuggest, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override async ValueTask<Result<TaxSettingsView>> Run(Call<TaxSettingsChange> c) =>
+        TaxInput.Settings(await store.SetSettingsAsync(new TxDb(c.Tx), c.UserId, c.In.Enabled, c.In.AutoSuggest, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 }
 
 /// <summary>The catalogue of tax codes of a year (code, group, whether it usually needs a share) and the version of its rules.</summary>
@@ -200,10 +203,12 @@ public sealed class StartTaxCheck(TaxStore store, TaxService service, JobRegistr
 }
 
 /// <summary>What a person decided about a case: the status, and with it the code, the share and the note; "learn" makes the decision a rule for the suggestions to come (never for a case already decided).</summary>
-[NoTool("a decision about a tax case is the person's own")]
-public sealed class ChangeTaxCandidate(TaxStore store, TaxService service) : StoreWrite<TaxChange, TaxChanged>
+[Tool]
+public sealed class ChangeTaxCandidate(TaxStore store, TaxService service) : Service<TaxChange, TaxChanged>
 {
-    protected override async ValueTask<Result<TaxChanged>> Write(Call<TaxChange> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<TaxChanged>> Run(Call<TaxChange> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         var v = new Validator();
@@ -212,16 +217,19 @@ public sealed class ChangeTaxCandidate(TaxStore store, TaxService service) : Sto
         var percent = TaxInput.Percent(v, c.In.EligiblePercent, false);
         var note = c.In.Note is null ? null : v.OptionalText("note", c.In.Note, 500);
         if (v.Error is { } error) return error;
-        var changed = await store.ChangeAsync(c.UserId, c.In.Id, new(status, code, percent, note, c.In.Learn == true), c.Ct);
-        return changed.Ok ? new TaxChanged(await service.DtoAsync(c.UserId, changed.Value.Candidate, c.Ct), changed.Value.Learned) : changed.Error!;
+        var w = new TxDb(c.Tx);
+        var changed = await store.ChangeAsync(w, c.UserId, c.In.Id, new(status, code, percent, note, c.In.Learn == true), c.Ct);
+        return changed.Ok ? new TaxChanged(await service.DtoAsync(c.UserId, changed.Value.Candidate, c.Ct, w: w), changed.Value.Learned) : changed.Error!;
     }
 }
 
 /// <summary>Adds a booking (or one line of a split booking) the rules missed as a confirmed case, by hand: a code and a share. It has to be a booked, counted expense of a year with rules.</summary>
-[NoTool("a tax case is added by the person on the page")]
-public sealed class AddTaxCandidate(TaxStore store, TaxService service) : StoreWrite<TaxAdd, TaxCandidateDto>
+[Tool]
+public sealed class AddTaxCandidate(TaxStore store, TaxService service) : Service<TaxAdd, TaxCandidateDto>
 {
-    protected override async ValueTask<Result<TaxCandidateDto>> Write(Call<TaxAdd> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<TaxCandidateDto>> Run(Call<TaxAdd> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         var v = new Validator();
@@ -229,23 +237,26 @@ public sealed class AddTaxCandidate(TaxStore store, TaxService service) : StoreW
         var code = TaxInput.Code(v, c.In.TaxCode, true);
         var percent = TaxInput.Percent(v, c.In.EligiblePercent, true);
         if (v.Error is { } error) return error;
-        var made = await store.AddManualAsync(c.UserId, c.In.BookingId!.Value, c.In.LineId, code!, percent!.Value, c.Ct);
-        return made.Ok ? await service.DtoAsync(c.UserId, made.Value, c.Ct) : made.Error!;
+        var w = new TxDb(c.Tx);
+        var made = await store.AddManualAsync(w, c.UserId, c.In.BookingId!.Value, c.In.LineId, code!, percent!.Value, c.Ct);
+        return made.Ok ? await service.DtoAsync(c.UserId, made.Value, c.Ct, w: w) : made.Error!;
     }
 }
 
 /// <summary>Confirms or rejects several cases at once (at most 500): how many changed and how many were already so or are not the person's. No mapping is learned.</summary>
-[NoTool("a decision about tax cases is the person's own")]
-public sealed class BulkTaxCandidates(TaxStore store) : StoreWrite<TaxBulk, TaxBulkDone>
+[Tool]
+public sealed class BulkTaxCandidates(TaxStore store) : Service<TaxBulk, TaxBulkDone>
 {
-    protected override async ValueTask<Result<TaxBulkDone>> Write(Call<TaxBulk> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<TaxBulkDone>> Run(Call<TaxBulk> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
         var v = new Validator();
         var action = v.OneOf("action", c.In.Action, ["confirm", "reject"]);
         if (c.In.Ids is not { Length: > 0 } || c.In.Ids.Length > TaxStore.MaxBulk) v.Fail("ids", Validator.OutOfRange);
         if (v.Error is { } error) return error;
-        var (changed, unchanged) = await store.BulkAsync(c.UserId, [.. c.In.Ids!.Distinct()], action == "confirm" ? "confirmed" : "rejected", c.Ct);
+        var (changed, unchanged) = await store.BulkAsync(new TxDb(c.Tx), c.UserId, [.. c.In.Ids!.Distinct()], action == "confirm" ? "confirmed" : "rejected", c.Ct);
         return new TaxBulkDone(changed, unchanged);
     }
 }
@@ -262,13 +273,15 @@ public sealed class ReadTaxMappings(TaxStore store) : StoreRead<None, TaxMapping
 }
 
 /// <summary>Makes the sorter forget one thing it learned.</summary>
-[NoTool("what the tax sorter learned is the person's own to forget")]
-public sealed class DeleteTaxMapping(TaxStore store) : StoreWrite<ById, None>
+[Tool]
+public sealed class DeleteTaxMapping(TaxStore store) : Service<ById, None>
 {
-    protected override async ValueTask<Result<None>> Write(Call<ById> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
-        return await store.DeleteMappingAsync(c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
+        return await store.DeleteMappingAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
     }
 }
 

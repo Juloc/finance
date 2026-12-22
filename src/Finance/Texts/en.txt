@@ -2909,3 +2909,13 @@ aitool.leave_share.text = Leaves a share given to you, or turns an invitation do
 # part C
 aitool.accept_proposals.title = Take over depot purchases
 aitool.accept_proposals.text = Records the suggested bookings as purchases in the depot.
+aitool.set_tax_settings.title = Switch the tax assistant
+aitool.set_tax_settings.text = Switches the tax assistant and its suggestions on or off.
+aitool.change_tax_candidate.title = Decide a tax case
+aitool.change_tax_candidate.text = Confirms, rejects or changes a tax case.
+aitool.add_tax_candidate.title = Add a tax case
+aitool.add_tax_candidate.text = Adds an expense as a confirmed tax case.
+aitool.bulk_tax_candidates.title = Decide several tax cases
+aitool.bulk_tax_candidates.text = Confirms or rejects several tax cases at once.
+aitool.delete_tax_mapping.title = Forget a learned assignment
+aitool.delete_tax_mapping.text = Deletes an assignment the tax assistant learned.

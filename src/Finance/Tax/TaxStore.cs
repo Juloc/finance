@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Tax;
@@ -65,20 +66,22 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
 
     // ---- the switches
 
-    public async Task<TaxSettings> SettingsAsync(Guid userId, CancellationToken ct) =>
-        await db.FirstAsync("select enabled, auto_suggest from tax_settings where user_id = $1", r => new TaxSettings(r.GetBoolean(0), r.GetBoolean(1)), ct, userId) ?? TaxSettings.Default;
+    private const string SettingsSql = "select enabled, auto_suggest from tax_settings where user_id = $1";
 
-    public async Task<TaxSettings> SetSettingsAsync(Guid userId, bool? enabled, bool? autoSuggest, CancellationToken ct) =>
-        await db.InTransactionAsync(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            var before = await SettingsAsync(userId, ct);
-            var after = new TaxSettings(enabled ?? before.Enabled, autoSuggest ?? before.AutoSuggest);
-            await conn.ExecAsync(tx, "insert into tax_settings (user_id, enabled, auto_suggest, updated_at) values ($1, $2, $3, $4) on conflict (user_id) do update set enabled = $2, auto_suggest = $3, updated_at = $4", ct,
-                userId, after.Enabled, after.AutoSuggest, time.GetUtcNow());
-            if (after.Enabled != before.Enabled) await audit.AddAsync(conn, tx, userId, after.Enabled ? "tax.enabled" : "tax.disabled", null, null, ct);
-            return after;
-        }, ct);
+    private static TaxSettings ReadSettings(NpgsqlDataReader r) => new(r.GetBoolean(0), r.GetBoolean(1));
+
+    public async Task<TaxSettings> SettingsAsync(Guid userId, CancellationToken ct) => await db.FirstAsync(SettingsSql, ReadSettings, ct, userId) ?? TaxSettings.Default;
+
+    public async Task<TaxSettings> SetSettingsAsync(IWriteDb w, Guid userId, bool? enabled, bool? autoSuggest, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        var before = (await w.QueryAsync(SettingsSql, ReadSettings, ct, userId)).FirstOrDefault() ?? TaxSettings.Default;
+        var after = new TaxSettings(enabled ?? before.Enabled, autoSuggest ?? before.AutoSuggest);
+        await w.ExecAsync("insert into tax_settings (user_id, enabled, auto_suggest, updated_at) values ($1, $2, $3, $4) on conflict (user_id) do update set enabled = $2, auto_suggest = $3, updated_at = $4", ct,
+            userId, after.Enabled, after.AutoSuggest, time.GetUtcNow());
+        if (after.Enabled != before.Enabled) await audit.AddAsync(w, userId, after.Enabled ? "tax.enabled" : "tax.disabled", null, null, ct);
+        return after;
+    }
 
     /// <summary>The people the daily job looks at: those with bookings who did not switch the assistant or its suggestions off (a person with no row has both on).</summary>
     public Task<List<Guid>> PeopleDueAsync(CancellationToken ct) =>
@@ -216,8 +219,16 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     /// For each candidate of a page: how many other cases of its year "Immer so zuordnen" would change, the same merchant (else the same counterparty). For a case that is not rejected that is every other counted, booked expense of the year with no
     /// decided case (it gets a suggestion, or a suggestion it has is made over); for a rejected one ("do not suggest again") it is the other open suggestions, the only thing an exclusion takes away (ARCHITECTURE 20.2).
     /// </summary>
-    public async Task<Dictionary<Guid, int>> SimilarAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-        ids.Count == 0 ? [] : (await db.QueryAsync("""
+    public async Task<Dictionary<Guid, int>> SimilarAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        await using var conn = await db.OpenConnectionAsync(ct);
+        return await SimilarAsync(new ConnDb(conn, null), userId, ids, ct);
+    }
+
+    /// <summary>The same inside a transaction, so that what it just changed is counted.</summary>
+    public async Task<Dictionary<Guid, int>> SimilarAsync(IWriteDb w, Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        (await w.QueryAsync("""
             with cand as (               -- the page's cases with their match key: the merchant, else the normalised counterparty (null: nothing matches)
               select tc.id, tc.user_id, tc.tax_year, tc.booking_id, tc.line_id, tc.status = 'rejected' as rej, b.merchant_id as mid,
                      case when b.merchant_id is null and b.counterparty_norm <> '' then b.counterparty_norm end as cn
@@ -304,103 +315,95 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     /// <summary>The result of a change: the candidate as it is now, and whether a mapping was written (a booking with neither a merchant nor a counterparty has nothing to learn from).</summary>
     public sealed record Changed(TaxCandidate Candidate, bool Learned);
 
-    public async Task<Result<Changed>> ChangeAsync(Guid userId, Guid id, Change c, CancellationToken ct) =>
-        await db.InTransactionAsync<Result<Changed>>(async (conn, tx) =>
+    public async Task<Result<Changed>> ChangeAsync(IWriteDb w, Guid userId, Guid id, Change c, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        if (await GetInAsync(w, userId, id, ct) is not { } have) return Error.NotFound();
+        var now = time.GetUtcNow();
+        var status = c.Status ?? have.Status;
+        var (code, percent, note) = (c.Code ?? have.Code, c.Percent ?? have.Percent, c.Note ?? have.Note);
+        var fields = new List<string>();
+        if (code != have.Code) fields.Add("code");
+        if (percent != have.Percent) fields.Add("percent");
+        if (note != have.Note) fields.Add("note");
+        if (status == have.Status && fields.Count == 0 && !c.Learn) return new Changed(have, false);
+        // whatever the person touches is stamped: a later run leaves a touched suggestion as it is. A plain reopening hands the case back to the sorter (no stamp), which is also what lets its booking be split again
+        DateTimeOffset? reviewed = status == "suggested" && fields.Count == 0 ? null : now;
+        await w.ExecAsync("update tax_candidates set status = $3, tax_code = $4, eligible_percent = $5, note = $6, reviewed_at = $7, updated_at = $8 where user_id = $1 and id = $2", ct, userId, id, status, code, percent, note, reviewed, now);
+        if (status != have.Status) await audit.AddAsync(w, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, null, ct);
+        foreach (var field in fields) await audit.AddAsync(w, userId, "tax.changed", id, new Dictionary<string, string> { ["field"] = field }, ct);
+        var learned = false;
+        if (c.Learn && status != "suggested")
         {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            if (await GetInAsync(conn, tx, userId, id, ct) is not { } have) return Error.NotFound();
-            var now = time.GetUtcNow();
-            var status = c.Status ?? have.Status;
-            var (code, percent, note) = (c.Code ?? have.Code, c.Percent ?? have.Percent, c.Note ?? have.Note);
-            var fields = new List<string>();
-            if (code != have.Code) fields.Add("code");
-            if (percent != have.Percent) fields.Add("percent");
-            if (note != have.Note) fields.Add("note");
-            if (status == have.Status && fields.Count == 0 && !c.Learn) return new Changed(have, false);
-            // whatever the person touches is stamped: a later run leaves a touched suggestion as it is. A plain reopening hands the case back to the sorter (no stamp), which is also what lets its booking be split again
-            DateTimeOffset? reviewed = status == "suggested" && fields.Count == 0 ? null : now;
-            await conn.ExecAsync(tx, "update tax_candidates set status = $3, tax_code = $4, eligible_percent = $5, note = $6, reviewed_at = $7, updated_at = $8 where user_id = $1 and id = $2", ct, userId, id, status, code, percent, note, reviewed, now);
-            if (status != have.Status) await audit.AddAsync(conn, tx, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, null, ct);
-            foreach (var field in fields) await audit.AddAsync(conn, tx, userId, "tax.changed", id, new Dictionary<string, string> { ["field"] = field }, ct);
-            var learned = false;
-            if (c.Learn && status != "suggested")
-            {
-                var mapping = await WriteMappingAsync(conn, tx, userId, have, status == "confirmed" ? TaxMapping.Include : TaxMapping.Exclude, code, percent, now, ct);
-                if (mapping.Error is { } e) return e;
-                learned = mapping.Value;
-            }
-            return new Changed((await GetInAsync(conn, tx, userId, id, ct))!, learned);
-        }, ct);
+            var mapping = await WriteMappingAsync(w, userId, have, status == "confirmed" ? TaxMapping.Include : TaxMapping.Exclude, code, percent, now, ct);
+            if (mapping.Error is { } e) return e;
+            learned = mapping.Value;
+        }
+        return new Changed((await GetInAsync(w, userId, id, ct))!, learned);
+    }
 
-    private async Task<Result<bool>> WriteMappingAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, TaxCandidate about, string action, string code, decimal percent, DateTimeOffset now, CancellationToken ct)
+    private async Task<Result<bool>> WriteMappingAsync(IWriteDb w, Guid userId, TaxCandidate about, string action, string code, decimal percent, DateTimeOffset now, CancellationToken ct)
     {
         // a merchant if there is one, else the normalised counterparty; a booking with neither teaches nothing
         var (kind, merchant, norm) = about.MerchantId is { } m ? (TaxMapping.Merchant, (Guid?)m, (string?)null) : about.CounterpartyNorm.Length > 0 ? (TaxMapping.Counterparty, null, about.CounterpartyNorm) : ("", null, null);
         if (kind.Length == 0) return false;
         var key = merchant?.ToString() ?? norm!;
-        var exists = Convert.ToInt64(await conn.Cmd(tx, "select count(*) from tax_mappings where user_id = $1 and match_kind = $2 and coalesce(merchant_id::text, counterparty_norm, category_id::text) = $3", userId, kind, key).ExecuteScalarAsync(ct)) > 0;
-        if (!exists && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from tax_mappings where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxMappings)
+        var exists = await CountAsync(w, "select count(*) from tax_mappings where user_id = $1 and match_kind = $2 and coalesce(merchant_id::text, counterparty_norm, category_id::text) = $3", ct, userId, kind, key) > 0;
+        if (!exists && await CountAsync(w, "select count(*) from tax_mappings where user_id = $1", ct, userId) >= MaxMappings)
             return Error.Conflict("tax.too_many_mappings", "There are too many learned assignments.");
-        await conn.ExecAsync(tx, """
+        await w.ExecAsync("""
             insert into tax_mappings (id, user_id, match_kind, merchant_id, counterparty_norm, action, tax_code, eligible_percent, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             on conflict (user_id, match_kind, coalesce(merchant_id::text, counterparty_norm, category_id::text)) do update set action = $6, tax_code = $7, eligible_percent = $8
             """, ct, Ids.New(), userId, kind, merchant, norm, action, action == TaxMapping.Include ? code : null, percent, now);
-        await audit.AddAsync(conn, tx, userId, "tax.learned", null, new Dictionary<string, string> { ["action"] = action }, ct);
+        await audit.AddAsync(w, userId, "tax.learned", null, new Dictionary<string, string> { ["action"] = action }, ct);
         return true;
     }
 
-    private static async Task<T?> ScalarOrNullAsync<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, CancellationToken ct, params object?[] args) where T : struct =>
-        await conn.Cmd(tx, sql, args).ExecuteScalarAsync(ct) is { } v and not DBNull ? (T)v : null;
+    private static async Task<long> CountAsync(IWriteDb w, string sql, CancellationToken ct, params object?[] args) => (await w.QueryAsync(sql, r => r.GetInt64(0), ct, args))[0];
 
-    private static async Task<TaxCandidate?> GetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, CancellationToken ct)
-    {
-        await using var cmd = conn.Cmd(tx, CandidateSelect + " where tc.user_id = $1 and tc.id = $2", userId, id);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? Read(r) : null;
-    }
+    private static async Task<T?> ScalarOrNullAsync<T>(IWriteDb w, string sql, CancellationToken ct, params object?[] args) where T : struct =>
+        (await w.QueryAsync(sql, r => r.IsDBNull(0) ? default(T?) : r.GetFieldValue<T>(0), ct, args)).FirstOrDefault();
+
+    private static async Task<TaxCandidate?> GetInAsync(IWriteDb w, Guid userId, Guid id, CancellationToken ct) =>
+        (await w.QueryAsync(CandidateSelect + " where tc.user_id = $1 and tc.id = $2", Read, ct, userId, id)).FirstOrDefault();
 
     /// <summary>
     /// A booking (or line) the rules missed, made a <c>confirmed</c> candidate by hand (source <c>manual</c>, no score). It has to be one the sorter could look at: booked, outgoing, counted. A candidate that exists already (suggested or rejected) is
     /// turned into the confirmed one; a confirmed one is left as it is. A line has to belong to the booking (<c>booking_lines</c> has no owner pair to key on, so it is checked here).
     /// </summary>
-    public async Task<Result<TaxCandidate>> AddManualAsync(Guid userId, Guid bookingId, Guid? lineId, string code, decimal percent, CancellationToken ct) =>
-        await db.InTransactionAsync<Result<TaxCandidate>>(async (conn, tx) =>
+    public async Task<Result<TaxCandidate>> AddManualAsync(IWriteDb w, Guid userId, Guid bookingId, Guid? lineId, string code, decimal percent, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        if (await CountAsync(w, "select count(*) from bookings where user_id = $1 and id = $2", ct, userId, bookingId) == 0) return Error.NotFound();
+        if (lineId is { } line && await CountAsync(w, "select count(*) from booking_lines where user_id = $1 and id = $2 and booking_id = $3", ct, userId, line, bookingId) == 0) return Error.NotFound();
+        // what the sorter looks at: a counted, booked, outgoing row with a day
+        var year = await ScalarOrNullAsync<int>(w, "select extract(year from day)::int from counted_rows where user_id = $1 and booking_id = $2 and line_id is not distinct from $3 and status = 'booked' and amount < 0 and day is not null", ct, userId, bookingId, lineId);
+        if (year is null) return Error.Conflict("tax.not_a_candidate", "Only a booked expense that counts can be a tax case.");
+        if (!GermanyTax.Supports(year.Value)) return Error.Conflict("tax.year_unsupported", "There are no rules for this tax year.");
+        var now = time.GetUtcNow();
+        var have = await ScalarOrNullAsync<Guid>(w, "select id from tax_candidates where user_id = $1 and booking_id = $2 and line_id is not distinct from $3", ct, userId, bookingId, lineId);
+        if (have is null)
         {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            if (!(Convert.ToInt64(await conn.Cmd(tx, "select count(*) from bookings where user_id = $1 and id = $2", userId, bookingId).ExecuteScalarAsync(ct)) > 0)) return Error.NotFound();
-            if (lineId is { } line && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from booking_lines where user_id = $1 and id = $2 and booking_id = $3", userId, line, bookingId).ExecuteScalarAsync(ct)) == 0) return Error.NotFound();
-            // what the sorter looks at: a counted, booked, outgoing row with a day
-            var year = await ScalarOrNullAsync<int>(conn, tx, "select extract(year from day)::int from counted_rows where user_id = $1 and booking_id = $2 and line_id is not distinct from $3 and status = 'booked' and amount < 0 and day is not null", ct, userId, bookingId, lineId);
-            if (year is null) return Error.Conflict("tax.not_a_candidate", "Only a booked expense that counts can be a tax case.");
-            if (!GermanyTax.Supports(year.Value)) return Error.Conflict("tax.year_unsupported", "There are no rules for this tax year.");
-            var now = time.GetUtcNow();
-            var have = await ScalarOrNullAsync<Guid>(conn, tx, "select id from tax_candidates where user_id = $1 and booking_id = $2 and line_id is not distinct from $3", ct, userId, bookingId, lineId);
-            if (have is null)
-            {
-                if (Convert.ToInt64(await conn.Cmd(tx, "select count(*) from tax_candidates where user_id = $1", userId).ExecuteScalarAsync(ct)) >= MaxCandidates) return Error.Conflict("tax.too_many", "There are too many tax cases.");
-                have = Ids.New();
-                await conn.ExecAsync(tx, "insert into tax_candidates (id, user_id, tax_year, booking_id, line_id, tax_code, status, eligible_percent, source, reason, rule_version, note, created_at, updated_at, reviewed_at) values ($1, $2, $3, $4, $5, $6, 'confirmed', $7, 'manual', 'manual', $8, '', $9, $9, $9)",
-                    ct, have, userId, year, bookingId, lineId, code, percent, GermanyTax.RuleVersion(year.Value), now);
-            }
-            else if (await conn.ExecAsync(tx, "update tax_candidates set status = 'confirmed', tax_code = $3, eligible_percent = $4, source = 'manual', confidence = null, reason = 'manual', tax_year = $5, rule_version = $6, reviewed_at = $7, updated_at = $7 where user_id = $1 and id = $2 and status <> 'confirmed'",
-                ct, userId, have, code, percent, year, GermanyTax.RuleVersion(year.Value), now) == 0) return (await GetInAsync(conn, tx, userId, have.Value, ct))!;
-            await audit.AddAsync(conn, tx, userId, "tax.confirmed", have, new Dictionary<string, string> { ["how"] = "manual" }, ct);
-            return (await GetInAsync(conn, tx, userId, have.Value, ct))!;
-        }, ct);
+            if (await CountAsync(w, "select count(*) from tax_candidates where user_id = $1", ct, userId) >= MaxCandidates) return Error.Conflict("tax.too_many", "There are too many tax cases.");
+            have = Ids.New();
+            await w.ExecAsync("insert into tax_candidates (id, user_id, tax_year, booking_id, line_id, tax_code, status, eligible_percent, source, reason, rule_version, note, created_at, updated_at, reviewed_at) values ($1, $2, $3, $4, $5, $6, 'confirmed', $7, 'manual', 'manual', $8, '', $9, $9, $9)",
+                ct, have, userId, year, bookingId, lineId, code, percent, GermanyTax.RuleVersion(year.Value), now);
+        }
+        else if (await w.ExecAsync("update tax_candidates set status = 'confirmed', tax_code = $3, eligible_percent = $4, source = 'manual', confidence = null, reason = 'manual', tax_year = $5, rule_version = $6, reviewed_at = $7, updated_at = $7 where user_id = $1 and id = $2 and status <> 'confirmed'",
+            ct, userId, have, code, percent, year, GermanyTax.RuleVersion(year.Value), now) == 0) return (await GetInAsync(w, userId, have.Value, ct))!;
+        await audit.AddAsync(w, userId, "tax.confirmed", have, new Dictionary<string, string> { ["how"] = "manual" }, ct);
+        return (await GetInAsync(w, userId, have.Value, ct))!;
+    }
 
     /// <summary>Confirms or rejects several at once (at most <see cref="MaxBulk"/>): how many changed, and how many were not changed (already in that state, or not the person's). No mapping is learned from a bulk act.</summary>
-    public async Task<(int Changed, int Unchanged)> BulkAsync(Guid userId, IReadOnlyList<Guid> ids, string status, CancellationToken ct) =>
-        await db.InTransactionAsync(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            var now = time.GetUtcNow();
-            var changed = new List<Guid>();
-            await using (var cmd = conn.Cmd(tx, "update tax_candidates set status = $3, reviewed_at = $4, updated_at = $4 where user_id = $1 and id = any($2) and status <> $3 returning id", userId, ids.ToArray(), status, now))
-            await using (var r = await cmd.ExecuteReaderAsync(ct))
-                while (await r.ReadAsync(ct)) changed.Add(r.GetGuid(0));
-            foreach (var id in changed) await audit.AddAsync(conn, tx, userId, status == "confirmed" ? "tax.confirmed" : "tax.rejected", id, new Dictionary<string, string> { ["how"] = "bulk" }, ct);
-            return (changed.Count, ids.Count - changed.Count);
-        }, ct);
+    public async Task<(int Changed, int Unchanged)> BulkAsync(IWriteDb w, Guid userId, IReadOnlyList<Guid> ids, string status, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        var now = time.GetUtcNow();
+        var changed = await w.QueryAsync("update tax_candidates set status = $3, reviewed_at = $4, updated_at = $4 where user_id = $1 and id = any($2) and status <> $3 returning id", r => r.GetGuid(0), ct, userId, ids.ToArray(), status, now);
+        foreach (var id in changed) await audit.AddAsync(w, userId, status == "confirmed" ? "tax.confirmed" : "tax.rejected", id, new Dictionary<string, string> { ["how"] = "bulk" }, ct);
+        return (changed.Count, ids.Count - changed.Count);
+    }
 
     // ---- what was learned
 
@@ -411,13 +414,12 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             where t.user_id = $1 order by t.created_at desc, t.id
             """, r => new TaxMappingRow(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetDecimal(5), r.Time(6)), ct, userId);
 
-    public async Task<bool> DeleteMappingAsync(Guid userId, Guid id, CancellationToken ct) =>
-        await db.InTransactionAsync(async (conn, tx) =>
-        {
-            if (await conn.ExecAsync(tx, "delete from tax_mappings where user_id = $1 and id = $2", ct, userId, id) == 0) return false;
-            await audit.AddAsync(conn, tx, userId, "tax.forgot", id, null, ct);
-            return true;
-        }, ct);
+    public async Task<bool> DeleteMappingAsync(IWriteDb w, Guid userId, Guid id, CancellationToken ct)
+    {
+        if (await w.ExecAsync("delete from tax_mappings where user_id = $1 and id = $2", ct, userId, id) == 0) return false;
+        await audit.AddAsync(w, userId, "tax.forgot", id, null, ct);
+        return true;
+    }
 
     /// <summary>"Steuerdaten löschen": the person's candidates and mappings, nothing else (the switches stay, so a person who switched the assistant off does not find it on again). Returns what was deleted.</summary>
     public async Task<(long Candidates, long Mappings)> DeleteAllAsync(Guid userId, CancellationToken ct) =>

@@ -2909,3 +2909,13 @@ aitool.leave_share.text = Verlässt eine Freigabe, die dir gegeben wurde, oder l
 # part C
 aitool.accept_proposals.title = Käufe ins Depot übernehmen
 aitool.accept_proposals.text = Legt für vorgeschlagene Buchungen die Käufe im Depot an.
+aitool.set_tax_settings.title = Steuerhelfer ein- oder ausschalten
+aitool.set_tax_settings.text = Schaltet den Steuerhelfer und seine Vorschläge ein oder aus.
+aitool.change_tax_candidate.title = Steuerfall entscheiden
+aitool.change_tax_candidate.text = Bestätigt, verwirft oder ändert einen Steuerfall.
+aitool.add_tax_candidate.title = Steuerfall anlegen
+aitool.add_tax_candidate.text = Legt eine Ausgabe als bestätigten Steuerfall an.
+aitool.bulk_tax_candidates.title = Mehrere Steuerfälle entscheiden
+aitool.bulk_tax_candidates.text = Bestätigt oder verwirft mehrere Steuerfälle auf einmal.
+aitool.delete_tax_mapping.title = Gelernte Zuordnung vergessen
+aitool.delete_tax_mapping.text = Löscht eine Zuordnung, die der Steuerhelfer gelernt hat.

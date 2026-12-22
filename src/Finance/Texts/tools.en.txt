@@ -369,3 +369,8 @@ revoke_share = Takes a share or an invitation away from a person; their next req
 leave_share = The person leaves a share given to them, or turns an invitation down. This takes access away.
 # part C
 accept_proposals = Takes over suggested depot purchases as trades: for each booking id from read_proposals one buy, with the pieces of the suggestion or the ones given. All of them or none; use it only for purchases the person confirmed.
+set_tax_settings = Switches the tax assistant and its daily suggestions on or off. Switching it off hides its cases; use it only when the person asks for it.
+change_tax_candidate = Decides about one tax case (from read_tax_candidates): confirm, reject or reopen it, set its tax code, the deductible share in percent and a note; learn makes the decision a rule for later suggestions.
+add_tax_candidate = Adds a booked expense (or one line of a split booking) the suggestions missed as a confirmed tax case, with a tax code from read_tax_catalog and the deductible share in percent.
+bulk_tax_candidates = Confirms or rejects several tax cases at once ("confirm" or "reject" with their ids, at most 500).
+delete_tax_mapping = Makes the tax assistant forget one thing it learned (an id from read_tax_mappings).
