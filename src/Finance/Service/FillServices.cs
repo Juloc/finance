@@ -54,7 +54,6 @@ public sealed class DismissFill(TimeProvider time) : Service<FillRef, None>
     {
         var closed = await c.Tx.ExecAsync("update category_fills set closed_at = $3, closed_by = 'dismissed' where user_id = $1 and id = $2 and closed_at is null", c.Ct, c.UserId, c.In.Id!.Value, time.GetUtcNow());
         if (closed != 1) return Error.NotFound();
-        c.Wrote();
         return new None();
     }
 }

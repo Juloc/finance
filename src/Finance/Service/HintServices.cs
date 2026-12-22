@@ -54,7 +54,6 @@ public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
         if (others[0] >= Finance.Hints.HintStore.MaxDismissals) return Error.Conflict("hint.too_many", "Too many hints are hidden.");
         var until = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddDays(Finance.Hints.HintStore.HiddenDays);
         await db.ExecAsync("insert into hint_dismissals (user_id, key, until) values ($1, $2, $3) on conflict (user_id, key) do update set until = excluded.until", c.Ct, c.UserId, key, until);
-        c.Wrote();
         return new None();
     }
 }
