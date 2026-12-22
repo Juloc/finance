@@ -211,14 +211,33 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(apart[1].TryGetProperty("quantity", out _));                                                      // unknown, never 0
         var value = view.GetProperty("value");
         Assert.Equal(("200", false), (Text(value, "amount"), value.GetProperty("complete").GetBoolean()));
-        Assert.Equal(["unassigned:ANLEIHE BEISPIEL", "unassigned:SPARBRIEF BEISPIEL", "unnamed:"], value.GetProperty("missing").EnumerateObject().Select(m => m.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["unassigned:Anleihe Beispiel", "unassigned:Sparbrief Beispiel", "unnamed:"], value.GetProperty("missing").EnumerateObject().Select(m => m.Name).Order(StringComparer.Ordinal));
         var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Contains("SPARBRIEF BEISPIEL", page);
+        Assert.Contains("Sparbrief Beispiel", page);
 
         await StoreReportAsync(p, depot, Report(known));                                                               // the next report assigns everything
         await ReadAsync();
         view = await DetailAsync(p, depot);
         Assert.Equal((0, true), (view.GetProperty("unassigned").GetArrayLength(), view.GetProperty("value").GetProperty("complete").GetBoolean()));
+    }
+
+    // ---- the name as it is shown
+
+    [Fact]
+    public async Task The_banks_number_in_front_of_a_name_is_shown_nowhere_and_stays_stored()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var depot = await DepotAsync(p);
+        await p.OkAsync(p.Post($"/api/depots/{depot}/trades", new { type = "buy", day = Ago(10), quantity = 2m, amount = 100m, currency = "EUR", isin = Etf, name = "/DE/A0ABCD BEISPIELFONDS WELT" }));
+        Assert.Equal(["price:Beispielfonds Welt"], (await DetailAsync(p, depot)).GetProperty("value").GetProperty("missing").EnumerateObject().Select(m => m.Name));
+        foreach (var url in new[] { "/wealth", $"/wealth/depots/{depot}/trades/new" })
+        {
+            var page = await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None);
+            Assert.Contains("Beispielfonds Welt", page);
+            Assert.DoesNotContain("A0ABCD", page);
+        }
+        Assert.Equal("/DE/A0ABCD BEISPIELFONDS WELT", Text((await p.OkAsync(p.Get("/api/securities"))).GetProperty("items")[0], "name"));
     }
 
     // ---- proposals from the giro bookings

@@ -128,7 +128,7 @@ internal sealed class UnassignedHoldings(IReadOnlyList<UnassignedView> items) : 
 {
     public void Write(ref Html h) => new FoldCard("depot.unassigned",
         new Muted(new T("depot.unassigned_hint")),
-        new RowList(items.Select(u => (IComponent)new ListRow(new Lead(Sym.Chart), u.Name.Length > 0 ? new Text(u.Name) : new T("depot.unnamed"),
+        new RowList(items.Select(u => (IComponent)new ListRow(new Lead(Sym.Chart), u.Name.Length > 0 ? new Text(SecurityName.Readable(u.Name)) : new T("depot.unnamed"),
             new Piece((ref Html w) => { if (u.Quantity is { } q) w.T("depot.pieces", "n", DepotText.Pieces(w, PlanText.Num(q))); else w.T("depot.unassigned_no_quantity"); }),
             u.Value is { } v ? [new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Num(v), u.ValueCurrency ?? "EUR"))] : []))))
     { Open = true, SubText = items.Count.ToString(CultureInfo.InvariantCulture) }.Write(ref h);

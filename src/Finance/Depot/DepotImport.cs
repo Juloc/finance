@@ -77,7 +77,7 @@ public static class DepotImport
         if (oversell is { } o)
         {
             var known = securities.FirstOrDefault(s => s.Id == o.Security)?.Name;
-            name = known ?? rows.Select(r => r.Trade).FirstOrDefault(t => ids.TryGetValue(t.Isin ?? t.Wkn ?? "", out var id) && id == o.Security)?.Name ?? "?";
+            name = SecurityName.Readable(known ?? rows.Select(r => r.Trade).FirstOrDefault(t => ids.TryGetValue(t.Isin ?? t.Wkn ?? "", out var id) && id == o.Security)?.Name ?? "?");
         }
         return new(rows, [.. refused.OrderBy(r => r.Row)], name, oversell?.Day);
     }

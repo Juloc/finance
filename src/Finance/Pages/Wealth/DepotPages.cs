@@ -21,7 +21,7 @@ internal static class TradeForm
     {
         string Amount(string? x) => x is null ? "" : FormAmount.Show(PlanText.Num(x), currency);
         var choices = new List<Choice> { new("", "trade.new_security") };
-        choices.AddRange(securities.Select(s => new Choice(s.Id.ToString("D"), "trade.security", null, s.Name)));
+        choices.AddRange(securities.Select(s => new Choice(s.Id.ToString("D"), "trade.security", null, SecurityName.Readable(s.Name))));
         return
         [
             new FormSelect("type", "trade.type", state, [.. TradeTypes.All.Select(x => new Choice(x, "trade.type." + x))], t?.Type ?? "buy"),
@@ -178,7 +178,7 @@ public sealed class ProposalQuantityPage(ReadProposals read, AcceptProposals acc
     {
         const string id = "dialog-form";
         page.Title("depot.accept").AddDialog(new DialogCard("depot.accept", "/wealth", [
-                new Notice("", new Text(_proposal.SecurityName + " · " + PlanText.Day(_proposal.Day) + " · " + _proposal.Text)),
+                new Notice("", new Text(SecurityName.Readable(_proposal.SecurityName) + " · " + PlanText.Day(_proposal.Day) + " · " + _proposal.Text)),
                 new Form($"/wealth/depots/{_account:D}/proposals/{_proposal.BookingId:D}", [new FormControl("quantity", "trade.quantity", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal")]) { Id = id }], [],
             [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("depot.accept", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }

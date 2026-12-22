@@ -190,7 +190,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             views.Add(new(id, security.Isin, security.Wkn, security.Name, MoneyJson.Text(q), MoneyJson.Text(at.Unexplained), at.Overexplained, price is null ? null : new(MoneyJson.Text(price.Price), price.Currency, price.Day, price.Source, price.Stale), value, valueCurrency, cost, gain, security.PriceError, costMissing));
             raw.Add((security, q, price));
         }
-        return ([.. views.OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)], raw, unknown);
+        return ([.. views.OrderBy(v => SecurityName.Readable(v.Name), StringComparer.CurrentCultureIgnoreCase)], raw, unknown);
     }
 
     /// <summary>The rates a depot's own figures need on a day: every currency of its trades, of the bank's cost figures and of the prices of its securities, from its first day on.</summary>
@@ -203,8 +203,8 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     {
         var sum = new Sum(currency);
         foreach (var (security, q, price) in raw)
-            if (price is null) sum.Leave("price:" + security.Name); else sum.Add(rates.Convert(q * price.Price, price.Currency, currency, day));
-        foreach (var security in unknown) sum.Leave("quantity:" + security.Name);
+            if (price is null) sum.Leave("price:" + SecurityName.Readable(security.Name)); else sum.Add(rates.Convert(q * price.Price, price.Currency, currency, day));
+        foreach (var security in unknown) sum.Leave("quantity:" + SecurityName.Readable(security.Name));
         foreach (var u in apart) sum.Leave(u.Gap);
         return TotalDto.From(sum.Total());
     }
@@ -260,8 +260,8 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             var (_, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var list = raw.Where(r => r.Price is not null).GroupBy(r => r.Price!.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price))).ToList();
-            list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + r.Security.Name)));
-            list.AddRange(unknown.Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "quantity:" + u.Name)));
+            list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + SecurityName.Readable(r.Security.Name))));
+            list.AddRange(unknown.Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "quantity:" + SecurityName.Readable(u.Name))));
             list.AddRange(Unassigned.On(ctx.Snapshots, today).Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, u.Gap)));
             if (list.Count == 0) list.Add(new("depot", "depots", a.Id, null, null, a.Name, a.Currency, 0m));
             result[a.Id] = list;
@@ -411,12 +411,12 @@ public sealed class DepotValuer(IReadOnlyList<Trade> trades, IReadOnlyList<Snaps
         {
             if (DepotPositions.QuantityAt(id, day, trades, snapshots) is not { } q)
             {
-                if (known.TryGetValue(id, out var unknownQuantity)) unpriced.Add("quantity:" + unknownQuantity.Name);      // the walk went below zero: named, never left out
+                if (known.TryGetValue(id, out var unknownQuantity)) unpriced.Add("quantity:" + SecurityName.Readable(unknownQuantity.Name));      // the walk went below zero: named, never left out
                 continue;
             }
             if (q == 0m) continue;
             if (book.At(id, day) is { } price) values[price.Currency] = values.GetValueOrDefault(price.Currency) + q * price.Price;
-            else if (known.TryGetValue(id, out var s)) unpriced.Add("price:" + s.Name);
+            else if (known.TryGetValue(id, out var s)) unpriced.Add("price:" + SecurityName.Readable(s.Name));
         }
         return (values, unpriced);
     }

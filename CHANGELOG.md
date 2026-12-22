@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Depot: a bank's securities number in front of a name ("/DE/…") is not shown any more, anywhere a security is named; the stored name stays.
 - Depot: holdings the bank names without an ISIN or WKN, or without a quantity, are no longer left out silently. They stand under "Nicht zugeordnet" with their number and the bank's value, and the depot's value and the net worth say that they are missing. The newest report of every depot is read once more after the update.
 - Depot: a database that does not answer for a moment no longer makes a bank report count as unreadable.
 - Bank import and reading (MT940, FinTS, Enable Banking, IBAN and account numbers) no longer break on a busy machine: every pattern that reads bank data runs in linear time, and no pattern of the app has a time limit.

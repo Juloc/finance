@@ -20,7 +20,7 @@ public sealed record Snapshot(Guid Id, Guid AccountId, DateOnly AsOf, IReadOnlyL
 public sealed record Unassigned(string Name, decimal? Quantity, decimal? MarketValue, string? ValueCurrency)
 {
     /// <summary>The key a total names it by (<c>TotalDto.Missing</c>).</summary>
-    public string Gap => Name.Length == 0 ? "unnamed:" : "unassigned:" + Name;
+    public string Gap => Name.Length == 0 ? "unnamed:" : "unassigned:" + SecurityName.Readable(Name);
 
     /// <summary>What the newest report on or before the day could not assign: an older report's leftovers are answered by the newer one.</summary>
     public static IReadOnlyList<Unassigned> On(IReadOnlyList<Snapshot> snapshots, DateOnly day) => snapshots.Where(s => s.AsOf <= day).MaxBy(s => s.AsOf)?.Unassigned ?? [];
