@@ -2807,3 +2807,7 @@ aitool.save_legal.title = Rechtstexte speichern
 aitool.save_legal.text = Speichert Angaben und Texte, die unter dem Namen der Person veröffentlicht werden.
 aitool.reset_legal.title = Rechtstext zurücksetzen
 aitool.reset_legal.text = Setzt einen Rechtstext auf den vorbereiteten zurück.
+aitool.dismiss_hint.title = Hinweis ausblenden
+aitool.dismiss_hint.text = Blendet einen Hinweis aus.
+aitool.dismiss_fill.title = Meldung ausblenden
+aitool.dismiss_fill.text = Blendet die Meldung über Automatisches Einordnen aus.

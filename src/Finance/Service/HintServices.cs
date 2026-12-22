@@ -33,9 +33,11 @@ public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPa
 }
 
 /// <summary>Hides one hint for 30 days (the key names the specific thing, so the next period's hint is a new one). Hiding it again only moves the day; at most 500 hints are hidden at a time.</summary>
-[NoTool("a StoreWrite wrapper is never a tool (AI-1); it needs a Service over the request transaction first")]
-public sealed class DismissHint(HintStore store, TimeProvider time) : StoreWrite<HintDismiss, None>
+[Tool]
+public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
 {
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
     protected override Error? Validate(HintDismiss input)
     {
         var v = new Validator();
@@ -43,9 +45,16 @@ public sealed class DismissHint(HintStore store, TimeProvider time) : StoreWrite
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Write(Call<HintDismiss> c)
+    protected override async ValueTask<Result<None>> Run(Call<HintDismiss> c)
     {
-        var done = await store.DismissAsync(c.UserId, c.In.Key!.Trim(), DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        var key = c.In.Key!.Trim();
+        var db = new Finance.Logic.TxDb(c.Tx);
+        await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
+        var others = await db.QueryAsync("select count(*) from hint_dismissals where user_id = $1 and key <> $2", r => r.GetInt64(0), c.Ct, c.UserId, key);
+        if (others[0] >= Finance.Hints.HintStore.MaxDismissals) return Error.Conflict("hint.too_many", "Too many hints are hidden.");
+        var until = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddDays(Finance.Hints.HintStore.HiddenDays);
+        await db.ExecAsync("insert into hint_dismissals (user_id, key, until) values ($1, $2, $3) on conflict (user_id, key) do update set until = excluded.until", c.Ct, c.UserId, key, until);
+        c.Wrote();
+        return new None();
     }
 }

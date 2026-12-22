@@ -296,3 +296,6 @@ read_legal = Reads the person's own legal texts (privacy, terms) and the entries
 save_legal = Saves the person's legal entries and texts that are published under their name. Check the wording with the person first.
 reset_legal = Puts one legal text (kind privacy or terms) back to the prepared one; the written text is lost. This overwrites data.
 reset_legal.kind = privacy or terms.
+dismiss_hint = Hides one hint of the app for the person for 30 days.
+dismiss_hint.key = The key of the hint, as the hints read gives it.
+dismiss_fill = Hides the notice about what the app filled in; what it filled in stays.

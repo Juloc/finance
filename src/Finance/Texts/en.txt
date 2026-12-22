@@ -2807,3 +2807,7 @@ aitool.save_legal.title = Save legal texts
 aitool.save_legal.text = Saves the entries and texts published under the person's name.
 aitool.reset_legal.title = Reset a legal text
 aitool.reset_legal.text = Puts a legal text back to the prepared one.
+aitool.dismiss_hint.title = Dismiss a hint
+aitool.dismiss_hint.text = Hides a hint.
+aitool.dismiss_fill.title = Dismiss the fill notice
+aitool.dismiss_fill.text = Hides the notice about what the app filled in.
