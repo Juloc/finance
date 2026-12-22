@@ -13,7 +13,7 @@ public class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
     private static DateOnly D(string s) => DateOnly.Parse(s);
-    private static readonly CultureInfo De = new("de-DE");
+    private static readonly CultureInfo De = CultureScope.Named("de-DE");
     private const decimal Payment = 299.71m;
 
     private async Task<Person> PersonAsync() => await app.NewPersonAsync("lsplit" + Guid.NewGuid().ToString("N")[..8]);

@@ -10,7 +10,10 @@ internal sealed class CultureScope : IDisposable
 {
     private readonly CultureInfo previous = CultureInfo.CurrentCulture;
 
-    public CultureScope(string name) => CultureInfo.CurrentCulture = name switch
+    public CultureScope(string name) => CultureInfo.CurrentCulture = Named(name);
+
+    /// <summary>The culture a test formats with, by the name of the real one.</summary>
+    public static CultureInfo Named(string name) => name switch
     {
         "" => CultureInfo.InvariantCulture,
         "de-DE" => Of(",", ".", "dd.MM.yyyy"),
@@ -25,6 +28,7 @@ internal sealed class CultureScope : IDisposable
         var c = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         (c.NumberFormat.NumberDecimalSeparator, c.NumberFormat.NumberGroupSeparator) = (point, group);
         (c.NumberFormat.CurrencyDecimalSeparator, c.NumberFormat.CurrencyGroupSeparator) = (point, group);
+        c.NumberFormat.NumberDecimalDigits = 2;
         c.DateTimeFormat.ShortDatePattern = day;
         return c;
     }
