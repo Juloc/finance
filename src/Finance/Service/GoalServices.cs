@@ -73,7 +73,7 @@ public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : 
         System.Text.Json.JsonSerializer.SerializeToNode(new { name = g.Name, target = g.Target, saved = g.Saved, currency = g.Currency, due = g.Due });
 }
 
-[NoTool("deletes data; the person deletes on the page")]
+[Tool]
 public sealed class DeleteSavingsGoal(AppAuditStore audit) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };

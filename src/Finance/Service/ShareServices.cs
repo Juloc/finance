@@ -24,7 +24,7 @@ internal static class ShareChecks
 }
 
 /// <summary>Who an account is shared with, the invited ones too. "Not found" for an account that is not the person's own (a guest cannot see who else has it).</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class ReadAccountShares : Service<ById, IReadOnlyList<ShareDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -40,7 +40,7 @@ public sealed class ReadAccountShares : Service<ById, IReadOnlyList<ShareDto>>
 }
 
 /// <summary>Einstellungen › Teilen in one trip: what the person gave away (all shares of all their accounts), what was given to them and accepted, and the invitations that are open for them.</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class ReadShares(ShareConfig config, TimeProvider time) : Service<None, SharesView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -58,7 +58,7 @@ public sealed class ReadShares(ShareConfig config, TimeProvider time) : Service<
 }
 
 /// <summary>The invitations open for the person: those that have not run out. Nothing of the account is read yet.</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class ReadInvitations(ShareConfig config, TimeProvider time) : Service<None, IReadOnlyList<InvitationDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -103,20 +103,20 @@ public sealed class RaiseShare(AppAuditStore audit) : Service<ShareRef, None>
 }
 
 /// <summary>Takes the right to change away ("Lesen"): never asks again.</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class LowerShare(AppAuditStore audit) : Service<ShareRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ShareRef> c) =>
         await SharesLogic.SetModeAsync(new TxDb(c.Tx), audit, c.UserId, c.In.AccountId, c.In.PersonId, Narrowing.Viewer, c.Ct) is { Ok: false } failed ? failed.Error! : new None();
 }
 
 /// <summary>The owner takes a share back (or an invitation): from the commit on the person's next request is a 404, and what they made on the account stays the owner's. Never asks again.</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class RevokeShare(AppAuditStore audit) : Service<ShareRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ShareRef> c) =>
         await SharesLogic.RevokeAsync(new TxDb(c.Tx), audit, c.UserId, c.In.AccountId, c.In.PersonId, c.Ct) is { Ok: false } failed ? failed.Error! : new None();
@@ -135,10 +135,10 @@ public sealed class AcceptShare(ShareConfig config, AppAuditStore audit, TimePro
 }
 
 /// <summary>No to an invitation, or leaving a share that was accepted: the same row goes. Nothing the person made on the account is taken away.</summary>
-[NoTool("access to an account is given and taken by the person on the page")]
+[Tool]
 public sealed class LeaveShare(AppAuditStore audit) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
         await SharesLogic.LeaveAsync(new TxDb(c.Tx), audit, c.UserId, c.In.Id, c.Ct) is { Ok: false } failed ? failed.Error! : new None();

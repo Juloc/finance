@@ -43,7 +43,7 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
 }
 
 /// <summary>The rows an export would hold, and the time of the last one (from the audit). One trip.</summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadExportInfo : Service<None, ExportInfo>
 {
     private static readonly string[] Kinds = ["accounts", "bookings", "categories", "merchants", "category_rules", "collections", "contracts", "budgets", "loans", "assets", "securities", "depot_trades"];
@@ -65,7 +65,7 @@ public sealed class ReadExportInfo : Service<None, ExportInfo>
 /// <b>The proof is the base's, five minutes:</b> 0.x asked for one of the last minute; the confirm page of 1.0 leads straight on while any proof stands, so a younger one cannot be asked for (it would loop). The base should offer a proof
 /// that is used up by one step; until then this is the window (docs/DECISIONS.md, stopgap of base 1.x: "this once"). One at a time per person and three an hour; both are answered before the job starts.
 /// </summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, ExportLimits limits, Npgsql.NpgsqlDataSource db, AppAuditStore audit, JobRegistry jobs, TimeProvider time) : Service<None, Guid>
 {
     // an execute service: the job runs beside the request on connections of its own, and the file it writes is no row of the request's connection
@@ -132,7 +132,7 @@ public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, Expo
 /// The step of a restore that needs the proof, asked for before the file is chosen: the confirm page leads back here, and the person picks the file with the proof standing (a file does not survive a trip to the confirm page). The post of the
 /// file asks again, and a proof that ran out meanwhile (a very slow upload) is a new trip to the confirm page.
 /// </summary>
-[NoTool("import, export and restore are done on their own pages")]
+[Tool]
 public sealed class ReadRestoreGate : Service<None, None>
 {
     // no database: it only says whether the proof stands

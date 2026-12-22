@@ -74,4 +74,20 @@ public class ToolReachTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True((await RunAsync<Finance.Services.ReadBookings, Finance.Bookings.BookingsQuery, Finance.Bookings.BookingsView>(ben, new(AccountId: w.Shared), Via.Token)).Ok);
         Assert.NotEmpty((await RunAsync<Finance.Services.ReadAccounts, Finance.Accounts.AccountsQuery, Finance.Accounts.AccountsView>(ben, new(), Via.Token)).Value.Shared);
     }
+    [Fact]
+    public async Task A_guest_with_read_rights_is_refused_by_the_write_tools_of_contracts_and_loses_nothing_of_the_owner()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        await SwitchAsync(w.Owner, "on");
+        await SwitchAsync(w.Viewer, "on");
+        var link = await app.Db.ScalarAsync<Guid?>("select contract_id from bookings where id = $1", None, w.Contracted);
+        var gone = await RunAsync<Finance.Services.DeleteContract, Finance.Services.ById, Base.Service.None>(w.Viewer, new(w.Contract), Via.Token);
+        Assert.False(gone.Ok);
+        Assert.Equal(ErrorKind.NotFound, gone.Error!.Kind);
+        var unlinked = await RunAsync<Finance.Services.SetBookingContract, Finance.Services.BookingContractChange, Base.Service.None>(w.Viewer, new(w.Contracted, new(null, true)), Via.Token);
+        Assert.False(unlinked.Ok);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from contracts where id = $1", None, w.Contract));
+        Assert.Equal(link, await app.Db.ScalarAsync<Guid?>("select contract_id from bookings where id = $1", None, w.Contracted));
+    }
 }
