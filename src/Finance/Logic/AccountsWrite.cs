@@ -1,6 +1,7 @@
 using Base.Core;
 using Base.Data;
 using Finance.Audit;
+using Finance.Balances;
 using Npgsql;
 
 namespace Finance.Accounts;
@@ -40,6 +41,33 @@ public static class AccountsWrite
         await tx.ExecAsync("update accounts set group_id = $3 where user_id = $1 and group_id = $2", ct, userId, id, fallback.Id);
         await tx.ExecAsync("delete from account_groups where user_id = $1 and id = $2", ct, userId, id);
         return Result.Success;
+    }
+
+    /// <summary>The change and the figures the account holds now, in one transaction: the answer is what the account is after the change, never a mixture of two moments.</summary>
+    public static async ValueTask<Result<(Account Account, List<Balance> Latest)>> UpdateAsync(SqlTx tx, TimeProvider time, IbanToken tokens, Guid userId, Guid id, AccountFields f, CancellationToken ct)
+    {
+        var (token, last4) = AccountStore.Reference(tokens, f.Iban);
+        try
+        {
+            var changed = await tx.QueryAsync(
+                $"""
+                 update accounts set name = $3, group_id = $4, in_net_worth = $5, counts_as_id = $6,
+                   kind = case when source = 'manual' then $7 else kind end,
+                   institution = case when source = 'manual' then $8 else institution end,
+                   iban_token = case when $10 and source in ('manual', 'file') then $11 else iban_token end,
+                   iban_last4 = case when $10 and source in ('manual', 'file') then $12 else iban_last4 end,
+                   updated_at = $9
+                 where user_id = $1 and id = $2 returning {AccountStore.Columns}
+                 """, AccountStore.Read, ct, userId, id, f.Name, f.GroupId, f.InNetWorth, f.CountsAsId, f.Kind, f.Institution, time.GetUtcNow(), f.Iban is not null, token, last4);
+            if (changed.Count == 0) return Error.NotFound();
+            var latest = await tx.QueryAsync(
+                $"""
+                 select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.account_id = $2
+                   and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id = $2 group by account_id, currency)
+                 """, BalanceStore.Read, ct, userId, id);
+            return (changed[0], latest);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
     public static async ValueTask<Result<Account>> CreateManualAsync(SqlTx tx, AppAuditStore audit, TimeProvider time, IbanToken tokens, Guid userId, AccountFields f, string currency, CancellationToken ct)

@@ -190,4 +190,24 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(System.Net.HttpStatusCode.SeeOther, await HideAsync(p));
         Assert.Equal("dismissed", await ClosedAsync());
     }
+
+    [Fact]
+    public async Task Giving_an_account_its_IBAN_on_the_page_links_the_transfer_it_makes_possible()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var (giro, savings) = (await p.AccountAsync("Giro"), await p.AccountAsync("Sparen"));
+        var gone = await p.BookingAsync(giro, "2026-11-03", -100m, "Max Beispiel");
+        var came = await p.BookingAsync(savings, "2026-11-03", 100m, "Max Beispiel");
+        await app.Db.ExecAsync("update bookings set counter_iban_token = $2, counter_iban_last4 = $3 where id = $1", None, gone, Token(SecondIban), SecondIban[^4..]);
+        Assert.False((await StateAsync(gone)).Transfer);
+
+        var request = Person.Request(HttpMethod.Post, $"/accounts/{savings}/edit", null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([new("name", "Sparkonto"), new("kind", "savings"), new("currency", "EUR"), new("inNetWorth", "on"), new("iban", SecondIban), new("_", "1")]);
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await p.SendRawAsync(request)).StatusCode);
+
+        Assert.Equal("Sparkonto", await app.Db.ScalarAsync<string>("select name from accounts where id = $1", None, savings));
+        Assert.True((await StateAsync(gone)).Transfer);
+        Assert.True((await StateAsync(came)).Transfer);
+    }
 }

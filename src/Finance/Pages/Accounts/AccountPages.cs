@@ -61,7 +61,7 @@ public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) :
 }
 
 [Page("/accounts/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update) : Page
+public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update, LookForAccountTransfers look) : Page
 {
     private AccountFormView _view = new(null, []);
     private AccountDto? _account;
@@ -81,6 +81,7 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update) 
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var fields = AccountForm.Read(form);
         var done = await c.Run(update, new AccountChange(id, fields));
+        if (done.Ok && fields.Iban is { Length: > 0 }) await c.Run(look, new ById(id));
         return done.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(c.Query("back")) ?? "/accounts", "account.saved") : PageResult.From(done.Error!);
     }
 

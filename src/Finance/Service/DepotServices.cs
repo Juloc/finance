@@ -5,6 +5,7 @@ using Finance.Depot;
 using Finance.Jobs;
 using Finance.Logic;
 using Finance.Wealth;
+using Npgsql;
 
 namespace Finance.Services;
 
@@ -147,19 +148,23 @@ public sealed class ReadProposals(DepotService depots, AccountStore accounts) : 
         await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is { Kind: "depot" } ? new Proposals(await depots.ProposalsAsync(c.UserId, c.In.Id, c.Ct)) : Error.NotFound();
 }
 
-/// <summary>Makes the trades the person said yes to: one buy per booking, the pieces of the proposal or the ones typed. A proposal with no pieces and none typed is refused.</summary>
-// Op.Execute: it matches the proposals through stores that own their connections and writes each trade in a transaction of its own (the ledger's lock and its oversell check)
-[NoTool("a purchase is taken over on the depot's page, after looking at it")]
-public sealed class AcceptProposals(DepotService depots, AccountStore accounts) : StoreWrite<ProposalsAccept, int>
+/// <summary>Makes the trades the person said yes to: one buy per booking, the pieces of the proposal or the ones typed. A proposal with no pieces and none typed is refused, and then none of them is made.</summary>
+// the proposals are matched by reads of their own (see ReadProposals); the trades, their checks under the account's lock and the audit row are the call's one transaction
+[Tool]
+public sealed class AcceptProposals(DepotService depots) : Service<ProposalsAccept, int>
 {
-    protected override async ValueTask<Result<int>> Write(Call<ProposalsAccept> c)
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<int>> Run(Call<ProposalsAccept> c)
     {
         var v = new Validator();
         if (c.In.Items is not { Length: > 0 and <= 200 } items) v.Fail("items", Validator.OutOfRange);
         else if (items.Any(i => i.BookingId is null || i.Quantity is <= 0 || i.Quantity is { } q && !TradeInput.Plain(q, 8))) v.Fail("items", Validator.NotValid);
         if (v.Error is { } error) return error;
-        if (await accounts.FindAsync(c.UserId, c.In.AccountId, c.Ct) is not { Kind: "depot" }) return Error.NotFound();
-        return await depots.AcceptAsync(c.UserId, c.In.AccountId, [.. c.In.Items!.Select(i => (i.BookingId!.Value, i.Quantity))], c.Ct);
+        if ((await c.Tx.QueryAsync("select kind from accounts where user_id = $1 and id = $2", r => r.GetString(0), c.Ct, c.UserId, c.In.AccountId)).FirstOrDefault() != "depot") return Error.NotFound();
+        try { return await depots.AcceptAsync(new TxDb(c.Tx), c.UserId, c.In.AccountId, [.. c.In.Items!.Select(i => (i.BookingId!.Value, i.Quantity))], c.Ct); }
+        // the same booking taken over into another depot at the same moment: the check under this account's lock cannot see it, the unique index does
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("depot.booking_used", "That booking is a trade already."); }
     }
 }
 

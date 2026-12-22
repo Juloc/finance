@@ -105,7 +105,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
                 return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(await sp.GetRequiredService<AccountTotals>().ForAsync(caller.UserId, currency, CancellationToken.None), Json));
             }),
             "POST accounts" => Call<CreateAccount, AccountRequest, AccountDto>(cookie, In<AccountRequest>(), a => a),
-            "PUT accounts/{id}" => Call<UpdateAccount, AccountChange, AccountDto>(cookie, new(id!.Value, In<AccountRequest>()), a => a),
+            "PUT accounts/{id}" => ChangeAccountAsync(cookie, new(id!.Value, In<AccountRequest>())),
             "POST accounts/{id}/hide" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, false), a => a),
             "POST accounts/{id}/show" => Call<SetAccountActive, AccountActive, AccountDto>(cookie, new(id!.Value, true), a => a),
             "DELETE accounts/{id}" => Call<DeleteAccount, ById, None>(cookie, new(id!.Value), null),
@@ -179,6 +179,14 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         if (v.Error is { } wrong) return Fail(wrong);
         var ends = await DayEnds.ReadAsync(scope.Sql, caller.UserId, accountId, currency, days, CancellationToken.None);
         return (HttpStatusCode.OK, JsonSerializer.SerializeToElement(new DayEndsDto(currency, [.. ends.Select(d => new DayEndDto(d.Day, d.Amount is { } x ? MoneyJson.Text(x) : null, d.Complete))]), Json));
+    }
+
+    /// <summary>The change of an account and, when it gave a reference, the look for transfers after it, as the page does.</summary>
+    private async Task<(HttpStatusCode Status, JsonElement Body)> ChangeAccountAsync(string cookie, AccountChange change)
+    {
+        var answer = await Call<UpdateAccount, AccountChange, AccountDto>(cookie, change, a => a);
+        if (answer.Status == HttpStatusCode.OK && change.Fields.Iban is { Length: > 0 }) await Call<LookForAccountTransfers, ById, None>(cookie, new(change.Id), null);
+        return answer;
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> RunAsync(string cookie, Func<RequestScope, IServiceProvider, Task<(HttpStatusCode Status, JsonElement Body)>> work)
