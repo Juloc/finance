@@ -50,12 +50,13 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
         if (_accounts.Count == 0) { page.Title("booking.new").AddDialog(new DialogCard("booking.new", "/bookings", [new Notice("", new T("booking.no_manual_account"))], [], [new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary)], 's')); return; }
         var start = _accounts.Where(a => a.Id.ToString() == _preset).Concat(_accounts).First().Id.ToString();
         page.Title("booking.new").AddDialog(new DialogCard("booking.new", "/bookings", [new Form("/bookings/new",
-            new FormSelect("accountId", "booking.account", Form, [.. _accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], start),
-            new FormControl("day", "booking.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
-            new FormControl("amount", "booking.amount", Form, ControlKind.Text, 30).Required().Hint("booking.amount_hint").Hints("off", "decimal"),
+            // the few fields a booking needs stand open, the amount first; the rest is folded (and open when one of them was wrong)
+            new FormControl("amount", "booking.amount", Form, ControlKind.Text, 30).Required().Autofocus().Hint("booking.amount_hint").Hints("off", "decimal"),
             new FormControl("counterparty", "booking.counterparty", Form, maxLength: BookingLimits.Counterparty).Hints("off"),
-            new FormControl("purpose", "booking.purpose", Form, ControlKind.Multiline, BookingLimits.Purpose),
-            new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note)) { Id = id }], [],
+            new FieldPair(new FormControl("day", "booking.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
+                new FormSelect("accountId", "booking.account", Form, [.. _accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], start)),
+            new FoldCard("form.more", new FormControl("purpose", "booking.purpose", Form, ControlKind.Multiline, BookingLimits.Purpose),
+                new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note)) { SubKey = "booking.more_sub", Open = Form.Error("purpose") is not null || Form.Error("note") is not null }) { Id = id }], [],
             [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 }

@@ -2961,3 +2961,6 @@ budget.state_over = over
 budget.state_near = tight
 goal.month_needed = Needed per month
 goal.target_sum = of {target}
+form.more = More details
+booking.more_sub = Purpose, note
+contract.more_sub = Kind, term, cancelling, note

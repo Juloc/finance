@@ -2961,3 +2961,6 @@ budget.state_over = drüber
 budget.state_near = knapp
 goal.month_needed = Nötig im Monat
 goal.target_sum = von {target}
+form.more = Mehr Angaben
+booking.more_sub = Verwendungszweck, Notiz
+contract.more_sub = Art, Laufzeit, Kündigung, Notiz

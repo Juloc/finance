@@ -22,19 +22,15 @@ internal static class ContractForm
         categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
-        List<IComponent> fields =
+        // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
+        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
+        List<IComponent> more =
         [
-            (c is null ? new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus() : new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required()),
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
             new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
-            new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal"),
             new FormControl("currency", "contract.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
-            new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "cycle.unit." + x))], c?.Cycle ?? "monthly"),
             new FormControl("interval", "contract.every", state, ControlKind.Number, 2, (c?.Interval ?? 1).ToString(CultureInfo.InvariantCulture)).Range("1", "52"),
-            new FormControl("anchorOn", "contract.anchor", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required().Hint("contract.anchor_hint"),
             new FormControl("endsOn", "contract.ends_on", state, ControlKind.Date, start: Day(c?.EndsOn)),
-            new FormSelect("accountId", "contract.account", state, [.. accounts], c?.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 },
-            new FormSelect("categoryId", "contract.category", state, [.. categories], c?.CategoryId?.ToString() ?? "") { Search = true },
             new FormSwitch("countsAsFixedCost", "contract.fixed", state, c?.CountsAsFixedCost ?? true, "contract.fixed_hint"),
             new FormControl("minTermEndsOn", "contract.min_term", state, ControlKind.Date, start: Day(c?.MinTermEndsOn)),
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
@@ -46,6 +42,14 @@ internal static class ContractForm
             new FormControl("customerNumber", "contract.customer", state, maxLength: 100, start: c?.CustomerNumber ?? ""),
             new FormControl("contact", "contract.contact", state, ControlKind.Multiline, 300, c?.Contact ?? ""),
             new FormControl("note", "contract.note", state, ControlKind.Multiline, 2000, c?.Note ?? ""),
+        ];
+        List<IComponent> fields =
+        [
+            (c is null ? new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus() : new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required()),
+            new FieldPair(new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal"), new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "cycle.unit." + x))], c?.Cycle ?? "monthly")),
+            new FieldPair(new FormControl("anchorOn", "contract.anchor", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required().Hint("contract.anchor_hint"), new FormSelect("accountId", "contract.account", state, [.. accounts], c?.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 }),
+            new FormSelect("categoryId", "contract.category", state, [.. categories], c?.CategoryId?.ToString() ?? "") { Search = true },
+            new FoldCard("form.more", [.. more]) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
         ];
         return [.. fields];
     }

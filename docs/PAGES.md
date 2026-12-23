@@ -664,6 +664,7 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 - **Buchungen:** "Buchung", "Datei einlesen" and "Auswählen" stand in the action bar; no button stands loose in the list.
 - **One booking:** a head card with its facts, beside it the overview of the same provider or contract; "Bearbeiten", "Aufteilen", "Verknüpfen" and "Löschen" stand in the action bar, the rest behind its menu.
 - **Verträge:** what needs the person (proposals, price changes, deadlines), the contracts by their next payment, the fixed costs. **A contract** (`/contracts/{id}`) is read; `/contracts/{id}/edit` is its form.
+- **The dialogs** of a new booking and of a contract show the few fields that are needed; the rest is folded under "Mehr Angaben".
 - **A budget** (`/budgets/{id}`) is read; `/budgets/{id}/edit` is its form. **Budgets** show a tag on a tight or overdrawn budget and count them beside the list. **Sparziele** are cards, three beside each other, under what is saved and what a month needs.
 - **Auswertung:** the figures over the whole width, then three columns on a wide screen (months, categories, merchants).
 - **Kategorien:** a main category without children is a plain row, not a card that folds over one line.
