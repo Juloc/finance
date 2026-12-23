@@ -62,8 +62,8 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         var set = await PostAsync(p, "/einrichtung/way?setup=way", ("do", "way"), ("way", "fints"));
         Assert.Equal(HttpStatusCode.SeeOther, set.Status);
         Assert.Equal("/setup/steps?after=way", set.Location);           // the form leads on through the frame
-        // the settings areas beside the page (SettingsBeside) name the legal area too: only the steps count
-        var html = System.Text.RegularExpressions.Regex.Replace((await GetAsync(p, "/setup/steps?step=way")).Html, "<nav class=\"area-list\".*?</nav>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        // the settings areas beside the page (SettingsBeside) or in the side menu name the legal area too: only the steps count
+        var html = System.Text.RegularExpressions.Regex.Replace((await GetAsync(p, "/setup/steps?step=way")).Html, "<nav class=\"area-list\".*?</nav>|<aside class=\"side.*?</aside>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.Contains("Schritt 2 von 6", html);
         Assert.DoesNotContain("Datenschutz und Bedingungen", html);
         Assert.DoesNotContain("Enable Banking einrichten", html);

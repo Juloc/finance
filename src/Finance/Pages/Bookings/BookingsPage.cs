@@ -22,7 +22,7 @@ public sealed class BookingsPage(ReadBookings read, TimeProvider time) : Booking
 
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
-[Budget(Ms = 200)]
+[Budget(Kb = 110, Ms = 200)]
 public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");
