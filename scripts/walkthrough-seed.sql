@@ -37,7 +37,7 @@ select ('00000000-0000-7000-8000-0000000005' || lpad(n::text, 2, '0'))::uuid, u.
 from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
 
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
-select ('00000000-0000-7000-8000-0000000006' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkp' || n, 'pending', current_date + n * 3, -(20 * n) - 0.5, 'EUR', 'Vorgemerkt Beispiel ' || n, 'VORGEMERKT BEISPIEL ' || n, 'Zahlung ' || n, now(), now()
+select ('00000000-0000-7000-8000-000000000f' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkp' || n, 'pending', current_date + n * 3, -(20 * n) - 0.5, 'EUR', 'Vorgemerkt Beispiel ' || n, 'VORGEMERKT BEISPIEL ' || n, 'Zahlung ' || n, now(), now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
 
 -- M2: the runs of the import ("Bisher": two applied, one taken back), each with an upload of its own; no plan is kept (the page of an upload that is no longer open is walked)
@@ -77,7 +77,7 @@ select ('00000000-0000-7000-8000-0000000009' || lpad(n::text, 2, '0'))::uuid, u.
 from generate_series(1, 7) n, (select id from users order by created_at limit 1) u;
 
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
-select '00000000-0000-7000-8000-000000000603', u.id, '00000000-0000-7000-8000-000000000201', 'walkp3', 'pending', current_date + 2, -34.90, 'EUR', 'Vorgemerkt Beispiel 3', 'VORGEMERKT BEISPIEL 3', 'Vorgemerkt', now(), now()
+select '00000000-0000-7000-8000-000000000f03', u.id, '00000000-0000-7000-8000-000000000201', 'walkp3', 'pending', current_date + 2, -34.90, 'EUR', 'Vorgemerkt Beispiel 3', 'VORGEMERKT BEISPIEL 3', 'Vorgemerkt', now(), now()
 from (select id from users order by created_at limit 1) u;
 
 insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
@@ -249,3 +249,21 @@ select gen_random_uuid(), b.id, b.user_id, r.started_at, 'bank', 'created', r.id
 from bank_sync_runs r join bookings b on b.user_id = r.user_id and b.status = 'booked' and b.booking_day = r.started_at::date and b.account_id in (select account_id from bank_accounts where connection_id = r.connection_id)
 where r.connection_id = '00000000-0000-7000-8000-000000000501' and r.result = 'success';
 update bank_sync_runs r set counts = jsonb_build_object('new', (select count(*) from booking_origins o where o.sync_run_id = r.id)) where r.connection_id = '00000000-0000-7000-8000-000000000501';
+-- Prognose: a salary and a rent that come every month (with their payments of the last year on the current account), a yearly and a quarterly payment, a second budget, a payment on account that goes out, and a few payments that do not come every month
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, account_id, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-000000000e0' || n)::uuid, u.id, way, who, upper(who), amount, 'EUR', cycle, 1, (date_trunc('month', current_date) + make_interval(months => m))::date + d - 1, true, true, false, false, 'none', '', '', '', '00000000-0000-7000-8000-000000000201', now() - interval '1 year', now(), who
+from (values (1, 'income', 'Gehalt Musterfirma', 2480.00, 'monthly', -12, 28), (2, 'expense', 'Miete Musterhaus', 960.00, 'monthly', -12, 2), (3, 'expense', 'Autoversicherung Muster', 412.80, 'yearly', 2, 1), (4, 'expense', 'Rundfunk Muster', 55.08, 'quarterly', 1, 15)) v(n, way, who, amount, cycle, m, d),
+     (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, contract_id, contract_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000' || lpad((30000 + m * 20 + k)::text, 5, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkp' || m || '-' || k, 'booked', (date_trunc('month', current_date) - make_interval(months => m))::date + d - 1, amount, 'EUR',
+       who, upper(who), what, cat::uuid, case when cat is null then null else 'rule' end, c::uuid, case when c is null then null else 'auto' end, now(), now()
+from generate_series(1, 12) m, (select id from users order by created_at limit 1) u,
+     (values (1, 28, 2480.00, 'Gehalt Musterfirma', 'Gehalt', null, '00000000-0000-7000-8000-000000000e01'), (2, 2, -960.00, 'Miete Musterhaus', 'Miete', '00000000-0000-7000-8000-000000000402', '00000000-0000-7000-8000-000000000e02'),
+             (3, 12, -1400.00, 'Kaufhaus Muster', 'Einkauf', null, null), (5, 17, -1200.00, 'Haushaltswaren Beispiel', 'Einkauf', null, null), (4, 20, -480.00, 'Kreditrate Beispiel', 'Rate', null, '00000000-0000-7000-8000-000000000d01')) v(k, d, amount, who, what, cat, c);
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000' || lpad((30800 + n)::text, 5, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkq' || n, 'booked', current_date - ago, amount, 'EUR', who, upper(who), what, now(), now()
+from (values (1, 22, -640.00, 'Reisebüro Beispiel', 'Reise'), (2, 57, -185.40, 'Zahnarzt Muster', 'Rechnung'), (3, 140, 312.00, 'Finanzamt Muster', 'Erstattung'), (5, 40, -3400.00, 'Möbelhaus Muster', 'Küche'), (6, 75, -3100.00, 'Werkstatt Beispiel', 'Reparatur'), (4, 300, -412.80, 'Autoversicherung Muster', 'Jahresbeitrag')) v(n, ago, amount, who, what), (select id from users order by created_at limit 1) u;
+insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, is_active, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000a02', u.id, 'Freizeit', 120, 'EUR', 'monthly', 'off', 'first', true, now(), now() from (select id from users order by created_at limit 1) u;
+insert into budget_categories (user_id, budget_id, category_id, include_children)
+select u.id, '00000000-0000-7000-8000-000000000a02', '00000000-0000-7000-8000-000000000403', true from (select id from users order by created_at limit 1) u;

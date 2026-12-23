@@ -53,11 +53,14 @@
 /budgets/00000000-0000-7000-8000-000000000a01/edit
 /budgets/00000000-0000-7000-8000-000000000a01/delete
 /forecast
-/forecast/h%3D365
-/forecast/choose/whatif
+/forecast?q=h%3Dsalary
+/forecast?q=h%3D365
+/forecast?q=h%3D730%26signs%3Dlargest%26open%3Dbudgets
+/forecast?q=off%3D00000000-0000-7000-8000-000000000e02%26open%3Dcontracts
 /forecast/choose/accounts
-/forecast/choose/contracts
 /forecast/choose/once
+/forecast/choose/span
+/forecast/choose/figure?id=00000000-0000-7000-8000-000000000e02
 /bookings/{{select id from bookings where key = 'walk3'}}/contract
 # Import and Daten (M2): the page of the files, the page of an upload that is no longer open, the question before a rollback, the export's page of a job that is gone and the live part of one
 /settings/import

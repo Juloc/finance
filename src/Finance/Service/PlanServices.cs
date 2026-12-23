@@ -481,6 +481,19 @@ public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : 
     }
 }
 
+/// <summary>The state of the page of the forecast, as its address says it.</summary>
+public sealed record ForecastQuestion(string? State);
+
+/// <summary>Everything the page of the forecast shows: the picture with its past, what it is made of and what is played through (<see cref="ForecastSheet"/>). Nothing is saved; an account that is not the person's is "not found".</summary>
+[NoTool("the forecast as a page draws it; the figures are the tool of the forecast")]
+public sealed class ReadForecastSheet(ForecastService forecast) : Service<ForecastQuestion, ForecastSheet>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<ForecastSheet>> Run(Call<ForecastQuestion> c) =>
+        await forecast.SheetAsync(c.Sql, c.UserId, ForecastAddress.Read(c.In.State), c.Ct) is { } sheet ? sheet : Error.NotFound();
+}
+
 /// <summary>What the pages of the forecast offer to choose from: the person's accounts (which of them the forecast counts when none is chosen) and the contracts it knows (what a scenario may leave out). One trip, no forecast.</summary>
 public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts);
 

@@ -180,18 +180,6 @@ class	src/Finance/Pages/Plan/ContractActionPages.cs	row-actions
 class	src/Finance/Pages/Plan/ContractFormPages.cs	row-actions
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
-class	src/Finance/Pages/Plan/ForecastPage.cs	card
-class	src/Finance/Pages/Plan/ForecastPage.cs	chip
-class	src/Finance/Pages/Plan/ForecastPage.cs	chip-x
-class	src/Finance/Pages/Plan/ForecastPage.cs	chips-apart
-class	src/Finance/Pages/Plan/ForecastPage.cs	list-bar-chip
-class	src/Finance/Pages/Plan/ForecastPage.cs	list-bar-chips
-class	src/Finance/Pages/Plan/ForecastPage.cs	muted
-class	src/Finance/Pages/Plan/ForecastPage.cs	on
-class	src/Finance/Pages/Plan/ForecastPage.cs	plan-controls
-class	src/Finance/Pages/Plan/ForecastPage.cs	plan-headline
-class	src/Finance/Pages/Plan/ForecastPage.cs	plan-notes
-class	src/Finance/Pages/Plan/ForecastPage.cs	plan-numbers
 class	src/Finance/Pages/Plan/ForecastPage.cs	sr-only
 class	src/Finance/Pages/Plan/GoalPages.cs	budget-figures
 class	src/Finance/Pages/Plan/GoalPages.cs	budget-spent
@@ -311,16 +299,6 @@ css	src/Finance/Pages/Analysis/AnalysisPage.css	@media (min-width: 900px)
 css	src/Finance/Pages/JobPanel.css	.job .job-error
 css	src/Finance/Pages/JobPanel.css	.job .job-error .icon
 css	src/Finance/Pages/JobPanel.css	.job .job-step
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-chart .ch-plot
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-controls
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-day
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-headline
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-headline b
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-notes
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-notes p
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio > *
-css	src/Finance/Pages/Plan/ForecastPage.css	.plan-numbers .trio b
 css	src/Finance/Pages/Start/StartPage.css	.start-hero
 css	src/Finance/Pages/Start/StartPage.css	.start-hero .spark
 css	src/Finance/Pages/Start/StartPage.css	.start-hero-line

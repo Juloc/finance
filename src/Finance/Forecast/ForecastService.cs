@@ -5,6 +5,7 @@ using Finance.Balances;
 using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Expected;
+using Finance.Goals;
 using Finance.Services;
 using Finance.Rates;
 using Finance.Wealth;
@@ -65,12 +66,15 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         where b.user_id = $1 and b.type = any($3)
         """;
 
-    // the counted rows the behaviour reads: day, amount, currency, category, account, merchant, original account (a refund), the contract the booking is linked to; $1 person, $2 first day, $3 last day, $4 the accounts
+    // the counted rows the behaviour reads (and the picture names): day, amount, currency, category, account, merchant, original account (a refund), the contract the booking is linked to, the category's key, whom it went to and the mark of its category; $1 person, $2 first day, $3 last day, $4 the accounts
     private const string HistorySql =
         """
-        select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id, k.key
+        select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id, k.key,
+          case when b.counterparty <> '' then b.counterparty else b.purpose end, m.name, coalesce(k.icon, p.icon), coalesce(k.color, p.color)
         from counted_rows c join bookings b on b.id = c.booking_id and b.user_id = c.user_id
         left join categories k on k.id = c.category_id and k.user_id = c.user_id
+        left join categories p on p.id = k.parent_id and p.user_id = c.user_id
+        left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
         where c.user_id = $1 and c.status = 'booked' and c.day between $2 and $3 and c.account_id = any($4)
         """;
 
@@ -92,7 +96,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     /// <paramref name="shared"/>: what a caller that asks several things of the same person at once has read already (the start page): the accounts, the report currency, the budgets and the rows that are coming. Without it
     /// the forecast reads them itself: in two trips (the inputs and the contracts and budgets, then the rows the budgets count and the rates), and a third only when a row or a budget is in a currency other than EUR.
     /// </summary>
-    public async Task<ForecastPlan> PlanAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null)
+    internal async Task<ForecastPlan> PlanAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null, ForecastGathered? page = null)
     {
         var today = Today;
         var to = q.To is { } t ? (t < today ? today : t > Cap ? Cap : t) : today.AddDays(90);
@@ -107,12 +111,22 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var needRows = !(shared?.Rows is not null && q.Skip is null);
         var contracts = needRows ? ExpectedStore.AddContracts(first, userId, today) : null;
         var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
+        if (page is not null) page.GoalRows = SavingsGoals.Add(first, userId);
         await first.RunAsync(ct);
 
         var all = shared?.Accounts ?? accountRows!.Items;
         var currency = q.Currency ?? shared?.Currency ?? ReportOf(setting!.Items, all, latestRows.Items);
         var chosen = (q.Accounts is { } ids ? all.Where(a => ids.Contains(a.Id)) : all.Where(Liquid)).ToList();
         var chosenIds = chosen.Select(a => a.Id).ToArray();
+
+        if (page is not null)
+        {
+            // the span can end with the next salary, which only the contracts know
+            page.Contracts = contracts!.Contracts();
+            page.Salary = ForecastMath.NextSalary(ExpectedGenerator.Contracts(page.Contracts.Where(c => c.AccountId is not { } a || chosenIds.Contains(a)), today, today.AddDays(62)), today);
+            to = !page.Address.UntilSalary ? page.Address.End(today) : page.Salary is { } pay && pay > today.AddDays(2) ? pay.AddDays(-1) : today.AddDays(page.Salary is null ? 30 : 1);
+            page.From = page.Address.Start(today);
+        }
 
         // the second trip: the counted rows of the budgets and the rates of today (every currency of the table: a few hundred rows, so no currency has to be known first)
         var second = sql.Batch();
@@ -121,8 +135,16 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         // the behaviour reads the counted rows of the last 6 full months (and the 90 days, which they may not cover) of the accounts looked at: in this trip, no extra one
         var from = new[] { today.AddDays(-ForecastMath.BlockDays * ForecastMath.BlockCount), new DateOnly(today.Year, today.Month, 1).AddMonths(-ForecastMath.Months) }.Min();
         var history = q.Behaviour && chosenIds.Length > 0 ? second.Add(HistorySql, r => new HistoryRow(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetGuid(4), r.IsDBNull(5) ? null : r.GetGuid(5),
-            r.IsDBNull(7) ? null : r.GetGuid(7), ForecastMath.IsOut(r.GetDecimal(1), !r.IsDBNull(6), r.IsDBNull(8) ? null : r.GetString(8))), userId, from, today, chosenIds) : null;
+            r.IsDBNull(7) ? null : r.GetGuid(7), ForecastMath.IsOut(r.GetDecimal(1), !r.IsDBNull(6), r.IsDBNull(8) ? null : r.GetString(8)), CounterpartyName.Shown(r.IsDBNull(10) ? null : r.GetString(10), r.GetString(9)), r.IsDBNull(8) ? null : r.GetString(8),
+                r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetInt32(12)), userId, page is not null && page.From < from ? page.From : from, today, chosenIds) : null;
         var firstDay = q.Behaviour && chosenIds.Length > 0 ? second.Add("select min(day) from bookings where user_id = $1 and status = 'booked' and day is not null and account_id = any($2)", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId, chosenIds) : null;
+        if (page is not null)
+        {
+            // the balance of every past day of the picture: the figures the accounts have and what moved since, one walk per account and currency
+            page.Figures = second.Add($"select {BalanceStore.Columns} from balances where user_id = $1 and account_id = any($2)", BalanceStore.Read, userId, chosenIds);
+            page.Sums = second.Add("select account_id, currency, day, sum(amount) from bookings where user_id = $1 and account_id = any($2) and status = 'booked' and day is not null and day <= $3 group by account_id, currency, day",
+                r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), userId, chosenIds, today);
+        }
         await second.RunAsync(ct);
         var snapshot = shared?.Budgets ?? (asked is null ? null : await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct));
 
@@ -161,13 +183,14 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             if (lateIncome) assumptions.Add(new("late_income_not_trusted", r.RefId.ToString()));
             moves.Add(new(r.Source, r.RefId, r.Late ? today : r.Day, r.Label, r.Amount, r.Currency, r.Late, !lateIncome, true, null, r.AccountId));
         }
+        if (page is not null) (page.Rows, page.Plans, page.Until, page.Chosen, page.History) = (rows, expected.Plans(snapshot!), snapshot!.Until, chosenIds, history?.Items ?? []);
         foreach (var r in rows.Budgets)
         {
             var scope = rows.Scopes[r.RefId].Accounts;
-            if (scope.Length > 0 && !scope.Any(chosenIds.Contains)) continue;
+            if (!InScope(scope, chosenIds)) continue;
             if (others && (scope.Length == 0 || scope.Any(a => !chosenIds.Contains(a))) && !assumptions.Any(a => a.Code == "budget_other_accounts" && a.Ref == r.RefId.ToString()))
                 assumptions.Add(new("budget_other_accounts", r.RefId.ToString(), r.Label));
-            moves.Add(new(r.Source, r.RefId, r.Day, r.Label, r.Amount, r.Currency, false, true, false, r.PeriodStart, r.AccountId));
+            moves.Add(BudgetMove(r));
         }
         var stale = 0;
         foreach (var c in shared?.Coming ?? comingRows!.Items.Where(c => chosenIds.Contains(c.AccountId)).ToList())
@@ -186,7 +209,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         {
             var book = new RateBook(fx.Items);
             var contractIds = (contracts?.Contracts() ?? []).Select(c => c.Id).ToHashSet();
-            behaviour = history is null ? Behaviour.None : ForecastMath.Estimate(today, firstDay!.Items.FirstOrDefault(), history.Items, rows.Scopes.Values, contractIds, book, currency);
+            behaviour = history is null ? Behaviour.None : ForecastMath.Estimate(today, firstDay!.Items.FirstOrDefault(), history.Items.Where(h => h.Day >= from), rows.Scopes.Values, contractIds, book, currency);
             if (!behaviour.Any) assumptions.Add(new("behaviour_none", null));
             else
             {
@@ -199,6 +222,26 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
 
         return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour);
     }
+
+    private static bool InScope(Guid[] scope, Guid[] chosen) => scope.Length == 0 || scope.Any(chosen.Contains);
+
+    private static Move BudgetMove(ExpectedItem r) => new(r.Source, r.RefId, r.Day, r.Label, r.Amount, r.Currency, false, true, false, r.PeriodStart, r.AccountId);
+
+    /// <summary>
+    /// The page of the forecast from one plan: the picture (past and future), what it is made of, and the same without what is played through. It costs no trip more than the forecast itself. Null when an account of the address is not the person's.
+    /// </summary>
+    public async Task<ForecastSheet?> SheetAsync(SqlScope sql, Guid userId, ForecastAddress a, CancellationToken ct)
+    {
+        var page = new ForecastGathered(a);
+        var plan = await PlanAsync(sql, userId, new ForecastQuery(null, a.Accounts, null, null, null, null, true), ct, null, page);
+        return plan.AccountsOwned ? ForecastSheet.Make(plan, page, Cap) : null;
+    }
+
+    /// <summary>The rows of the budgets with the amounts a person plays through, for the accounts looked at; the rows of the contracts stay the ones of the plan.</summary>
+    internal static IEnumerable<Move> BudgetsWith(ForecastGathered page, DateOnly today) =>
+        ExpectedGenerator.Budgets(page.Plans.Select(p => ForecastPlay.Amount(page.Address, p.Plan.Id.ToString("D")) is { } amount
+                ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until)
+            .Where(r => InScope(page.Rows.Scopes[r.RefId].Accounts, page.Chosen)).Select(BudgetMove);
 
     /// <summary>The currency the person's figures are reported in: the one they chose, else the one most of their accounts are in (ties by what they hold there), else EUR.</summary>
     private static string ReportOf(IReadOnlyList<string> chosen, IReadOnlyList<Account> all, IReadOnlyList<Balance> latestRows)

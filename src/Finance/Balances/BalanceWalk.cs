@@ -30,6 +30,9 @@ public sealed class BalanceWalk
     /// <summary>The first day the account has a balance: its first booked row or its first figure, whichever is earlier; null for an account with no figure.</summary>
     public DateOnly? FirstDay { get; }
 
+    /// <summary>What the account held before its first row: nothing for one that began with it, the earlier money for one whose bank only tells the last months, the first figure for one without rows. Null without a figure.</summary>
+    public decimal? Opening => Anchored ? _anchors[0].Amount - Upto(_anchors[0].Day) : null;
+
     /// <summary>The rows up to and including <paramref name="day"/>, added up.</summary>
     private decimal Upto(DateOnly day)
     {

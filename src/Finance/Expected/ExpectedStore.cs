@@ -70,6 +70,9 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
         return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
     }
 
+    /// <summary>The budgets of a snapshot with their figures (what the forecast plays through with other amounts).</summary>
+    public IReadOnlyList<PlanFigures> Plans(BudgetStore.Snapshot snapshot) => budgets.Plans(snapshot);
+
     /// <summary>The rows from today to <paramref name="to"/>, on a read of their own (two trips): the forecast and the future of a part that has not moved yet.</summary>
     public async Task<ExpectedRows> RowsAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
     {

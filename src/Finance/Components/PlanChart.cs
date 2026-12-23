@@ -1,6 +1,5 @@
 using System.Globalization;
 using Base.Ui;
-using Finance.Forecast;
 
 namespace Finance.Pages;
 
@@ -13,7 +12,7 @@ public sealed record ChartWords(string SummaryKey, params (string Swatch, string
 /// <summary>
 /// A day series drawn on the server: a line that may go below zero (the zero line is drawn), a gap where a figure is missing (the line ends there; a missing figure is never drawn as zero), a band between the line and an upper edge, a
 /// lighter stretch where the figures are only calculated and a dashed stretch beyond the days that are still sure. A chosen day is a vertical line. It uses the markup and the stylesheet of the base's <c>Chart</c> (the plot, the guide numbers, the
-/// axis, the legend) and adds what that one cannot draw: a negative scale, gaps, a band that is no layer of a stack, and a dashed stretch. Prognose (a plan with a band) and Vermögen (a history with gaps) draw with it.
+/// axis, the legend) and adds what that one cannot draw: a negative scale, gaps, a band that is no layer of a stack, and a dashed stretch. Vermögen (a history with gaps) and a loan's schedule draw with it; Prognose has a picture of its own (<see cref="ForecastChart"/>).
 /// STOPGAP, base 1.x: Chart gaps/band (a series that may go negative, a gap, a band between two lines, a dashed part, a day cursor), CODE-07, told to the base chief in the reports of M5 and M6a. When the base's <c>Chart</c> has them this file goes.
 /// </summary>
 public sealed class PlanChart : IComponent
@@ -26,16 +25,6 @@ public sealed class PlanChart : IComponent
     private readonly string _currency, _labelKey;
     private readonly bool _zeroBased;
     private readonly ChartWords _words;
-
-    /// <summary>The plan of Prognose: the line from zero up, the band to the upper edge, dashed after the sure days.</summary>
-    public PlanChart(IReadOnlyList<PointDto> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey, bool withBehaviour = false)
-        : this([.. points.Select(p => withBehaviour
-                ? new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.High), false, (double)PlanText.Num(p.Low))
-                : new ChartPoint(p.Day, (double)PlanText.Num(p.Plan), (double)PlanText.Num(p.Fixed)))], solidDays, from, chosen, currency, labelKey, true,
-            withBehaviour ? new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_line"), ("pc-sw-band", "forecast.edge_band"))
-                : new("forecast.chart_summary", ("pc-sw-line", "forecast.edge_low"), ("pc-sw-band", "forecast.edge_high")))
-    {
-    }
 
     public PlanChart(IReadOnlyList<ChartPoint> points, int solidDays, DateOnly from, DateOnly? chosen, string currency, string labelKey, bool zeroBased, ChartWords words)
     {

@@ -45,6 +45,9 @@ public static class SavingsGoals
         return new(raw.Id, raw.Name, MoneyJson.Text(raw.Target), MoneyJson.Text(raw.Saved), raw.Currency, raw.Due, decimal.Round(raw.Saved / raw.Target * 100, 1, MidpointRounding.AwayFromZero), perMonth, raw.UpdatedAt);
     }
 
+    /// <summary>The goals as a statement of the caller's batch (the forecast reads them beside the rest).</summary>
+    public static SqlBatch.Rows<Raw> Add(SqlBatch batch, Guid userId) => batch.Add($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map, userId);
+
     public static async ValueTask<List<GoalRow>> ListAsync(SqlScope sql, Guid userId, DateOnly today, CancellationToken ct) =>
         [.. (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map, ct, userId)).Select(r => Row(r, today))];
 

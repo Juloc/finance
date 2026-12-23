@@ -3,8 +3,9 @@ using Finance.Rates;
 
 namespace Finance.Forecast;
 
-/// <summary>One counted booking of the past as the behaviour reads it: its day, signed amount, currency, where it belongs, and the contract it was linked to. <see cref="Out"/> is spending (an expense, or a refund that reduces one).</summary>
-public sealed record HistoryRow(DateOnly Day, decimal Amount, string Currency, Guid? CategoryId, Guid AccountId, Guid? MerchantId, Guid? ContractId, bool Out);
+/// <summary>One counted booking of the past as the behaviour reads it: its day, signed amount, currency, where it belongs, and the contract it was linked to. <see cref="Out"/> is spending (an expense, or a refund that reduces one).
+/// The name, the category's key and its mark are for the picture, which says what was paid on a day.</summary>
+public sealed record HistoryRow(DateOnly Day, decimal Amount, string Currency, Guid? CategoryId, Guid AccountId, Guid? MerchantId, Guid? ContractId, bool Out, string Label = "", string? CategoryKey = null, string? Icon = null, int? Color = null);
 
 /// <summary>
 /// What the person's own habits add to the plan (the "aktuelles Verhalten"): a daily rate of everyday spending and of other income, and how far a typical month strays from it (<see cref="LowMonth"/> is at most 0, <see cref="HighMonth"/> at least 0,
@@ -131,4 +132,26 @@ public static class ForecastMath
         var scale = (decimal)Math.Sqrt(Math.Max(0, days) / (double)BlockDays);
         return (b.LowMonth * scale, b.HighMonth * scale);
     }
+
+    /// <summary>
+    /// The figures of the rows in whole units so that they add up to <paramref name="total"/>, the whole figure that stands under them: each is rounded, and what rounding leaves over goes one by one to the rows it fits best.
+    /// </summary>
+    public static long[] WholeParts(IReadOnlyList<decimal> parts, long total)
+    {
+        var whole = parts.Select(p => (long)decimal.Round(p, 0, MidpointRounding.AwayFromZero)).ToArray();
+        if (whole.Length == 0) return whole;
+        for (var rest = total - whole.Sum(); rest != 0; rest -= Math.Sign(rest))
+        {
+            var (sign, best) = (Math.Sign(rest), 0);
+            // a row that holds nothing stays empty while another can take the rest
+            for (var i = 1; i < whole.Length; i++)
+                if ((parts[i] != 0, (parts[i] - whole[i]) * sign).CompareTo((parts[best] != 0, (parts[best] - whole[best]) * sign)) > 0) best = i;
+            whole[best] += sign;
+        }
+        return whole;
+    }
+
+    /// <summary>The day the next salary comes: of the incomes expected after today the largest one's first day; null when none is expected.</summary>
+    public static DateOnly? NextSalary(IEnumerable<Finance.Expected.ExpectedItem> contracts, DateOnly today) =>
+        contracts.Where(r => r.Amount > 0 && !r.Late && r.Day > today).OrderByDescending(r => r.Amount).ThenBy(r => r.Day).FirstOrDefault()?.Day;
 }

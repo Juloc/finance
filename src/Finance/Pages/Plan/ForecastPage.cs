@@ -3,220 +3,290 @@ using System.Text;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
-using Finance.Bookings;
+using Finance.Expected;
 using Finance.Forecast;
 using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>A text of the page as a string, for a word that goes into another sentence.</summary>
+/// <summary>The words of the forecast that go into another sentence, a label or an attribute, and the look of each kind.</summary>
 internal static class ForecastText
 {
     public static string Text(in Html h, string key) => h.Texts.TryGet(key, out var bytes) ? Encoding.UTF8.GetString(bytes) : key;
-}
 
-/// <summary>A sentence with an amount in it ("Am 14.12. fällt der Kontostand voraussichtlich unter 0, um 120,00 €"): the amount is written in the language of the request, which the page's definition cannot know.</summary>
-internal sealed class SayMoney(string key, (string Name, string Value)[] words, string moneyName, decimal amount, string currency) : IComponent
-{
-    public void Write(ref Html h) => h.T(key, [.. words, (moneyName, PlanText.Money(h, amount, currency))]);
+    /// <summary>"14. Feb." and with the year "14. Feb. 2027"; in English "14 Feb".</summary>
+    public static string Day(in Html h, DateOnly day, bool year = false) =>
+        day.Day.ToString(CultureInfo.InvariantCulture) + (h.Texts.Language == "de" ? ". " : " ") + h.Plain("fmt.month." + day.Month) + (year ? " " + day.Year.ToString(CultureInfo.InvariantCulture) : "");
+
+    public static string Weekday(in Html h, DateOnly day) => h.Plain("fmt.weekday." + (day.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)day.DayOfWeek)).TrimEnd('.') + ",";
+
+    public static string Signed(in Html h, decimal amount, string currency) => (amount > 0 ? "+" : amount < 0 ? "−" : "") + PlanText.Whole(h, Math.Abs(amount), currency);
+
+    /// <summary>A figure as it stands on a key: whole amounts without decimals.</summary>
+    public static string Figure(in Html h, decimal amount, string currency) => amount == decimal.Truncate(amount) ? PlanText.Whole(h, amount, currency) : PlanText.Money(h, amount, currency);
+
+    public static string Symbol(string kind) => kind switch
+    {
+        ForecastPlay.Noted => Sym.Receipt, ForecastPlay.Salary => Sym.Briefcase, ForecastPlay.Contracts => Ic.Clock, ForecastPlay.Budgets => "gauge", ForecastPlay.Rest => Ic.Calculator, ForecastPlay.Saving => Sym.Safe,
+        ForecastPlay.Once => Ic.Calendar, _ => Sym.Tag,
+    };
+
+    public static int Colour(string kind) => kind switch
+    {
+        ForecastPlay.Noted => 2, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, _ => 7,
+    };
 }
 
 /// <summary>
-/// Planung › Prognose (PAGES.md, ARCHITECTURE 16.3): the balance of the accounts that are free to use, day by day, from the booked figure and what is expected: a line (what the budgets will have used), a band up to the upper edge (only contracts and income),
-/// dashed once the days are less sure. Under it the lowest figure and the end, a warning when the plan goes below zero, what moves the day that is chosen, and what was left out and why. The horizon, the accounts, the scenario and the day are in the address
-/// (one path segment), nothing of a scenario is saved. It is a heavy page by the owner's choice (decision 7): everything is computed for the request and shown at once, never cached; it declares the budget below.
+/// Planung › Prognose (PAGES.md, ARCHITECTURE 16.3): the picture is the page. Above it the spans and three figures (today, the lowest day to come, the end), in it the past filled and what is to come lighter with a dashed line, beside it "Eingerechnet": what
+/// the forecast is made of, kind by kind, each with its sum and a switch, and every line of a kind with a switch and a figure to change. All of it is played through in the address and nothing is saved; the switches post and the two parts are swapped in
+/// place, without script the page loads again. The server works out every figure; it is a heavy page by the owner's choice (decision 7) and declares the budget below.
 /// </summary>
-public abstract class ForecastPageBase(ReadForecast read, TimeProvider time) : Page
+// the plan is read in two trips (what the person has, then the rows the budgets count, the past days and the rates) and a third for a currency other than EUR: 5 with the shell; 150 ms and 150 kB for a person with years of data (decision 7)
+[Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
+[Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
+public sealed class ForecastPage(ReadForecastSheet read) : Page
 {
-    private ForecastAddress _address = new();
-    private ForecastView _view = null!;
-    private DateOnly _today;
-
-    protected abstract string? Segment(PageContext c);
+    private const string Shown = "shown", Switch = "on-";
+    private ForecastSheet _sheet = null!;
 
     public override async ValueTask Load(PageContext c)
     {
-        _address = ForecastAddress.Read(Segment(c));
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        var r = await c.Run(read, _address.Ask(_today));
+        // an address of before 2026-12-23 had the state in its path: it leads to the same forecast
+        if (c.Route("q") is { Length: > 0 } old) { c.Redirect(ForecastAddress.Read(Uri.UnescapeDataString(old)).Href()); return; }
+        var r = await c.Run(read, new ForecastQuestion(c.Query("q")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _view = r.Value;
+        _sheet = r.Value;
     }
 
-    /// <summary>Without script a day is chosen with a form: it leads to the same forecast with the day in its address.</summary>
+    /// <summary>A switch, a choice of the picture or "Alles zurück": it leads to the forecast whose address says so. Nothing is stored.</summary>
     public override ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var state = ForecastAddress.Read(form.Get("state"));
-        var day = PlanText.ReadDay(form.Get("day"));
-        return ValueTask.FromResult(PageResult.Redirect((state with { Day = day }).Href()));
+        var a = ForecastAddress.Read(form.Get("q"));
+        var shown = form.GetAll(Shown).Where(ForecastPlay.IsId).ToHashSet(StringComparer.Ordinal);
+        a = ForecastPlay.Switched(a, shown, [.. shown.Where(id => form.Get(Switch + id) == "1")]) with { Open = "" };
+        var set = (form.Get("set") ?? "").Split(':', 2);
+        a = set[0] switch
+        {
+            "signs" => a with { Signs = set[^1] is "largest" or "none" ? set[^1] : "" },
+            "hide" when set[^1] is "past" or "band" => a with { Hide = (a.Hides(set[1]) ? a.Hide!.Where(x => x != set[1]) : (a.Hide ?? []).Append(set[1])).ToList() is { Count: > 0 } hide ? hide : null },
+            "drop" when int.TryParse(set[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) => a with { Extra = a.Extra?.Where((_, i) => i != n).ToList() is { Count: > 0 } left ? left : null },
+            "back" => a.Back(),
+            _ => a,
+        };
+        return ValueTask.FromResult(PageResult.Redirect(a.Href()));
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("plan.forecast").WithoutHead().Add(new HiddenHeading("plan.forecast"));
-        page.Add(new PlanCapsule("forecast"));
-        var answer = _view.Answer!;
-        if (answer.Start.Count == 0 && _address.Accounts is null)
+        page.Title("plan.forecast").WithoutHead().Add(new HiddenHeading("plan.forecast")).Add(new PlanCapsule("forecast"));
+        var a = _sheet.Address;
+        if (_sheet.Empty && a.Accounts is null)
         {
             page.Add(new Card(null, new EmptyState(Ic.Clock, "forecast.empty.title", "forecast.empty.text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
-        page.Add(new Controls(_address));
-        page.Add(new ScenarioChips(_address, _view));
-        page.Add(new Headline(answer, _address.Days));
-        page.Add(new PlanChart(answer.Points, ForecastSeries.SolidDays, answer.From, _view.Day, answer.Currency, "forecast.title", answer.Behaviour is { Basis: not "none" }));
-        page.Add(new Notes(answer, _view, _address));
-        var last = answer.Points.Count > 0 ? PlanText.Num(answer.Points[^1].Plan) : PlanText.Num(answer.StartTotal);
-        // the figures are written in the language of the request, like every other figure of the page (PW-6)
-        page.Add(new Piece((ref Html w) =>
-        {
-            var numbers = new NumberStrip("forecast.numbers",
-                new NumberBox("down", PlanText.Money(w, PlanText.Num(answer.Lowest.Plan), answer.Currency) + " · " + PlanText.Day(answer.Lowest.Day), "forecast.lowest"),
-                new NumberBox("clock", PlanText.Money(w, last, answer.Currency), "forecast.end"));
-            w.Open(Tag.Div); w.Class("plan-numbers"u8); numbers.Write(ref w); w.Close(Tag.Div);
-        }));
-        if (answer.FirstNegative is { } negative)
-            page.Add(new Notice("warn", new SayMoney("forecast.negative", [("day", PlanText.Day(negative.Day))], "amount", -PlanText.Num(negative.Plan), answer.Currency), new El(Tag.Div, new LinkButton(new ForecastAddress(_address.Days, _address.Accounts, _address.Skip, _address.Extra, negative.Day).Href(), "forecast.what_moves", ButtonKind.Tonal) { IconName = Ic.Search }).Class("cluster")));
-        page.Add(new Moves(_view, _address));
-        page.Add(new ActionBar(null, null, new LinkButton("/forecast/choose/whatif?q=" + Uri.EscapeDataString(_address.Segment()), "forecast.what_if", ButtonKind.Primary) { IconName = Ic.Plus }));
+        page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
+        page.Add(new ActionBar(null, null,
+            new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = Ic.Sliders, Dialog = true }));
     }
 
-    /// <summary>
-    /// The answer in one sentence: today's figure, the figure at the end of the horizon with the band of typical months, and the lowest point with its day (the amounts are written in the language of the request).
-    /// </summary>
-    private sealed class Headline(ForecastAnswer answer, int days) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            if (answer.Points.Count == 0) return;
-            var end = answer.Points[^1];
-            var banded = answer.Behaviour is { Basis: not "none" } && (end.Low != end.Plan || end.High != end.Plan);
-            var key = "forecast.in." + days.ToString(CultureInfo.InvariantCulture);
-            var when = h.Texts.TryGet(key, out _) ? ForecastText.Text(h, key) : ForecastText.Text(h, "forecast.in.days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            var words = new List<(string, string)> { ("start", PlanText.Money(h, PlanText.Num(answer.StartTotal), answer.Currency)), ("when", when), ("end", PlanText.Money(h, PlanText.Num(end.Plan), answer.Currency)), ("lowest", PlanText.Money(h, PlanText.Num(answer.Lowest.Plan), answer.Currency)), ("day", PlanText.Day(answer.Lowest.Day)) };
-            if (banded) { words.Add(("low", PlanText.Money(h, PlanText.Num(end.Low), answer.Currency))); words.Add(("high", PlanText.Money(h, PlanText.Num(end.High), answer.Currency))); }
-            // one calm sentence; the end figure stands out. The lowest point is named only when it lies below both today and the end.
-            h.Open(Tag.P); h.Class("plan-headline"u8);
-            h.T("forecast.lead_before", ("start", words[0].Item2), ("when", when)); h.Text(" ");
-            h.Open(Tag.B); h.Text(words[2].Item2); h.Close(Tag.B);
-            if (banded) { h.Text(" "); h.T("forecast.lead_band", ("low", words[5].Item2), ("high", words[6].Item2)); } else h.Text(".");
-            if (PlanText.Num(answer.Lowest.Plan) < PlanText.Num(answer.StartTotal) && PlanText.Num(answer.Lowest.Plan) < PlanText.Num(end.Plan)) { h.Text(" "); h.T("forecast.lead_low", ("lowest", words[3].Item2), ("day", words[4].Item2)); }
-            h.Close(Tag.P);
-        }
-    }
+    public static string Choose(string what, ForecastAddress a, string more = "") => "/forecast/choose/" + what + (a.Segment() is { Length: > 0 } q ? "?q=" + Uri.EscapeDataString(q) + (more.Length > 0 ? "&" + more : "") : more.Length > 0 ? "?" + more : "");
 
-    /// <summary>A space between a sentence and its link inside a notice.</summary>
-    private sealed class Gap : IComponent
+    internal static void WriteSwitch(ref Html h, string id, string name, bool on)
     {
-        public void Write(ref Html h) => h.Text(" ");
-    }
-
-    /// <summary>The horizon as chips, the accounts as one more, and the quiet "+ 1 Jahr" that goes on up to ten years.</summary>
-    private sealed class Controls(ForecastAddress a) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            string To(int days) => (a with { Days = days, Day = null }).Href();
-            h.Open(Tag.Div); h.Class("plan-controls"u8);
-            new Chips("forecast.horizon", new Chip(To(30), "forecast.h30", a.Days == 30), new Chip(To(90), "forecast.h90", a.Days == 90), new Chip(To(183), "forecast.h183", a.Days == 183), new Chip(To(365), "forecast.h365", a.Days == 365), new Chip(To(730), "forecast.h730", a.Days == 730),
-                new Chip("/forecast/choose/accounts?q=" + Uri.EscapeDataString(a.Segment()), "forecast.accounts", a.Accounts is not null, null, Ic.Sliders)).Write(ref h);
-            if (a.Days >= 365 && a.Days < ForecastAddress.MaxDays) new LinkButton(To(Math.Min(ForecastAddress.MaxDays, a.Days + 365)), "forecast.plus_year", ButtonKind.Quiet) { IconName = Ic.Plus }.Write(ref h);
-            h.Close(Tag.Div);
-        }
+        h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, Shown); h.Set(Attr.Value, id); h.Close(Tag.Input);
+        new FormSwitch(Switch + id, "forecast.count", Base.Ui.FormState.Empty, on) { HideLabel = true, Words = [("name", name)] }.Write(ref h);
     }
 }
 
-// the plan is read in two trips (what the person has, then the rows the budgets count) and a third for a currency other than EUR, a fourth when the scenario names contracts (they are checked first): 5 with the shell; 150 ms and 150 kB for ten years
-[Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
-[Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
-public sealed class ForecastPage(ReadForecast read, TimeProvider time) : ForecastPageBase(read, time)
-{
-    protected override string? Segment(PageContext c) => c.Route("q");
-}
-
-/// <summary>The scenario in use as chips that can be taken off in place: "Ohne Netflix ✕", "Einmalig −800 € am 3.2. ✕". Each link is the same forecast without it.</summary>
-internal sealed class ScenarioChips(ForecastAddress a, ForecastView view) : IComponent
+/// <summary>The spans, the three figures, the picture and what can be shown in it.</summary>
+internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
 {
     public void Write(ref Html h)
     {
-        if (a.Skip is not { Length: > 0 } && a.Extra is not { Count: > 0 }) return;
-        h.Open(Tag.Div); h.Class("list-bar-chips"u8); h.Class("chips-apart"u8); h.Set(Attr.Role, "list"); h.AttrT(Attr.AriaLabel, "toolbar.active");
-        foreach (var id in a.Skip ?? [])
-            Chip(ref h, "forecast.without", ("name", view.Contracts.FirstOrDefault(c => c.Id == id)?.Name ?? "?"), (a with { Skip = a.Skip!.Where(x => x != id).ToArray() is { Length: > 0 } rest ? rest : null, Day = null }).Href());
-        foreach (var (day, amount) in a.Extra ?? [])
-            Chip(ref h, "forecast.once", ("amount", PlanText.Money(h, PlanText.TryNum(amount, out var v) ? v : 0, view.Answer!.Currency)), ("day", PlanText.Day(day)),
-                (a with { Extra = a.Extra!.Where(x => !(x.Day == day && x.Amount == amount)).ToList() is { Count: > 0 } left ? left : null, Day = null }).Href());
+        var a = s.Address;
+        h.Open(Tag.Section); h.Class("fc-picture"u8); h.Set(Swap.PartAttr, "picture");
+        h.Open(Tag.Div); h.Class("fc-head"u8);
+        new OnlyWide(Spans("forecast.h")).Write(ref h);
+        new OnlyPhone(Spans("forecast.s")).Write(ref h);
+        Figures(ref h);
+        h.Close(Tag.Div);
+        new ForecastChart(s).Write(ref h);
+        h.Open(Tag.Div); h.Class("fc-legend"u8);
+        h.Open(Tag.Div); h.Class("fc-signs"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "forecast.signs");
+        foreach (var (value, key) in new[] { ("special", "special"), ("largest", "largest"), ("none", "none") }) Choice(ref h, "signs:" + value, "forecast.signs." + key, (a.Signs.Length == 0 ? "special" : a.Signs) == value);
+        h.Close(Tag.Div);
+        if (s.Picture.Monthly || s.Band) Choice(ref h, "hide:band", s.Picture.Monthly ? "forecast.range_months" : "forecast.range", !a.Hides("band"), "fc-key-range");
+        Choice(ref h, "hide:past", "forecast.past", !a.Hides("past"), "fc-key-past");
+        h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-next"u8); h.Close(Tag.I); h.T(s.Picture.Monthly ? "forecast.next_months" : "forecast.next"); h.Close(Tag.Span);
+        if (s.Before is not null) { h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-before"u8); h.Close(Tag.I); h.T("forecast.before"); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        h.Close(Tag.Section);
+    }
+
+    /// <summary>The spans as links, so each has an address; the words are short on a phone, where all of them stand in one row.</summary>
+    private Capsule Spans(string words)
+    {
+        var a = s.Address;
+        var links = new List<NavLink>();
+        string To(ForecastAddress to) => (to with { From = null, To = null, Open = "" }).Href();
+        if (s.Salary is not null || a.UntilSalary) links.Add(new(To(a with { UntilSalary = true }), words + "_salary", a.UntilSalary && a.From is null));
+        var plain = !a.UntilSalary && a.To is null && a.From is null;
+        foreach (var days in new[] { 90, 183, 365, 730 }) links.Add(new(To(a with { UntilSalary = false, Days = days }), words + days.ToString(CultureInfo.InvariantCulture), plain && a.Days == days));
+        links.Add(new(ForecastPage.Choose("span", a), words + "_own", !links.Exists(l => l.Current)));
+        return new Capsule("forecast.horizon", [.. links]);
+    }
+
+    private void Figures(ref Html h)
+    {
+        var p = s.Picture;
+        var lowest = p.Days[p.LowestDay];
+        h.Open(Tag.Div); h.Class("fc-figures"u8);
+        Figure(ref h, h.Plain("fmt.today"), s.Start, p.PointOf(p.Today), null);
+        Figure(ref h, h.Plain("forecast.lowest").Replace("{day}", ForecastText.Day(h, lowest.Day)), lowest.Value, p.LowestPoint, null);
+        Figure(ref h, ForecastText.Day(h, s.To, true), s.End, p.Points.Count - 1, s.EndBefore is { } was && decimal.Round(s.End) != decimal.Round(was) ? s.End - was : null);
         h.Close(Tag.Div);
     }
 
-    private static void Chip(ref Html h, string key, (string, string) first, string remove) => Chip(ref h, key, first, ("", ""), remove);
-
-    private static void Chip(ref Html h, string key, (string Name, string Value) first, (string Name, string Value) second, string remove)
+    private void Figure(ref Html h, string words, decimal value, int point, decimal? change)
     {
-        h.Open(Tag.Span); h.Class("chip"u8); h.Class("on"u8); h.Class("list-bar-chip"u8); h.Set(Attr.Role, "listitem");
-        h.Open(Tag.Span); if (second.Name.Length == 0) h.T(key, first.Name, first.Value); else h.T(key, first, second); h.Close(Tag.Span);
-        h.Open(Tag.A); h.Class("chip-x"u8); h.Set(Attr.Href, remove); Icon.Write(ref h, Ic.X); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("plan.remove"); h.Close(Tag.Span); h.Close(Tag.A);
+        h.Open(Tag.Div); h.Set(Attr.Data("point"), point.ToString(CultureInfo.InvariantCulture)); if (value < 0) h.Class("fc-below"u8);
+        h.Open(Tag.Small); h.Text(words); h.Close(Tag.Small);
+        h.Open(Tag.B); h.Text(PlanText.Whole(h, value, s.Currency)); h.Close(Tag.B);
+        if (change is { } c) { h.Open(Tag.Span); h.Class(c > 0 ? "fc-more"u8 : "fc-less"u8); h.Text(ForecastText.Signed(h, c, s.Currency)); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+    }
+
+    private static void Choice(ref Html h, string set, string key, bool on, string? sign = null)
+    {
+        h.Open(Tag.Button); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "set"); h.Set(Attr.Value, set); h.Set(Attr.AriaPressed, on ? "true" : "false");
+        if (sign is not null) { h.Open(Tag.I); h.Class(sign); h.Close(Tag.I); }
+        h.T(key); h.Close(Tag.Button);
+    }
+}
+
+/// <summary>"Eingerechnet": from today's figure to the one at the end, one row for each kind of money; a row opens in place (a fold of the browser, no script).</summary>
+internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var a = s.Address;
+        h.Open(Tag.Section); h.Class("fc-play"u8); h.Set(Swap.PartAttr, "play");
+        h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "q"); h.Set(Attr.Value, a.Segment()); h.Close(Tag.Input);
+        h.Open(Tag.Div); h.Class("fc-title"u8);
+        h.Open(Tag.H2); h.T("forecast.counted"); h.Close(Tag.H2);
+        if (a.Changed) new Button("forecast.back", ButtonKind.Neutral) { IconName = Ic.Undo, Name = "set", Value = "back", Size = ButtonSize.Small }.Write(ref h);
+        h.Close(Tag.Div);
+        if (a.Changed) { h.Open(Tag.P); h.Class("fc-note"u8); h.T("forecast.played"); h.Close(Tag.P); }
+        h.Open(Tag.Ul); h.Class("fc-tray"u8);
+        Edge(ref h, h.Plain("fmt.today"), s.Start);
+        foreach (var g in s.Groups) Group(ref h, g);
+        Edge(ref h, ForecastText.Day(h, s.To, true), s.End);
+        h.Close(Tag.Ul);
+        Left(ref h);
+        h.Close(Tag.Section);
+    }
+
+    private void Edge(ref Html h, string words, decimal value)
+    {
+        h.Open(Tag.Li); h.Class("fc-edge"u8); h.Open(Tag.Span); h.Text(words); h.Close(Tag.Span); h.Open(Tag.B); h.Text(PlanText.Whole(h, value, s.Currency)); h.Close(Tag.B); h.Close(Tag.Li);
+    }
+
+    private void Group(ref Html h, PlayGroup g)
+    {
+        var a = s.Address;
+        var name = ForecastText.Text(h, "forecast.kind." + g.Kind);
+        var empty = g.Items.Count == 0;
+        h.Open(Tag.Li); h.Class("fc-kind"u8); if (!g.On && !empty) h.Class("fc-out"u8);
+        if (empty)
+        {
+            // only the one-off payments can be none: the row says what they are and its key adds the first
+            h.Open(Tag.Div); h.Class("fc-row"u8); Head(ref h, g, name); h.Close(Tag.Div);
+            new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Quiet) { IconName = Ic.Plus, IconOnly = true, Dialog = true }.Write(ref h);
+            h.Close(Tag.Li);
+            return;
+        }
+        h.Open(Tag.Details); h.Set(Attr.Data("kind"), g.Kind); if (a.Open == g.Kind) h.Flag(Attr.Of("open"));
+        h.Open(Tag.Summary); h.Class("fc-row"u8); Head(ref h, g, name); Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary);
+        h.Open(Tag.Ul);
+        for (var i = 0; i < g.Items.Count; i++) Item(ref h, g, g.Items[i]);
+        if (g.Kind == ForecastPlay.Once) { h.Open(Tag.Li); new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Neutral) { IconName = Ic.Plus, Dialog = true }.Write(ref h); h.Close(Tag.Li); }
+        h.Close(Tag.Ul);
+        h.Close(Tag.Details);
+        ForecastPage.WriteSwitch(ref h, g.Kind, name, g.On);
+        h.Close(Tag.Li);
+    }
+
+    private void Head(ref Html h, PlayGroup g, string name)
+    {
+        new Avatar(name) { IconName = ForecastText.Symbol(g.Kind), Cat = ForecastText.Colour(g.Kind) }.Write(ref h);
+        h.Open(Tag.Span); h.Class("fc-name"u8);
+        h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
+        h.Open(Tag.Small);
+        var on = g.Items.Count(i => i.On);
+        if (g.Items.Count == 0) h.T("forecast.once_none");
+        else if (g.Kind == ForecastPlay.Saving && !g.On) h.T("forecast.saving_stays");
+        else if (g.Kind == ForecastPlay.Rest) h.T("forecast.rest_from");
+        else if (on == g.Items.Count) h.Plural("forecast.items", on);
+        else h.T("forecast.items_of", ("n", on.ToString(CultureInfo.InvariantCulture)), ("all", g.Items.Count.ToString(CultureInfo.InvariantCulture)));
+        h.Close(Tag.Small);
         h.Close(Tag.Span);
+        h.Open(Tag.B); h.Class("fc-sum"u8); if (g.Whole != 0) h.Text(ForecastText.Signed(h, g.Whole, s.Currency)); h.Close(Tag.B);
     }
-}
 
-/// <summary>What the figure rests on, quietly: that it is expected, what was left out and why (an account without a figure, a salary that is late, a currency without a rate).</summary>
-internal sealed class Notes(ForecastAnswer answer, ForecastView view, ForecastAddress address) : IComponent
-{
-    public void Write(ref Html h)
+    private void Item(ref Html h, PlayGroup g, PlayItem x)
     {
-        h.Open(Tag.Div); h.Class("plan-notes"u8);
-        new Muted("forecast.expected_note").Write(ref h);
-        if (answer.Behaviour is { Basis: not "none" } b)
-        {
-            h.Open(Tag.P); h.Class("muted"u8);
-            h.T("forecast.behaviour_note", ("spend", PlanText.Money(h, PlanText.Num(b.SpendPerMonth), answer.Currency)), ("income", PlanText.Money(h, PlanText.Num(b.IncomePerMonth), answer.Currency)), ("basis", ForecastText.Text(h, "forecast.basis." + b.Basis)));
-            h.Close(Tag.P);
-        }
-        if (address.Days > ForecastSeries.SolidDays) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.dashed", "days", ForecastSeries.SolidDays.ToString(CultureInfo.InvariantCulture)); })).Write(ref h); }
-        if (answer.Missing.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.missing", "what", string.Join(", ", answer.Missing)); })).Write(ref h); }
-        string Name(AssumptionDto a) => a.Name ?? view.Accounts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? view.Contracts.FirstOrDefault(x => x.Id.ToString() == a.Ref)?.Name ?? a.Ref ?? "";
-        // the accounts that know only an available balance are said once, in one line, each name once
-        var available = answer.Assumptions.Where(a => a.Code == "account_available_only").Select(Name).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (available.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.available_only", "names", string.Join(", ", available)); })).Write(ref h); }
-        foreach (var a in answer.Assumptions.Where(a => a.Code != "account_available_only").DistinctBy(a => (a.Code, Name(a))))
-        {
-            new Muted(new Piece((ref Html mw) => { mw.T("forecast.assume." + a.Code, "name", Name(a)); })).Write(ref h);
-        }
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>"Bewegungen": what moves the day that is chosen (or the first day with a move), each row with the mark of where it comes from and a link to it, and a form that chooses another day (without script, too).</summary>
-internal sealed class Moves(ForecastView view, ForecastAddress address) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8);
-        new BlockTitle(new Piece((ref Html cw) => { cw.T("forecast.moves"); if (view.Day is { } day) { cw.Text(" · "); cw.Text(PlanText.Day(day)); } })).Write(ref h);
-        if (view.Moves.Count == 0) { new Muted("forecast.no_moves").Write(ref h); }
+        var name = x.Name.Length > 0 ? x.Name : ForecastText.Text(h, x.Id is ForecastPlay.Spend or ForecastPlay.Income ? "forecast.item." + x.Id : "forecast.once_payment");
+        var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
+        h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8);
+        h.Open(Tag.Span); h.Class("fc-name"u8);
+        h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
+        h.Open(Tag.Small); Says(ref h, g, x); h.Close(Tag.Small);
+        h.Close(Tag.Span);
+        if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
         else
         {
-            new RowList(view.Moves.Select(m => new ListRow(
-                new Piece((ref Html w) => PlanText.Mark(ref w, m.Label.Length > 0 ? CounterpartyName.Shown(null, m.Label) : "+", m.RefId, m.Source == "budget" ? "chart" : "clock")),
-                new Piece((ref Html w) =>
-                {
-                    if (m.Source == ForecastSeries.BehaviourSource) w.T(PlanText.Num(m.Amount) < 0 ? "forecast.source.behaviour_spend" : "forecast.source.behaviour_income");
-                    else if (m.Label.Length > 0) w.Text(m.Label);
-                    else w.T("forecast.source.extra");
-                }),
-                new Piece((ref Html w) =>
-                {
-                    if (m.Source == ForecastSeries.BehaviourSource) w.T("forecast.behaviour_share", "amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency));
-                    else w.T("forecast.source." + m.Source);
-                    if (m.Spread && m.Source != ForecastSeries.BehaviourSource) { w.Text(" · "); w.T("forecast.budget_share", ("name", m.Label), ("amount", PlanText.Money(w, Math.Abs(PlanText.Num(m.Amount)), m.Currency))); }
-                    if (m.Late) { w.Text(" · "); w.T("booking.late"); }
-                    if (!m.InPlan) { w.Text(" · "); w.T("forecast.only_upper"); }
-                }),
-                new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Num(m.Amount), m.Currency, plusSign: true)))
-            { Href = m.Source switch { "contract" => "/contracts/" + m.RefId.ToString("D"), "budget" => "/budgets/" + m.RefId.ToString("D"), "pending" => "/bookings/" + m.RefId.ToString("D"), _ => null } })).Write(ref h);
+            h.Use("c/DialogHost.js");
+            h.Open(Tag.A); h.Class("fc-figure"u8); if (x.Changed) h.Class("fc-changed"u8);
+            h.Set(Attr.Href, ForecastPage.Choose("figure", s.Address, "id=" + x.Id)); h.Flag(Attr.DataDialog);
+            h.Text(figure); Icon.WriteSmall(ref h, Ic.Edit); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("forecast.other_figure"); h.Close(Tag.Span);
+            h.Close(Tag.A);
         }
-        new Form("/forecast", new HiddenField("state", address.Segment()), new FormControl("day", "forecast.day", Base.Ui.FormState.Empty, ControlKind.Date, start: view.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""), new Button("forecast.show_day", ButtonKind.Tonal)) { Layout = "plan-day" }.Write(ref h);
-        h.Close(Tag.Section);
+        if (g.Kind == ForecastPlay.Once)
+            new Button("forecast.drop", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true, Name = "set", Value = "drop:" + Enumerable.Range(0, ForecastService.MaxExtra).First(n => ForecastPlay.OnceId(n).ToString("D") == x.Id), Words = [("name", name)] }.Write(ref h);
+        ForecastPage.WriteSwitch(ref h, x.Id, name, x.On);
+        h.Close(Tag.Li);
+    }
+
+    /// <summary>The one line under a name: when it comes, or what is different now.</summary>
+    private void Says(ref Html h, PlayGroup g, PlayItem x)
+    {
+        if (!x.On) h.T("forecast.not_counted");
+        else if (x.Changed) h.T("forecast.else", "sum", ForecastText.Figure(h, x.Was, x.Currency));
+        else if (x.Late) h.T("forecast.late");
+        else if (x.Cycle is { } cycle)
+        {
+            if (cycle == "monthly" && x.Interval == 1) h.T("forecast.monthly_on", "day", x.Day.Day.ToString(CultureInfo.InvariantCulture)); else { PlanText.Cycle(ref h, cycle, x.Interval); h.Text(", "); h.Text(ForecastText.Day(h, x.Day)); }
+        }
+        else if (x.Left is { } left) h.T(left < 0 ? "forecast.budget_over" : "forecast.budget_left", "sum", PlanText.Whole(h, Math.Abs(left), x.Currency));
+        else if (x.Until is { } until) h.T("forecast.goal_until", "day", ForecastText.Day(h, until, true));
+        else if (g.Kind == ForecastPlay.Rest) h.T("cycle.monthly");
+        else if (x.Day <= s.Today) h.T("forecast.soon"); else h.Text(ForecastText.Day(h, x.Day, x.Day.Year != s.Today.Year));
+    }
+
+    /// <summary>What is not in the figures and why, quietly: an account without a balance, a currency without a rate, a salary that is late, bookings the bank has dropped, too little history.</summary>
+    private void Left(ref Html h)
+    {
+        var lines = new List<IComponent>();
+        if (s.Missing.Count > 0) lines.Add(new Say("forecast.missing", ("what", string.Join(", ", s.Missing))));
+        foreach (var x in s.Assumptions.Where(x => x.Code is "account_no_balance" or "late_income_not_trusted" or "pending_dropped" or "behaviour_none" or "behaviour_rate").DistinctBy(x => (x.Code, x.Ref)))
+            lines.Add(new Say("forecast.assume." + x.Code, ("name", x.Name ?? s.Accounts.FirstOrDefault(y => y.Id.ToString() == x.Ref)?.Name ?? s.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.Id == x.Ref)?.Name ?? x.Ref ?? "")));
+        if (s.Assumptions.Any(x => x.Code == "budget_other_accounts")) lines.Add(new Say("forecast.budgets_whole"));
+        if (lines.Count == 0) return;
+        h.Open(Tag.Div); h.Class("fc-left"u8);
+        foreach (var line in lines) { h.Open(Tag.P); line.Write(ref h); h.Close(Tag.P); }
+        h.Close(Tag.Div);
     }
 }

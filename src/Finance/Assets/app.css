@@ -35,7 +35,7 @@ form.asking .bank-asking { visibility: visible; }
 .row-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .budget-spark .spark { display: block; width: 100%; height: 36px; }
 
-/* The lines of the stopgap line chart (Components/PlanChart.cs; the plot, the numbers and the axis are the base's chart): Prognose and Vermögen draw with it. Every colour is a token, a page may not write a style. */
+/* The lines of the stopgap line chart (Components/PlanChart.cs; the plot, the numbers and the axis are the base's chart): Vermögen and a loan's page draw with it. Every colour is a token, a page may not write a style. */
 .pc-line { fill: none; stroke: var(--text); stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 .pc-dash { stroke-dasharray: 6 5; }
 .pc-band { fill: color-mix(in oklab, var(--text) 8%, transparent); stroke: none; }

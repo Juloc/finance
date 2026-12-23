@@ -6,7 +6,7 @@ namespace Finance.Tests;
 
 /// <summary>
 /// The pages of Planung as the browser gets them (M5): the HTML the server writes with no script. Verträge (the list, its proposals and price changes, a contract's page and its forms, a merge, the delete question), Budgets (the groups, the tiles with their
-/// meter, a budget's page and the page of its scope and of its suggestion), Prognose (the chart, the day, a scenario in the address, the choices) and the future in Buchungen (what contracts and budgets expect, "voraussichtlich", replaced by the real booking).
+/// meter, a budget's page and the page of its scope and of its suggestion), Prognose (the picture, the kinds that add up to its end, what is played through in the address, the dialogs) and the future in Buchungen (what contracts and budgets expect, "voraussichtlich", replaced by the real booking).
 /// The rules under the pages are held by the tests of the services; this holds what only a page can get wrong.
 /// </summary>
 public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
@@ -231,8 +231,22 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, $"/budgets/{id}/rows")).Status);
     }
 
+    /// <summary>The figures of "Eingerechnet" as they stand in the page: today, each kind, the end.</summary>
+    private static (decimal Start, decimal[] Kinds, decimal End) Counted(string html)
+    {
+        var tray = html.Split("fc-tray")[1];
+        static decimal Read(string text) => decimal.Parse(WebUtility.HtmlDecode(text).Replace("\u2212", "-").Replace("€", "").Replace(".", "").Replace("\u00a0", "").Replace("\u202f", "").Trim());
+        var edges = Edge().Matches(tray);
+        return (Read(edges[0].Groups[1].Value), [.. KindSum().Matches(tray).Select(m => Read(m.Groups[1].Value))], Read(edges[1].Groups[1].Value));
+    }
+
+    [GeneratedRegex("""class="fc-edge"><span>[^<]*</span><b>([^<]*)</b>""")]
+    private static partial Regex Edge();
+    [GeneratedRegex("""</span><b class="fc-sum">([^<]+)</b><svg""")]
+    private static partial Regex KindSum();
+
     [Fact]
-    public async Task Prognose_draws_the_plan_with_its_band_and_names_the_day_and_a_scenario_lives_in_the_address()
+    public async Task Prognose_draws_the_past_and_what_is_to_come_and_its_kinds_add_up_to_the_figure_at_the_end()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
@@ -241,34 +255,67 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Für eine Prognose braucht Finanzen den Stand eines Kontos", empty.Html);
         var account = await p.AccountAsync("Prognose Seite");
         await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 1000m, currency = "EUR", asOf = Ago(0) }));
-        var rent = await ContractAsync(p, "Miete Seite", 700m, Ahead(5));
-        await ContractAsync(p, "Gehalt Seite", 0m, null, new { direction = "income", name = "Gehalt Seite", amount = 2000m, currency = "EUR", cycle = "monthly", anchorOn = Ahead(20) });
+        var rent = await ContractAsync(p, "Miete Seite", 700.45m, Ahead(5));
+        await ContractAsync(p, "Gehalt Seite", 0m, null, new { direction = "income", name = "Gehalt Seite", amount = 2000.25m, currency = "EUR", cycle = "monthly", anchorOn = Ahead(20) });
         var (status, html) = await GetAsync(p, "/forecast");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains("class=\"pc-line\"", html);
-        Assert.Contains("class=\"pc-band\"", html);
-        Assert.Contains("voraussichtlich", html);
-        Assert.Contains("Miete Seite", html);                                // the moves of the first day with a move
-        Assert.Contains("Tiefster Stand", html);
-        // a year: the line is dashed from the 91st day on; a ten-year address is asked, never more
-        var year = await GetAsync(p, "/forecast/h%3D365");
-        Assert.Contains("pc-line pc-dash", year.Html);
-        Assert.Contains("+ 1 Jahr", year.Html);
-        // a scenario: without the rent, and a one-off payment; both are chips that lead back
-        var without = await GetAsync(p, "/forecast/" + Uri.EscapeDataString($"skip={rent}"));
-        Assert.Equal(HttpStatusCode.OK, without.Status);
-        Assert.Contains("Ohne Miete Seite", without.Html);
-        Assert.DoesNotContain(">Miete Seite<", without.Html.Split("Bewegungen")[^1]);
-        var once = await PostAsync(p, "/forecast/choose/once", ("q", ""), ("day", Ahead(10)), ("amount", "800"));
-        Assert.Equal(HttpStatusCode.SeeOther, once.Status);
-        Assert.Contains("extra%3D", once.Location);
-        Assert.Contains("Einmalig", (await GetAsync(p, once.Location!)).Html);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(p, "/forecast/choose/once", ("q", ""), ("day", Ago(3)), ("amount", "800"))).Status);
-        // a stranger's account in the address is "not found"
+        foreach (var part in new[] { "fc-line", "fc-dashed", "fc-next", "fc-low", "fc-today", "Am wenigsten", "Eingerechnet", "Miete Seite", "Gehalt Seite" }) Assert.Contains(part, html);
+        Assert.DoesNotContain("Was wäre wenn", html);
+        Assert.DoesNotContain("Alles zurück", html);
+        foreach (var q in new[] { "", "h=salary", "h=90", "h=365", "h=730", "off=" + rent, "sum=" + rent + ":12.34", "off=contracts", "extra=" + Ahead(9) + ":-800.55:Fahrrad" })
+        {
+            var (start, kinds, end) = Counted((await GetAsync(p, "/forecast?q=" + Uri.EscapeDataString(q))).Html);
+            Assert.Equal(1000m, start);
+            Assert.NotEmpty(kinds);
+            Assert.Equal(end, start + kinds.Sum());
+        }
+        // an address of before leads to the same forecast; from eleven months on the picture speaks of months
+        var old = await p.RawGetAsync("/forecast/h%3D365", withCookie: true);
+        Assert.Equal(HttpStatusCode.SeeOther, old.StatusCode);
+        Assert.Contains("fc-months", (await GetAsync(p, old.Headers.Location!.OriginalString)).Html);
+    }
+
+    [Fact]
+    public async Task What_is_played_through_in_Prognose_lives_in_the_address_and_one_key_puts_it_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Spiel Seite");
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 1000m, currency = "EUR", asOf = Ago(0) }));
+        var rent = (await ContractAsync(p, "Miete Seite", 700m, Ahead(5))).ToString("D");
+        // a switch
+        var off = await PostAsync(p, "/forecast", ("q", ""), ("shown", rent), ("shown", "contracts"), ("on-contracts", "1"));
+        Assert.Equal(HttpStatusCode.SeeOther, off.Status);
+        Assert.Equal("/forecast?q=" + Uri.EscapeDataString("off=" + rent), off.Location);
+        var without = await GetAsync(p, off.Location!);
+        Assert.Contains("Alles zurück", without.Html);
+        Assert.Contains("fc-before", without.Html);
+        Assert.Equal(1000m, Counted(without.Html).End);
+        Assert.Equal("/forecast", (await PostAsync(p, "/forecast", ("q", "off=" + rent), ("set", "back"))).Location);
+        // another figure for a line; one that is no money, and a line that is not there
+        Assert.Contains("700,00", (await GetAsync(p, "/forecast/choose/figure?id=" + rent)).Html);
+        var figure = await p.RawGetAsync($"/forecast/choose/figure?id={rent}&go=1&amount=350,50", withCookie: true);
+        Assert.Equal(HttpStatusCode.SeeOther, figure.StatusCode);
+        Assert.Contains("sonst 700", (await GetAsync(p, figure.Headers.Location!.OriginalString)).Html);
+        Assert.Contains("value=\"abc\"", (await GetAsync(p, $"/forecast/choose/figure?id={rent}&go=1&amount=abc")).Html);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, "/forecast/choose/figure?id=" + Guid.NewGuid())).Status);
+        // a one-off payment, and one on a day that is over
+        var once = await p.RawGetAsync($"/forecast/choose/once?go=1&what=Fahrrad&amount=800&day={Ahead(10)}", withCookie: true);
+        Assert.Equal(HttpStatusCode.SeeOther, once.StatusCode);
+        var bought = (await GetAsync(p, once.Headers.Location!.OriginalString)).Html;
+        Assert.Contains("Fahrrad", bought);
+        Assert.Equal(-800m, Counted(bought).Kinds[^1]);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/forecast/choose/once?go=1&amount=800&day={Ago(3)}")).Status);
+        // a span of one's own
+        var span = await p.RawGetAsync($"/forecast/choose/span?go=1&from={Ago(20)}&to={Ahead(40)}", withCookie: true);
+        Assert.Equal("/forecast?q=" + Uri.EscapeDataString($"from={Ago(20)}&to={Ahead(40)}"), span.Headers.Location!.OriginalString);
+        foreach (var dialog in new[] { "accounts", "once", "span" }) Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/forecast/choose/" + dialog)).Status);
+        // a stranger's account in the address is "not found", and another person's contract is no line of the page
         var other = await PersonAsync();
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, "/forecast/" + Uri.EscapeDataString($"acc={account}"))).Status);
-        foreach (var dialog in new[] { "whatif", "accounts", "contracts", "once" }) Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, "/forecast/choose/" + dialog)).Status);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/forecast", ("state", ""), ("day", Ahead(6)))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, "/forecast?q=" + Uri.EscapeDataString($"acc={account}"))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, "/forecast/choose/figure?id=" + rent)).Status);
+        // names a person typed are written escaped
+        Assert.DoesNotContain("<b>x", (await GetAsync(p, "/forecast?q=" + Uri.EscapeDataString($"extra={Ahead(9)}:-5:" + Uri.EscapeDataString("<b>x")))).Html);
     }
 
     [Fact]

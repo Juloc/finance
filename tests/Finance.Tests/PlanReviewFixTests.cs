@@ -95,9 +95,8 @@ public class PlanReviewFixTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        var wrong = await PostAsync(p, "/forecast/choose/once", ("q", "h=30"), ("day", ""), ("amount", "5"));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);
-        Assert.Contains("name=\"q\" value=\"h=30\"", wrong.Html);                                                              // PW-4: it was the empty address's
+        var wrong = await (await p.RawGetAsync("/forecast/choose/once?q=h%3D90&go=1&day=&amount=5", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("name=\"q\" value=\"h=90\"", wrong);                                                              // PW-4: it was the empty address's
     }
 
     [Fact]
