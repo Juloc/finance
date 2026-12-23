@@ -63,15 +63,22 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
             page.Add(new Card(null, new EmptyState(Ic.Search, "analysis.empty.title", "analysis.empty.text")));
             return;
         }
-        page.Add(new AnalysisFigures(answer, _address));
-        page.Add(new Columns(new AnalysisMonths(answer, _address), new AnalysisCategories(answer, _view, _address)));
-        page.Add(new AnalysisMerchants(answer, _view, _address));
+        // three columns on a wide screen, one under the other on a phone: the figures and the months, what it went on by category, and where
+        page.Add(new PanelRow(
+            (1, new Column(new AnalysisFigures(answer, _address), new AnalysisMonths(answer, _address))),
+            (1, new Column(new AnalysisCategories(answer, _view, _address))),
+            (1, new Column(new AnalysisMerchants(answer, _view, _address)))));
     }
 
-    /// <summary>Two parts side by side on a wide screen, one under the other on a phone (AnalysisPage.css): the months and the merchants on the left, the category tree on the right.</summary>
-    private sealed class Columns(IComponent left, IComponent right) : IComponent
+    /// <summary>Parts one under the other with the page's spaces.</summary>
+    private sealed class Column(params IComponent[] items) : IComponent
     {
-        public void Write(ref Html h) { h.Open(Tag.Div); h.Class("an-cols"u8); left.Write(ref h); right.Write(ref h); h.Close(Tag.Div); }
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var i in items) i.Write(ref h);
+            h.Close(Tag.Div);
+        }
     }
 }
 
