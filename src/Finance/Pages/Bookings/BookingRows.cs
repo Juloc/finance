@@ -18,7 +18,7 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
 
 /// <summary>
 /// The look of one booking in a list, written straight into the buffer (no object per row; PERF-04): the round mark (the merchant's picture, else the category's symbol on its colour, else the first letter), the title, the line under
-/// it with the quiet marks, and on a wide screen the category as a chip, the contract and the account before the amount (the phone keeps the category as the mark). The days are <see cref="DayList{TRow}"/> of the base; this is
+/// it with the quiet marks, and on a wide screen the category as a chip and the account before the amount (the phone keeps the category as the mark). The days are <see cref="DayList{TRow}"/> of the base; this is
 /// what stands in them, for the page and for the part that adds days in place.
 /// </summary>
 public static class BookingRows
@@ -29,8 +29,8 @@ public static class BookingRows
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
             Dense = true,
             // a list of one account has no column for the account (and no copy of it in the sub line)
-            Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)]
-                : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("filter.contract", static (ref Html h, BRow r) => ContractCell(ref h, r), DayColumnWidth.Wide)],
+            Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)]
+                : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium)],
             SubHiddenInColumns = rows.Count > 0 && rows[0].ShowAccount ? static (ref Html h, BRow r) => SubAccount(ref h, r) : null,
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
@@ -116,7 +116,6 @@ public static class BookingRows
         else Badge.Text(ref h, category, "");
     }
 
-    private static void ContractCell(ref Html h, BRow r) { if (r.Plan is null && r.B.Names?.Contract is { } contract) new QuietMark(contract).Write(ref h); }
 
     private static void AccountCell(ref Html h, BRow r) { if (AccountOf(r) is { } account) new QuietMark(account).Write(ref h); }
 

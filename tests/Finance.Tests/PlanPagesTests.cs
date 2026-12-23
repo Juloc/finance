@@ -78,8 +78,9 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(all.IndexOf("Vorbei Seite", StringComparison.Ordinal) > fold);                                          // the ended one only inside it
         Assert.Contains("Beendet (1)", all);
         Assert.DoesNotMatch(@"<details[^>]*fold-card[^>]*\bopen\b", all[fold..]);
-        Assert.DoesNotContain("777,00", all[..fold]);                                                                       // the numbers strip does not count it (with the comma: a random name may hold 777)
-        Assert.Contains("120,00", all[..fold]);                                                                              // 10 a month, 120 a year: the running one only
+        var numbers = all[all.IndexOf(">Fixkosten<", StringComparison.Ordinal)..];                                           // the fixed costs stand in the last column
+        Assert.DoesNotContain("777,00", numbers);                                                                           // the numbers strip does not count it (with the comma: a random name may hold 777)
+        Assert.Contains("120,00", numbers);                                                                                  // 10 a month, 120 a year: the running one only
         var ended = (await GetAsync(p, "/contracts?state=ended")).Html;
         Assert.Contains("Vorbei Seite", ended);
         Assert.DoesNotContain("Laufend Seite", ended);
@@ -118,7 +119,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (status, page) = await GetAsync(p, $"/contracts/{id}");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Fitness Seite", page);
-        Assert.Contains("name=\"matchText\"", page);                         // "Text im Kontoauszug"
+        Assert.Contains("name=\"matchText\"", (await GetAsync(p, $"/contracts/{id}/edit")).Html);     // "Text im Kontoauszug"
         var wrong = await PostAsync(p, $"/contracts/{id}/edit", ("name", ""), ("amount", "abc"), ("currency", "EUR"), ("direction", "expense"), ("cycle", "monthly"), ("interval", "1"), ("anchorOn", Ago(10)), ("cancelState", "none"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);
         Assert.Contains("f-name-error", wrong.Html);
