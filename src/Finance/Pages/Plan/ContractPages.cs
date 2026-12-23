@@ -65,28 +65,48 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
             new Chip(Chips.Pick("/contracts", "state", _state == "active" ? null : "active"), "contracts.state.active", _state == "active"),
             new Chip(Chips.Pick("/contracts", "state", _state == "ended" ? null : "ended"), "contracts.state.ended", _state == "ended"),
             new Chip(Chips.Pick("/contracts", "state", _state == "income" ? null : "income"), "contracts.state.income", _state == "income")));
-        if (_view.Summary.Count > 0) page.Add(new Piece((ref Html w) => Strip(w).Write(ref w)));
-        if (_write && _view.Proposals.Count > 0) page.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
-        if (_write && _view.PriceChanges.Count > 0) page.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
         var found = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
-        // without a filter the running contracts are the list and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
-        var items = _state is null ? [.. found.Where(c => !c.Ended)] : found;
+        // without a filter the running contracts are the list (by their next payment) and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
+        IReadOnlyList<ContractRow> items = [.. (_state is null ? found.Where(c => !c.Ended) : found).OrderBy(c => c.NextDay ?? DateOnly.MaxValue)];
         var ended = _state is null ? [.. found.Where(c => c.Ended)] : (IReadOnlyList<ContractRow>)[];
+        // what needs the person: the proposals, the price changes and the deadlines of the next 60 days
+        List<IComponent> needs = [];
+        if (_write && _view.Proposals.Count > 0) needs.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
+        if (_write && _view.PriceChanges.Count > 0) needs.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
+        var due = _view.Items.Where(c => !c.Ended && c.CancelBy is { } by && by.DayNumber - _today.DayNumber <= 60).OrderBy(c => c.CancelBy).ToList();
+        if (due.Count > 0) needs.Add(new Card("contract.deadlines", new ContractList(due, _today)));
+        List<IComponent> list = [];
         if (items.Count == 0 && ended.Count == 0 && _view.Shared.Count == 0)
-            page.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
+            list.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
         else
         {
-            page.Add(new ContractList(items, _today));
+            list.Add(new ContractList(items, _today));
             if (ended.Count > 0)
-                page.Add(new Piece((ref Html w) =>
+                list.Add(new Piece((ref Html w) =>
                 {
                     var title = w.Plain("contracts.ended_fold").Replace("{n}", ended.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
                     new FoldCard("contracts.ended_fold", new ContractList(ended, _today)) { TitleText = title, Open = false }.Write(ref w);
                 }));
         }
-        if (_view.Shared.Count > 0) page.Add(new SharedContracts(_view.Shared));
+        if (_view.Shared.Count > 0) list.Add(new SharedContracts(_view.Shared));
+        List<(int, IComponent)> panels = [];
+        if (needs.Count > 0) panels.Add((1, new Column([.. needs])));
+        panels.Add((needs.Count > 0 && _view.Summary.Count > 0 ? 1 : 2, new Column([.. list])));
+        if (_view.Summary.Count > 0) panels.Add((1, new Card("contract.numbers", new Piece((ref Html w) => Strip(w).Write(ref w)))));
+        page.Add(new PanelRow([.. panels]));
         if (_write)
             page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
+    }
+
+    /// <summary>Parts one under the other with the page's spaces.</summary>
+    private sealed class Column(params IComponent[] items) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var i in items) i.Write(ref h);
+            h.Close(Tag.Div);
+        }
     }
 
     private NumberStrip Strip(in Html h)

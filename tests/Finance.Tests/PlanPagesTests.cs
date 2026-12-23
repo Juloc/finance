@@ -119,11 +119,11 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Fitness Seite", page);
         Assert.Contains("name=\"matchText\"", page);                         // "Text im Kontoauszug"
-        var wrong = await PostAsync(p, $"/contracts/{id}", ("name", ""), ("amount", "abc"), ("currency", "EUR"), ("direction", "expense"), ("cycle", "monthly"), ("interval", "1"), ("anchorOn", Ago(10)), ("cancelState", "none"));
+        var wrong = await PostAsync(p, $"/contracts/{id}/edit", ("name", ""), ("amount", "abc"), ("currency", "EUR"), ("direction", "expense"), ("cycle", "monthly"), ("interval", "1"), ("anchorOn", Ago(10)), ("cancelState", "none"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);
         Assert.Contains("f-name-error", wrong.Html);
         Assert.Contains("f-amount-error", wrong.Html);
-        var saved = await PostAsync(p, $"/contracts/{id}", ("name", "Fitness Neu Seite"), ("amount", "31,5"), ("currency", "EUR"), ("direction", "expense"), ("cycle", "yearly"), ("interval", "1"), ("anchorOn", Ago(10)), ("cancelState", "none"), ("countsAsFixedCost", "on"), ("noticeValue", "3"), ("noticeUnit", "months"), ("minTermEndsOn", Ahead(200)));
+        var saved = await PostAsync(p, $"/contracts/{id}/edit", ("name", "Fitness Neu Seite"), ("amount", "31,5"), ("currency", "EUR"), ("direction", "expense"), ("cycle", "yearly"), ("interval", "1"), ("anchorOn", Ago(10)), ("cancelState", "none"), ("countsAsFixedCost", "on"), ("noticeValue", "3"), ("noticeUnit", "months"), ("minTermEndsOn", Ahead(200)));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         var (_, changed) = await GetAsync(p, $"/contracts/{id}");
         Assert.Contains("Fitness Neu Seite", changed);
@@ -215,9 +215,9 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", food.ToString()))).Status);
         Assert.Contains(System.Net.WebUtility.HtmlEncode(foodName), (await GetAsync(p, $"/budgets/{id}")).Html);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
-        var edit = await PostAsync(p, $"/budgets/{id}", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"));
+        var edit = await PostAsync(p, $"/budgets/{id}/edit", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.Status);
-        var saved = await PostAsync(p, $"/budgets/{id}", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("period", "monthly"), ("carry", "positive"), ("carryStart", "first"), ("isActive", "on"));
+        var saved = await PostAsync(p, $"/budgets/{id}/edit", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("period", "monthly"), ("carry", "positive"), ("carryStart", "first"), ("isActive", "on"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         Assert.Contains("Essen Neu Seite", (await GetAsync(p, $"/budgets/{id}")).Html);
         Assert.Contains("Essen Neu Seite", (await GetAsync(p, $"/budgets/{id}/suggest")).Html.Length > 0 ? (await GetAsync(p, "/budgets")).Html : "");
