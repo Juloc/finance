@@ -81,17 +81,36 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         }
     }
 
+    /// <summary>Parts one under the other with the page's spaces.</summary>
+    private sealed class Column(params IComponent[] items) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var i in items) i.Write(ref h);
+            h.Close(Tag.Div);
+        }
+    }
+
     public override void Define(PageBody page)
     {
         page.Title("plan.budgets").WithoutHead().Add(new HiddenHeading("plan.budgets"));
         page.Add(new PlanCapsule("budgets"));
         page.Add(new Toolbar("budgets.search", "/budgets") { SearchValue = _q ?? "", SearchPlaceholderKey = "budgets.search" });
-        if (_write && _offers.Count > 0 && _q is null) page.Add(new FoldCard("budget.proposals", new BudgetOfferList(_offers)) { Open = true, SubKey = null, Lead = null });
         var items = _q is null ? _view.Items : [.. _view.Items.Where(b => b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
+        List<IComponent> list = [];
         if (items.Count == 0 && _view.Shared.Count == 0)
-            page.Add(_q is null ? new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new") : new EmptyState(Ic.Search, "budgets.none_here"));
-        else foreach (var group in items.GroupBy(b => b.Period).OrderBy(g => Array.IndexOf(BudgetCycle.Periods, g.Key))) page.Add(new BudgetGroup(group.Key, [.. group]));
-        if (_view.Shared.Count > 0) page.Add(new SharedBudgets(_view.Shared));
+            list.Add(_q is null ? new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new") : new EmptyState(Ic.Search, "budgets.none_here"));
+        else foreach (var group in items.GroupBy(b => b.Period).OrderBy(g => Array.IndexOf(BudgetCycle.Periods, g.Key))) list.Add(new BudgetGroup(group.Key, [.. group]));
+        if (_view.Shared.Count > 0) list.Add(new SharedBudgets(_view.Shared));
+        if (_write && _offers.Count > 0 && _q is null) list.Add(new FoldCard("budget.proposals", new BudgetOfferList(_offers)) { Open = true, SubKey = null, Lead = null });
+        // beside the list: how many budgets are tight or overdrawn (the sums stand in each group: periods are never added)
+        var over = _view.Items.Count(b => b.State == "over");
+        var near = _view.Items.Count(b => b.State == "near");
+        if (_view.Items.Count > 0)
+            page.Add(new PanelRow((2, new Column([.. list])), (1, new Card("budget.overview", new NumberStrip("budget.overview",
+                new NumberBox("chart", over, "budget.count_over"), new NumberBox("chart", near, "budget.count_near"), new NumberBox("chart", _view.Items.Count - over - near, "budget.count_ok"))))));
+        else foreach (var part in list) page.Add(part);
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
 }
@@ -130,7 +149,7 @@ internal sealed class BudgetGroup(string period, IReadOnlyList<BudgetRow> items)
             }));
         body.Add(new RowList(items.Select(b => new ListRow(
             new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name), new Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)),
-            [])
+            b.State switch { "over" => [new Badge("budget.state_over", "danger")], "near" => [new Badge("budget.state_near", "warn")], _ => [] })
         {
             Href = "/budgets/" + b.Id.ToString("D"),
             Extra = [new Piece((ref Html w) => BudgetLine.Meter(ref w, b)), new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("rm"u8); BudgetLine.Say(ref w, b); w.Close(Tag.Span); })],
@@ -219,11 +238,11 @@ public sealed class BudgetNewPage(CreateBudget create) : Page
 }
 
 /// <summary>
-/// One budget as a dialog page (<c>/budgets/{id}</c>): the figures of its period and the small line of the last six, the bookings it counts (a part that arrives after the page, in a skeleton of its own size), the form, and a line each for what it counts and for
-/// the suggestion. Its status takes two trips (the budgets, then the rows they count) and its scope's names none of their own.
+/// One budget (<c>/budgets/{id}</c>), to read: what is left of its period, the small line of the last six, the bookings it counts (a part that arrives after the page, in a skeleton of its own size), and what it counts.
+/// "Bearbeiten" opens the form (<see cref="BudgetEditPage"/>). Its status takes two trips (the budgets, then the rows they count) and its scope's names none of their own.
 /// </summary>
 [Page("/budgets/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Page
+public sealed class BudgetPage(ReadBudgetDetail read) : Page
 {
     private BudgetDetail _detail = null!;
     private bool _write;
@@ -236,33 +255,38 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         _detail = r.Value;
     }
 
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var id = c.RouteGuid("id") ?? Guid.Empty;
-        var current = await c.Run(read, new BudgetQuery(id));
-        if (!current.Ok) return PageResult.Fail(current.Error!);
-        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Read(form, current.Value.Row.Scope, out var wrong)));
-        if (done.Ok) return PageResult.Redirect("/budgets/" + id, "budget.saved");
-        return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
-    }
-
     public override void Define(PageBody page)
     {
-        const string id = "dialog-form";
         var b = _detail.Row;
         var n = _detail.Names;
         var history = b.History is { } h6 ? h6.Select(p => (double)PlanText.Num(p.Spent)).ToArray() : [];
-        List<IComponent> body = [new Figures(b)];
-        if (history.Length > 1) body.Add(new Boxed("budget-spark", new Spark(history) { LabelKey = "budget.spark_label" }));
-        body.Add(new Card("budget.counted", new Deferred("/budgets/" + b.Id + "/rows", 240, 240)));
-        body.Add(new Form("/budgets/" + b.Id, BudgetForm.Fields(Form, b)) { Id = id });
+        page.TitleOf(b.Name).Back("/budgets").HeadUnseen();
+        List<IComponent> head = [new Card(null, new Figures(b))];
+        if (history.Length > 1) head.Add(new Card("budget.spark_label", new Boxed("budget-spark", new Spark(history) { LabelKey = "budget.spark_label" })));
         var kinds = new[] { ("categories", n.Categories), ("accounts", n.Accounts), ("merchants", n.Merchants), ("collections", n.Collections) };
+        var scope = new List<IComponent>();
         foreach (var (kind, names) in kinds)
-            body.Add(new LinkRow("budget.scope." + kind, names.Count == 0 ? null : string.Join(", ", names), _write ? $"/budgets/{b.Id}/scope/{kind}" : null, "budget.scope.all"));
-        if (_write) body.Add(new LinkRow("budget.suggest", null, $"/budgets/{b.Id}/suggest", "budget.suggest_hint"));
-        page.Title("plan.budgets").AddDialog(new DialogCard("plan.budgets", "/budgets", [.. body],
-            _write ? [new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/budgets", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            scope.Add(new LinkRow("budget.scope." + kind, names.Count == 0 ? null : string.Join(", ", names), _write ? $"/budgets/{b.Id}/scope/{kind}" : null, "budget.scope.all"));
+        page.Add(new PanelRow(
+            (1, new Stacked([.. head])),
+            (1, new Card("budget.counted", new Deferred("/budgets/" + b.Id + "/rows", 240, 240))),
+            (1, new Card("budget.scope", [.. scope]))));
+        if (_write)
+            page.Add(new ActionBar(null, null,
+                new LinkButton($"/budgets/{b.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+                new LinkButton($"/budgets/{b.Id}/suggest", "budget.suggest", ButtonKind.Outline) { IconName = Ic.Bot, Dialog = true },
+                new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }) { Pill = true });
+    }
+
+    /// <summary>Parts one under the other with the page's spaces.</summary>
+    private sealed class Stacked(params IComponent[] items) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var i in items) i.Write(ref h);
+            h.Close(Tag.Div);
+        }
     }
 
     /// <summary>A part in a box of a class of the app's stylesheet (a small line needs a height of its own).</summary>
@@ -277,6 +301,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
         public void Write(ref Html h)
         {
             h.Open(Tag.Div); h.Class("budget-figures"u8);
+            new RowList(new ListRow(new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name), null)).Write(ref h);
             h.Open(Tag.Span); h.Class("muted"u8); h.Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)); h.Close(Tag.Span);
             // a tap on what is spent opens the overview of the bookings it is made of
             h.Open(Tag.Strong); h.Class("budget-spent"u8);
@@ -289,6 +314,38 @@ public sealed class BudgetPage(ReadBudgetDetail read, UpdateBudget update) : Pag
             if (b.PerDay is { } perDay) { h.Open(Tag.Span); h.Class("muted"u8); h.T("budget.per_day", "amount", PlanText.Money(h, PlanText.Num(perDay), b.Currency)); h.Close(Tag.Span); }
             h.Close(Tag.Div);
         }
+    }
+}
+
+/// <summary>The form of a budget as a dialog page (<c>/budgets/{id}/edit</c>).</summary>
+[Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
+public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update) : Page
+{
+    private BudgetRow _row = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new BudgetQuery(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _row = r.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var current = await c.Run(read, new BudgetQuery(id));
+        if (!current.Ok) return PageResult.Fail(current.Error!);
+        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Read(form, current.Value.Scope, out var wrong)));
+        if (done.Ok) return PageResult.Redirect("/budgets/" + id, "budget.saved");
+        return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var back = "/budgets/" + _row.Id;
+        page.Title("plan.budgets").AddDialog(new DialogCard("plan.budgets", back, [new Form(back + "/edit", BudgetForm.Fields(Form, _row)) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 

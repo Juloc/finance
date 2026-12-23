@@ -39,20 +39,44 @@ public sealed class GoalsPage(ReadSavingsGoals read) : Page
         _view = r.Value;
     }
 
+    private NumberStrip Totals(in Html h)
+    {
+        var currency = _view.Goals[0].Currency;
+        return new NumberStrip("goals.list",
+            new NumberBox("coins", PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Saved)), currency), "goal.saved") { Sub = PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Target)), currency) },
+            new NumberBox("clock", PlanText.Money(h, _view.Goals.Sum(g => g.PerMonth is { } m ? PlanText.Num(m) : 0), currency), "goal.month_needed"));
+    }
+
     public override void Define(PageBody page)
     {
         page.Title("plan.goals").WithoutHead().Add(new HiddenHeading("plan.goals"));
         page.Add(new PlanCapsule("goals"));
         if (_view.Goals.Count == 0) page.Add(new EmptyState(Ic.Clock, "goals.empty.title", "goals.empty.text", _write ? "/goals/new" : null, "goal.new_short"));
-        else page.Add(new FoldCard("goals.list", new RowList(_view.Goals.Select(g => new ListRow(
-            new Piece((ref Html w) => PlanText.Mark(ref w, g.Name, g.Id, "coins")), new Text(g.Name),
-            new Piece((ref Html w) => { if (g.Due is { } due) w.T("goal.due", "day", PlanText.Day(due)); }), [])
+        else
         {
-            Href = "/goals/" + g.Id.ToString("D"),
-            Extra = [new Piece((ref Html w) => GoalLine.Meter(ref w, g)), new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("rm"u8); GoalLine.Say(ref w, g); w.Close(Tag.Span); })],
-        }))) { SubText = _view.Goals.Count.ToString(CultureInfo.InvariantCulture), Open = true });
+            // what is saved and what a month needs, per currency (never added across currencies); the goals as cards, three beside each other on a wide screen
+            if (_view.Goals.Select(g => g.Currency).Distinct().Count() == 1) page.Add(new Piece((ref Html w) => Totals(w).Write(ref w)));
+            foreach (var row in _view.Goals.Chunk(3))
+                page.Add(new PanelRow([.. row.Select(g => (1, (IComponent)new GoalCard(g))), .. Enumerable.Repeat((1, (IComponent)new Text("")), 3 - row.Length)]));
+        }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
+}
+
+/// <summary>One goal as a card: the head (a link to the goal), what is saved, the meter and the words.</summary>
+internal sealed class GoalCard(GoalRow g) : IComponent
+{
+    public void Write(ref Html h) => new Card(null,
+        new RowList(new ListRow(
+            new Piece((ref Html w) => PlanText.Mark(ref w, g.Name, g.Id, "coins")), new Text(g.Name),
+            new Piece((ref Html w) => { if (g.Due is { } due) w.T("goal.due", "day", PlanText.Day(due)); }),
+            g.Percent >= 100 ? [new Badge("goal.reached", "ok")] : [])
+        { Href = "/goals/" + g.Id.ToString("D") }),
+        new Piece((ref Html w) =>
+        {
+            GoalLine.Meter(ref w, g);
+            w.Open(Tag.P); w.Class("rm"u8); GoalLine.Say(ref w, g); w.Text(" · "); w.T("goal.percent", "percent", g.Percent.ToString("0.#", CultureInfo.InvariantCulture)); w.Close(Tag.P);
+        })).Write(ref h);
 }
 
 /// <summary>The form of a goal and its reading. The currency is chosen once: a goal keeps the one it was made in.</summary>
