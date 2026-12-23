@@ -20,6 +20,8 @@
 /accounts/groups/{{select id from account_groups order by id limit 1}}
 /bookings/new
 /bookings/filter
+/bookings/filter?part=categories&direction=out&min=20
+/bookings?min=20&max=100
 /bookings?q=Markt&direction=out
 /bookings/{{select id from bookings where key = 'walk3'}}
 /bookings/{{select id from bookings where key = 'walk3'}}/category

@@ -145,7 +145,7 @@ public static class BookingsRead
         {
             var snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked!, today, ct);
             var expectedRows = expected.Compose(contracts!, snapshot, null, today);
-            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId);
+            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId, q.AccountIds, q.Uncategorised, q.Min, q.Max);
             var keeps = ExpectedStore.Keeps(aheadFilter, expectedRows.Scopes, q.CategoryIds is { } categoryIds ? ExpectedStore.WithChildren(categoryIds, snapshot.Tree) : null);
             var horizon = today.AddDays(364);
             // a late payment stands on today (it is still to come, the forecast counts it today too); nothing before the day filter's start or after its end
@@ -160,7 +160,7 @@ public static class BookingsRead
             plan = [.. kept.Where(x => x.Item is not null).Select(x => x.Item!)];
             shown = [.. kept.Where(x => x.Booking is not null).Select(x => x.Booking!)];
             // the balance expected at the end of each future day: today's balance and every row (real or expected, in this currency) up to the day; only when nothing narrows the list but the account
-            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings;
+            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings && q.Min is null && q.Max is null;
             var start = dayEnds.FirstOrDefault(e => e.Day == today);
             if (plain && start?.Amount is { } balance)
             {

@@ -45,6 +45,18 @@ public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolRe
         await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
+/// <summary>The figures of the filter of Buchungen: how many bookings a choice shows, their sum, and what the other choices would show. One trip.</summary>
+[NoTool("only feeds the form of a page")]
+public sealed class ReadBookingFilter(TimeProvider time) : Service<BookingsQuery, BookingFilterView>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(BookingsQuery input) => input.Check();
+
+    protected override async ValueTask<Result<BookingFilterView>> Run(Call<BookingsQuery> c) =>
+        await BookingsFilterRead.LoadAsync(c.Sql, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+}
+
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
 [Tool]

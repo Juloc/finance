@@ -34,7 +34,7 @@ public static class OverviewRead
         """;
 
     /// <summary>The booked rows of the set with their amount (the booking's, or counted) in one scan: the months and the flows read from it.</summary>
-    private const string Sums =
+    internal const string Sums =
         $"""
          {BookingStore.With}, {Kept},
          s as materialized (select b.day, b.account_id, b.category_id, b.counterparty, b.purpose, b.currency, case when $19 then coalesce(k.amt, 0) else b.amount end as amt

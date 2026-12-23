@@ -19,7 +19,8 @@ public sealed record DaySum(DateOnly Day, Guid? AccountId, string Currency, stri
 public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, DateOnly HorizonEnd, bool More, IReadOnlyList<DaySum> Sums, bool Truncated);
 
 /// <summary>What narrows the future: the account, words, the direction, categories (with their subcategories) and one contract.</summary>
-public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null);
+public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null,
+    Guid[]? AccountIds = null, bool Uncategorised = false, decimal? Min = null, decimal? Max = null);
 
 /// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
 public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
@@ -101,11 +102,10 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     public static Func<ExpectedItem, bool> Keeps(AheadFilter filter, IReadOnlyDictionary<Guid, ScopeSet> scopes, Guid[]? categories) => r =>
     {
         if (filter.ContractId is { } contract && (r.Source != ExpectedGenerator.ContractSource || r.RefId != contract)) return false;
-        if (filter.AccountId is { } account)
-        {
-            var ok = r.Source == ExpectedGenerator.BudgetSource ? scopes[r.RefId].Accounts.Length == 0 || scopes[r.RefId].Accounts.Contains(account) : r.AccountId == account;
-            if (!ok) return false;
-        }
+        bool On(Guid[] accounts) => r.Source == ExpectedGenerator.BudgetSource ? scopes[r.RefId].Accounts.Length == 0 || scopes[r.RefId].Accounts.Intersect(accounts).Any() : r.AccountId is { } own && accounts.Contains(own);
+        if (filter.AccountId is { } account && !On([account]) || filter.AccountIds is { Length: > 0 } several && !On(several)) return false;
+        if (filter.Uncategorised && (r.Source == ExpectedGenerator.BudgetSource || r.CategoryId is not null)) return false;
+        if (Math.Abs(r.Amount) < filter.Min || Math.Abs(r.Amount) > filter.Max) return false;
         if (categories is not null && !(r.CategoryId is { } c && categories.Contains(c))) return false;
         if (filter.Direction == "in" && r.Amount <= 0 || filter.Direction == "out" && r.Amount >= 0) return false;
         return filter.Text is not { Length: > 0 } text || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase);

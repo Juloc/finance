@@ -47,7 +47,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         "DELETE /api/accounts/{id:guid}",
         "POST /api/accounts/{id:guid}/balances",
         "GET /api/balances/day-ends?accountId&currency&days",
-        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&notSavings&limit&cursor",
+        "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&notSavings&min&max&limit&cursor",
         "POST /api/bookings",
         "PUT /api/bookings/{id:guid}",
         "DELETE /api/bookings/{id:guid}",
@@ -156,7 +156,8 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             Guid.TryParse(q["accountId"], out var a) ? a : null, q["q"], q["direction"], DateOnly.TryParse(q["from"], out var f) ? f : null, DateOnly.TryParse(q["to"], out var t) ? t : null, Ids(q["categoryIds"]),
             Guid.TryParse(q["merchantId"], out var m) ? m : null, Guid.TryParse(q["collectionId"], out var c) ? c : null, Guid.TryParse(q["contractId"], out var k) ? k : null,
             On(q["unconfirmed"]), On(q["transfers"]), !On(q["past"]), On(q["counted"]), On(q["uncategorised"]), Ids(q["accountIds"]), On(q["notSavings"]),
-            q["cursor"], q["before"], int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, On(q["wholeDays"]));
+            q["cursor"], q["before"], int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, On(q["wholeDays"]),
+            decimal.TryParse(q["min"], System.Globalization.CultureInfo.InvariantCulture, out var min) ? min : null, decimal.TryParse(q["max"], System.Globalization.CultureInfo.InvariantCulture, out var max) ? max : null);
     }
 
     private static (HttpStatusCode Status, JsonElement Body) Fail(Error e) =>

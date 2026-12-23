@@ -60,6 +60,18 @@ Reached from "Verbindungen" on Konten, from the page of an account and from the 
 - **Zuletzt gebucht** and **Verlauf, 14 Tage** beside them; at 1000 to 1699 px under each other with six bookings, on a phone only Verlauf, with a line per day. `?runs=errors` shows only what went wrong.
 - **One fetch** (`/accounts/banks/{id}/runs/{run}`) opens over the page: time, how it was started, how long, what was new per account with the bookings, and after an error what happened and what to do. What the bank wrote itself is foreign text and is written escaped.
 
+## The filter of Buchungen (`/bookings/filter`, decided 2026-12-23)
+
+- **A dialog over the list** (with script), a page with the same card (without). Its head says the sum of what is shown (without transfers, unless only they are asked), its foot "Zurücksetzen" (the words searched stay) and "258 zeigen" with the number the list then has, the noted and the coming bookings among them.
+- **Quick choices:** Ohne Kategorie · Über 100 € · Kategorie prüfen · Nur Umbuchungen · Zukunft ausblenden.
+- **Rows with a sign:** Zeitraum, Konten, Kategorien, Betrag, each with its present value at the right. A row opens in place; from 860 px its choice stands beside the rows, and one always does. One row is open at a time.
+- **Zeitraum:** quick spans, the last 13 months as columns (what went out, or what came in when only that is asked; under the other choices), "Von" and "Bis". One tap is that month, a tap on another one makes a span of the two, the same month again is every day. On a phone the columns are swiped, the newest at the right.
+- **Konten, Kategorien:** tiles to tap, several at once, each with the number of bookings it would show under the other choices. A main category has those of the ones under it. On the list of one account the row Konten is left out.
+- **Betrag:** Alle, Ausgänge, Eingänge; four spans; "von" and "bis". An amount is meant without its sign.
+- **The state is the address:** every choice is a link to the dialog with that choice made; the fields belong to a form that only asks; the key leads to the list with the names `BookingsAddress` reads (`min` and `max` are the two new ones). `BookingsFilterDialog.js` fetches the same addresses and puts the pieces in place, one after the other.
+- What has no choice here (a merchant, a collection, a contract, "wie in der Auswertung") travels along and is taken off with its chip over the list.
+- On a phone the key "Filter" stands in the top bar or its "⋮".
+
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 
 - **Refreshing per account only:** no button for all banks. A bank account shows "aktualisiert vor …" in its second line and has its own ↻; a warning (a consent that ends) takes the place of that text. The app refreshes by itself in the background anyway.
@@ -91,7 +103,7 @@ The owner: the page of an account is really the booking list, filtered. So:
 The first redraw had a separate sticky bar, coloured day bands and columns on a PC. The owner: "sieht komplett kacke aus, nicht übersichtlich, aber auch nicht schön". Now:
 
 - **Menu:** Konten, Buchungen; Einstellungen at the foot (Import lives there, see Import). An account on Konten opens Buchungen with that account as a chip (✕ removes it). Its ⋯ next to the chip holds the account's actions.
-- **Filters:** a search field, the account chip and one "Filter" chip that opens a dialog (account, direction, pending only, transfers, from–to, amount).
+- **Filters:** a search field, the account chip and one "Filter" chip that opens a dialog (see "The filter of Buchungen").
 - **Built on the base's `ListPage<T>`** (decision 812): `BookingsListPage` gives a `ListSpec` (hidden heading, "+ Buchung" as the one main action, the bar with search, Filter, chips and menu, the day list as the body, the selection also in `ListSpec.Selection`); the day list keeps its own Earlier / Later and its empty state. **One booking** (`BookingPage`) is built on `ItemPage<BookingView>`: the head (mark, who, the line under it, the amount at the right; the "gone" notice under it), the facts (category, contract, note) in one card, "Herkunft" and the overview (no card of its own, its title names the provider or contract) as sections, and "Bearbeiten" (the dialog) in the row of actions at the foot. A person with a share sees the same minus the overview, and "Bearbeiten" only as an editor.
 - **One timeline:**
   - The page opens at today: the first day card that is not in the future is today's (it holds the anchor `#today`); with script the first page is scrolled to it before the first paint (`BookingsPage.js`), without script a link `#today` does it.
@@ -324,7 +336,7 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - **List:** a toolbar (search; `chips()` Alle · Aktiv · Abgeschlossen · Archiviert). Each collection is a white card tile with its round mark, its name, its dates in words ("12.–20. Juli 2026"), the number of bookings and, at the right, **its sum per currency** (outgoing; the incoming one as a second line when there is one). A line at the foot of the list, in quiet text: "Sammlungen überschneiden sich. Ihre Summen werden nie zusammengezählt." Floating bar: "+ Sammlung".
 - **One collection** (a page with its name and the back arrow): a `numberStrip` (Ausgaben, Einnahmen, Netto, Buchungen) **per currency**, a note when a currency is missing from a sum later ("ohne Buchungen in USD: Kurs fehlt"), then its bookings as the same day cards as Buchungen, with "Aus Sammlung entfernen" in the row's ⋯ and in the selection bar. Floating bar: **"Buchungen hinzufügen"**, which opens a dialog with the toolbar (search, account, category, dates preset to the collection's) and the bookings with round ticks, "12 hinzufügen"; and "Bearbeiten".
 - **The collection's dialog:** Name, Von – bis (optional), Status (Aktiv · Abgeschlossen · Archiviert), Farbe, Symbol, Notiz; Löschen at the foot ("Die Buchungen bleiben").
-- **In Buchungen:** the booking's dialog has "Sammlungen" as chips with ✕ and "+"; "Auswählen" has "Zu Sammlung …" in its bar; the filter has Sammlung.
+- **In Buchungen:** the booking's dialog has "Sammlungen" as chips with ✕ and "+"; "Auswählen" has "Zu Sammlung …" in its bar; the list can be filtered by a Sammlung (from the collection's own page; the chip takes it off).
 
 ### Buchungen: what milestone 3 adds to the page
 
@@ -334,7 +346,7 @@ All in the decided look; nothing is moved.
 - **Phone:** two lines as before; the category is not a third thing: it is the **mark** when there is no merchant picture (the symbol on the colour), and a chip in the dialog. The marks *Umbuchung*, *Aufgeteilt*, *Erstattung*, *In Sammlung* are the quiet pills of the one look.
 - **The dialog**, from the top: Empfänger bearbeiten · Kategorie (chip, "Immer so zuordnen (23 weitere)") · Sammlungen · Umbuchung (the counterpart as a tile with "Verknüpfen", or the switch) · Erstattung · **Aufteilen**: a list of lines, each with an amount, a category chip and a note, a last row "Rest 12,40 €" that fills as one types, "+ Zeile", and **"Speichern" disabled until the rest is 0,00**.
 - **Auswählen** gains in its bar: Kategorie, Zu Sammlung, Bestätigen (the unconfirmed categories), Ignorieren.
-- **The filter dialog** gains Kategorie (several), Sammlung, Händler, "Kategorie prüfen", "Nur Umbuchungen". A chip says "Kategorie prüfen" when it is on.
+- **The filter dialog** (decided anew 2026-12-23, see "The filter of Buchungen") gains Kategorie (several), Sammlung, Händler, "Kategorie prüfen", "Nur Umbuchungen". A chip says "Kategorie prüfen" when it is on.
 - **A review of transfers:** when candidates exist, a quiet card at the top of the list ("3 mögliche Umbuchungen") opens a dialog with the pairs as two tiles joined by a line, a word for how sure it is (sicher · wahrscheinlich · möglich) and "Verknüpfen" / "Keine Umbuchung". Without candidates there is nothing.
 
 ### Planung › Verträge (`#/contracts`)

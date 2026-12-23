@@ -96,7 +96,9 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     /// <summary>The list, then the keys of the action pill that the pattern does not know: "Datei einlesen" and "Auswählen" (no loose button in the page).</summary>
     public override void Define(PageBody page)
     {
+        page.Add(Bar());      // a part of the page itself, not of the list's spec: only there the frame finds its filter and shows it in the top bar of a phone
         Spec().Apply(page);
+        page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
         if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Outline) { IconName = Sym.Upload }, new DaySelectButton("bk")));
     }
 
@@ -115,7 +117,6 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             TitleKey = "bookings.label",
             HeadHidden = true,
             Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new") : null,
-            Bar = Bar(),
             // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
             Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest),
             Selection = selection,
@@ -125,7 +126,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     /// <summary>The filters that narrow the list besides the account and the search (each one is a chip).</summary>
     private static List<(string Name, string Value)> Filters(BookingsQuery q) => [.. BookingsAddress.Pairs(q).Where(p => p.Name is not ("accountId" or "q"))];
 
-    private ListBar Bar()
+    private Toolbar Bar()
     {
         var chips = new List<ToolbarChip>();
         string Without(string name) => BookingsAddress.Href(_path, _query, except: name);
@@ -133,6 +134,12 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         void Named(string? text, string name) => chips.Add(new ToolbarChip(text ?? "?", Without(name)));
         if (_query.AccountId is not null) chips.Add(new ToolbarChip(_view.Account?.Name ?? "?", BookingsAddress.Href("/bookings", _query, except: "accountId")));
         if (_query.Direction is { } d) Chip("filter." + d, "direction");
+        if (_query.Min is not null || _query.Max is not null)
+        {
+            string Shown(decimal? amount) => amount is { } n ? (n == decimal.Truncate(n) ? n.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : FormAmount.Show(n, "EUR")) + " " + MoneyText.Sign(_view.Currency) : "";
+            chips.Add(new ToolbarChip("", BookingsAddress.Href(_path, _query with { Min = null, Max = null }), _query.Max is null ? "filter.at_least" : _query.Min is null ? "filter.at_most" : "filter.between",
+                [("amount", Shown(_query.Min ?? _query.Max)), ("min", Shown(_query.Min)), ("max", Shown(_query.Max))]));
+        }
         if (_query.From is not null || _query.To is not null) chips.Add(new ToolbarChip((_query.From?.ToString("dd.MM.yyyy") ?? "…") + " – " + (_query.To?.ToString("dd.MM.yyyy") ?? "…"), BookingsAddress.Href(_path, _query with { From = null, To = null })));
         foreach (var category in _query.CategoryIds ?? []) chips.Add(new ToolbarChip(_view.Named?.Categories.GetValueOrDefault(category) ?? "?", BookingsAddress.Href(_path, _query with { CategoryIds = _query.CategoryIds!.Where(x => x != category).ToArray() is { Length: > 0 } rest ? rest : null })));
         if (_query.CollectionId is { } col) Named(_view.Named?.Collection, "collectionId");
@@ -158,10 +165,10 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
             if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
         }
-        return new ListBar(_path)
+        return new Toolbar("bookings.label", _path)
         {
-            ActiveChips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
-            FilterButtons = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, Filters(_query).Count + (!_account && _query.AccountId is not null ? 1 : 0))],
+            Search = true, Chips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
+            Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, chips.Count - (_account ? 1 : 0))],
             Menu = _guest ? null : new Menu("bookings.more", [.. menu]),
         };
     }

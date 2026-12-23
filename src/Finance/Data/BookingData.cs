@@ -66,7 +66,7 @@ public sealed record BookingNames(string? Account, string? Category, int? Catego
 public sealed record BookingsQuery(
     Guid? AccountId = null, string? Q = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null, Guid[]? CategoryIds = null, Guid? MerchantId = null, Guid? CollectionId = null, Guid? ContractId = null,
     bool Unconfirmed = false, bool Transfers = false, bool NoFuture = false, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false,
-    string? After = null, string? Before = null, int Limit = BookingsQuery.PageRows, bool WholeDays = true)
+    string? After = null, string? Before = null, int Limit = BookingsQuery.PageRows, bool WholeDays = true, decimal? Min = null, decimal? Max = null)
 {
     /// <summary>Rows to a page: a row of the day list is about 700 bytes, so forty rows, each alone on its day (the worst case: a day card with its head and balance is about 1.5 kB), with the frame and the future above stay below the 100 kB of the page budget.</summary>
     public const int PageRows = 40;
@@ -76,13 +76,15 @@ public sealed record BookingsQuery(
 
     /// <summary>With the future shown apart the list is the past alone (everything up to today's booked rows); without it, every booking.</summary>
     public BookingFilter Filter(DateOnly today) => new(
-        string.IsNullOrWhiteSpace(Q) ? null : Q.Trim(), Direction, From, To, CategoryIds, MerchantId, Unconfirmed, Transfers, CollectionId, ContractId, null, ShowsFuture ? "past" : null, ShowsFuture ? today : null, Counted, Uncategorised, AccountIds, NotSavings);
+        string.IsNullOrWhiteSpace(Q) ? null : Q.Trim(), Direction, From, To, CategoryIds, MerchantId, Unconfirmed, Transfers, CollectionId, ContractId, null, ShowsFuture ? "past" : null, ShowsFuture ? today : null, Counted, Uncategorised, AccountIds, NotSavings, Min: Min, Max: Max);
 
     public Error? Check()
     {
         var v = new Validator();
         if (Q is not null) v.OptionalText("q", Q.Trim(), BookingLimits.Counterparty);
         if (Direction is not null) v.OneOf("direction", Direction, BookingFilter.Directions);
+        if (Min is < 0 or > Money.Limit) v.Fail("min", Validator.OutOfRange);
+        if (Max is < 0 or > Money.Limit) v.Fail("max", Validator.OutOfRange);
         return v.Error;
     }
 }
