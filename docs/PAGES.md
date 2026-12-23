@@ -662,3 +662,4 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 ## Pages redrawn (2026-12-23)
 
 - **Buchungen:** "Buchung", "Datei einlesen" and "Auswählen" stand in the action bar; no button stands loose in the list.
+- **One booking:** a head card with its facts, beside it the overview of the same provider or contract; "Bearbeiten", "Aufteilen", "Verknüpfen" and "Löschen" stand in the action bar, the rest behind its menu.
