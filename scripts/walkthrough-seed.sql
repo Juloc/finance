@@ -243,3 +243,9 @@ from generate_series(0, 13) n, (select id from users order by created_at limit 1
 insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, counts)
 select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000504', 'auto', now() - make_interval(days => n), now() - make_interval(days => n) + interval '4 seconds', case when n < 4 then 'failed' else 'success' end, case when n < 4 then 'bank.tan_needed' end, '{"new": 0}'
 from generate_series(1, 6) n, (select id from users order by created_at limit 1) u;
+-- what each fetch of the first bank brought: the bookings of its day, noted at the bookings as the import does it, and the figure of the run from the same rows
+insert into booking_origins (id, booking_id, user_id, at, kind, effect, sync_run_id)
+select gen_random_uuid(), b.id, b.user_id, r.started_at, 'bank', 'created', r.id
+from bank_sync_runs r join bookings b on b.user_id = r.user_id and b.status = 'booked' and b.booking_day = r.started_at::date and b.account_id in (select account_id from bank_accounts where connection_id = r.connection_id)
+where r.connection_id = '00000000-0000-7000-8000-000000000501' and r.result = 'success';
+update bank_sync_runs r set counts = jsonb_build_object('new', (select count(*) from booking_origins o where o.sync_run_id = r.id)) where r.connection_id = '00000000-0000-7000-8000-000000000501';

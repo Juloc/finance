@@ -8,6 +8,10 @@
 /accounts/00000000-0000-7000-8000-000000000201/details?part=details
 /accounts/00000000-0000-7000-8000-000000000201/details?part=fetch
 /accounts/00000000-0000-7000-8000-000000000210/details
+/accounts/banks/00000000-0000-7000-8000-000000000501
+/accounts/banks/00000000-0000-7000-8000-000000000501?runs=errors
+/accounts/banks/00000000-0000-7000-8000-000000000504
+/accounts/banks/00000000-0000-7000-8000-000000000501/runs/{{select id from bank_sync_runs where connection_id = '00000000-0000-7000-8000-000000000501' and result = 'failed' order by started_at desc limit 1}}
 /accounts/{{select id from accounts order by id limit 1}}/edit
 /accounts/{{select id from accounts order by id limit 1}}/balance
 /accounts/{{select id from accounts order by id limit 1}}/delete

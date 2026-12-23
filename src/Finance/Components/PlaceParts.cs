@@ -35,6 +35,19 @@ public sealed class PlaceFact(string labelKey, IComponent value, IComponent? end
     }
 }
 
+/// <summary>Facts under each other as the rows of a box.</summary>
+public sealed class FactRows(IReadOnlyList<PlaceFact> facts) : IComponent
+{
+    public void Write(ref Html h) { h.Open(Tag.Ul); h.Class("ak-facts"u8); foreach (var f in facts) f.Write(ref h); h.Close(Tag.Ul); }
+}
+
+/// <summary>The value of a depot on its account, which has no balance of its own.</summary>
+internal static class DepotValues
+{
+    public static AccountDto On(AccountDto a, IEnumerable<Depot.DepotSummary> all) =>
+        a.Kind == "depot" && all.FirstOrDefault(d => d.AccountId == a.Id && d.Value.Amount is not null) is { } own ? a with { Depot = new DepotNote(PlanText.Num(own.Value.Amount!), own.Value.Currency, own.LastReport, own.Value.Complete) } : a;
+}
+
 /// <summary>The latest bookings of a place, the noted ones apart: a row per booking with its mark, name, day and category (or account) and amount; a tap opens it.</summary>
 public sealed class PlaceBookings(LatestBookings latest, string allHref, bool showAccount) : IComponent
 {
@@ -49,13 +62,13 @@ public sealed class PlaceBookings(LatestBookings latest, string allHref, bool sh
                 w.Open(Tag.Span);
                 for (var i = 0; i < sums.Count; i++) { if (i > 0) w.Text(" · "); w.Text(MoneyText.Shown(ref w, sums[i].Sum, sums[i].Key)); }
                 w.Close(Tag.Span);
-            }), Rows(latest.Noted)).Write(ref h);
+            }), Rows(latest.Noted, showAccount)) { Name = "noted" }.Write(ref h);
         }
-        new PlacePart("place.latest", null, latest.Booked.Count > 0 ? Rows(latest.Booked) : new Card(null, new Muted(new T("place.none"))),
-            new LinkButton(allHref, "place.all", ButtonKind.Neutral) { IconName = Ic.List }).Write(ref h);
+        new PlacePart("place.latest", null, latest.Booked.Count > 0 ? Rows(latest.Booked, showAccount) : new Card(null, new Muted(new T("place.none"))),
+            new LinkButton(allHref, "place.all", ButtonKind.Neutral) { IconName = Ic.List }) { Name = "booked" }.Write(ref h);
     }
 
-    private Card Rows(IReadOnlyList<BookingDto> rows) => new(null, new RowList(rows.Select(b => new ListRow(
+    public static Card Rows(IReadOnlyList<BookingDto> rows, bool showAccount) => new(null, new RowList(rows.Select(b => new ListRow(
         new Piece((ref Html h) => BookingRows.Lead(ref h, b)),
         new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-one"u8); BookingRows.Title(ref h, new BRow(b, null, b.Currency, showAccount)); h.Close(Tag.Span); }),
         new Piece((ref Html h) =>

@@ -71,6 +71,15 @@ public sealed class ReadBankPlace(SettingRules rules, TimeProvider time) : Servi
         await Finance.Bookings.PlacesRead.BankAsync(c.Sql, rules, c.UserId, c.In.Id, time.GetUtcNow().AddDays(-Finance.Bookings.PlacesRead.HistoryDays), c.Ct);
 }
 
+/// <summary>One read of a connection with what it brought: per account and the bookings themselves (up to 50). Not found for one that is not the person's.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class ReadBankRun : Service<Finance.Bookings.BankRunKey, Finance.Bookings.BankRunView>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<Finance.Bookings.BankRunView>> Run(Call<Finance.Bookings.BankRunKey> c) => await Finance.Bookings.PlacesRead.RunAsync(c.Sql, c.UserId, c.In, c.Ct);
+}
+
 /// <summary>The last runs of a connection, newest first (up to 50); not found for one that is not the person's.</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>>

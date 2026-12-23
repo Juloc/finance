@@ -83,7 +83,7 @@ public sealed class BankRows(IReadOnlyList<BankConnection> connections, IReadOnl
     {
         var concern = BankConcern.Of(c, now);
         var (word, kind) = BankConcern.Word(c);
-        var name = new Piece((ref Html h) => { h.Text(c.Institution); h.Text(" "); Badge.Write(ref h, word, kind); });
+        var name = new Piece((ref Html h) => { h.Open(Tag.A); h.Set(Attr.Href, BankLinks.Page(c.Id)); h.Text(c.Institution); h.Close(Tag.A); h.Text(" "); Badge.Write(ref h, word, kind); });
         var facts = new Piece((ref Html h) =>
         {
             h.T("banks.provider." + c.Provider); h.Text(" · "); h.Plural("accounts.count", c.Accounts.Count);

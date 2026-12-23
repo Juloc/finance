@@ -23,6 +23,12 @@ public sealed record BankRun(SyncRun Run, IReadOnlyList<(Guid AccountId, int New
 /// <summary>What the page of a bank shows: the connection, its accounts with where they stand, their latest bookings, the reads of the last days with what each brought, whether banks are read by themselves, and the day of the oldest booking.</summary>
 public sealed record BankPlace(BankConnection Connection, IReadOnlyList<AccountDto> Accounts, LatestBookings Bookings, IReadOnlyList<BankRun> Runs, bool AutoSync, DateOnly? Since);
 
+/// <summary>One read of a connection.</summary>
+public sealed record BankRunKey(Guid Connection, Guid Run);
+
+/// <summary>What the dialog of one read shows: the connection, the read with what it brought per account, the accounts of the bank and the bookings it brought.</summary>
+public sealed record BankRunView(BankConnection Connection, BankRun Run, IReadOnlyList<(Guid Id, string Name)> Accounts, IReadOnlyList<BookingDto> Bookings);
+
 /// <summary>The pages of one account and of one bank, each in one trip (PERF-02): everything is read through the person's id, so another person's account or connection is "not found" (DATA-03).</summary>
 public static class PlacesRead
 {
@@ -117,5 +123,19 @@ public static class PlacesRead
         var news = brought.Items.ToLookup(x => x.Run, x => (x.Account, x.New));
         return new BankPlace(c, [.. accounts.Items.Select(a => AccountDto.Of(a, CurrentBalance.Choose(by[a.Id], a.Currency)) with { Bank = note, Standings = Standing.Of(by[a.Id], a.Currency, waits[a.Id]) })],
             latest.Value, [.. runs.Items.Select(r => new BankRun(r, [.. news[r.Id]]))], Auto(person, rules), since.Items.FirstOrDefault());
+    }
+
+    public static async Task<Result<BankRunView>> RunAsync(SqlScope sql, Guid userId, BankRunKey key, CancellationToken ct)
+    {
+        const string made = "select booking_id from booking_origins where user_id = $1 and sync_run_id = $2 and effect = 'created'";
+        var batch = sql.Batch();
+        var connection = batch.Add($"select {BankStore.ConnectionColumns} from bank_connections where user_id = $1 and id = $2 and state not in ('connecting','removed')", BankStore.ReadConnection, userId, key.Connection);
+        var run = batch.Add("select id, trigger, started_at, finished_at, result, error_code, provider_code, counts::text from bank_sync_runs where user_id = $1 and connection_id = $2 and id = $3", r => BanksRead.ReadRun(r, 0), userId, key.Connection, key.Run);
+        var accounts = batch.Add("select a.id, a.name from accounts a where a.user_id = $1 and a.id in (select account_id from bank_accounts where user_id = $1 and connection_id = $2) order by a.name, a.id", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, key.Connection);
+        var news = batch.Add($"select account_id, count(*)::int from bookings where user_id = $1 and id in ({made}) group by account_id", r => (AccountId: r.GetGuid(0), New: r.GetInt32(1)), userId, key.Run);
+        var rows = batch.Add($"with page as (select {BookingStore.Columns} from bookings where user_id = $1 and id in ({made}) order by day desc nulls last, id desc limit 50) {BookingsRead.Joined} order by p.day desc nulls last, p.id desc", r => BookingsRead.ReadRowAt(r, 26), userId, key.Run);
+        await batch.RunAsync(ct);
+        if (connection.Items.Count == 0 || run.Items.Count == 0) return Error.NotFound();
+        return new BankRunView(connection.Items[0], new BankRun(run.Items[0], [.. news.Items]), accounts.Items, rows.Items);
     }
 }

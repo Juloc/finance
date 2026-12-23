@@ -72,8 +72,8 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         page.Add(new Body(this));
         if (_write)
             page.Add(new ActionBar(null, null, [.. Connect(),
-                new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus },
-                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true },
+                new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true },
                 new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }
 

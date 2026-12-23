@@ -111,7 +111,8 @@ internal static class AccountLinks
 internal static class BankLinks
 {
     private static string At(Guid id, string end) => "/settings/banks/" + id.ToString() + end;
-    public static string Page(Guid id) => "/settings/banks";
+    public static string Page(Guid id) => "/accounts/banks/" + id.ToString();
+    public static string Remove(Guid id) => At(id, "/remove");
     public static string Tan(Guid id) => At(id, "/tan");
     public static string Renew(Guid id) => At(id, "/renew");
     public static string Relogin(Guid id) => At(id, "/relogin");
