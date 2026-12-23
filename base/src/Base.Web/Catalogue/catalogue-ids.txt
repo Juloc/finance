@@ -104,7 +104,14 @@ floating-window
 folding-card
 foot-bar-of-a-step-flow
 form-dialog
+form-keys
 form-with-fields
+forms-of-an-area
+forms-of-the-columns
+forms-of-the-horizontal-bars
+forms-of-the-meter
+forms-of-the-ring
+forms-of-the-spark-and-the-number-tile
 gallery
 glance-parts
 grouped-list
@@ -206,6 +213,10 @@ save-in-files-dialog
 search-results-and-sources
 secret-shown-once
 server-marks
+session-bar
+session-clipboard
+session-files
+session-on-a-phone
 settings-group
 settings-group-in-error
 settings-groups-on-one-page
@@ -224,9 +235,11 @@ sortable-list
 sound
 span-chooser
 spark-and-meter
+spark-with-its-times
 speak-button
 split-button
 start-by-script
+start-tiles
 state-chip--countdown--late-text-and-tint-dot
 state-disabled
 state-empty
