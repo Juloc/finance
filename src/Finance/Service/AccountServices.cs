@@ -15,16 +15,17 @@ public sealed record ById(Guid Id);
 public sealed record GroupRename(Guid Id, string? Name);
 public sealed record AccountChange(Guid Id, AccountRequest Fields);
 public sealed record AccountActive(Guid Id, bool Active);
+public sealed record AccountInSum(Guid Id, bool InSum);
 public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 
-/// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what each group holds, the accounts shared with the person, and the groups the person folded. One trip.</summary>
+/// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what the accounts that count hold together, and the accounts shared with the person. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadAccounts(SettingRules rules, ToolReach reach) : Service<AccountsQuery, AccountsView>
+public sealed class ReadAccounts(ToolReach reach) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, rules, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>
@@ -145,6 +146,16 @@ public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive,
 
     protected override async ValueTask<Result<AccountDto>> Run(Call<AccountActive> c) =>
         await AccountsWrite.SetActiveAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Active, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
+}
+
+/// <summary>Counts an account in the sum on top of Konten or leaves it out (an owner field, the check mark of its card); the net worth has its own field and does not move.</summary>
+[Tool]
+public sealed class SetAccountInSum(TimeProvider time) : Service<AccountInSum, AccountDto>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override async ValueTask<Result<AccountDto>> Run(Call<AccountInSum> c) =>
+        await AccountsWrite.SetInSumAsync(c.Tx, time, c.UserId, c.In.Id, c.In.InSum, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
 }
 
 /// <summary>Deletes a manual account that has no bookings and that no budget's scope names; one that came from a file or a bank is hidden instead.</summary>

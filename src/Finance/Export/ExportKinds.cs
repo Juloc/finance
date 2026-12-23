@@ -5,8 +5,8 @@ namespace Finance.Export;
 /// <summary>How a column is written in the file (ARCHITECTURE 18.1): ids and text as strings, amounts as strings exactly as the database holds them, days as <c>YYYY-MM-DD</c>, times as UTC with microseconds and <c>Z</c>.</summary>
 public enum ColType { Uuid, Text, Int, Bool, Num, Day, Time, Json }
 
-/// <summary>One column of a kind. <see cref="Sql"/> is what is selected when it is not the column itself (a hash as hex); <see cref="Money"/> is an amount that is checked with its row's currency like every amount (<c>Money.Of</c>); <see cref="Missing"/> is what a file written before the column existed is read as. <see cref="Parent"/> is the table the column points at (a pointer carries its owner, DATA-03); <see cref="Deferred"/> is set after the row exists, because its parent may come later in the file.</summary>
-public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false, string? Missing = null, bool Optional = false);
+/// <summary>One column of a kind. <see cref="Sql"/> is what is selected when it is not the column itself (a hash as hex); <see cref="Money"/> is an amount that is checked with its row's currency like every amount (<c>Money.Of</c>); <see cref="Missing"/> is what a file written before the column existed is read as (<see cref="MissingOf"/>: made from the rest of its line). <see cref="Parent"/> is the table the column points at (a pointer carries its owner, DATA-03); <see cref="Deferred"/> is set after the row exists, because its parent may come later in the file.</summary>
+public sealed record Col(string Name, ColType Type, string? Parent = null, bool Deferred = false, string? Sql = null, bool Money = false, string? Missing = null, bool Optional = false, Func<System.Text.Json.JsonElement, string>? MissingOf = null);
 
 /// <summary>A column that is left out of the file, with the code that says why (the page and the manifest name it).</summary>
 public sealed record Left(string Table, string Column, string Code);
@@ -67,7 +67,8 @@ public static class ExportKinds
         Settings,
         new("account_groups", "account_groups", [U("id"), S("name"), I("sort"), B("is_default")], Id, Natural: new("case when is_default then 'default' end", o => o["is_default"]?.GetValue<bool>() == true ? "default" : null)),
         new("accounts", "accounts", [U("id"), U("group_id", "account_groups"), S("kind"), S("name"), S("institution"), S("currency"), S("iban_last4"), S("source"), B("is_active"), B("in_net_worth"),
-            U("counts_as_id", "accounts", deferred: true), T("created_at"), T("updated_at")], Id, Ignore: ["source"]),
+            U("counts_as_id", "accounts", deferred: true), T("created_at"), T("updated_at"),
+            new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false")], Id, Ignore: ["source"]),
         new("balances", "balances", [U("id"), U("account_id", "accounts"), M("amount"), S("currency"), S("type"), S("source"), D("as_of"), S("note"), T("captured_at")], Id),
         new("category_seeds", "category_seeds", [T("seeded_at"), S("language")], ["language"]),
         new("categories", "categories", [U("id"), S("key"), U("parent_id", "categories", deferred: true), S("name"), I("color"), S("icon"), I("sort"), B("is_default"), T("archived_at"), T("created_at"), T("updated_at")], Id,

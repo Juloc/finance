@@ -17,6 +17,8 @@ Written by `POST /api/export`, read by `POST /api/export/import/plan` and `/appl
 
 **Versions.** Version 2 added the kind `savings_goals`. A file of version 1 is read as it is (its step to 2 changes no line); a file of a newer version than this build reads is refused (`export.too_new`).
 
+**Accounts.** `in_sum` says whether the account counts in the sum on top of Konten. A file from before it has no such field; the restore then takes the start value of the kind (true for `current`, `credit_card`, `cash` and `wallet`, else false).
+
 **Lines that cannot be rows.** A line with a null in a column the table does not take empty, a number that is not in the form above, or a wrong shape is refused with `line_invalid` (counted, the rest is read). The lines of a split are amounts of their booking's currency (`money_invalid` for half cents).
 
 **Transfers.** Two bookings of two accounts, one currency, amounts that cancel, share a `transfer_id`. A restore never leaves a lone leg: at the end of the bookings, every restored booking whose transfer is not exactly such a pair in the database (the partner is not in the file, was refused, is the same booking under another id, or the file names the transfer of other rows) loses the link; its transfer mark stays only where a person or a rule made it. It is counted as `needs_action: transfer_unlinked`, not as new, and bookings the person already had are never touched.

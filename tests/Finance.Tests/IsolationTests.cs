@@ -29,7 +29,7 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/depots?currency", "GET /api/depots/{accountId:guid}?on&currency", "GET /api/depots/{accountId:guid}/trades?limit&cursor", "POST /api/depots/{accountId:guid}/trades", "PUT /api/depots/{accountId:guid}/trades/{id:guid}",
         "DELETE /api/depots/{accountId:guid}/trades/{id:guid}", "GET /api/depots/{accountId:guid}/proposals", "POST /api/depots/{accountId:guid}/proposals/accept", "POST /api/depots/{accountId:guid}/proposals/dismiss",
         "GET /api/depots/{accountId:guid}/performance?from&to&securityId", "GET /api/securities", "PUT /api/securities/{id:guid}", "DELETE /api/securities/{id:guid}", "POST /api/securities/{id:guid}/prices", "POST /api/depots/prices/refresh",
-        "GET /api/wealth?currency", "GET /api/wealth/history?from&to&step&currency&parts", "GET /api/rates/status", "GET /api/rates?on&currencies", "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/balances",
+        "GET /api/wealth?currency", "GET /api/wealth/history?from&to&step&currency&parts", "GET /api/rates/status", "GET /api/rates?on&currencies", "POST /api/accounts/{id:guid}/hide", "POST /api/accounts/{id:guid}/show", "POST /api/accounts/{id:guid}/count", "POST /api/accounts/{id:guid}/uncount", "POST /api/accounts/{id:guid}/balances",
         "GET /api/bookings?accountId&q&direction&from&to&categoryIds&merchantId&collectionId&contractId&unconfirmed&transfers&past&counted&uncategorised&accountIds&notSavings&limit&cursor", "GET /api/balances/day-ends?accountId&currency&days", "POST /api/bookings", "PUT /api/bookings/{id:guid}", "DELETE /api/bookings/{id:guid}",
         "GET /api/imports?limit&cursor", "POST /api/imports/{id:guid}/apply", "POST /api/imports/{id:guid}/replay", "POST /api/imports/{id:guid}/rollback",
         "POST /api/imports", "PUT /api/imports/{id:guid}/accounts", "GET /api/imports/{id:guid}/rows?show&limit&cursor",
@@ -145,6 +145,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         await NotFound(ben.Put($"/api/accounts/{annaAccount}", new { name = "taken", kind = "current" }));
         await NotFound(ben.Post($"/api/accounts/{annaAccount}/hide"));
         await NotFound(ben.Post($"/api/accounts/{annaAccount}/show"));
+        await NotFound(ben.Post($"/api/accounts/{annaAccount}/count"));
+        await NotFound(ben.Post($"/api/accounts/{annaAccount}/uncount"));
         await NotFound(ben.Delete($"/api/accounts/{annaEmpty}"));
         await NotFound(ben.Delete($"/api/accounts/{annaAccount}"));                   // not "has bookings" either
         await NotFound(ben.Post($"/api/accounts/{annaAccount}/balances", new { amount = 1m, currency = "EUR", asOf = "2026-11-01" }));

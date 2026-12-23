@@ -27,7 +27,20 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 - **No buttons at the top.** The actions of a page sit in the floating bar at the bottom (`actionBar()`), on every page in the same place; on a phone above the menu.
 - **Drafts:** what is still open sits in a small panel fixed at the bottom left, outside the page's layout; what is decided disappears from it.
 
-## Konten (decided 2026-11-27)
+## Konten (`/accounts`, decided 2026-12-22)
+
+Takes the place of the two sections below it (group cards, rows, folding), which stay as the record of how it came about.
+
+- **The sum on top, large:** what the accounts with a check mark hold together (booked), and under it in one plain line "… verfügbar · … vorgemerkt". One such pair for each currency, never added. Nothing to fold and nothing to switch. The three figures (booked, noted, left) come from one place, `Balances/Standing.cs`: noted is the sum of the pending bookings that the bank still reports; a bank that names only an available balance has them off already, so they never count twice.
+- **One card per account** in the picture colour of the account, in the order of the groups: the plate with the bank's name (no logos are shipped), the round check mark, the gear to the page of the account, the name, the amount that is **left after the noted bookings**, the line that says how it comes about ("2.431,18 € − 14,25 € vorgemerkt", "alles verfügbar", "Kartenschuld", "zählt nicht mit"), and the last four digits. A tap on the card opens the bookings of the account (a depot: Vermögen). An account without a figure shows "Stand eintragen", a depot the value of its positions.
+- **The check mark** says whether the account counts in the sum (`accounts.in_sum`, migration 057) and is saved at once. It starts on for current accounts, credit cards, cash and wallets and off for everything else. It is not the net worth's own setting (`in_net_worth`) and changes nothing there.
+- **A bank that needs the person** ("TAN nötig", "Nicht verbunden · Verbinden") stands as a pill on the card and leads to where it is put right.
+- **"Verbindungen":** one row per bank with its state in a sign and words, and one key: fetch, sign in or connect. Banks whose accounts are kept by hand or from a file have the key to connect. Below the cards; from 2000 px on beside them, starting at the height of the first card.
+- **As many cards in a row** as leave no card alone in the last one (3, 4 or 5 from 1700 px).
+- **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" in the menu of the page opens the page that makes a group and lists the ones there are, to rename or delete.
+- **Hidden accounts** are folded at the end, the accounts shared with the person stand in a card of their own; both count in nothing. More than fifty accounts come in pages with a plain link.
+
+## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 
 - **Refreshing per account only:** no button for all banks. A bank account shows "aktualisiert vor …" in its second line and has its own ↻; a warning (a consent that ends) takes the place of that text. The app refreshes by itself in the background anyway.
 - **The second line holds everything:** bank · kind · what the figure is and its day · refreshed. On a phone it ends in "…".
@@ -37,7 +50,7 @@ Not chosen: Konten B (table) and C (tiles); Konto B (table with running balance)
 - **Hidden accounts are a group of their own at the end**, "Ausgeblendet", folded at first and greyed when open, so an account can be shown again quickly.
 - **An account without a figure** shows the button "Stand eintragen" where the amount would be.
 
-### Konten in the chosen look (2026-11-28)
+### Konten in the chosen look, earlier (2026-11-28, replaced 2026-12-22)
 
 - **Every group is a white card** on the same soft shadow as a day in Buchungen. Its head sits inside: chevron, name, "3 Konten" and, **the group's sum per currency** at the right (proposed, kept by the owner 2026-11-28) (no sum across currencies before rates exist; a group without any figure shows none).
 - "Ausgeblendet" is a card exactly like every other group (owner, 2026-11-28), folded at first and without a sum.

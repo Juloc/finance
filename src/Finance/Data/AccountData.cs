@@ -53,7 +53,14 @@ public sealed record AccountDto(
 {
     public static AccountDto Of(Account a, CurrentBalances current) => new(
         a.Id, a.GroupId, a.Kind, a.Name, a.Institution, a.Currency, a.IbanLast4, a.Source, a.IsActive, a.InNetWorth, a.CountsAsId,
-        current.Headline is { } headline ? BalanceDto.Of(headline) : null, [.. current.PerCurrency.Select(BalanceDto.Of)]);
+        current.Headline is { } headline ? BalanceDto.Of(headline) : null, [.. current.PerCurrency.Select(BalanceDto.Of)]) { InSum = a.InSum };
+
+    /// <summary>Whether the account counts in the sum on top of Konten (the check mark of its card); it says nothing about the net worth.</summary>
+    public bool InSum { get; init; }
+
+    /// <summary>Booked, noted and free per currency, the headline currency first; what the card of the account shows. Not part of the JSON.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Standing> Standings { get; init; } = [];
 
     /// <summary>What the bank that fills the account says of it (Konten shows when it was read and what is wrong); none for an account no bank fills. Not part of the JSON.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -69,20 +76,23 @@ public sealed record DepotNote(decimal Amount, string Currency, DateOnly? Day, b
 /// <summary>The bank connection that fills an account, as far as a row of Konten says it: where it stands, when it was read last, until when the access holds, why it fails.</summary>
 public sealed record BankNote(string Provider, string State, DateTimeOffset? LastOkAt, DateTimeOffset? ValidUntil, string? ErrorCode, Guid ConnectionId = default);
 
-/// <summary>What the accounts of a group hold and how many there are: of ALL the group's shown accounts, not only of the page (the head of a group card says it on the page the group starts).</summary>
-public sealed record GroupInfo(Guid? GroupId, int Count, IReadOnlyList<(string Currency, decimal Amount)> Sums);
-
-/// <summary>Which accounts of Konten: the page after a cursor, <paramref name="Limit"/> of them (null: the page of the list, 20; more than 200 is cut to 200, LIST-01).</summary>
+/// <summary>Which accounts of Konten: the page after a cursor, <paramref name="Limit"/> of them (null: the page of the list, 50; more than 200 is cut to 200, LIST-01).</summary>
 public sealed record AccountsQuery(string? After = null, int? Limit = null);
 
 /// <summary>
-/// What Konten shows, one page of it (LIST-01): the groups in the person's order (all of them, a person has a handful), the page of accounts with their balances (the shown ones in the order of their groups, then the hidden ones, which are a
-/// group of their own at the end), <see cref="Next"/> to continue, what each group holds as a whole, the accounts shared with the person (on the last page) and the groups the person folded.
+/// What Konten shows, one page of it (LIST-01): the groups in the person's order (all of them, a person has a handful), the page of accounts with their balances (the shown ones in the order of their groups, then the hidden ones),
+/// <see cref="Next"/> to continue, and the accounts shared with the person (on the last page).
 /// </summary>
-public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyList<AccountDto> Accounts, IReadOnlyList<SharedAccountDto> Shared, IReadOnlyList<string> Folded, string? Next = null, IReadOnlyList<GroupInfo>? Infos = null, AccountsPlace? Place = null);
+public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyList<AccountDto> Accounts, IReadOnlyList<SharedAccountDto> Shared, string? Next = null)
+{
+    /// <summary>What all the shown accounts that count (<see cref="AccountDto.InSum"/>) hold together per currency, whatever the page: the figure on top of Konten. Depots are not in it, their value is worked out elsewhere (<see cref="DepotsInSum"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Standing> Sum { get; init; } = [];
 
-/// <summary>Where the page is in the list: the group of the last row of the page before (null on the first page), whether the first group of this page is the rest of that one, and how many accounts are hidden in all.</summary>
-public sealed record AccountsPlace(Guid? AfterGroup, bool Continues, int Hidden);
+    /// <summary>The shown depots that count: the page adds their values to <see cref="Sum"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> DepotsInSum { get; init; } = [];
+}
 
 /// <summary>An account for its form (edit, balance, delete) with the groups to choose from; for a new account only the groups.</summary>
 public sealed record AccountFormView(AccountDto? Account, IReadOnlyList<AccountGroup> Groups);

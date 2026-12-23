@@ -1,60 +1,60 @@
 using Base.Core;
 using Base.Service;
 using Base.Ui;
-using Base.Web.Settings;
 using Finance.Accounts;
+using Finance.Balances;
 using Finance.Banks;
 using Finance.Services;
 
 namespace Finance.Pages;
 
 /// <summary>
-/// Konten (PAGES.md), paged by cursor (LIST-01, the owner's decision of 2026-12-01): without script a real "Mehr" link opens the next page of accounts, with script the next page is added in place as you reach the end
-/// (<see cref="AccountsMorePart"/>). White cards with a shadow, one per group, each with a chevron that folds it, the name, the count and the sum per currency; "Ausgeblendet" is a group like the others and stands last; accounts that were
-/// shared with the person stand apart and are never added to anything of their own. A row is a round mark, the name, who it is with and the balance; its menu holds the rest. One trip for the page (<see cref="ReadAccounts"/>).
-/// Which groups are folded is a setting of the person, so it is the same on every device; with script a fold is remembered at once, without it the page shows the groups as they were last saved.
+/// Konten (PAGES.md): on top what the accounts that count hold together, large, and under it what is available and what is noted; then one card per account in its colour, in the order of the groups; then "Verbindungen", one row per bank
+/// with its state and one key (beside the cards on a very wide screen). The hidden accounts and those shared with the person stand apart at the end and count in nothing. The check mark of a card says whether it counts and is saved at
+/// once; with script the card and the sum are swapped in place, without it the page loads again. Only a person with more than fifty accounts gets a second page (LIST-01).
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SaveSettings save, ReadBanks banks, ReadDepots depots) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock) : Page
 {
-    private AccountsView _view = new([], [], [], []);
+    private AccountsView _view = new([], [], []);
+    private IReadOnlyList<Standing> _sum = [];
     private bool _write, _later;
+    private DateOnly _today;
     private BanksView? _banks;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         _later = c.Query("after") is { Length: > 0 };
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        // a depot has no cash balance: its row shows the value of its positions (not added to any sum of cash)
-        if (_view.Accounts.Any(a => a.Kind == "depot") && await c.Run(depots, new DepotsQuery()) is { Ok: true } d)
+        _sum = _view.Sum;
+        // a depot has no cash balance: its card shows the value of its positions, and a depot that counts adds it to the sum
+        if ((_view.DepotsInSum.Count > 0 || _view.Accounts.Any(a => a.Kind == "depot")) && await c.Run(depots, new DepotsQuery()) is { Ok: true } d)
         {
-            var values = d.Value.ToDictionary(x => x.AccountId);
-            _view = _view with { Accounts = [.. _view.Accounts.Select(a => a.Kind == "depot" && values.TryGetValue(a.Id, out var v) && v.Value.Amount is { } amount ? a with { Depot = new(PlanText.Num(amount), v.Value.Currency, v.LastReport, v.Value.Complete) } : a)] };
+            var values = d.Value.Where(x => x.Value.Amount is not null).ToDictionary(x => x.AccountId, x => new DepotNote(PlanText.Num(x.Value.Amount!), x.Value.Currency, x.LastReport, x.Value.Complete));
+            _view = _view with { Accounts = [.. _view.Accounts.Select(a => a.Kind == "depot" && values.TryGetValue(a.Id, out var v) ? a with { Depot = v } : a)] };
+            _sum = Standing.Sum([.. _view.Sum, .. _view.DepotsInSum.Where(values.ContainsKey).Select(id => new Standing(values[id].Currency, values[id].Amount, 0m, 0))]);
         }
-        // where a bank is connected: the same rule as Einstellungen › Bankverbindungen (its application, FinTS), read only for the bar of the first page
-        if (_write && !_later && await c.Run(banks, new None()) is { Ok: true } b) _banks = b.Value;
+        if (!_later && await c.Run(banks, new None()) is { Ok: true } b) _banks = b.Value;
     }
 
-    /// <summary>Hide or show an account (a row's menu), or remember that a group is folded (the script of the page).</summary>
+    /// <summary>The check mark of a card (<c>count</c>), or hide and show an account.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (!Guid.TryParse(form.Get("id"), out var id)) return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         switch (form.Get("do"))
         {
-            case "hide" or "show" when Guid.TryParse(form.Get("id"), out var id):
+            case "count":
+                var set = await c.Run(setInSum, new AccountInSum(id, TickButton.Wanted(form)));
+                return set.Ok ? PageResult.Redirect("/accounts") : PageResult.Fail(set.Error!);
+            case "hide" or "show":
                 var hide = form.Get("do") == "hide";
                 var done = await c.Run(setActive, new AccountActive(id, !hide));
                 return done.Ok ? PageResult.Redirect("/accounts", hide ? "account.hidden" : "account.shown") : PageResult.Fail(done.Error!);
-            case "fold" when form.Get("group").Length is > 0 and <= 40:
-                var now = await c.Run(read, new AccountsQuery(null, 1));
-                if (!now.Ok) return PageResult.Fail(now.Error!);
-                var folded = now.Value.Folded.Where(x => x != form.Get("group")).ToList();
-                if (form.Get("folded") == "1") folded.Add(form.Get("group"));
-                var saved = await c.Run(save, new SaveSettingsInput([new SettingChange("accounts.folded", System.Text.Json.JsonSerializer.Serialize(folded.Take(100)))]));
-                return saved.Ok ? PageResult.Redirect("/accounts") : PageResult.Fail(saved.Error!);
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         }
@@ -69,38 +69,79 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             if (_write) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }));
             return;
         }
-        if (_later) page.Add(new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left });
-        page.Add(new AccountList(_view, _write));
+        page.Add(new Body(this));
         if (_write)
-            page.Add(new ActionBar(null, null, [.. BankLinks(), 
+            page.Add(new ActionBar(null, null, [.. Connect(),
                 new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus },
-                new LinkButton("/accounts/groups/new", "group.new", ButtonKind.Quiet) { IconName = Ic.Plus },
+                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true },
                 new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }
 
-    /// <summary>The ways to connect a bank, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application (else the page to enter it), FinTS when the installation has it on.</summary>
-    private IEnumerable<IComponent> BankLinks()
+    /// <summary>Where a bank is connected, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application, else the page to enter it.</summary>
+    private string ConnectHref => _banks?.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect";
+
+    private IEnumerable<IComponent> Connect()
     {
         if (_banks is null) yield break;
-        yield return new LinkButton(_banks.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect", "banks.connect", ButtonKind.Tonal) { IconName = Ic.Globe };
+        yield return new LinkButton(ConnectHref, "banks.connect", ButtonKind.Tonal) { IconName = Ic.Globe };
         if (_banks.FintsOn) yield return new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock };
     }
-}
 
-/// <summary>The next page of Konten for script to add in place (the cards and the way on, <see cref="AccountList.Fragment"/>); asked by a person without script it is the page with the shell around it, so the link of "Mehr" never leads nowhere.</summary>
-[Part("/accounts/more", FinanzenHost.Perm.Read)]
-public sealed class AccountsMorePart(ReadAccounts read) : Part
-{
-    private AccountsView _view = new([], [], [], []);
-    private bool _write;
-
-    public override async ValueTask Load(PageContext c)
+    /// <summary>The banks of the person: every connection, then the banks whose accounts are kept without one (by hand or from a file), each once.</summary>
+    private List<BankRow> Banks()
     {
-        _write = c.Allows(FinanzenHost.Perm.Write);
-        var result = await c.Run(read, new AccountsQuery(c.Query("after")));
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _view = result.Value;
+        if (_banks is null) return [];
+        List<BankRow> rows = [.. _banks.Connections.Select(b => new BankRow(b.Institution, b.Accounts.Count(a => a.AccountId is not null), AccountRows.Colour(b.Accounts.FirstOrDefault(a => a.AccountId is not null)?.AccountId ?? b.Id), b))];
+        var known = rows.Select(r => r.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        rows.AddRange(_view.Accounts.Where(a => a.IsActive && a.Bank is null && a.Institution.Length > 0 && a.Kind is not ("cash" or "wallet") && !known.Contains(a.Institution))
+            .GroupBy(a => a.Institution, StringComparer.CurrentCultureIgnoreCase).Select(g => new BankRow(g.First().Institution, g.Count(), AccountRows.Colour(g.First().Id), null)));
+        return rows;
     }
 
-    public override IComponent Define() => new AccountList(_view, _write) { Fragment = true };
+    private sealed class Body(AccountsPage p) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Use(AccountCards.Css);
+            var shown = p._view.Accounts.Where(a => a.IsActive).ToList();
+            var banks = p.Banks();
+            h.Open(Tag.Div); h.Class("accounts-page"u8);
+            if (p._later) new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left }.Write(ref h);
+            else if (shown.Count > 0) p.Sum(ref h, shown);
+            if (shown.Count > 0)
+            {
+                h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                foreach (var a in shown) new AccountCard(a, p._write, p._today).Write(ref h);
+                h.Close(Tag.Div);
+            }
+            if (banks.Count > 0) new BankConnections(banks, p._write, p.ConnectHref).Write(ref h);
+            var hidden = p._view.Accounts.Where(a => !a.IsActive).ToList();
+            if (hidden.Count > 0 || p._view.Shared.Count > 0 || p._view.Next is not null)
+            {
+                h.Open(Tag.Div); h.Class("accounts-rest"u8); h.Class("stack"u8);
+                if (p._view.Shared.Count > 0) new SharedCard(p._view.Shared).Write(ref h);
+                if (hidden.Count > 0) new HiddenAccounts(hidden).Write(ref h);
+                if (p._view.Next is { } next) new LinkButton("/accounts?after=" + Uri.EscapeDataString(next), "accounts.next_page", ButtonKind.Quiet) { Wide = true, Rel = "next" }.Write(ref h);
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
+        }
+    }
+
+    /// <summary>The sum of the accounts that count, large, and what is available and noted under it; one such pair for each currency.</summary>
+    private void Sum(ref Html h, IReadOnlyList<AccountDto> shown)
+    {
+        var sums = _sum.Count > 0 ? _sum : [new Standing(shown[0].Currency, 0m, 0m, 0)];
+        h.Open(Tag.Div); h.Class("accounts-sum"u8); h.Set(Swap.PartAttr, "sum");
+        foreach (var s in sums)
+        {
+            h.Open(Tag.Div);
+            h.Open(Tag.B); h.Text(AccountCards.Sum(ref h, s.Booked, s.Currency)); h.Close(Tag.B);
+            h.Open(Tag.P); h.T("accounts.free", "sum", AccountCards.Sum(ref h, s.Free, s.Currency));
+            if (s.NotedCount > 0) { h.Text(" · "); h.T("accounts.noted", "sum", AccountCards.Noted(ref h, s)); }
+            h.Close(Tag.P);
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Div);
+    }
 }

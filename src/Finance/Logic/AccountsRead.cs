@@ -1,7 +1,6 @@
 using System.Globalization;
 using Base.Core;
 using Base.Data;
-using Base.Web.Settings;
 using Finance.Balances;
 using Finance.Shares;
 
@@ -9,16 +8,15 @@ namespace Finance.Accounts;
 
 /// <summary>
 /// What Konten needs, in one trip (PERF-02), one PAGE of it (LIST-01): the groups, the accounts after the cursor in the order of their groups (the shown ones by group, the hidden ones last) with the latest figure of each
-/// currency they hold, what every group holds as a whole (so the head of a group says it on the page the group starts), the accounts shared with the person (through the shared views, DATA-03; on the last page) and the groups
-/// the person folded. The cursor is the (hidden, group, account) of the last row, and the condition is exactly "comes after it" in that order.
+/// currency they hold and what is noted on them, what the accounts that count hold together (all of them, not only the page), and the accounts shared with the person (through the shared views, DATA-03; on the last page). The cursor is the (hidden, group, account) of the last row, and the condition is exactly "comes after it" in that order.
 /// </summary>
 public static class AccountsRead
 {
     /// <summary>The most groups of one person the page reads (LIST-01: a person has a handful), and the most accounts a page of accounts holds.</summary>
     public const int MaxRows = 500;
 
-    /// <summary>Accounts to a page of Konten: a row is about 1 kB, so twenty with the frame stay far below the 100 kB of the page budget.</summary>
-    public const int PageRows = 20;
+    /// <summary>Accounts to a page of Konten: a card is about 1.2 kB, so fifty with the frame stay below the page budget. Nobody's own accounts reach it; it only bounds the page (LIST-01).</summary>
+    public const int PageRows = 50;
 
     private static string Cursor(bool hidden, int sort, Guid group, Guid account) => Base.Core.Cursor.Encode((hidden ? "1" : "0"), sort.ToString(CultureInfo.InvariantCulture), group.ToString("N"), account.ToString("N"));
 
@@ -39,7 +37,7 @@ public static class AccountsRead
         return c != 0 ? c : a.Account.ToByteArray(true).AsSpan().SequenceCompareTo(b.Account.ToByteArray(true));
     }
 
-    public static async Task<AccountsView> LoadAsync(SqlScope sql, SettingRules rules, Guid userId, AccountsQuery q, CancellationToken ct, Guid[]? hidden = null)
+    public static async Task<AccountsView> LoadAsync(SqlScope sql, Guid userId, AccountsQuery q, CancellationToken ct, Guid[]? hidden = null)
     {
         var page = PageRequest.From(q.Limit ?? PageRows, q.After);
         var from = TryCursor(page.Cursor, out var at) ? at : (Hidden: false, Sort: int.MinValue, Group: Guid.Empty, Account: Guid.Empty);
@@ -53,7 +51,7 @@ public static class AccountsRead
              select a.*, not a.is_active as hid, coalesce(g.sort, 0) as gsort from a left join account_groups g on g.user_id = $1 and g.id = a.grp
              order by hid, gsort, coalesce(a.grp, '00000000-0000-0000-0000-000000000000'::uuid), a.id limit {MaxRows * 10}
              """,
-            r => (Account: AccountStore.Read(r), Group: r.IsDBNull(13) ? (Guid?)null : r.GetGuid(13), Hidden: r.GetBoolean(14), Sort: r.GetInt32(15)), userId);
+            r => (Account: AccountStore.Read(r), Group: r.IsDBNull(14) ? (Guid?)null : r.GetGuid(14), Hidden: r.GetBoolean(15), Sort: r.GetInt32(16)), userId);
         var latest = batch.Add(
             $"""
              select {BalanceStore.Columns} from balances b
@@ -66,7 +64,7 @@ public static class AccountsRead
             select b.account_id, c.provider, c.state, c.last_ok_at, c.valid_until, c.error_code, c.id from bank_accounts b join bank_connections c on c.user_id = b.user_id and c.id = b.connection_id
             where b.user_id = $1 and b.account_id is not null and c.state not in ('connecting', 'removed')
             """, r => (Account: r.GetGuid(0), Note: new BankNote(r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.Time(3), r.IsDBNull(4) ? null : r.Time(4), r.TextOrNull(5), r.GetGuid(6))), userId);
-        var settings = batch.AddPerson(userId);
+        var noted = batch.Add(Standing.NotedSql, Standing.ReadNoted, userId);
         await batch.RunAsync(ct);
         var bankOf = banks.Items.ToDictionary(x => x.Account, x => x.Note);
         var byAccount = latest.Items.ToLookup(b => b.AccountId);
@@ -74,25 +72,19 @@ public static class AccountsRead
         var after = every.Items.Select(x => (x.Account, x.Hidden, x.Sort, Group: x.Group ?? Guid.Empty)).Where(x => Compare((x.Hidden, x.Sort, x.Group, x.Account.Id), from) > 0).ToList();
         var more = after.Count > page.Limit;
         var rows = after.Take(page.Limit).ToList();
-        // what each group holds as a whole (the shown accounts, with the currency each is declared in) and how many are hidden, from the same list
-        var infos = every.Items.Where(a => !a.Hidden).GroupBy(a => a.Group).Select(g =>
-        {
-            var sums = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
-            foreach (var a in g)
-                foreach (var b in CurrentBalance.Choose(byAccount[a.Account.Id], a.Account.Currency).PerCurrency) sums[b.Currency] = sums.GetValueOrDefault(b.Currency) + b.Amount;
-            return new GroupInfo(g.Key, g.Count(), [.. sums.Select(x => (x.Key, x.Value))]);
-        }).ToList();
-        var folded = SettingsRead.Declared(settings, rules, SettingScope.Person);
+        var notedOf = noted.Items.ToLookup(n => n.AccountId);
+        IReadOnlyList<Standing> Stand(Account a) => Standing.Of(byAccount[a.Id], a.Currency, notedOf[a.Id]);
+        var counted = every.Items.Where(x => !x.Hidden && x.Account.InSum).Select(x => x.Account).ToList();
         var next = more ? Cursor(rows[^1].Hidden, rows[^1].Sort, rows[^1].Group, rows[^1].Account.Id) : null;
-        var first = rows.Count > 0 ? rows[0] : default;
-        // the hidden accounts are one card whatever their groups; a shown group continues when the cursor's row is of the same group
-        var continues = rows.Count > 0 && TryCursor(page.Cursor, out _) && (first.Hidden ? from.Hidden : !from.Hidden && first.Group == from.Group);
         return new AccountsView(
             groups.Items,
-            [.. rows.Select(x => AccountDto.Of(x.Account, CurrentBalance.Choose(byAccount[x.Account.Id], x.Account.Currency)) with { Bank = bankOf.GetValueOrDefault(x.Account.Id) })],
+            [.. rows.Select(x => AccountDto.Of(x.Account, CurrentBalance.Choose(byAccount[x.Account.Id], x.Account.Currency)) with { Bank = bankOf.GetValueOrDefault(x.Account.Id), Standings = Stand(x.Account) })],
             more ? [] : SharedReadStore.Compose(sharedAccounts.Items, sharedBalances.Items),
-            folded.TryGetValue("accounts.folded", out var json) ? System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [] : [],
-            next, infos, new(from.Group == Guid.Empty ? null : from.Group, continues, every.Items.Count(a => a.Hidden)));
+            next)
+        {
+            Sum = Standing.Sum(counted.Where(a => a.Kind != "depot").SelectMany(Stand)),
+            DepotsInSum = [.. counted.Where(a => a.Kind == "depot").Select(a => a.Id)],
+        };
     }
 
     /// <summary>One account for its form, with the groups to choose from, in one trip (the form of an account must not depend on the page of the list it stands on).</summary>

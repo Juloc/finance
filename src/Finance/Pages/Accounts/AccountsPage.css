@@ -1,0 +1,24 @@
+/* Konten: the sum, the cards of the accounts, "Verbindungen". From 2000 px on the connections stand beside the cards and start on their line. */
+.accounts-page { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.accounts-sum { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); padding-inline: var(--s2); min-width: 0; }
+.accounts-sum > div { min-width: 0; max-width: 100%; }
+.accounts-sum b { display: block; font-size: clamp(34px, 3vw, 44px); letter-spacing: -.028em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.accounts-sum p { margin: 2px 0 0; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-2); }
+@media (max-width: 599px) { .accounts-sum p { font-size: 13.5px; } }
+@media (min-width: 1700px) {
+  .ak-cards.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ak-cards.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ak-cards.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 2000px) {
+  .accounts-page:has(> #connections) { grid-template-columns: minmax(0, 1fr) 480px; align-items: start; column-gap: var(--s5); }
+  .accounts-page > * { grid-column: 1; }
+  .accounts-page > #connections { grid-column: 2; grid-row: 2 / span 2; margin-top: 0; }     /* its title stands above the line, the box starts at the first card */
+}
+@media (min-width: 2000px) and (min-height: 1200px) {
+  .ak-cards > .ak-card { min-height: 330px; padding: 22px 26px; }
+  .ak-cards .ak-sum { font-size: 42px; }
+  .ak-cards .ak-name { font-size: 20px; }
+  .ak-cards .ak-foot { font-size: 15px; }
+  .ak-cards .ak-plate { height: 46px; font-size: 16px; padding-inline: 16px; }
+}

@@ -8,7 +8,7 @@ namespace Finance.Accounts;
 
 public sealed record Account(
     Guid Id, Guid? GroupId, string Kind, string Name, string Institution, string Currency, string? IbanLast4, string Source,
-    bool IsActive, bool InNetWorth, Guid? CountsAsId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    bool IsActive, bool InNetWorth, Guid? CountsAsId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool InSum = true);
 
 /// <summary>What the person sets on an account. A sync never writes these (owner fields, ARCHITECTURE 0); kind and institution only change on a manual account.</summary>
 /// <param name="Iban">The account's reference, typed in clear once and turned into a token and its last four characters at once (never stored): null leaves it as it is, empty clears it. A bank's account keeps the reference its bank gave.</param>
@@ -22,11 +22,14 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
 {
     public static readonly string[] Kinds = ["current", "savings", "credit_card", "wallet", "cash", "depot", "loan", "other"];
 
-    internal const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at";
+    /// <summary>Whether a new account of this kind counts in the sum on top of Konten until the person says otherwise: what one pays with day by day does, what is put aside or owed does not (the start values of migration 057).</summary>
+    public static bool StartsInSum(string? kind) => kind is "current" or "credit_card" or "cash" or "wallet";
+
+    internal const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at, in_sum";
 
     internal static Account Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.TextOrNull(6), r.GetString(7),
-        r.GetBoolean(8), r.GetBoolean(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.Time(11), r.Time(12));
+        r.GetBoolean(8), r.GetBoolean(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.Time(11), r.Time(12), r.GetBoolean(13));
 
     /// <summary>
     /// The accounts of the person, hidden ones too (the page shows those as a group of their own), page by page in the order they were made
@@ -89,9 +92,9 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         if (!Kinds.Contains(kind)) kind = "current";
         await conn.ExecAsync(tx,
             """
-            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_last4, iban_token, source, created_at, updated_at)
-            values ($1, $2, $3, $9, $4, $10, $5, $6, $8, 'file', $7, $7)
-            """, ct, id, userId, groupId, name, currency, ibanLast4, now, ibanToken, kind, institution);
+            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_last4, iban_token, source, created_at, updated_at, in_sum)
+            values ($1, $2, $3, $9, $4, $10, $5, $6, $8, 'file', $7, $7, $11)
+            """, ct, id, userId, groupId, name, currency, ibanLast4, now, ibanToken, kind, institution, StartsInSum(kind));
         await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = kind, ["source"] = "file" }, ct);
     }
 
@@ -105,9 +108,9 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         var now = time.GetUtcNow();
         await conn.ExecAsync(tx,
             """
-            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_token, iban_last4, source, created_at, updated_at)
-            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $10, $10)
-            """, ct, id, userId, groupId, kind, name, institution, currency, ibanToken, ibanLast4, now, source);
+            insert into accounts (id, user_id, group_id, kind, name, institution, currency, iban_token, iban_last4, source, created_at, updated_at, in_sum)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $10, $10, $12)
+            """, ct, id, userId, groupId, kind, name, institution, currency, ibanToken, ibanLast4, now, source, StartsInSum(kind));
         await audit.AddAsync(conn, tx, userId, "account.created", id, new Dictionary<string, string> { ["kind"] = kind, ["source"] = source }, ct);
     }
 

@@ -233,7 +233,8 @@ public sealed class AccountRefreshPage(StartBankRead start) : Page
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var started = await c.Run(start, new BankReadStart(null, id, PsuContext.Of(c.Request.HttpContext)));
-        if (started.Ok) return PageResult.Redirect($"/settings/banks/read/{started.Value.Job}?back={Uri.EscapeDataString("/accounts/" + id + "#today")}");
+        var back = form.Get("back") is { Length: > 0 } given && RequestChecks.IsLocalPath(given) ? given : "/accounts/" + id + "#today";
+        if (started.Ok) return PageResult.Redirect($"/settings/banks/read/{started.Value.Job}?back={Uri.EscapeDataString(back)}");
         return started.Error!.Code == "bank.not_linked" ? PageResult.Redirect("/accounts/" + id, "err.bank.not_linked") : PageResult.Fail(started.Error);
     }
 

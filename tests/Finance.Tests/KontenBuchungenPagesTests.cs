@@ -32,27 +32,84 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         return (r.StatusCode, await r.Content.ReadAsStringAsync(None), r.Headers.Location?.OriginalString);
     }
 
+    /// <summary>The text of the sum on top of Konten, without its tags.</summary>
+    private static string SumOf(string html) => Regex.Replace(Regex.Match(html, @"data-swap=""sum"">(.*?)</div></div>", RegexOptions.Singleline).Groups[1].Value, "<[^>]+>", " ").Replace('\u00a0', ' ').Replace("&#160;", " ").Trim();
+
     [Fact]
-    public async Task Konten_shows_a_group_card_with_the_sum_per_currency_and_the_hidden_accounts_apart()
+    public async Task Konten_shows_a_card_per_account_the_sum_per_currency_and_the_hidden_accounts_apart()
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("konten" + Guid.NewGuid().ToString("N")[..6]);
         var giro = await p.AccountAsync("Girokonto Seite", "EUR");
         var franc = await p.AccountAsync("Franken Seite", "CHF");
+        var bare = await p.AccountAsync("Leeres Seite", "EUR");
         await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 100.5m, currency = "EUR", asOf = "2026-11-10" }));
         await p.OkAsync(p.Post($"/api/accounts/{franc}/balances", new { amount = 7m, currency = "CHF", asOf = "2026-11-10" }));
         var (status, html) = await GetAsync(p, "/accounts");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains("Girokonto Seite", html);
-        Assert.Contains("Franken Seite", html);
-        Assert.Contains($"href=\"/accounts/{giro}#today\"", html);                  // the account's page is its list of bookings
-        Assert.Contains("class=\"fold-values\"", html);
-        // hiding goes through the page's own form and ends in a redirect; the account is then in the group that is folded at first
+        Assert.Equal(3, Regex.Matches(html, @"<section class=""ak-card").Count);
+        Assert.Contains($"href=\"/accounts/{giro}#today\"", html);                  // a tap on a card leads to the bookings of the account
+        Assert.Contains($"href=\"/accounts/{bare}/balance\"", html);                // an account without a figure offers the way to enter one
+        Assert.Contains("100,50", SumOf(html));                                      // the currencies stand beside each other and are never added
+        Assert.Contains("7,00", SumOf(html));
+        Assert.DoesNotContain("107,50", html);
+        // hiding goes through the page's own form and ends in a redirect; the account then stands apart, without a card, and counts in no sum
         var hidden = await PostAsync(p, "/accounts", ("do", "hide"), ("id", franc.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, hidden.Status);
         var (_, after) = await GetAsync(p, "/accounts");
         Assert.Contains("Franken Seite", after);
-        Assert.Contains("data-group=\"hidden-open\"", after);
+        Assert.Contains("id=\"hidden\"", after);
+        Assert.Equal(2, Regex.Matches(after, @"<section class=""ak-card").Count);
+        Assert.DoesNotContain("7,00", SumOf(after));
+    }
+
+    [Fact]
+    public async Task The_sum_of_Konten_counts_booked_and_noted_of_the_accounts_with_a_check_mark_and_the_net_worth_stays()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("summe" + Guid.NewGuid().ToString("N")[..6]);
+        var giro = await p.AccountAsync("Girokonto Summe", "EUR");
+        var other = await p.AccountAsync("Zweites Summe", "EUR");
+        await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 100m, currency = "EUR", asOf = "2026-11-10" }));
+        await p.OkAsync(p.Post($"/api/accounts/{other}/balances", new { amount = 40m, currency = "EUR", asOf = "2026-11-10" }));
+        var noted = await p.BookingAsync(giro, "2026-11-10", -14.25m, "Vorgemerkt Summe");
+        await app.Db.ExecAsync("update bookings set status = 'pending', booking_day = $2 where id = $1", None, noted, DateOnly.FromDateTime(DateTime.Today));
+        var sum = SumOf((await GetAsync(p, "/accounts")).Html);
+        Assert.Contains("140,00", sum);                                               // what the bank has booked, large
+        Assert.Contains("125,75", sum);                                               // what is left after the noted booking
+        Assert.Contains("14,25", sum);
+        async Task<string> Worth() => (await p.OkAsync(p.Get("/api/wealth?currency=EUR"))).GetRawText();
+        var worth = await Worth();
+        // the check mark of a card takes the account out of the sum, and only out of it
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/accounts", ("do", "count"), ("id", giro.ToString()), ("done", "false"))).Status);
+        var (_, html) = await GetAsync(p, "/accounts");
+        Assert.Contains("40,00", SumOf(html));
+        Assert.DoesNotContain("14,25", SumOf(html));
+        Assert.Contains("85,75", html);                                               // the card itself keeps its figure
+        Assert.Equal(worth, await Worth());
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/accounts", ("do", "count"), ("id", giro.ToString()), ("done", "true"))).Status);
+        Assert.Contains("140,00", SumOf((await GetAsync(p, "/accounts")).Html));
+        // somebody else's account is not found
+        var stranger = await app.NewPersonAsync("fremd" + Guid.NewGuid().ToString("N")[..6]);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.Post($"/api/accounts/{giro}/uncount")).Status);
+        Assert.True(await app.Db.ScalarAsync<bool>("select in_sum from accounts where id = $1", None, giro));
+    }
+
+    [Theory]
+    [InlineData("current", true)]
+    [InlineData("credit_card", true)]
+    [InlineData("cash", true)]
+    [InlineData("wallet", true)]
+    [InlineData("savings", false)]
+    [InlineData("loan", false)]
+    [InlineData("depot", false)]
+    public async Task A_new_account_starts_in_the_sum_when_its_money_is_for_every_day(string kind, bool counts)
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("start" + Guid.NewGuid().ToString("N")[..6]);
+        var made = await PostAsync(p, "/accounts/new", ("name", "Start Summe"), ("kind", kind), ("currency", "EUR"), ("inNetWorth", "on"));
+        Assert.Equal(HttpStatusCode.SeeOther, made.Status);
+        Assert.Equal(counts, await app.Db.ScalarAsync<bool>("select in_sum from accounts where user_id = $1", None, p.Id));
     }
 
     [Fact]
@@ -189,39 +246,23 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
     private static partial Regex MoreAccounts();
 
     [Fact]
-    public async Task Konten_comes_in_pages_with_a_Mehr_link_and_a_group_that_goes_on_is_the_same_group_without_a_second_sum()
+    public async Task Konten_shows_fifty_accounts_and_leads_to_the_next_ones_with_a_plain_link_while_the_sum_covers_all()
     {
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("seiten" + Guid.NewGuid().ToString("N")[..6]);
-        for (var i = 0; i < 45; i++) await p.AccountAsync("Konto " + (100 + i).ToString());
+        await p.AccountAsync("Konto 100");
+        await app.Db.ExecAsync("insert into accounts (id, user_id, group_id, kind, name, currency, source, created_at, updated_at) select gen_random_uuid(), user_id, group_id, kind, 'Konto ' || g, currency, source, created_at, updated_at from accounts, generate_series(101, 159) g where user_id = $1", None, p.Id);
+        await app.Db.ExecAsync("insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at) select gen_random_uuid(), user_id, id, 1, 'EUR', 'manual', 'manual', '2026-11-10', now() from accounts where user_id = $1", None, p.Id);
         var (status, first) = await GetAsync(p, "/accounts");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(20, Regex.Matches(first, @"class=""row wrap""").Count);
+        Assert.Contains("60,00", SumOf(first));                                            // all of them, also those on the next page
         var more = MoreAccounts().Match(first);
-        Assert.True(more.Success, "no Mehr link");
-        Assert.Contains("data-part=\"/accounts/more?after=", first);                       // with script the next page is added in place
-        Assert.Single(Regex.Matches(first, @"class=""fold-values"""));
-        var seen = Regex.Matches(first, @"Konto 1\d\d").Select(m => m.Value).ToList();
-        var address = System.Net.WebUtility.HtmlDecode(more.Groups[1].Value);
-        string html = first;
-        while (true)
-        {
-            (_, html) = await GetAsync(p, address);
-            seen.AddRange(Regex.Matches(html, @"Konto 1\d\d").Select(m => m.Value));
-            Assert.DoesNotContain("class=\"fold-values\"", html);                            // the group started on the first page and has its sum there
-            Assert.Contains("data-continued", html);                                  // and goes on as the same group, with its name shown quietly
-            var next = MoreAccounts().Match(html);
-            if (!next.Success) break;
-            address = System.Net.WebUtility.HtmlDecode(next.Groups[1].Value);
-        }
-        Assert.Equal(45, seen.Distinct().Count());                                         // every account once
-        // the part script asks for answers the same accounts as cards and the way on
-        var cursor = System.Web.HttpUtility.ParseQueryString(new Uri("http://x" + System.Net.WebUtility.HtmlDecode(more.Groups[1].Value)).Query)["after"]!;
-        var (partStatus, part) = await GetAsync(p, "/accounts/more?after=" + Uri.EscapeDataString(cursor));
-        Assert.Equal(HttpStatusCode.OK, partStatus);
-        Assert.Contains("data-continued", part);
+        Assert.True(more.Success, "no link to the next accounts");
+        var (_, second) = await GetAsync(p, System.Net.WebUtility.HtmlDecode(more.Groups[1].Value));
+        Assert.DoesNotContain("data-swap=\"sum\"", second);
+        Assert.Equal(60, Regex.Matches(first + second, @"class=""ak-name""[^>]*>Konto 1\d\d").Select(m => m.Value[^9..]).Distinct().Count());   // every account once
         // an account's form does not depend on the page of the list it stands on
-        var last = await app.Db.ScalarAsync<Guid>("select id from accounts where user_id = $1 and name = 'Konto 144'", None, p.Id);
+        var last = await app.Db.ScalarAsync<Guid>("select id from accounts where user_id = $1 and name = 'Konto 159'", None, p.Id);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/accounts/{last}/edit")).Status);
     }
 }

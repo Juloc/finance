@@ -1,8 +1,4 @@
 class	src/Finance/Components/BankRows.cs	row-end
-class	src/Finance/Components/GroupCard.cs	muted
-class	src/Finance/Components/GroupCard.cs	muted
-class	src/Finance/Components/GroupCard.cs	row-end
-class	src/Finance/Components/GroupCard.cs	row-end
 class	src/Finance/Components/HiddenHeading.cs	sr-only
 class	src/Finance/Components/JobPanel.cs	card
 class	src/Finance/Components/JobPanel.cs	job

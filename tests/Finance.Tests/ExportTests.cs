@@ -365,6 +365,31 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Whether_an_account_counts_in_the_sum_comes_back_and_an_older_file_takes_the_start_value_of_the_kind()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        var cora = await app.NewPersonAsync("cora-" + Guid.NewGuid().ToString("N")[..6]);
+        var giro = await anna.AccountAsync("Giro Zählt");
+        var spar = await anna.AccountAsync("Spar Zählt");
+        await app.Db.ExecAsync("update accounts set kind = 'savings' where id = $1", Ct, spar);
+        await anna.OkAsync(anna.Post($"/api/accounts/{giro}/uncount"));
+        await anna.OkAsync(anna.Post($"/api/accounts/{spar}/count"));
+        var file = await app.ExportAsync(anna);
+        var parts = ExportKit.Unzip(file);
+        var old = ExportKit.With(parts, "data/accounts.ndjson", System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(parts["data/accounts.ndjson"]), ",\"in_sum\":(true|false)", ""));
+        async Task<string> Counts(Guid user) => await app.Db.ScalarAsync<string>("select string_agg(kind || ':' || in_sum, ',' order by kind) from accounts where user_id = $1", Ct, user) ?? "";
+        await app.EraseAsync(anna.Id);
+        await app.ApplyAsync(ben, file);
+        Assert.Equal("current:false,savings:true", await Counts(ben.Id));
+        await app.EraseAsync(ben.Id);
+        Assert.DoesNotContain("in_sum", Encoding.UTF8.GetString(ExportKit.Unzip(old)["data/accounts.ndjson"]));
+        await app.ApplyAsync(cora, old);
+        Assert.Equal("current:true,savings:false", await Counts(cora.Id));
+    }
+
+    [Fact]
     public async Task An_apply_with_another_digest_writes_nothing_and_two_at_once_change_once()
     {
         FinanceApp.SkipIfMissing();

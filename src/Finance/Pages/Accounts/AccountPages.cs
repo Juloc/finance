@@ -10,7 +10,7 @@ namespace Finance.Pages;
 /// <summary>The form of an account (new or changed), shared by both pages: name, kind, bank, currency (only when new), group, whether it counts toward the net worth, and the reference for finding transfers.</summary>
 internal static class AccountForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref, string leave = "/accounts")
     {
         const string id = "dialog-form";
         var kinds = AccountStore.Kinds.Select(k => new Choice(k, "kind." + k)).ToArray();
@@ -26,9 +26,9 @@ internal static class AccountForm
         fields.Add(new FormCheck("inNetWorth", "account.in_net_worth", state, existing?.InNetWorth ?? true));
         fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hint("account.iban_hint").Hints("off").Raw("characters"));
         if (existing?.IbanLast4 is { } last) fields.Add(new Notice("", new Say("account.iban_kept", ("last4", last))));
-        return new DialogCard(titleKey, "/accounts", [new Form(action, [.. fields]) { Id = id }],
+        return new DialogCard(titleKey, leave, [new Form(action, [.. fields]) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
+            [new LinkButton(leave, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
@@ -65,10 +65,11 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update, 
 {
     private AccountFormView _view = new(null, []);
     private AccountDto? _account;
-    private string _back = "";
+    private string _back = "", _leave = "/accounts";
 
     public override async ValueTask Load(PageContext c)
     {
+        _leave = RequestChecks.LocalOrNull(c.Query("back")) ?? "/accounts";
         _back = RequestChecks.LocalOrNull(c.Query("back")) is { } back ? "?back=" + Uri.EscapeDataString(back) : "";
         var r = await c.Run(read, new AccountLookup(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
@@ -86,7 +87,7 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update, 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit{_back}", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null));
+        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit{_back}", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null, _leave));
 }
 
 /// <summary>The question before a manual account is deleted (an account with bookings, or in a budget's scope, is refused by the service and the page says so).</summary>
@@ -151,9 +152,16 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
 }
 
 [Page("/accounts/groups/new", FinanzenHost.Perm.Write)]
-public sealed class GroupNewPage(CreateGroup create) : Page
+public sealed class GroupNewPage(ReadAccountForm read, CreateGroup create) : Page
 {
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+    private IReadOnlyList<AccountGroup> _groups = [];
+
+    /// <summary>The groups there are: Konten shows none, so this page is the way to rename or delete one.</summary>
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new AccountLookup(null));
+        if (r.Ok) _groups = r.Value.Groups;
+    }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
@@ -161,7 +169,7 @@ public sealed class GroupNewPage(CreateGroup create) : Page
         return made.Ok ? PageResult.Redirect("/accounts", "group.saved") : PageResult.From(made.Error!);
     }
 
-    public override void Define(PageBody page) => page.Title("group.new").AddDialog(GroupForm.Dialog("group.new", "/accounts/groups/new", Form, "", null));
+    public override void Define(PageBody page) => page.Title("group.new").AddDialog(GroupForm.Dialog("group.new", "/accounts/groups/new", Form, "", null, _groups));
 }
 
 [Page("/accounts/groups/{id:guid}", FinanzenHost.Perm.Write)]
@@ -212,10 +220,12 @@ public sealed class GroupDeletePage(ReadAccountForm read, DeleteGroup delete) : 
 
 internal static class GroupForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, string name, string? deleteHref)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, string name, string? deleteHref, IReadOnlyList<AccountGroup>? others = null)
     {
         const string id = "dialog-form";
-        return new DialogCard(titleKey, "/accounts", [new Form(action, new FormControl("name", "group.name", state, maxLength: GroupRequest.MaxName, start: name).Required().Autofocus()) { Id = id }],
+        List<IComponent> body = [new Form(action, new FormControl("name", "group.name", state, maxLength: GroupRequest.MaxName, start: name).Required().Autofocus()) { Id = id }];
+        if (others is { Count: > 0 }) body.Add(new Card("group.there", new RowList(others.Select(g => new ListRow(null, g.Name.Length > 0 ? new Text(g.Name) : new T("group.default"), null, []) { Href = "/accounts/groups/" + g.Id.ToString() }))));
+        return new DialogCard(titleKey, "/accounts", [.. body],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }

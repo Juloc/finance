@@ -203,3 +203,43 @@ select ('00000000-0000-7000-8000-000000000f5' || n)::uuid, u.id, 2026, b.id, 'we
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u, bookings b where b.key = 'walk' || (n * 2 + 1);
 -- the tax assistant is on for the test account, so the pages of a tax year and of a case have something to show
 insert into tax_settings (user_id, enabled, auto_suggest, updated_at) select id, true, true, now() from (select id from users order by created_at limit 1) u;
+
+-- Konten, the page of an account and the page of a bank: five current accounts at three banks (one bank waits for a TAN, one consent has ended), the card and the savings at the first bank, noted payments, a year of bookings and the reads
+-- of the last days with an error among them (all invented).
+insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, iban_last4, created_at, updated_at)
+select ('00000000-0000-7000-8000-00000000020' || n)::uuid, u.id, '00000000-0000-7000-8000-000000000101', 'current', (array['Gemeinschaftskonto', 'Haushaltskonto'])[n - 5], (array['Beispielbank', 'Nordbank Muster'])[n - 5], 'EUR', 'manual', (array['3417', '8806'])[n - 5], now(), now()
+from generate_series(6, 7) n, (select id from users order by created_at limit 1) u;
+update accounts set iban_last4 = (array['4471', '2290'])[right(id::text, 1)::int - 1] where id in ('00000000-0000-7000-8000-000000000202', '00000000-0000-7000-8000-000000000203');
+update accounts set in_sum = false where kind in ('savings', 'depot', 'loan', 'other');
+update balances set as_of = current_date where id::text like '00000000-0000-7000-8000-0000000005%';
+insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at)
+select ('00000000-0000-7000-8000-00000000051' || n)::uuid, u.id, ('00000000-0000-7000-8000-00000000020' || n)::uuid, (array[611.40, 1284.05, 742.90])[case n when 4 then 1 else n - 4 end], 'EUR', 'CLBD', 'enable_banking', current_date, now()
+from unnest(array[4, 6, 7]) n, (select id from users order by created_at limit 1) u;
+insert into bank_connections (id, user_id, provider, institution, country, state, next_run_at, last_ok_at, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000504', u.id, 'fints', 'Nordbank Muster', 'DE', 'tan_needed', null, now() - interval '4 days', now() - interval '200 days', now() from (select id from users order by created_at limit 1) u;
+update bank_connections set state = 'consent_ended', valid_until = now() - interval '3 days', next_run_at = null, last_ok_at = now() - interval '3 days' where id = '00000000-0000-7000-8000-000000000503';
+update bank_accounts set connection_id = '00000000-0000-7000-8000-000000000501' where id in ('00000000-0000-7000-8000-000000000602', '00000000-0000-7000-8000-000000000603');
+insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, iban_last4, account_id, last_complete_at, last_attempt_at)
+select ('00000000-0000-7000-8000-00000000060' || n)::uuid, u.id, ('00000000-0000-7000-8000-00000000050' || c)::uuid, 'walk-identity-' || n, 'walk-uid-' || n, 'Konto ' || n, 'EUR', d, ('00000000-0000-7000-8000-00000000020' || a)::uuid, now() - interval '2 hours', now() - interval '2 hours'
+from (values (4, 2, '3417', 6), (5, 3, '1234', 4), (6, 4, '8806', 7)) v(n, c, d, a), (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-00000000c1' || lpad(n::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-00000000020' || (array[3, 6, 6, 7])[n])::uuid, 'walkn' || n, 'pending', current_date + n % 3, (array[-64.10, -38.20, -12.99, -20.55])[n], 'EUR',
+       (array['Bahn Beispiel', 'Drogerie Muster', 'Musikdienst Beispiel', 'Tankstelle Muster'])[n], upper((array['Bahn Beispiel', 'Drogerie Muster', 'Musikdienst Beispiel', 'Tankstelle Muster'])[n]), 'Kartenzahlung', now(), now()
+from generate_series(1, 4) n, (select id from users order by created_at limit 1) u;
+-- a year: every month the salary, the rent, power, insurance and the weekly shopping of the household, and two card payments
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000' || lpad((20000 + m * 20 + k)::text, 5, '0'))::uuid, u.id, ('00000000-0000-7000-8000-00000000020' || acc)::uuid, 'walky' || m || '-' || k, 'booked',
+       (date_trunc('month', current_date) - make_interval(months => m))::date + d - 1, amount - case when k > 4 then (m * 7 + k * 3) % 19 else 0 end, 'EUR', who, upper(who), what, cat::uuid, case when cat is null then null else 'rule' end, now(), now()
+from generate_series(1, 12) m, (select id from users order by created_at limit 1) u,
+     (values (1, 6, 1, -890.00, 'Hausverwaltung Muster', 'Miete', '00000000-0000-7000-8000-000000000402'), (2, 6, 3, -74.00, 'Stadtwerke Musterstadt', 'Abschlag Strom', '00000000-0000-7000-8000-000000000402'),
+             (3, 6, 5, 1150.00, 'Haushaltskasse Beispiel', 'Monatlicher Beitrag', null), (4, 7, 15, -38.40, 'Versicherung Beispiel', 'Hausrat und Haftpflicht', null),
+             (5, 7, 4, -62.35, 'Markthalle', 'Wocheneinkauf', '00000000-0000-7000-8000-000000000401'), (6, 7, 11, -55.80, 'Markthalle', 'Wocheneinkauf', '00000000-0000-7000-8000-000000000401'),
+             (7, 7, 18, -71.10, 'Markthalle', 'Wocheneinkauf', '00000000-0000-7000-8000-000000000401'), (8, 7, 25, -48.90, 'Bäckerei Beispiel', 'Brot und Kuchen', '00000000-0000-7000-8000-000000000401'),
+             (9, 3, 9, -34.00, 'Bahn Beispiel', 'Fahrkarte', null), (10, 3, 21, -27.50, 'Kino Beispiel', 'Eintritt', '00000000-0000-7000-8000-000000000403'), (11, 7, 2, 320.00, 'Haushaltskasse Beispiel', 'Beitrag', null)) v(k, acc, d, amount, who, what, cat);
+insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, counts)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000501', case when n % 5 = 2 then 'manual' else 'auto' end, date_trunc('day', now()) - make_interval(days => n) + interval '5 hours 3 minutes', date_trunc('day', now()) - make_interval(days => n) + interval '5 hours 3 minutes 9 seconds',
+       case when n = 6 then 'failed' when n = 9 then 'partial' else 'success' end, case when n = 6 then 'bank.provider_unavailable' when n = 9 then 'bank.rate_limited' end, jsonb_build_object('new', case when n = 6 then 0 else n % 4 end)
+from generate_series(0, 13) n, (select id from users order by created_at limit 1) u;
+insert into bank_sync_runs (id, user_id, connection_id, trigger, started_at, finished_at, result, error_code, counts)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000504', 'auto', now() - make_interval(days => n), now() - make_interval(days => n) + interval '4 seconds', case when n < 4 then 'failed' else 'success' end, case when n < 4 then 'bank.tan_needed' end, '{"new": 0}'
+from generate_series(1, 6) n, (select id from users order by created_at limit 1) u;

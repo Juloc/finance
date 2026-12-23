@@ -86,7 +86,7 @@ public static class ExportRows
                 {
                     // a file from before the column existed
                     if (kind.Cols[i].Optional) { (row[i], absent) = (null, absent + 1); }
-                    else if (kind.Cols[i].Missing is not { } missing) return null;
+                    else if ((kind.Cols[i].MissingOf?.Invoke(doc.RootElement) ?? kind.Cols[i].Missing) is not { } missing) return null;
                     else (row[i], absent) = (missing, absent + 1);
                 }
                 else if (!Value(kind.Cols[i], e, out row[i])) return null;

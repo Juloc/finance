@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Konten: a new page. On top the sum of the accounts you count, with what is available and what is noted; one card per account in its colour with the amount that is left after the noted bookings; a check mark on each card says whether it counts in the sum (saved at once, the net worth does not change); "Verbindungen" lists every bank with its state and one key to fetch, sign in or connect. The groups are not drawn there any more: they give the order and stand under "Gruppen" in the menu.
+- Accounts have a new field "counts in the sum" (migration 057); export and restore carry it.
 - Start: fewer trips to the database with several depots (the depots and their prices are read once); nothing changes on screen.
 - Start: the line under "Verfügbar" has one dot between its parts; "Ausblick" stands at its end.
 - Vermögen: the notes under the chart name each account once; accounts of one name carry their last digits.

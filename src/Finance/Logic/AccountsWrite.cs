@@ -77,9 +77,9 @@ public static class AccountsWrite
         {
             var made = (await tx.QueryAsync(
                 $"""
-                 insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, in_net_worth, counts_as_id, iban_token, iban_last4, created_at, updated_at)
-                 values ($1, $2, $3, $4, $5, $6, $7, 'manual', $8, $9, $11, $12, $10, $10) returning {AccountStore.Columns}
-                 """, AccountStore.Read, ct, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth, f.CountsAsId, time.GetUtcNow(), token, last4))[0];
+                 insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, in_net_worth, counts_as_id, iban_token, iban_last4, created_at, updated_at, in_sum)
+                 values ($1, $2, $3, $4, $5, $6, $7, 'manual', $8, $9, $11, $12, $10, $10, $13) returning {AccountStore.Columns}
+                 """, AccountStore.Read, ct, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth, f.CountsAsId, time.GetUtcNow(), token, last4, AccountStore.StartsInSum(f.Kind)))[0];
             await audit.AddAsync(tx, userId, "account.created", made.Id, new Dictionary<string, string> { ["kind"] = made.Kind, ["source"] = made.Source }, ct);
             return made;
         }
@@ -89,6 +89,10 @@ public static class AccountsWrite
     /// <summary>Hides an account or shows it again (owner field). A hidden account keeps everything and can still be given a balance.</summary>
     public static async ValueTask<Account?> SetActiveAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, bool active, CancellationToken ct) =>
         (await tx.QueryAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, active, time.GetUtcNow())).FirstOrDefault();
+
+    /// <summary>Counts an account in the sum on top of Konten or leaves it out (owner field). The net worth has its own field and does not move.</summary>
+    public static async ValueTask<Account?> SetInSumAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, bool inSum, CancellationToken ct) =>
+        (await tx.QueryAsync($"update accounts set in_sum = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, inSum, time.GetUtcNow())).FirstOrDefault();
 
     /// <summary>
     /// Deletes a manual account that has no bookings and that no budget's scope names (<c>account.in_use</c>). An account that came from a file or a bank is hidden instead, and one with bookings keeps
