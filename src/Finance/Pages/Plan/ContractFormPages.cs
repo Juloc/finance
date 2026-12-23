@@ -185,7 +185,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
                     : new Say("contract.loan_line_none");
                 new Link("/wealth/loans/" + loan.Id.ToString("D"), text).Write(ref w);
             })));
-        else if (_write && row.Direction == "expense") first.Add(new LinkRow("contract.is_loan", null, "/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan_hint"));
+        else if (_write && row.Direction == "expense") first.Add(new Card(null, new LinkRow("contract.is_loan", null, "/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan_hint")));
         if (_detail.History.Count > 0 || _detail.Changes.Count > 0) first.Add(new History(_detail.History, _detail.Changes, _write, row.Id));
         page.TitleOf(row.Name).Back("/contracts").HeadUnseen();
         page.Add(new Head(row, _choices));

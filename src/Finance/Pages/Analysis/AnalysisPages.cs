@@ -64,10 +64,11 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
             return;
         }
         // three columns on a wide screen, one under the other on a phone: the figures and the months, what it went on by category, and where
+        page.Add(new AnalysisFigures(answer, _address));      // four figures with their change need the whole width
         page.Add(new PanelRow(
-            (1, new Column(new AnalysisFigures(answer, _address), new AnalysisMonths(answer, _address))),
-            (1, new Column(new AnalysisCategories(answer, _view, _address))),
-            (1, new Column(new AnalysisMerchants(answer, _view, _address)))));
+            (3, new Column(new AnalysisMonths(answer, _address))),
+            (4, new Column(new AnalysisCategories(answer, _view, _address))),
+            (3, new Column(new AnalysisMerchants(answer, _view, _address)))));
     }
 
     /// <summary>Parts one under the other with the page's spaces.</summary>

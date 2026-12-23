@@ -23,11 +23,11 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
 /// </summary>
 public static class BookingRows
 {
-    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false) =>
+    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true) =>
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
-            Dense = true,
+            Dense = dense,
             // a list of one account has no column for the account (and no copy of it in the sub line)
             Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)]
                 : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium)],

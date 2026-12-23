@@ -87,7 +87,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         if (_overview is { } seen)
         {
             IComponent title = seen.ByContract ? new Say("overview.of_contract", ("name", seen.ContractName ?? "")) : new Say("overview.of_provider", ("name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose));
-            page.Add(new MainSide([.. main], [new El(Tag.H2, title).Class("ct"), new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true)]));
+            page.Add(new MainSide([.. main], [new El(Tag.H2, title).Class("ct"), new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true) { Narrow = true }]));
         }
         else foreach (var part in main) page.Add(part);
 

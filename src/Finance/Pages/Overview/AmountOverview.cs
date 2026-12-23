@@ -18,6 +18,9 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
 {
     private static readonly string[] MonthKeys = ["period.m1", "period.m2", "period.m3", "period.m4", "period.m5", "period.m6", "period.m7", "period.m8", "period.m9", "period.m10", "period.m11", "period.m12"];
 
+    /// <summary>Shown in a narrow column (beside a booking): the rows keep their two lines.</summary>
+    public bool Narrow { get; init; }
+
     private string Href(bool wholeRange, string? after = null)
     {
         var pairs = keep.Select(p => p.Name + "=" + Uri.EscapeDataString(p.Value)).ToList();
@@ -128,7 +131,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         new BlockTitle(new T("overview.bookings")).Write(ref h);
         var rows = view.Rows.Select(b => new BRow(b, null, b.Currency, true)).ToList();
         var older = view.Older is { } o ? new DayMore(Href(all, o)) : (DayMore?)null;
-        BookingRows.List(rows, today, "ov", older, null, false, null, new EmptyState(Ic.List, "overview.empty.title", "overview.empty.text")).Write(ref h);
+        BookingRows.List(rows, today, "ov", older, null, false, null, new EmptyState(Ic.List, "overview.empty.title", "overview.empty.text"), dense: !Narrow).Write(ref h);
         h.Close(Tag.Section);
     }
 }

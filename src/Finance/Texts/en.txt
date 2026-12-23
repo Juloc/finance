@@ -2960,3 +2960,4 @@ budget.count_ok = fine
 budget.state_over = over
 budget.state_near = tight
 goal.month_needed = Needed per month
+goal.target_sum = of {target}

@@ -368,7 +368,7 @@ public sealed class BudgetRowsPart(ReadBudgetBookings read, TimeProvider time) :
     {
         if (_page.Items.Count == 0) return new EmptyState(Ic.List, "budget.counted_none");
         var rows = _page.Items.Select(b => new BRow(b, null, b.Currency, true)).ToList();
-        return BookingRows.List(rows, DateOnly.FromDateTime(time.GetLocalNow().DateTime), "bb", null, null, false, null, null);
+        return BookingRows.List(rows, DateOnly.FromDateTime(time.GetLocalNow().DateTime), "bb", null, null, false, null, null, dense: false);      // a narrow column: the dense row would squeeze the name away
     }
 }
 

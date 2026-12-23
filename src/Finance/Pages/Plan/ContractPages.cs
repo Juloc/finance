@@ -74,7 +74,7 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         if (_write && _view.Proposals.Count > 0) needs.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
         if (_write && _view.PriceChanges.Count > 0) needs.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
         var due = _view.Items.Where(c => !c.Ended && c.CancelBy is { } by && by.DayNumber - _today.DayNumber <= 60).OrderBy(c => c.CancelBy).ToList();
-        if (due.Count > 0) needs.Add(new Card("contract.deadlines", new ContractList(due, _today)));
+        if (due.Count > 0) needs.Add(new ContractList(due, _today, "contract.deadlines"));
         List<IComponent> list = [];
         if (items.Count == 0 && ended.Count == 0 && _view.Shared.Count == 0)
             list.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
@@ -123,12 +123,12 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
 }
 
 /// <summary>The contracts as rows of one card: the round mark, the name, the rhythm and the next payment with the marks that need a look, and the amount of one payment (a payment that comes in with a plus).</summary>
-internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly today) : IComponent
+internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly today, string? titleKey = null) : IComponent
 {
     public void Write(ref Html h)
     {
         if (items.Count == 0) return;
-        new Card(null, new RowList(items.Select(Row))) { Flush = true }.Write(ref h);
+        new Card(titleKey, new RowList(items.Select(Row))) { Flush = titleKey is null }.Write(ref h);
     }
 
     private ListRow Row(ContractRow c) => new(

@@ -43,7 +43,7 @@ public sealed class GoalsPage(ReadSavingsGoals read) : Page
     {
         var currency = _view.Goals[0].Currency;
         return new NumberStrip("goals.list",
-            new NumberBox("coins", PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Saved)), currency), "goal.saved") { Sub = PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Target)), currency) },
+            new NumberBox("coins", PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Saved)), currency), "goal.saved") { Sub = h.Plain("goal.target_sum").Replace("{target}", PlanText.Money(h, _view.Goals.Sum(g => PlanText.Num(g.Target)), currency), StringComparison.Ordinal) },
             new NumberBox("clock", PlanText.Money(h, _view.Goals.Sum(g => g.PerMonth is { } m ? PlanText.Num(m) : 0), currency), "goal.month_needed"));
     }
 
@@ -75,7 +75,7 @@ internal sealed class GoalCard(GoalRow g) : IComponent
         new Piece((ref Html w) =>
         {
             GoalLine.Meter(ref w, g);
-            w.Open(Tag.P); w.Class("rm"u8); GoalLine.Say(ref w, g); w.Text(" · "); w.T("goal.percent", "percent", g.Percent.ToString("0.#", CultureInfo.InvariantCulture)); w.Close(Tag.P);
+            w.Open(Tag.P); w.Class("muted"u8); GoalLine.Say(ref w, g); if (g.Percent < 100) { w.Text(" · "); w.T("goal.percent", "percent", g.Percent.ToString("0.#", CultureInfo.InvariantCulture)); } w.Close(Tag.P);
         })).Write(ref h);
 }
 
