@@ -108,7 +108,9 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
                 var row = CategoryLook.Row(x, byId, _write);
                 rows.Add(x.ParentId == root.Id ? row : row with { Sub = string.Join(" › ", CategoryLook.Path(x, byId, root)) });
             }
-            page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
+            // a root without children needs no card that folds over one line: it is its own row, under its name
+            if (rows.Count == 1 && shownIds.Contains(root.Id)) page.Add(new Card(null, new OrderRows([CategoryLook.Row(root, byId, _write)])) { Flush = true });
+            else page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
         }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
     }

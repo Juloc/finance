@@ -666,3 +666,4 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 - **Verträge:** what needs the person (proposals, price changes, deadlines), the contracts by their next payment, the fixed costs. **A contract** (`/contracts/{id}`) is read; `/contracts/{id}/edit` is its form.
 - **A budget** (`/budgets/{id}`) is read; `/budgets/{id}/edit` is its form. **Budgets** show a tag on a tight or overdrawn budget and count them beside the list. **Sparziele** are cards, three beside each other, under what is saved and what a month needs.
 - **Auswertung:** three columns on a wide screen (figures and months, categories, merchants).
+- **Kategorien:** a main category without children is a plain row, not a card that folds over one line.
