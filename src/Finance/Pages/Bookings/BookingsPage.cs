@@ -44,7 +44,7 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : ListPage<BRow>
+public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : Page
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
@@ -93,7 +93,14 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : L
         return all;
     }
 
-    protected override ListSpec<BRow> Spec()
+    /// <summary>The list, then the keys of the action pill that the pattern does not know: "Datei einlesen" and "Auswählen" (no loose button in the page).</summary>
+    public override void Define(PageBody page)
+    {
+        Spec().Apply(page);
+        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Outline) { IconName = Sym.Upload }, new DaySelectButton("bk")));
+    }
+
+    private ListSpec<BRow> Spec()
     {
         // an account's list is the list of Buchungen with the account as an active filter, not a page with the account as its title (PAGES.md)
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href(_path, _query, after: o, account: false), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
@@ -110,7 +117,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : L
             Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new") : null,
             Bar = Bar(),
             // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
-            Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty),
+            Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest),
             Selection = selection,
         };
     }
@@ -139,7 +146,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : L
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");
         var keep = BookingsAddress.Pairs(_query).Where(p => p.Name != "q" && !(_account && p.Name == "accountId")).ToList();
-        List<MenuItem> menu = [MenuItem.Link("menu.import", "/settings/import", Ic.Plus), MenuItem.Link("nav.accounts", "/accounts", Ic.List)];
+        List<MenuItem> menu = [.. _write && !_guest ? Array.Empty<MenuItem>() : [MenuItem.Link("menu.import", "/settings/import", Ic.Plus)], MenuItem.Link("nav.accounts", "/accounts", Ic.List)];
         if (_account && !_guest && _query.AccountId is { } id)
         {
             menu.Add(MenuItem.Separator());

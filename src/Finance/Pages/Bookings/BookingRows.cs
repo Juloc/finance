@@ -23,7 +23,7 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
 /// </summary>
 public static class BookingRows
 {
-    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty) =>
+    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false) =>
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
@@ -38,7 +38,7 @@ public static class BookingRows
             Quiet = static r => r.B.IsIgnored || r.Plan is not null,
             Selectable = static r => r.Plan is null,
             DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
-            Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id,
+            Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id, SelectInBar = selectInBar,
         };
 
     public static void Title(ref Html h, BRow r)
