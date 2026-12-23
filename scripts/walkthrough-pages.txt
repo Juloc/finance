@@ -4,6 +4,10 @@
 /bookings/transfers
 # Konten and Buchungen (M1): the account's list, its forms, the filter and the page of a booking with the pages under it
 /accounts/{{select id from accounts order by id limit 1}}
+/accounts/00000000-0000-7000-8000-000000000201/details
+/accounts/00000000-0000-7000-8000-000000000201/details?part=details
+/accounts/00000000-0000-7000-8000-000000000201/details?part=fetch
+/accounts/00000000-0000-7000-8000-000000000210/details
 /accounts/{{select id from accounts order by id limit 1}}/edit
 /accounts/{{select id from accounts order by id limit 1}}/balance
 /accounts/{{select id from accounts order by id limit 1}}/delete

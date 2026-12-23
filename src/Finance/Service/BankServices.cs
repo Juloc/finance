@@ -61,6 +61,16 @@ public sealed class ReadBankChoice(SettingRules rules) : Service<ById, BankChoic
     protected override async ValueTask<Result<BankChoiceView>> Run(Call<ById> c) => await BanksRead.ChoiceAsync(c.Sql, rules, c.UserId, c.In.Id, c.Ct);
 }
 
+/// <summary>What the page of a bank shows: the connection, its accounts with where they stand, their latest bookings and the reads of the last days. One trip.</summary>
+[NoTool("bank connections and credentials")]
+public sealed class ReadBankPlace(SettingRules rules, TimeProvider time) : Service<ById, Finance.Bookings.BankPlace>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<Finance.Bookings.BankPlace>> Run(Call<ById> c) =>
+        await Finance.Bookings.PlacesRead.BankAsync(c.Sql, rules, c.UserId, c.In.Id, time.GetUtcNow().AddDays(-Finance.Bookings.PlacesRead.HistoryDays), c.Ct);
+}
+
 /// <summary>The last runs of a connection, newest first (up to 50); not found for one that is not the person's.</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>>

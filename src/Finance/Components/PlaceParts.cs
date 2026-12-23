@@ -1,0 +1,67 @@
+using Base.Ui;
+using Finance.Accounts;
+using Finance.Balances;
+using Finance.Bookings;
+
+namespace Finance.Pages;
+
+/// <summary>A part of the page of an account or a bank: its title (and, at its end, a figure or a choice) above what it holds. The title has one height on every part, so the boxes of columns beside each other start on one line.</summary>
+public sealed class PlacePart(string titleKey, IComponent? end, params IComponent[] body) : IComponent
+{
+    /// <summary>The name of the part among the ones a narrow screen shows one at a time.</summary>
+    public string? Name { get; init; }
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Section); h.Class("ak-part"u8); if (Name is not null) h.Class("part-" + Name);
+        h.Open(Tag.Div); h.Class("ak-title"u8); h.Open(Tag.H2); h.T(titleKey); h.Close(Tag.H2); end?.Write(ref h); h.Close(Tag.Div);
+        foreach (var c in body) c.Write(ref h);
+        h.Close(Tag.Section);
+    }
+}
+
+/// <summary>A fact of the page of an account or a bank as a row: what it is, small, above its value, and at the end the key that changes it.</summary>
+public sealed class PlaceFact(string labelKey, IComponent value, IComponent? end = null) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Li); h.Class("ak-fact"u8);
+        h.Open(Tag.Span); h.Class("ak-fact-text"u8);
+        h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
+        h.Open(Tag.B); value.Write(ref h); h.Close(Tag.B);
+        h.Close(Tag.Span);
+        end?.Write(ref h);
+        h.Close(Tag.Li);
+    }
+}
+
+/// <summary>The latest bookings of a place, the noted ones apart: a row per booking with its mark, name, day and category (or account) and amount; a tap opens it.</summary>
+public sealed class PlaceBookings(LatestBookings latest, string allHref, bool showAccount) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        if (latest.Noted.Count > 0)
+        {
+            // one sum per currency, never added
+            var sums = latest.Noted.GroupBy(b => b.Currency, StringComparer.Ordinal).Select(g => (g.Key, Sum: g.Sum(b => b.Value))).ToList();
+            new PlacePart("place.noted", new Piece((ref Html w) =>
+            {
+                w.Open(Tag.Span);
+                for (var i = 0; i < sums.Count; i++) { if (i > 0) w.Text(" · "); w.Text(MoneyText.Shown(ref w, sums[i].Sum, sums[i].Key)); }
+                w.Close(Tag.Span);
+            }), Rows(latest.Noted)).Write(ref h);
+        }
+        new PlacePart("place.latest", null, latest.Booked.Count > 0 ? Rows(latest.Booked) : new Card(null, new Muted(new T("place.none"))),
+            new LinkButton(allHref, "place.all", ButtonKind.Neutral) { IconName = Ic.List }).Write(ref h);
+    }
+
+    private Card Rows(IReadOnlyList<BookingDto> rows) => new(null, new RowList(rows.Select(b => new ListRow(
+        new Piece((ref Html h) => BookingRows.Lead(ref h, b)),
+        new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-one"u8); BookingRows.Title(ref h, new BRow(b, null, b.Currency, showAccount)); h.Close(Tag.Span); }),
+        new Piece((ref Html h) =>
+        {
+            if (b.Day is { } day) { h.Text(Days.Shown(ref h, day)); h.Text(" · "); }
+            if (showAccount) h.Text(b.Names?.Account ?? ""); else if (b.IsTransfer) h.T("booking.transfer"); else if (b.Names?.Category is { } category) h.Text(category); else h.T("place.no_category");
+        }),
+        new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id.ToString() }))) { Flush = true };
+}

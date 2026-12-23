@@ -71,7 +71,7 @@ public partial class PageBudgetTests
             "/analysis", "/analysis/p%3Dquarter", "/analysis/p%3Dyear", "/analysis/p%3Dlast12", "/analysis/p%3Dcustom%26from%3D2026-01-01%26to%3D2026-06-30", "/analysis/p%3Dmonth%26col%3D" + collection.ToString("N"),
             "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=suggested", $"/tax/{taxYear}/print", $"/tax/{taxYear}/bulk", $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
             $"/tax/case/{taxCase}", $"/tax/{taxYear}/check/{Guid.NewGuid()}", $"/tax/{taxYear}/export/{Guid.NewGuid()}",
-            $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts?after={cursor}",
+            $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/details", $"/accounts/{account}/details?part=fetch", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts?after={cursor}",
             $"/bookings/{booking}", $"/bookings/{booking}?all=1", $"/bookings/{booking}/edit", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",
             // the import (M2): its runs, the page of an upload that is no longer open (a plan that is gone), the question before a rollback, a job that is gone (its panel as a part and as the page of an export)
             "/settings/import", $"/settings/import/{upload}", $"/settings/import/runs/{run}/rollback", $"/jobs/panel?job={Guid.NewGuid()}", $"/settings/data/export/{Guid.NewGuid()}",

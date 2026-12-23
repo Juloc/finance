@@ -40,6 +40,16 @@ Takes the place of the two sections below it (group cards, rows, folding), which
 - **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" in the menu of the page opens the page that makes a group and lists the ones there are, to rename or delete.
 - **Hidden accounts** are folded at the end, the accounts shared with the person stand in a card of their own; both count in nothing. More than fifty accounts come in pages with a plain link.
 
+## One account (`/accounts/{id}/details`, decided 2026-12-22)
+
+The list of its bookings stays at `/accounts/{id}`, where every link to an account already leads; the gear of the card on Konten leads here.
+
+- **The card, large, at the left:** bank, name, what is available (a card's debt, a depot's value), the balance and what is noted, when the bank was read, the last digits. Under it two keys: "Abrufen" (or what the bank needs first: "Anmelden", "Neu verbinden"; an account without a bank: "Stand eintragen") and "Datei einlesen".
+- **Three parts:** Buchungen (the noted ones first, then the latest, a key to all), Details (name, IBAN as far as it is kept, kind and bank, group, "Zählt in der Summe mit"), Abruf (last fetch, by itself or not, until when the access holds, the last file, the way to the bank). A capsule switches between them (`?part=details`, `?part=fetch`); from 1700 px on all three are shown and every box starts on the line of the card.
+- **"Zählt in der Summe mit"** is the check mark of Konten and saves at once.
+- **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there.
+- **Not shown, because it is not kept:** the full IBAN, the BIC, the holder, a note.
+
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 
 - **Refreshing per account only:** no button for all banks. A bank account shows "aktualisiert vor …" in its second line and has its own ↻; a warning (a consent that ends) takes the place of that text. The app refreshes by itself in the background anyway.

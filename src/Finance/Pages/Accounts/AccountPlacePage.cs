@@ -1,0 +1,201 @@
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Finance.Accounts;
+using Finance.Balances;
+using Finance.Banks;
+using Finance.Bookings;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// One account (PAGES.md): its card, large, with the keys to fetch and to read a file under it, and three parts: the latest bookings, the details, the fetching. From 1700 px on the three stand beside each other; below that a capsule
+/// says which one is shown (<c>?part=</c>, so it works without script and has an address). The list of all its bookings stays at <c>/accounts/{id}</c>, where every link to an account already leads.
+/// </summary>
+[Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
+[Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
+public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ReadDepots depots, TimeProvider clock) : Page
+{
+    private static readonly string[] Parts = ["bookings", "details", "fetch"];
+    private AccountPlace _view = null!;
+    private string _part = "bookings";
+    private bool _write;
+    private DateOnly _today;
+
+    private AccountDto Account => _view.Account;
+    private string Here => AccountLinks.Page(Account.Id);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _write = c.Allows(FinanzenHost.Perm.Write);
+        _part = c.Query("part") is { } p && Parts.Contains(p) ? p : "bookings";
+        _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _view = result.Value;
+        if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d && d.Value.FirstOrDefault(x => x.AccountId == Account.Id && x.Value.Amount is not null) is { } own)
+            _view = _view with { Account = Account with { Depot = new DepotNote(PlanText.Num(own.Value.Amount!), own.Value.Currency, own.LastReport, own.Value.Complete) } };
+    }
+
+    /// <summary>The switch "Zählt in der Summe mit": the same field as the check mark of its card on Konten.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(setInSum, new AccountInSum(id, form.Get("inSum") == "1"));
+        return done.Ok ? PageResult.Redirect(AccountLinks.Page(id) + "?part=details") : PageResult.Fail(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.TitleOf(Account.Name).Back("/accounts").Layout("stack account-place").Add(new Body(this));
+        if (!_write) return;
+        var id = Account.Id.ToString();
+        page.Add(new ActionBar(null, null,
+            new LinkButton("/bookings/new?account=" + id, "booking.new", ButtonKind.Primary) { IconName = Ic.Plus },
+            new LinkButton(EditHref, "account.edit", ButtonKind.Quiet) { IconName = Ic.Edit },
+            new LinkButton("/accounts/" + id + "/balance", "accounts.enter_balance", ButtonKind.Quiet) { IconName = Ic.Plus, InMenu = true },
+            new LinkButton("/accounts/" + id + "/share", "menu.share", ButtonKind.Quiet) { IconName = Ic.User, InMenu = true }));
+    }
+
+    private string EditHref => "/accounts/" + Account.Id.ToString() + "/edit?back=" + Uri.EscapeDataString(Here + "?part=details");
+
+    private sealed class Body(AccountPlacePage p) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Use(AccountCards.Css);
+            h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part);
+            h.Open(Tag.Div); h.Class("ak-side"u8);
+            p.Head(ref h);
+            if (p._write) p.Keys(ref h);
+            h.Close(Tag.Div);
+            h.Open(Tag.Div); h.Class("ak-choice"u8);
+            new Capsule("place.parts", [.. Parts.Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
+            h.Close(Tag.Div);
+            h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
+            if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = "/wealth" })) { Flush = true }).Write(ref h);
+            else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
+            h.Close(Tag.Div);
+            p.Details().Write(ref h);
+            p.Fetch().Write(ref h);
+            if (p._write) p.End(ref h);
+            h.Close(Tag.Div);
+        }
+    }
+
+    /// <summary>The card of the account: what is available (a card's debt, a depot's value) large, the balance and what is noted under it, when the bank was read, the last digits.</summary>
+    private void Head(ref Html h)
+    {
+        var a = Account;
+        var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
+        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class("cat-" + AccountRows.Colour(a.Id).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        h.Open(Tag.Div); h.Class("ak-top"u8);
+        new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind)).Write(ref h);
+        Icon.Write(ref h, AccountRows.KindIcon(a.Kind));
+        h.Close(Tag.Div);
+        h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(a.Name); h.Close(Tag.H2);
+        h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(a.Kind switch { "depot" => "place.value", "credit_card" => "accounts.card.debt", _ => "place.free" }); h.Close(Tag.Span);
+        h.Open(Tag.B); h.Class("ak-sum"u8);
+        if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
+        else if (stand is null) h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
+        else h.Text(AccountCards.Sum(ref h, stand.Free, stand.Currency));
+        h.Close(Tag.B);
+        h.Open(Tag.Span); h.Class("ak-line"u8);
+        if (a.Depot is { } value) { if (value.Day is { } day && day != _today) h.T("accounts.depot_day", "day", PlanText.Day(day)); else h.T("accounts.depot_today"); }
+        else if (stand is { NotedCount: > 0 }) h.T("place.balance_noted", ("stand", AccountCards.Sum(ref h, stand.Booked, stand.Currency)), ("sum", AccountCards.Noted(ref h, stand)));
+        else if (stand is not null) h.T("place.nothing_noted");
+        foreach (var more in a.Standings.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Free, more.Currency)); }
+        h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("ak-foot"u8);
+        h.Open(Tag.Span); Read(ref h, a.Bank); h.Close(Tag.Span);
+        if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        h.Close(Tag.Section);
+    }
+
+    /// <summary>When the bank was read last, or that there is none.</summary>
+    private static void Read(ref Html h, BankNote? bank)
+    {
+        if (bank is null || bank.State == "consent_ended") h.T("accounts.state.apart");
+        else if (bank.LastOkAt is not { } ok) h.T("banks.never_read");
+        else { h.T("place.read"); h.Text(" "); h.Ago(ok); }
+    }
+
+    /// <summary>The two keys of the account: fetch (or what the bank needs first; a balance by hand where no bank is), and read a file.</summary>
+    private void Keys(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("ak-tools"u8);
+        var id = Account.Id.ToString();
+        if (Account.Bank is not { } bank) new LinkButton("/accounts/" + id + "/balance", "accounts.enter_balance", ButtonKind.Neutral) { IconName = Ic.Plus }.Write(ref h);
+        else PlaceKeys.Fetch(bank, "/accounts/" + id + "/refresh", Here).Write(ref h);
+        if (Account.Kind != "depot") new LinkButton("/settings/import", "menu.import", ButtonKind.Neutral) { IconName = Sym.Upload }.Write(ref h);
+        else new LinkButton("/wealth/depots/" + id + "/import", "menu.import", ButtonKind.Neutral) { IconName = Sym.Upload }.Write(ref h);
+        h.Close(Tag.Div);
+    }
+
+    private PlacePart Details()
+    {
+        var a = Account;
+        IComponent? Change(string key) => _write ? new LinkButton(EditHref, key, ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true } : null;
+        List<IComponent> facts =
+        [
+            new PlaceFact("account.name", new Text(a.Name), Change("place.rename")),
+            new PlaceFact("place.iban", a.IbanLast4 is { } last ? new Text("… " + last) : new T("place.missing"), Change("place.iban_change")),
+            new PlaceFact("place.kind_bank", new Piece((ref Html h) => { h.T("kind." + a.Kind); if (a.Institution.Length > 0) { h.Text(" · "); h.Text(a.Institution); } })),
+        ];
+        if (_view.Group is { } group) facts.Add(new PlaceFact("account.group", new Text(group), Change("place.group_change")));
+        IComponent list = new Card(null, new Piece((ref Html h) => { h.Open(Tag.Ul); h.Class("ak-facts"u8); foreach (var f in facts) f.Write(ref h); h.Close(Tag.Ul); })) { Flush = true };
+        IComponent[] body = _write
+            ? [list, new Card(null, new Form(Here, new FormSwitch("inSum", "place.in_sum", Form, a.InSum, "place.in_sum_hint")) { Id = "in-sum", Autosave = true })]
+            : [list];
+        return new PlacePart("place.part.details", null, body) { Name = "details" };
+    }
+
+    private PlacePart Fetch()
+    {
+        var bank = Account.Bank;
+        List<IComponent> facts = [new PlaceFact("place.last_read", new Piece((ref Html h) =>
+        {
+            if (bank is null) h.T("accounts.state.apart"); else if (bank.LastOkAt is { } ok) h.Ago(ok); else h.T("banks.never_read");
+        }))];
+        if (bank is not null)
+        {
+            facts.Add(new PlaceFact("place.by_itself", new T(bank.State is "tan_needed" ? "place.auto.tan" : bank.State == "consent_ended" ? "place.auto.apart" : _view.AutoSync ? "place.auto.on" : "place.auto.off")));
+            if (bank.ValidUntil is { } end) facts.Add(new PlaceFact("place.valid_until", new Piece((ref Html h) => h.Text(Days.Shown(ref h, DateOnly.FromDateTime(end.UtcDateTime))))));
+        }
+        facts.Add(new PlaceFact("place.last_file", new Piece((ref Html h) => { if (_view.File is { } f) { h.Text(f.Name); h.Text(" · "); h.Ago(f.At); } else h.T("place.no_file"); })));
+        List<IComponent> body = [new Card(null, new Piece((ref Html h) => { h.Open(Tag.Ul); h.Class("ak-facts"u8); foreach (var f in facts) f.Write(ref h); h.Close(Tag.Ul); })) { Flush = true }];
+        if (bank is not null)
+            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new Say("place.connection", ("bank", Account.Institution)), new T("place.connection_sub"), []) { Href = BankLinks.Page(bank.ConnectionId) })) { Flush = true });
+        else if (_write && Account.Kind is not ("cash" or "wallet"))
+            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new T("banks.connect"), null, []) { Href = "/settings/banks" })) { Flush = true });
+        return new PlacePart("place.part.fetch", null, [.. body]) { Name = "fetch" };
+    }
+
+    /// <summary>The end of the page: "Konto löschen", red and apart, where the app can delete (made by hand and without bookings); any other account can be hidden there, which keeps everything.</summary>
+    private void End(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("ak-end"u8);
+        var id = Account.Id.ToString();
+        if (Account.Source == "manual" && _view.Bookings.Count == 0) new LinkButton("/accounts/" + id + "/delete", "place.delete", ButtonKind.Danger) { IconName = Ic.Trash }.Write(ref h);
+        else new PostButton("/accounts", Account.IsActive ? "place.hide" : "place.show") { Kind = ButtonKind.Neutral, Mini = false, IconName = Account.IsActive ? Sym.EyeOff : Ic.Eye, Fields = [("do", Account.IsActive ? "hide" : "show"), ("id", id)] }.Write(ref h);
+        h.Close(Tag.Div);
+    }
+}
+
+/// <summary>The key that fetches a bank, or that does first what keeps it from being fetched.</summary>
+internal static class PlaceKeys
+{
+    public static IComponent Fetch(BankNote bank, string post, string back)
+    {
+        var id = bank.ConnectionId;
+        return bank.State switch
+        {
+            "tan_needed" => new LinkButton(BankLinks.Tan(id), "accounts.sign_in", ButtonKind.Primary) { IconName = Ic.Key },
+            "consent_ended" => new LinkButton(BankLinks.Renew(id), "place.reconnect", ButtonKind.Primary) { IconName = Ic.Link },
+            "failing" when bank.ErrorCode is "bank.fints_renew_at_bank" or "bank.fints_pin_wrong" or "bank.fints_access_locked" => new LinkButton(BankLinks.Relogin(id), "accounts.sign_in", ButtonKind.Primary) { IconName = Ic.Key },
+            _ => new PostButton(post, "accounts.fetch") { Kind = ButtonKind.Neutral, Mini = false, IconName = Ic.Refresh, Fields = [("back", back), ("id", id.ToString())] },
+        };
+    }
+}

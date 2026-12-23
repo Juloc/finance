@@ -104,7 +104,7 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today) : ICom
 /// <summary>The addresses of an account.</summary>
 internal static class AccountLinks
 {
-    public static string Page(Guid id) => "/accounts/" + id.ToString() + "/edit";
+    public static string Page(Guid id) => "/accounts/" + id.ToString() + "/details";
 }
 
 /// <summary>The addresses of a bank connection.</summary>
