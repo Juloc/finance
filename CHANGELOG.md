@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Prognose opens at once right after a large import; it could run out of time until the database had looked at the new rows.
+- Kategorien: a budget that counts only a part of a category says which part (without its subcategories, only some accounts, with other categories), and one that is over names its limit. A wide page shows as many bookings without a category as fit beside the groups.
 - Kategorien opens again when a budget is over.
 - Buchungen: a bank's transaction code such as "PMNT" is no longer shown as the purpose. On a very wide screen name and purpose stand together. On a phone the bar shows the name of the page on Konten, Prognose, Start, Steuern and Vermögen too.
 - Tools for the AI: each says whether it gives something to the outside (fetching a logo and the legal texts do, so they wait for your yes to exactly these values) and whether its answer holds text from banks, files or other people.
