@@ -13,7 +13,7 @@ public sealed class BankPlate(string name, bool small = false, string? picture =
     {
         h.Use(AccountCards.Css);
         h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); if (picture is not null) h.Class("pic"u8); h.Class(BankLook.Class(name)); h.Set(Attr.Title, name);
-        if (picture is not null) { h.Open(Tag.Img); h.Set(Attr.Src, picture); h.Set(Attr.Alt, ""); h.Set(Attr.Width, "24"); h.Set(Attr.Height, "24"); h.Close(Tag.Img); }
+        if (picture is not null) { h.Open(Tag.Img); h.Set(Attr.Src, picture); h.Set(Attr.Alt, ""); h.Set(Attr.Width, small ? "28" : "26"); h.Set(Attr.Height, small ? "28" : "26"); h.Close(Tag.Img); }
         h.Open(Tag.Span);
         if (picture is not null && small) { h.Class("sr-only"u8); h.Text(name); } else h.Text(BankLook.Sign(name));
         h.Close(Tag.Span);

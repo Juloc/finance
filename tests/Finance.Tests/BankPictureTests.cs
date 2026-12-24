@@ -102,6 +102,9 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png).AsSpan(0, 4));
         Assert.Equal($"/api/banks/pictures/n26?v={version}", Pictures.AddressOf("N26"));
+        // the page itself says that the bank has a picture and how large it is, so nothing moves when the bytes come
+        var with = await (await app.Anna.RawGetAsync("/accounts", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Matches("<span class=\"ak-plate pic [^>]*><img src=\"/api/banks/pictures/n26\\?v=" + version + "\" alt=\"\" width=\"26\" height=\"26\">", with);
         var picture = await app.Anna.RawGetAsync($"/api/banks/pictures/n26?v={version}", withCookie: true);
         Assert.Equal(HttpStatusCode.OK, picture.StatusCode);
         Assert.Equal(png, await picture.Content.ReadAsByteArrayAsync(None));
