@@ -536,6 +536,13 @@ public class ContractTests
         // a price the person set from a day: what was paid before says nothing about it
         Assert.Null(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-5), -9.99m)], Today, Today.AddDays(-4)));
         Assert.NotNull(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-4), -9.99m)], Today, Today.AddDays(-4)));
+        // twice the same amount that is not the contract's is a change at any size
+        var twice = PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-31), -10.2m), (Guid.NewGuid(), Today.AddDays(-1), -10.2m)], Today)!;
+        Assert.Equal((10.2m, 2m), (twice.NewAmount, twice.Percent));
+        // an amount that swings within what the payments before it were is no new price
+        (Guid, DateOnly, decimal)[] swinging = [(Guid.NewGuid(), Today.AddDays(-91), -30m), (Guid.NewGuid(), Today.AddDays(-61), -40m), (Guid.NewGuid(), Today.AddDays(-31), -28m), (Guid.NewGuid(), Today.AddDays(-1), -35m)];
+        Assert.Null(PriceChanges.Find(30m, swinging, Today));
+        Assert.NotNull(PriceChanges.Find(30m, [.. swinging.Take(3), (Guid.NewGuid(), Today.AddDays(-1), -41m)], Today));
         // the newest decides: an old high payment does not
         Assert.Null(PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-30), -20m), (Guid.NewGuid(), Today.AddDays(-1), -10m)], Today));
     }

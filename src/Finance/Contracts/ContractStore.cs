@@ -846,8 +846,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private async Task DetectForAsync(Guid userId, DateOnly today, CancellationToken ct)
     {
         var contracts = await sources.Write.QueryAsync("select id from contracts where user_id = $1 and is_active", r => r.GetGuid(0), ct, userId);
-        var linked = (await sources.Write.QueryAsync($"select contract_id, id, day, amount from bookings where user_id = $1 and contract_id is not null and made_by is null and status = 'booked' and not is_ignored and day >= $2 and {Paid("bookings")}",
-            r => (Contract: r.GetGuid(0), Row: (r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3))), ct, userId, today.AddDays(-PriceChanges.LookbackDays))).ToLookup(r => r.Contract, r => r.Row);
+        // the newest payments of each contract, however old: the ones before the newest tell how much the amount usually varies
+        var linked = (await sources.Write.QueryAsync(
+            $"""
+            select contract_id, id, day, amount from (
+              select contract_id, id, day, amount, row_number() over (partition by contract_id order by day desc, id desc) as n from bookings
+              where user_id = $1 and contract_id is not null and made_by is null and status = 'booked' and not is_ignored and day <= $2 and {Paid("bookings")}) newest
+            where n <= $3
+            """, r => (Contract: r.GetGuid(0), Row: (r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3))), ct, userId, today, PriceChanges.RangePayments + 1)).ToLookup(r => r.Contract, r => r.Row);
         foreach (var id in contracts)
             await sources.Write.InTransactionAsync(async (conn, tx) =>
             {
