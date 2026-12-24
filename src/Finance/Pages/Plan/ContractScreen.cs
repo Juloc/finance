@@ -26,7 +26,9 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Use("p/BudgetPages.css");      // the heights of the columns
         h.Use(ContractWords.Css);
         h.Open(Tag.Div); h.Class("vc"u8);
-        if (write && detail.Hints.Count > 0) Needs(ref h);
+        // the card "Kündigung" says the day to cancel by itself; what else needs an answer stands on top
+        var asks = detail.Hints.Where(x => _row.CancelBy is null || !x.Key.EndsWith(":deadline", StringComparison.Ordinal)).ToList();
+        if (write && asks.Count > 0) Needs(ref h, asks);
         Head(ref h);
         h.Open(Tag.Div); h.Class("vc-cols"u8);
         h.Open(Tag.Div); h.Class("vc-col"u8);
@@ -43,12 +45,12 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
     }
 
     /// <summary>The hints of "Braucht dich" about this contract, the same sentences and the same two answers.</summary>
-    private void Needs(ref Html h)
+    private void Needs(ref Html h, IReadOnlyList<Finance.Hints.Hint> hints)
     {
         var lines = new ContractHintLines(detail.Rows, detail.PriceChange is { } change ? [change] : [], [], Categories, Here, today);
         h.Open(Tag.Div); h.Class("vt-main"u8);
         h.Open(Tag.Section); h.Class("vt-grp"u8); h.Class("vt-needs"u8);
-        lines.Write(ref h, detail.Hints);
+        lines.Write(ref h, hints);
         h.Close(Tag.Section);
         h.Close(Tag.Div);
     }

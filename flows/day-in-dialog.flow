@@ -1,0 +1,26 @@
+# The calendar of a day field opens in a dialog that lies over a list, and the day pressed in it is taken: a contract, a budget and a cancellation (made-up data).
+open /contracts
+press Contract | New contract
+fill Name = Flow contract ${run}
+fill Amount = 12,34
+press Next payment | Last or next payment on
+press *15 *20*
+press Save | Create
+expect no text Last or next payment on
+open /contracts?q=Flow%20contract%20${run}
+press Flow contract ${run}
+expect text 12.34
+expect text 15
+press Note cancellation
+press Last payment day
+press *15 *20*
+press Cancel | Close
+open /budgets
+press Budget | New budget
+fill Name = Flow budget ${run}
+fill Amount = 50
+press if there More details
+press Applies from
+press *15 *20*
+press Save | Create
+expect text Flow budget ${run}

@@ -262,7 +262,10 @@ public partial class ContractPlanTests
         Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{stopped}?undo=answer&h={Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16]}")).Status);
         Assert.Contains("Keine Zahlung mehr für Verein Beispiel", await PageAsync(p, $"/contracts/{stopped}"));
 
-        Assert.Contains("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
+        // the day to cancel by is said once, in the card "Kündigung" with its key
+        var due = await PageAsync(p, $"/contracts/{deadline}");
+        Assert.DoesNotContain("Fitness Beispiel kündigen?", due);
+        Assert.Contains("Kündigung vermerken", due);
         var cancelled = await PostAsync(p, $"/contracts/{deadline}", ("do", "cancel"), ("id", deadline.ToString()));
         Assert.StartsWith($"/contracts/{deadline}", cancelled.Location);
         Assert.DoesNotContain("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
