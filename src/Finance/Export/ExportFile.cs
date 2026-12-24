@@ -221,10 +221,11 @@ public static class ExportMigrations
     /// <summary>Whether this build reads a file of this version: the ones it knows how to bring to <see cref="ExportWriter.Version"/>.</summary>
     public static bool Reads(int version) => version >= 1 && version <= ExportWriter.Version;
 
-    /// <summary>The steps from a version to the next, the key being the version they start from. 1 to 2 added kinds and changed no column of an old one.</summary>
+    /// <summary>The steps from a version to the next, the key being the version they start from. 1 to 2 and 2 to 3 added kinds and changed no column of an old one.</summary>
     public static readonly IReadOnlyDictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>> Steps = new Dictionary<int, Func<System.Text.Json.Nodes.JsonObject, string, System.Text.Json.Nodes.JsonObject>>
     {
         [1] = (line, _) => line,
+        [2] = (line, _) => line,
     };
 
     /// <summary>A line of a kind as the current version has it, brought up through every step from <paramref name="version"/>.</summary>

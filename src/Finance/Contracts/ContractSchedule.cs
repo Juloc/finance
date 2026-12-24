@@ -30,14 +30,18 @@ public static class ContractSchedule
     /// The first unmet occurrence that is past by more than its window and that the contract was already expected to have (not before the day it was made, nor
     /// before its anchor, which is the first day it is known for): the contract says "Zahlung fehlt". Null when none. Looks back at most <paramref name="lookbackDays"/>.
     /// </summary>
-    public static DateOnly? Missing(DateOnly anchor, string cycle, int interval, DateOnly? endsOn, DateOnly madeOn, IReadOnlyCollection<Payment> payments, DateOnly today, int lookbackDays = 120)
+    public static DateOnly? Missing(DateOnly anchor, string cycle, int interval, DateOnly? endsOn, DateOnly madeOn, IReadOnlyCollection<Payment> payments, DateOnly today, int lookbackDays = 120) =>
+        Unmet(anchor, cycle, interval, endsOn, madeOn, payments, today, lookbackDays) is [var first, ..] ? first : null;
+
+    /// <summary>Every occurrence <see cref="Missing"/> looks at that no booking met, oldest first: the first is the day the contract is behind since, the last the newest payment that was missed.</summary>
+    public static List<DateOnly> Unmet(DateOnly anchor, string cycle, int interval, DateOnly? endsOn, DateOnly madeOn, IReadOnlyCollection<Payment> payments, DateOnly today, int lookbackDays = 120)
     {
         var window = Window(cycle, interval);
         var (from, to) = (new[] { today.AddDays(-lookbackDays), madeOn, anchor }.Max(), today.AddDays(-window - 1));
         if (endsOn is { } end && end < to) to = end;
         var due = ContractCycle.Between(anchor, cycle, interval, from, to).Select(o => o.Day).ToList();
-        if (due.Count == 0) return null;
+        if (due.Count == 0) return [];
         var met = Meet(due, payments, window);
-        return due.Where(d => !met.ContainsKey(d)).Cast<DateOnly?>().FirstOrDefault();
+        return [.. due.Where(d => !met.ContainsKey(d))];
     }
 }

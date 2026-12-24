@@ -4,18 +4,21 @@ using Finance.Hints;
 
 namespace Finance.Services;
 
-/// <summary>Which page of the hints: the rows after a cursor (the "next" of the page before), at most <see cref="Limit"/>.</summary>
-public sealed record HintsQuery(int? Limit = null, string? Cursor = null);
+/// <summary>Which page of the hints: the rows after a cursor (the "next" of the page before), at most <see cref="Limit"/>; with <see cref="Answered"/> the ones the person answered or hid whose reason still stands, instead of the open ones.</summary>
+public sealed record HintsQuery(int? Limit = null, string? Cursor = null, bool Answered = false);
 
 /// <summary>One page of the hints, the most important first; <see cref="Incomplete"/> says a family of hints could not be worked out (the list is then not a whole one).</summary>
 public sealed record HintsPage(IReadOnlyList<Hint> Items, string? Next, bool Incomplete);
 
-/// <summary>The key of the hint to hide, as <see cref="Hint.Key"/> gave it.</summary>
+/// <summary>A hint, as <see cref="Hint.Key"/> names it, and the person's answer to it: <c>done</c> or <c>ignored</c>.</summary>
+public sealed record HintAnswer(string? Key, string? Answer);
+
+/// <summary>The key of the hint to hide or to bring back, as <see cref="Hint.Key"/> gave it.</summary>
 public sealed record HintDismiss(string? Key);
 
 /// <summary>
 /// What needs the person's attention (a bank that wants them, a budget that is near or over, a contract to cancel in time, the forecast, spending that rose, data to check, the tax year), computed when asked from what is stored,
-/// the most important first, a page at a time. The hints the person hid are left out until their day has passed. Nothing here takes the id of a thing: the key of a hint is its own.
+/// the most important first, a page at a time. The hints the person hid are left out until their day has passed, the ones answered as done or ignored until that is taken back (UndoHint) or a new reason makes a new hint. Nothing here takes the id of a thing: the key of a hint is its own.
 /// </summary>
 // stopgap (move to base 1.0): HintService opens its own connections (0.x stores); the reads move onto the request's connection in M7
 [Tool]
@@ -25,7 +28,7 @@ public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPa
 
     protected override async ValueTask<Result<HintsPage>> Run(Call<HintsQuery> c)
     {
-        var list = await hints.AllAsync(c.UserId, c.Ct);
+        var list = await hints.AllAsync(c.UserId, c.Ct, answered: c.In.Answered);
         var all = list.Items;
         var page = PageRequest.From(c.In.Limit, c.In.Cursor);
         if (Cursor.TryDecode(page.Cursor, 2, out var parts) && int.TryParse(parts[0], out var rank)) all = [.. all.Where(h => h.Rank > rank || h.Rank == rank && string.CompareOrdinal(h.Key, parts[1]) > 0)];
@@ -57,5 +60,81 @@ public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
         var until = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddDays(Finance.Hints.HintStore.HiddenDays);
         await db.ExecAsync("insert into hint_dismissals (user_id, key, until) values ($1, $2, $3) on conflict (user_id, key) do update set until = excluded.until", c.Ct, c.UserId, key, until);
         return new None();
+    }
+}
+
+/// <summary>
+/// "Erledigt" (<c>done</c>) or "Ignorieren" (<c>ignored</c>) of one hint about contracts (<see cref="Finance.Contracts.ContractHints.Answerable"/>). It stays away until the answer is taken back (UndoHint); only a new reason, which has a key of its own, shows again: the next deadline, another missed payment,
+/// another price. It changes nothing but the hint: the contract, its amount and its bookings stay as they are. The answer to a contract that was found is the "no" to its proposal. Another answer to the same hint replaces the first.
+/// </summary>
+[Tool]
+public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimeProvider time) : Service<HintAnswer, None>
+{
+    /// <summary>The key of a found contract holds its provider's text, so it may be longer than the others.</summary>
+    internal const int MaxKey = 200, MaxProposalKey = 300;
+
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    internal static void CheckKey(Validator v, string? key) => v.Text("key", key, Finance.Contracts.ContractHints.Proposal(key?.Trim() ?? "") is null ? MaxKey : MaxProposalKey);
+
+    /// <summary>What is wrong with the key of a found contract, or null (also for every other key).</summary>
+    internal static Error? Proposed(string key)
+    {
+        Error? error = null;
+        if (Finance.Contracts.ContractHints.Proposal(key) is { } p) Finance.Contracts.ContractInput.Proposal(p, true, out error);
+        return error;
+    }
+
+    protected override Error? Validate(HintAnswer input)
+    {
+        var v = new Validator();
+        CheckKey(v, input.Key);
+        v.OneOf("answer", input.Answer, HintStore.Answers);
+        var key = input.Key?.Trim() ?? "";
+        if (key.Length > 0 && !Finance.Contracts.ContractHints.Answerable(key)) v.Fail("key", Validator.NotValid);
+        return v.Error ?? Proposed(key);
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<HintAnswer> c)
+    {
+        var (key, answer) = (c.In.Key!.Trim(), c.In.Answer!);
+        var db = new Finance.Logic.TxDb(c.Tx);
+        if (Finance.Contracts.ContractHints.Proposal(key) is { } p)
+        {
+            var done = await contracts.DismissProposalAsync(db, c.UserId, p.ProviderKey!, p.Currency!, p.Amount, c.Ct, answer);
+            return done.Ok ? new None() : done.Error!;
+        }
+        await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
+        await db.ExecAsync("insert into hint_answers (user_id, key, answer, answered_at) values ($1, $2, $3, $4) on conflict (user_id, key) do update set answer = excluded.answer, answered_at = excluded.answered_at", c.Ct, c.UserId, key, answer, time.GetUtcNow());
+        await db.ExecAsync("delete from hint_answers where user_id = $1 and key in (select key from hint_answers where user_id = $1 order by answered_at desc, key offset $2)", c.Ct, c.UserId, HintStore.MaxAnswers);
+        return new None();
+    }
+}
+
+/// <summary>"Rückgängig": the answer to a hint is taken back, or its 30 days of being hidden end now, and it shows again while its reason stands. A hint without an answer is "not found".</summary>
+[Tool]
+public sealed class UndoHint(Finance.Contracts.ContractStore contracts) : Service<HintDismiss, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(HintDismiss input)
+    {
+        var v = new Validator();
+        AnswerHint.CheckKey(v, input.Key);
+        return v.Error ?? AnswerHint.Proposed(input.Key!.Trim());
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<HintDismiss> c)
+    {
+        var key = c.In.Key!.Trim();
+        var db = new Finance.Logic.TxDb(c.Tx);
+        if (Finance.Contracts.ContractHints.Proposal(key) is { } p)
+        {
+            var done = await contracts.UndismissProposalAsync(db, c.UserId, p.ProviderKey!, p.Currency!, p.Amount!.Value, c.Ct);
+            return done.Ok ? new None() : done.Error!;
+        }
+        await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
+        var gone = await db.ExecAsync("delete from hint_answers where user_id = $1 and key = $2", c.Ct, c.UserId, key) + await db.ExecAsync("delete from hint_dismissals where user_id = $1 and key = $2", c.Ct, c.UserId, key);
+        return gone == 0 ? Error.NotFound() : new None();
     }
 }

@@ -10,24 +10,23 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Planung › Verträge (PAGES.md): payments that come back. The fixed costs per currency on top, what detection proposes ("Anlegen" or "Nein"), the price changes waiting for an answer, and the list of contracts as rows with the marks that matter
-/// (notice deadline, a payment that is missing, cancelled, not a fixed cost, ended). The filter is in the address (<c>state</c>, <c>q</c>), so a reload and a link show the same list. One call, one trip; the proposals are computed from the
+/// (notice deadline, a payment that is missing, cancelled, not a fixed cost, ended). The filters and the grouping are in the address (<see cref="ContractsAddress"/>), so a reload and a link show the same list; a group stands with its name and its sum. One call, one trip; the proposals are computed from the
 /// last 450 days of bookings in the same trip, never stored.
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
 public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, TimeProvider time) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
-    private string? _state, _q;
+    private ContractsQuery _query = new();
     private DateOnly _today;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
-        _state = c.Query("state") is { Length: > 0 } s && ContractStore.States.Contains(s) ? s : null;
-        _q = c.Query("q") is { Length: > 0 } q ? q.Trim() : null;
+        _query = ContractsAddress.Read(c);
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var result = await c.Run(read, new ContractsQuery(_state));
+        var result = await c.Run(read, _query);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
     }
@@ -60,15 +59,12 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
     {
         page.Title("plan.contracts").WithoutHead().Add(new HiddenHeading("plan.contracts"));
         page.Add(new PlanCapsule("contracts"));
-        page.Add(new Toolbar("contracts.search", "/contracts") { SearchValue = _q ?? "", SearchPlaceholderKey = "contracts.search", Keep = _state is null ? [] : [("state", _state)] });
-        page.Add(new Chips("contracts.filter",
-            new Chip(Chips.Pick("/contracts", "state", _state == "active" ? null : "active"), "contracts.state.active", _state == "active"),
-            new Chip(Chips.Pick("/contracts", "state", _state == "ended" ? null : "ended"), "contracts.state.ended", _state == "ended"),
-            new Chip(Chips.Pick("/contracts", "state", _state == "income" ? null : "income"), "contracts.state.income", _state == "income")));
-        var found = _q is null ? _view.Items : [.. _view.Items.Where(c => c.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
-        // without a filter the running contracts are the list (by their next payment) and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
-        IReadOnlyList<ContractRow> items = [.. (_state is null ? found.Where(c => !c.Ended) : found).OrderBy(c => c.NextDay ?? DateOnly.MaxValue)];
-        var ended = _state is null ? [.. found.Where(c => c.Ended)] : (IReadOnlyList<ContractRow>)[];
+        page.Add(new Toolbar("contracts.search", "/contracts") { SearchValue = _query.Q ?? "", SearchPlaceholderKey = "contracts.search", Keep = [.. ContractsAddress.Pairs(_query).Where(x => x.Name != "q")] });
+        Chip State(string state) => new(ContractsAddress.Href(_query with { State = _query.State == state ? null : state }), "contracts.state." + state, _query.State == state);
+        page.Add(new Chips("contracts.filter", State("active"), State("ended"), State("income")));
+        // without a state the running contracts are the list (by their next payment) and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
+        IReadOnlyList<ContractRow> items = [.. (_query.State is null ? _view.Items.Where(c => !c.Ended) : _view.Items).OrderBy(c => c.NextDay ?? DateOnly.MaxValue)];
+        var ended = _query.State is null ? [.. _view.Items.Where(c => c.Ended)] : (IReadOnlyList<ContractRow>)[];
         // what needs the person: the proposals, the price changes and the deadlines of the next 60 days
         List<IComponent> needs = [];
         if (_write && _view.Proposals.Count > 0) needs.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
@@ -77,10 +73,10 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         if (due.Count > 0) needs.Add(new ContractList(due, _today, "contract.deadlines"));
         List<IComponent> list = [];
         if (items.Count == 0 && ended.Count == 0 && _view.Shared.Count == 0)
-            list.Add(_q is null && _state is null ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
+            list.Add((_query with { Group = null }) == new ContractsQuery() ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
         else
         {
-            list.Add(new ContractList(items, _today));
+            if (_view.Groups.Count > 0) list.AddRange(_view.Groups.Select(Group)); else list.Add(new ContractList(items, _today));
             if (ended.Count > 0)
                 list.Add(new Piece((ref Html w) =>
                 {
@@ -96,6 +92,39 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
         page.Add(new PanelRow([.. panels]));
         if (_write)
             page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
+    }
+
+    /// <summary>One group of the list: its name (a band, a rhythm, a category or an account) and what its payments out and in come to.</summary>
+    private IComponent Group(ContractGroup g)
+    {
+        var rows = _view.Items.ToDictionary(c => c.Id);
+        return new Piece((ref Html h) =>
+        {
+            var title = g.Name ?? GroupName(h, _query.Group!, g.Key);
+            var sums = new List<string>();
+            foreach (var s in g.Sums) sums.Add(PlanText.Money(h, PlanText.Signed(s.Direction, _query.Group == ContractGroups.Due ? s.Amount : _query.Group == ContractGroups.Year ? s.PerYear : s.PerMonth), s.Currency));
+            var text = string.Join(" · ", sums);
+            new FoldCard("contracts.group", new ContractList([.. g.Ids.Select(id => rows[id])], _today))
+                { TitleText = title, SubText = _query.Group == ContractGroups.Due ? text : h.Plain(_query.Group == ContractGroups.Year ? "contracts.group.a_year" : "contracts.group.a_month").Replace("{amount}", text, StringComparison.Ordinal), Open = true }.Write(ref h);
+        });
+    }
+
+    private static string GroupName(in Html h, string kind, string key)
+    {
+        if (key == ContractGroups.None) return h.Plain("contracts.group." + kind + ".none");
+        switch (kind)
+        {
+            case ContractGroups.Due: return h.Plain("contracts.group.due." + key);
+            case ContractGroups.Cycle: { var p = key.Split(':'); return PlanText.CycleWords(h, p[0], int.Parse(p[1], CultureInfo.InvariantCulture)); }
+            default:
+            {
+                // "0-10" is "unter 10", "250-" is "ab 250"
+                var (from, to) = (key[..key.IndexOf('-')], key[(key.IndexOf('-') + 1)..]);
+                return from == "0" ? h.Plain("contracts.group.below").Replace("{to}", to, StringComparison.Ordinal)
+                    : to.Length == 0 ? h.Plain("contracts.group.from").Replace("{from}", from, StringComparison.Ordinal)
+                    : h.Plain("contracts.group.between").Replace("{from}", from, StringComparison.Ordinal).Replace("{to}", to, StringComparison.Ordinal);
+            }
+        }
     }
 
     /// <summary>Parts one under the other with the page's spaces.</summary>

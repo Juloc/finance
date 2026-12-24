@@ -17,6 +17,26 @@ public sealed record BookingContractRequest(Guid? ContractId, bool? None);
 /// <summary>What a person may send about contracts, and the check of it: every wrong field is named (FORM-02), the day of a contract lies inside the dates the plan knows (<see cref="PlanDates"/>).</summary>
 public static class ContractInput
 {
+    /// <summary>The filters and the grouping as the store reads them; what is no id, no rhythm or no grouping is named as wrong.</summary>
+    public static ContractFilter Filter(Finance.Services.ContractsQuery q, Validator v)
+    {
+        Guid[]? Ids(string field, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var ids = text.Split(',', 50, StringSplitOptions.TrimEntries).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct().ToArray();
+            if (ids.Contains(Guid.Empty)) v.Fail(field, Validator.NotValid);
+            return ids;
+        }
+        var cycles = string.IsNullOrWhiteSpace(q.Cycles) ? null : q.Cycles.Split(',', 50, StringSplitOptions.TrimEntries).Distinct().ToArray();
+        if (cycles is not null && !cycles.All(IsCycle)) v.Fail("cycles", Validator.NotValid);
+        if (q.Group is not null) v.OneOf("group", q.Group, ContractGroups.Kinds);
+        return new(q.State, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), Ids("accountIds", q.AccountIds), Ids("categoryIds", q.CategoryIds), cycles, q.Group);
+    }
+
+    /// <summary><c>monthly</c>, or <c>monthly:3</c> with an interval of 1 to 52.</summary>
+    public static bool IsCycle(string text) =>
+        text.Split(':') is var p && ContractCycle.Cycles.Contains(p[0]) && (p.Length == 1 || p.Length == 2 && int.TryParse(p[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 52);
+
     public static ProposalRequest? Proposal(ProposalRequest b, bool full, out Error? error)
     {
         var v = new Validator();

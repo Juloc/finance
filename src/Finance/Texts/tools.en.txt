@@ -63,8 +63,13 @@ suggest_budget.accounts = The ids of the accounts that count. Leave it out for a
 suggest_budget.merchants = The ids of the merchants that count.
 suggest_budget.collections = The ids of the collections that count.
 
-read_contracts = Lists the person's contracts and subscriptions (recurring payments) with the amount, the rhythm, the next payment, the cancellation date and the cost per month and per year.
-read_contracts.state = Narrows the list: "active", "ended" or "income" (contracts that bring money in). Leave it out for the usual list.
+read_contracts = Lists the person's contracts and subscriptions (recurring payments) with the amount, the rhythm, the next payment, the cancellation date and the cost per month and per year, the fixed costs month by month (the average, this month with what is still open, the twelve months after it), and what needs a look. It can narrow the list and put it in groups with a sum each.
+read_contracts.state = Narrows the list: "active", "ended", "income" (contracts that bring money in) or "cancelled" (cancelled, but running until their last day). Leave it out for the usual list.
+read_contracts.q = Words of the name of a contract.
+read_contracts.accountIds = Only contracts paid from these accounts, separated by commas (ids from read_accounts).
+read_contracts.categoryIds = Only contracts of these categories, separated by commas; a main category includes the ones under it.
+read_contracts.cycles = Only contracts of these rhythms, separated by commas: "weekly", "monthly", "quarterly" or "yearly", or with an interval, such as "monthly:3".
+read_contracts.group = Puts the list in groups with a sum each: "due" (when the next payment is), "category", "account", "cycle", "amount" (of one payment) or "year" (what it costs in a year). Leave it out for no groups.
 
 read_contract = Reads one contract with its payments and what its next dates are.
 read_contract.id = The id of the contract (from read_contracts).
@@ -218,6 +223,7 @@ read_tax_mappings = Reads what the tax sorter learned from the person's decision
 read_hints = Lists what needs the person's attention, the most important first, one page at a time: each hint has a key, a rank (lower is more important), a code that names the kind (a bank that wants the person, a budget near or over its limit, a contract to cancel in time, the forecast falling below zero, spending that rose, data to check, the tax year to review), the figures it is about as args, and the page where it is handled as link. "incomplete" is true when one kind of hint could not be worked out, so the list is not a whole one. Hints the person hid are left out. Use it to answer "what should I look at?".
 read_hints.limit = How many hints at most. Leave it out for the usual page size.
 read_hints.cursor = The "next" value of the previous page, to get the page after it. Leave it out for the first page.
+read_hints.answered = True gives the hints the person already answered or hid, to take an answer back with undo_hint. Default false: the open ones.
 
 read_depots = Reads the depots: for each its value, bank, the day of the bank's report and the number of positions. A depot with no positions shows the balance entered by hand, marked so.
 read_depots.currency = The currency code to show the values in, such as EUR. Leave it out for the person's own.
@@ -300,6 +306,11 @@ reset_legal = Puts one legal text (kind privacy or terms) back to the prepared o
 reset_legal.kind = privacy or terms.
 dismiss_hint = Hides one hint of the app for the person for 30 days.
 dismiss_hint.key = The key of the hint, as the hints read gives it.
+answer_hint = Marks one hint about a contract as done or ignored for the person (other hints can only be hidden with dismiss_hint). It stays away until there is a new reason or the answer is taken back with undo_hint. It changes nothing but the hint. This changes data.
+answer_hint.key = The key of the hint, as read_contracts or read_hints gives it: it starts with contract:, price: or proposal:.
+answer_hint.answer = "done" when the person has dealt with it, "ignored" when they do not want to hear about it.
+undo_hint = Takes back the answer to one hint, or ends its days of being hidden, so it shows again while its reason stands. This changes data.
+undo_hint.key = The key of the hint, as the hints read gives it.
 dismiss_fill = Hides the notice about what the app filled in; what it filled in stays.
 preview_rule = Shows which bookings a category rule would match, without changing anything. Use before create_rule or start_reapply.
 # part B
@@ -311,6 +322,9 @@ update_budget = Changes the fields of one budget; the id says which. Send the wh
 delete_budget = Deletes one budget for good. Only when the person asked for it. This deletes data.
 create_contract = Makes a new contract (a standing payment such as rent or a subscription) and returns its id. This changes data.
 update_contract = Changes the fields of one contract; the id says which. This changes data.
+cancel_contract = Records that a contract is cancelled: it gets its last day, runs until then and counts as a fixed cost until then. It does not cancel anything with the provider. Returns the last day. This changes data.
+cancel_contract.id = The id of the contract (from read_contracts).
+cancel_contract.endsOn = The last day of the contract. Leave it out for the last day it has already, else the end of the running term, or the day before the next payment when there is no term.
 delete_contract = Deletes one contract for good; its bookings stay but lose the link. Only when the person asked for it. This deletes data.
 accept_proposal = Turns a suggested contract (found in the bookings) into a real contract and returns its id. This changes data.
 dismiss_proposal = Sets a suggested contract aside so it is not offered again. This changes data.

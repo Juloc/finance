@@ -58,7 +58,7 @@ public static class ContractDetection
         // a second plan of a provider (one of two sizes paid side by side) is covered only by a contract of about its own size, so the other plan is still offered
         bool CoveredSize(ContractProposal p) => existing.Any(e => e.Currency == p.Currency && e.Direction == p.Direction && Counterparty.SameKey(e.Key, p.ProviderKey)
             && Math.Abs(Math.Abs(p.Amount) - Math.Abs(e.Amount)) <= Math.Abs(e.Amount) * MaxVariation);
-        bool Dismissed(ContractProposal p) => dismissed.Any(d => d.Currency == p.Currency && d.Key == p.ProviderKey && (d.Amount == 0 || Math.Abs(p.Amount - d.Amount) <= d.Amount * MaxVariation));
+        bool Dismissed(ContractProposal p) => dismissed.Any(d => Answers(p, d.Key, d.Currency, d.Amount));
         var groups = rows.Where(r => r.Day >= from && r.Day <= today && r.Amount != 0 && Counterparty.ProviderKey(r.Counterparty).Length > 0)
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
         foreach (var group in groups)
@@ -77,6 +77,9 @@ public static class ContractDetection
             .Select(g => g.OrderByDescending(p => p.Confidence).ThenByDescending(p => p.Payments).First())
             .OrderByDescending(p => p.Confidence).ThenByDescending(p => p.Payments).ThenBy(p => p.ProviderKey, StringComparer.Ordinal)];
     }
+
+    /// <summary>Whether an answer the person gave (a provider, a currency, a size; 0: every size) is about this proposal: a size within the allowed variation is the same one.</summary>
+    public static bool Answers(ContractProposal p, string key, string currency, decimal amount) => currency == p.Currency && key == p.ProviderKey && (amount == 0 || Math.Abs(p.Amount - amount) <= amount * MaxVariation);
 
     /// <summary>Amounts that lie within the allowed variation of the first of their cluster; a cluster of fewer than three payments cannot be a contract.</summary>
     private static IEnumerable<List<DetectionRow>> Cluster(List<DetectionRow> rows)
