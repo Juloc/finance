@@ -114,7 +114,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         return null;
     }
 
-    private void Line(ref Html h, Hint hint)
+    private void Line(ref Html h, Finance.Hints.Hint hint)
     {
         var say = Read(hint.Key)!;
         var title = hint.TextKey switch
