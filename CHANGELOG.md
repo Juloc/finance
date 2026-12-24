@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Konten: with more than eight accounts a very wide screen shows five or six flat cards beside each other; the check mark of a card is dark on its white disk whatever colour the person chose.
 - Konten: every card and every bank has the colour of its bank, the same on all its accounts, and a sign with its short name; "Verbindungen" are raised rows; the bar has three keys with their words ("Alle abrufen", "Bank oder Konto", "Datei einlesen"); a currency with nothing in it is left out of the sum.
 - One account and one bank: the parts are raised rows in a tray, the shares have the colour of the bank, the way back to Konten stands above the card on a computer. The filter of Buchungen shows the sign of the bank beside every account.
 - Konten: a new page. On top the sum of the accounts you count, with what is available and what is noted; one card per account in its colour with the amount that is left after the noted bookings; a check mark on each card says whether it counts in the sum (saved at once, the net worth does not change); "Verbindungen" lists every bank with its state and one key to fetch, sign in or connect. The groups are not drawn there any more: they give the order and stand under "Gruppen" in the menu.

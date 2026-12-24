@@ -11,14 +11,18 @@
   .ak-cards.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 2000px) {
+  .ak-cards.w4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ak-cards.w5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ak-cards.w6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .accounts-page:has(> #connections) { grid-template-columns: minmax(0, 1fr) 480px; align-items: start; column-gap: var(--s5); }
   .accounts-page > * { grid-column: 1; }
   .accounts-page > #connections { grid-column: 2; grid-row: 2 / span 2; margin-top: 0; }     /* its title stands above the line, the box starts at the first card */
 }
+/* few accounts: the cards may be tall; many stay flat, so all of them are in sight */
 @media (min-width: 2000px) and (min-height: 1200px) {
-  .ak-cards > .ak-card { min-height: 330px; padding: 22px 26px; }
-  .ak-cards .ak-sum { font-size: 42px; }
-  .ak-cards .ak-name { font-size: 20px; }
-  .ak-cards .ak-foot { font-size: 15px; }
-  .ak-cards .ak-plate { height: 46px; font-size: 16px; padding-inline: 16px; }
+  .ak-cards.few > .ak-card { min-height: 330px; padding: 22px 26px; }
+  .ak-cards.few .ak-sum { font-size: 42px; }
+  .ak-cards.few .ak-name { font-size: 20px; }
+  .ak-cards.few .ak-foot { font-size: 15px; }
+  .ak-cards.few .ak-plate { height: 46px; font-size: 16px; padding-inline: 16px; }
 }

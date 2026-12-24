@@ -6,7 +6,7 @@
 .bank-paypal { --bank: #0a3a8c; } .bank-revolut { --bank: #4b4f8f; } .bank-consors { --bank: #0080a6; } .bank-targo { --bank: #00417a; } .bank-amex { --bank: #006fcf; } .bank-klarna { --bank: #b23a6e; } .bank-c24 { --bank: #1f3b73; } .bank-wise { --bank: #2f6b1f; } .bank-scalable { --bank: #28666e; }
 .ak-card {
   --b: var(--bank);
-  color-scheme: dark; --accent: #f1f1f1; --text: #fff; --text-2: rgb(255 255 255 / .86); --accent-ink: #17181a;
+  color-scheme: dark; --accent: #f1f1f1; --on-accent-mark: #17181a; --text: #fff; --text-2: rgb(255 255 255 / .86); --accent-ink: #17181a;
   position: relative; display: grid; grid-template-rows: auto 1fr auto auto; gap: 2px; min-width: 0; min-height: 196px; padding: 16px 18px; border-radius: 26px; color: #fff;
   background: linear-gradient(150deg, color-mix(in oklab, var(--b) 88%, #fff) 0%, var(--b) 45%, color-mix(in oklab, var(--b) 78%, #000) 100%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 0 -2px 1px rgb(0 0 0 / .22), 0 14px 26px -14px color-mix(in oklab, var(--b) 70%, #000), 0 2px 5px -2px rgb(0 0 0 / .3);
@@ -27,6 +27,8 @@
 
 .ak-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-width: 0; }
 /* the check mark of an account that does not count: a ring one can see on the card */
+/* the mark on the white disk is dark whatever colour the person chose, and it is there at once */
+.ak-card .tick-button.done .icon { color: #17181a; stroke-dasharray: none; transition: none; }
 .ak-card .tick-button:not(.done)::before { background: rgb(0 0 0 / .16); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .75); }
 .ak-keys { position: relative; z-index: 1; display: flex; align-items: center; flex: none; margin: -4px -8px -4px 0; }
 .ak-problem { position: relative; z-index: 1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 8px; padding: 6px 12px 6px 9px; border-radius: 99px; background: #fff; color: #8a4b00; font-weight: 650; font-size: 13px; white-space: nowrap; text-decoration: none; }

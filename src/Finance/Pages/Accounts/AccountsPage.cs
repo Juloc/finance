@@ -107,7 +107,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             else if (shown.Count > 0) p.Sum(ref h, shown);
             if (shown.Count > 0)
             {
-                h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Class("w" + AccountCards.ColumnsBig(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (shown.Count <= 8) h.Class("few"u8);
                 foreach (var a in shown) new AccountCard(a, p._write, p._today).Write(ref h);
                 h.Close(Tag.Div);
             }

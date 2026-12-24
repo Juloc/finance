@@ -25,4 +25,13 @@ public sealed class BankLookTests
         Assert.Equal(BankLook.Class("", "cash"), BankLook.Class(" ", "cash"));
         Assert.Equal("Nordbank Muster", BankLook.Sign("Nordbank Muster"));
     }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(8, 4)]
+    [InlineData(9, 5)]
+    [InlineData(12, 6)]
+    [InlineData(19, 5)]
+    [InlineData(24, 6)]
+    public void Many_accounts_stand_five_or_six_beside_each_other_and_none_alone(int accounts, int columns) => Assert.Equal(columns, AccountCards.ColumnsBig(accounts));
 }

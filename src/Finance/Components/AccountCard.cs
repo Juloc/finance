@@ -29,6 +29,9 @@ internal static class AccountCards
 
     /// <summary>The name of a card's column count on a wide screen: as many as leave no card alone in the last row.</summary>
     public static int Columns(int n) => n <= 3 || n % 3 == 0 ? 3 : n % 4 != 1 ? 4 : 5;
+
+    /// <summary>The same for a very wide screen (from 2000 px): up to eight accounts stand four beside each other, more of them five or six, whichever makes fewer rows and leaves no card alone in the last one.</summary>
+    public static int ColumnsBig(int n) => n <= 8 ? 4 : new[] { 6, 5 }.OrderBy(c => n % c == 1).ThenBy(c => (n + c - 1) / c).ThenBy(c => (c - n % c) % c).First();
 }
 
 /// <summary>
