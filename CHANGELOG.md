@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Konten: the cards as in the accepted draft (a pale tick where an account does not count, "TAN nötig" beside the figure on a phone, "Wert heute" on a depot); the bar on a computer has three keys, the account groups are behind "Bank oder Konto" and the menu of a phone.
 - The pages follow their drafts more closely: a real minus and a plus before what came in, "Heute, 14:05" for when a bank was read, a day without its year where it is near, squared signs on the page of an account and a bank with the purpose in the line, how many bookings "Alle" opens, a plain check in a tag, and one filled key on the smooth bar.
 - Prognose opens at once right after a large import; it could run out of time until the database had looked at the new rows.
 - Kategorien: a budget that counts only a part of a category says which part (without its subcategories, only some accounts, with other categories), and one that is over names its limit. A wide page shows as many bookings without a category as fit beside the groups.

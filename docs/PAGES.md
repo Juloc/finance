@@ -36,6 +36,7 @@ Takes the place of the two sections below it (group cards, rows, folding), which
 - **The check mark** says whether the account counts in the sum (`accounts.in_sum`, migration 057) and is saved at once. It starts on for current accounts, credit cards, cash and wallets and off for everything else. It is not the net worth's own setting (`in_net_worth`) and changes nothing there.
 - **A bank that needs the person** ("TAN nötig", "Nicht verbunden · Verbinden") stands as a pill on the card and leads to where it is put right.
 - **"Verbindungen":** one row per bank with its state in a sign and words, and one key: fetch, sign in or connect. Banks whose accounts are kept by hand or from a file have the key to connect. Below the cards; from 2000 px on beside them, starting at the height of the first card.
+- **The bar:** "Alle abrufen", "Bank oder Konto", "Datei einlesen". The account groups are a row of "Bank oder Konto" and a line of the phone's menu.
 - **As many cards in a row** as leave no card alone in the last one (3, 4 or 5 from 1700 px).
 - **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" in the menu of the page opens the page that makes a group and lists the ones there are, to rename or delete.
 - **Hidden accounts** are folded at the end, the accounts shared with the person stand in a card of their own; both count in nothing. More than fifty accounts come in pages with a plain link.
