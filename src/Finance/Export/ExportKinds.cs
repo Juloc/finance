@@ -158,7 +158,7 @@ public static class ExportKinds
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
         new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
-        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
+        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
     ];
 
     /// <summary>What the manifest's <c>notExported</c> lists: the distinct codes with what they cover, so a person can read what is not in the file.</summary>

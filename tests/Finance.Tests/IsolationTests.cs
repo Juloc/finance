@@ -43,6 +43,8 @@ public class IsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
         "GET /api/merchants?lite", "GET /api/merchants/proposals", "POST /api/merchants", "GET /api/merchants/{id:guid}", "PUT /api/merchants/{id:guid}", "DELETE /api/merchants/{id:guid}",
         "POST /api/merchants/{id:guid}/merge", "POST /api/merchants/{id:guid}/spellings", "DELETE /api/merchants/{id:guid}/spellings?spelling", "POST /api/merchants/{id:guid}/proposals",
         "GET /api/merchants/{id:guid}/picture?v", "PUT /api/merchants/{id:guid}/picture", "DELETE /api/merchants/{id:guid}/picture", "POST /api/merchants/{id:guid}/picture/fetch",
+        // the picture of a bank is the installation's, no row of a person
+        "GET /api/banks/pictures/{key}?v",
         "GET /api/bookings/{id:guid}", "PUT /api/bookings/{id:guid}/lines", "PUT /api/bookings/{id:guid}/collections", "PUT /api/bookings/{id:guid}/transfer", "PUT /api/bookings/{id:guid}/refund-of",
         "GET /api/bookings/{id:guid}/refund-candidates", "POST /api/bookings/{id:guid}/refund-candidates/dismiss",
         "GET /api/collections", "POST /api/collections", "GET /api/collections/{id:guid}", "PUT /api/collections/{id:guid}", "DELETE /api/collections/{id:guid}",

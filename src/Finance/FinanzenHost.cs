@@ -148,6 +148,7 @@ public static class FinanzenHost
     {
         ExportDownload.SweepOld(app.Services.GetRequiredService<TimeProvider>());
         await app.StartBaseAsync();
+        await app.Services.GetRequiredService<BankPictures>().LoadAsync(CancellationToken.None);
         await app.StartAsync();
     }
 
@@ -189,6 +190,8 @@ public static class FinanzenHost
         services.AddSingleton<IAddressResolver, DnsAddressResolver>();
         services.AddSingleton<PublicHttp>();
         services.AddSingleton<PictureFetcher>();
+        // the pictures of the banks, fetched by the runner from the websites of BankLook's table and held in memory as key and version
+        services.AddSingleton<BankPictures>();
         services.AddSingleton<BalanceHistory>();
         services.AddSingleton<ImportStore>();
         services.AddSingleton<DryRunLists>();
@@ -267,6 +270,7 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.TaxCandidates(sp.GetRequiredService<TaxService>()));
         services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
         services.AddSingleton(sp => RunnerJobs.ShareInvites(sp.GetRequiredService<ShareStore>()));
+        services.AddSingleton(sp => RunnerJobs.BankPictures(sp.GetRequiredService<BankPictures>()));
         services.AddHostedService<BankRunner>();
         // bank connections (ARCHITECTURE 6): the settings reader, the client of the provider (redirects are never followed, 90 seconds; an answer is read through BoundedBody), the store and the flows
         services.AddSingleton(sp => new BankConfig(sp.GetRequiredService<SettingsStore>(), builder.Environment.IsDevelopment()));
