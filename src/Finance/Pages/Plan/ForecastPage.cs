@@ -89,7 +89,7 @@ public sealed class ForecastPage(ReadForecastSheet read) : Page
         page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
         page.Add(new ActionBar(null, null,
             new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = Ic.Sliders, Dialog = true }));
+            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }));
     }
 
     public static string Choose(string what, ForecastAddress a, string more = "") => "/forecast/choose/" + what + (a.Segment() is { Length: > 0 } q ? "?q=" + Uri.EscapeDataString(q) + (more.Length > 0 ? "&" + more : "") : more.Length > 0 ? "?" + more : "");
@@ -115,8 +115,18 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         h.Close(Tag.Div);
         new ForecastChart(s).Write(ref h);
         h.Open(Tag.Div); h.Class("fc-legend"u8);
+        var signs = a.Signs.Length == 0 ? "special" : a.Signs;
+        h.Open(Tag.Div); h.Class("fc-marks"u8);
+        h.Open(Tag.Span); h.Class("fc-word"u8); h.Set(Attr.AriaHidden, "true"); h.T("forecast.signs_word"); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("fc-signs"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "forecast.signs");
-        foreach (var (value, key) in new[] { ("special", "special"), ("largest", "largest"), ("none", "none") }) Choice(ref h, "signs:" + value, "forecast.signs." + key, (a.Signs.Length == 0 ? "special" : a.Signs) == value);
+        foreach (var (value, key) in new[] { ("special", "special"), ("largest", "largest"), ("none", "none") }) Choice(ref h, "signs:" + value, "forecast.signs." + key, signs == value);
+        h.Close(Tag.Div);
+        if (signs != "none")
+        {
+            h.Open(Tag.Span);
+            if (signs == "largest") h.T("forecast.rule.largest"); else h.T("forecast.rule.special", "sum", PlanText.Whole(h, ForecastDrawing.SpecialFrom, s.Currency));
+            h.Close(Tag.Span);
+        }
         h.Close(Tag.Div);
         if (s.Picture.Monthly || s.Band) Choice(ref h, "hide:band", s.Picture.Monthly ? "forecast.range_months" : "forecast.range", !a.Hides("band"), "fc-key-range");
         Choice(ref h, "hide:past", "forecast.past", !a.Hides("past"), "fc-key-past");
@@ -204,7 +214,9 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
         {
             // only the one-off payments can be none: the row says what they are and its key adds the first
             h.Open(Tag.Div); h.Class("fc-row"u8); Head(ref h, g, name); h.Close(Tag.Div);
-            new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Quiet) { IconName = Ic.Plus, IconOnly = true, Dialog = true }.Write(ref h);
+            h.Open(Tag.Span); h.Class("fc-add"u8);
+            new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Neutral) { IconName = Ic.Plus, IconOnly = true, Dialog = true }.Write(ref h);
+            h.Close(Tag.Span);
             h.Close(Tag.Li);
             return;
         }

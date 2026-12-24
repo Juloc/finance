@@ -112,7 +112,10 @@ public sealed class ForecastDrawing
 
     public int DayOf(PictureEvent e) => Math.Clamp(e.Day.DayNumber - _p.Days[0].Day.DayNumber, 0, _p.Days.Count - 1);
 
-    /// <summary>Which payments may get a sign: the one-off ones always; then the special ones (from 50 on, not every month) or the largest expense of each month without the rent; largest first.</summary>
+    /// <summary>From this amount (in the report currency) on a payment that does not come every month is a special one.</summary>
+    public const int SpecialFrom = 50;
+
+    /// <summary>Which payments may get a sign: the one-off ones always; then the special ones (from <see cref="SpecialFrom"/> on, not every month) or the largest expense of each month without the rent; largest first.</summary>
     public static IEnumerable<PictureEvent> Wanted(IEnumerable<PictureEvent> events, string signs, DateOnly from)
     {
         var all = events.Where(e => e.Day >= from && !e.Spread).ToList();
@@ -122,7 +125,7 @@ public sealed class ForecastDrawing
         {
             "none" => [],
             "largest" => others.Where(e => e.Amount < 0 && !e.Rent).GroupBy(e => (e.Day.Year, e.Day.Month)).Select(g => g.MinBy(e => e.Amount)!),
-            _ => others.Where(e => e.Special && Math.Abs(e.Amount) >= 50),
+            _ => others.Where(e => e.Special && Math.Abs(e.Amount) >= SpecialFrom),
         };
         return once.OrderByDescending(e => Math.Abs(e.Amount)).Concat(others.OrderByDescending(e => Math.Abs(e.Amount)).Take(40));
     }
