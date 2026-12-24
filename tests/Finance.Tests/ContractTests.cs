@@ -325,6 +325,21 @@ public class ContractTests
         Assert.Equal(second.Id, byDay.Match("Mobil Beispiel", -20m, "EUR", Today));                       // a second one the same day does not go to the far one
     }
 
+    [Fact]
+    public void An_amount_that_is_not_nearly_exact_links_only_near_a_due_day()
+    {
+        var c = Ref("Laden Beispiel", 10m);                                       // due on the 30th of every month
+        var index = new ContractIndex([c]);
+
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -10m, "EUR", Today.AddDays(12)));          // the exact amount on any day
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -10.49m, "EUR", Today.AddDays(12)));       // 4.9 %
+        Assert.Null(index.Match("Laden Beispiel", -10.5m, "EUR", Today.AddDays(12)));               // 5 %: a purchase
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -13m, "EUR", Today.AddDays(7)));           // a week from the due day: the price of the contract may have changed
+        Assert.Null(index.Match("Laden Beispiel", -13m, "EUR", Today.AddDays(8)));
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -7m, "EUR", Today.AddMonths(-3).AddDays(-7)));      // any due day, also a past one
+        Assert.Null(index.Match("Laden Beispiel", -13m, "EUR", null));
+    }
+
     // ---- expected against actual
 
     [Theory]

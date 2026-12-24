@@ -336,7 +336,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("9.99", (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("amount").GetString());
 
         // a second price, confirmed: the contract's amount follows and the links are judged against it
-        var newer = await p.BookingAsync(account, Ago(1), -12.99m, "Streaming Beispiel");
+        var newer = await p.BookingAsync(account, Ago(3), -12.99m, "Streaming Beispiel");        // 30 % more, a week after the due day: still its payment
         clock.Advance(TimeSpan.FromDays(1));
         await runner.TickAsync(None);
         var second = (await p.OkAsync(p.Get("/api/contracts/price-changes"))).GetProperty("items").EnumerateArray().Single();
