@@ -72,8 +72,11 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
         else h.Text(AccountCards.Sum(ref h, stand.Free, stand.Currency));
         h.Close(Tag.B);
         h.Open(Tag.Div); h.Class("ak-foot"u8);
-        h.Open(Tag.Span); Line(ref h, stand); h.Close(Tag.Span);
+        // a depot without a number says what its figure is at the right, where the others have their digits (as the draft has it)
+        var worth = a.Depot is not null && a.IbanLast4 is null;
+        h.Open(Tag.Span); if (!worth) Line(ref h, stand); h.Close(Tag.Span);
         if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
+        else if (worth) { h.Open(Tag.Span); h.Class("ak-digits"u8); Line(ref h, stand); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Section);
     }
@@ -105,7 +108,7 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
             "renew" => (Ic.Link, BankLinks.Renew(bank.ConnectionId)),
             _ => (Ic.Alert, BankLinks.Page(bank.ConnectionId)),
         };
-        h.Open(Tag.A); h.Class("ak-problem"u8); h.Set(Attr.Href, href); Icon.WriteSmall(ref h, icon); h.Open(Tag.Span);
+        h.Open(Tag.A); h.Class("ak-problem"u8); if (icon == Ic.Key) h.Class("ak-corner"u8); h.Set(Attr.Href, href); Icon.WriteSmall(ref h, icon); h.Open(Tag.Span);
         if (bank.State == "tan_needed") h.T("accounts.card.tan"); else if (bank.State == "consent_ended") h.T("accounts.card.apart"); else h.Text(concern.Words(ref h, true));
         h.Close(Tag.Span); h.Close(Tag.A);
     }

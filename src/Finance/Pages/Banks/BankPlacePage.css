@@ -1,12 +1,14 @@
 /* The page of one bank. The card, its accounts, the access and the red key stand in one column; beside it the latest bookings and the history: under each other, from 1700 px on beside each other. */
 .ak-place.ak-bank { --title: 54px; }
-.ak-bank .ak-title { padding-bottom: 8px; }
-.ak-bank .ak-title .capsule { flex: none; width: auto; min-width: 0; margin: 0; }
-.ak-bank .part-noted + .part-booked > .ak-title { min-height: 36px; }
-.ak-bank > .part-accounts > .ak-title, .ak-bank > .part-access > .ak-title { min-height: 36px; }
+.ak-bank .ak-title { min-height: 0; margin-bottom: 10px; padding: 0 0 0 22px; color: var(--text-2); font-size: 13px; }
+.ak-place.ak-bank .part-booked > .ak-title { padding-inline-start: 22px; font-size: 13px; font-weight: 600; }
+.ak-bank .part-runs > .ak-title { min-height: 46px; }
+.ak-place.ak-bank .ak-title .capsule { flex: none; width: auto; min-width: 0; margin: 0; padding-inline-end: 3px; --fade-r: 0px; }
+.ak-place.ak-bank .ak-title .capsule .capsule-item { flex: 1; height: 40px; font-size: 15px; }
 .ak-bank .ak-state { flex: none; font-size: 13px; }
 .ak-bank .ak-card .ak-state { color: inherit; }
-.ak-bank .ak-end { padding: 0; border: 0; }
+.ak-bank .ak-end { margin-top: var(--s2); padding: var(--s4) 0 0; border: 0; }
+.ak-in { display: none; }
 
 /* the share of each account: a bar on the card, white in four strengths, and one under each account in the colour of the card */
 .ak-bar { display: block; width: 100%; height: 7px; border-radius: 4px; background: var(--surface-2); }
@@ -15,8 +17,8 @@
 .ak-bar .ak-t1 { fill: color-mix(in oklab, var(--bank) 66%, var(--surface-2)); }
 .ak-bar .ak-t2 { fill: color-mix(in oklab, var(--bank) 42%, var(--surface-2)); }
 .ak-bar .ak-t3 { fill: color-mix(in oklab, var(--bank) 26%, var(--surface-2)); }
-.ak-shares { display: grid; gap: 7px; margin-top: 10px; }
-.ak-shares .ak-bar { height: 14px; border-radius: 7px; background: rgb(255 255 255 / .12); }
+.ak-shares { display: grid; gap: 8px; margin-top: 10px; }
+.ak-shares .ak-bar { height: 16px; border-radius: 9px; background: rgb(255 255 255 / .12); }
 .ak-shares .ak-bar rect { stroke: var(--b); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .ak-shares .ak-t0 { fill: #fff; --t: 1; }
 .ak-shares .ak-t1 { fill: rgb(255 255 255 / .65); --t: .65; }
@@ -24,7 +26,8 @@
 .ak-shares .ak-t3 { fill: rgb(255 255 255 / .28); --t: .28; }
 .ak-shares ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ak-shares li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.ak-shares li[class]::before { content: ""; width: 10px; height: 10px; border-radius: 4px; background: rgb(255 255 255 / var(--t, 0)); }
+/* every share has its square; the one of an account in the red has no tone and stays unseen, as in the draft */
+.ak-shares li::before { content: ""; width: 11px; height: 11px; border-radius: 4px; background: rgb(255 255 255 / var(--t, 0)); }
 
 .ak-bank :is(.part-accounts, .part-runs) li { position: relative; }
 .ak-bank .part-accounts li:has(.ak-bar) { padding-bottom: 12px; }
@@ -33,20 +36,37 @@
 .ak-bank .part-accounts .ak-bar { --from: 64px; position: absolute; inset-inline-start: var(--from); bottom: 8px; width: calc(100% - var(--from) - 56px); }
 .ak-last { display: flex; align-items: center; gap: var(--s1); flex: none; }
 .ak-figure { display: grid; justify-items: end; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ak-figure > b { font-weight: 600; }
+.ak-figure > b { font-weight: 700; }
 .ak-figure > span { color: var(--text-2); font-size: var(--text-s); }
 
 /* the history: on a phone the day stands above its rows, elsewhere in the row */
-.ak-day { padding: 10px 12px 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.ak-day { padding: 12px 12px 0; font-size: 13px; font-weight: 700; }
+/* the history: rows of 60 px with a square tile */
+.ak-bank .part-runs .row { min-height: 60px; }
+.ak-bank .part-runs .row .dot { width: 38px; height: 38px; border-radius: 12px; }
+.ak-bank .part-runs .row .dot .icon { width: 21px; height: 21px; }
 .ak-wide { display: contents; }
 
 @media (max-width: 999px) {
   /* the head as on the accepted draft: the plate, beside it the name with how the last fetch went, then the figures over the whole width */
-  .ak-bank .ak-card { min-height: 0; grid-template: auto auto / auto minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
+  .ak-place.ak-bank { gap: var(--s5); }
+  .ak-bank .ak-title { min-height: 40px; padding-inline-start: 10px; }
+  .ak-bank .part-runs > .ak-title { min-height: 50px; }
+  .ak-place.ak-bank .ak-title .capsule .capsule-item { height: 44px; font-size: 14px; }
+  .ak-bank :is(.part-accounts, .part-runs) .list { gap: 6px; }
+  .ak-bank .ak-out { display: none; }
+  .ak-bank .ak-in { display: grid; margin-top: var(--s3); color-scheme: light; --text: #17181a; }
+  .ak-bank .ak-in > *, .ak-bank .ak-in .btn { width: 100%; }
+  .ak-bank .ak-in .btn { min-height: 44px; --own: #fff; background: #fff; color: #17181a; }
+  .ak-bank .ak-card { min-height: 0; grid-template: auto auto / auto minmax(0, 1fr); column-gap: var(--s3); padding: 16px; border-radius: 28px; align-items: center; }
   .ak-bank .ak-card > * { grid-column: 1 / -1; }
   .ak-bank .ak-card > .ak-top { display: contents; }
-  .ak-bank .ak-card .ak-plate { grid-area: 1 / 1 / 3; height: 44px; }
-  .ak-bank .ak-card > .ak-name { grid-area: 1 / 2; align-self: end; margin: 0; }
+  .ak-bank .ak-card .ak-plate { grid-area: 1 / 1 / 3; height: 42px; }
+  .ak-bank .ak-card > .ak-name { grid-area: 1 / 2; align-self: end; margin: 0; font-size: 21px; }
+  .ak-bank .ak-card .ak-over-sum, .ak-bank .ak-card .ak-line { font-size: 14px; }
+  .ak-bank .ak-card .ak-sum { font-size: 34px; }
+  .ak-bank .ak-card .ak-shares { margin-top: 15px; }
+  .ak-bank .ak-card .ak-shares ul { font-size: 13px; }
   .ak-bank .ak-card .ak-state { grid-area: 2 / 2; align-self: start; }
   .ak-bank .ak-card > .ak-over-sum { margin-top: var(--s2); }
   .ak-bank .part-latest, .ak-bank .ak-at { display: none; }
@@ -55,9 +75,13 @@
 }
 @media (min-width: 1000px) {
   .ak-day { display: none; }
+  .ak-place.ak-bank { --title: 50px; }
+  .ak-bank .part-latest > .ak-part > .ak-title { min-height: 40px; }
+  .ak-bank .ak-side .ak-card { padding: 16px 18px; }
   .ak-place.ak-bank { grid-template-rows: auto auto auto auto 1fr; }
   .ak-place.ak-bank > .ak-side { grid-row: 1; padding-top: var(--title); }
   .ak-bank > :is(.part-accounts, .part-access, .ak-end) { grid-column: 1; }
+  .ak-bank .part-runs > .ak-title .capsule { width: 360px; }
   .ak-bank > .ak-wide { display: grid; gap: var(--s4); align-content: start; grid-area: 1 / 2 / -1 / 3; min-width: 0; }
 }
 @media (min-width: 1000px) and (max-width: 1699px) {

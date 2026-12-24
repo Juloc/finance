@@ -48,13 +48,20 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     public override void Define(PageBody page)
     {
         page.TitleOf(Account.Name).Back("/accounts").Layout("stack account-place").Add(new Body(this));
-        if (!_write) return;
+        if (_write) page.HeadMenu(Actions());
+    }
+
+    /// <summary>What is rare on this page (the draft has no bar): a phone has it in the "⋮" of its head, a computer in the dots beside the way back.</summary>
+    private MenuItem[] Actions()
+    {
         var id = Account.Id.ToString();
-        page.Add(new ActionBar(null, null,
-            new LinkButton("/bookings/new?account=" + id, "booking.new", ButtonKind.Primary) { IconName = Ic.Plus },
-            new LinkButton(EditHref, "account.edit", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton("/accounts/" + id + "/balance", "accounts.enter_balance", ButtonKind.Quiet) { IconName = Ic.Plus, InMenu = true, Dialog = true },
-            new LinkButton("/accounts/" + id + "/share", "menu.share", ButtonKind.Quiet) { IconName = Ic.User, InMenu = true }));
+        return
+        [
+            MenuItem.Link("booking.new", "/bookings/new?account=" + id, Ic.Plus),
+            MenuItem.Link("account.edit", EditHref, Ic.Edit, dialog: true),
+            MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus, dialog: true),
+            MenuItem.Link("menu.share", "/accounts/" + id + "/share", Ic.User),
+        ];
     }
 
     private string EditHref => "/accounts/" + Account.Id.ToString() + "/edit?back=" + Uri.EscapeDataString(Here + "?part=details");
@@ -64,7 +71,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         public void Write(ref Html h)
         {
             h.Use(AccountCards.Css);
-            PlaceBack.Write(ref h);
+            PlaceBack.Write(ref h, p._write ? new Menu("shell.head_more", p.Actions()) : null);
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part);
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
@@ -92,9 +99,11 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(a.Institution, a.Kind));
         h.Open(Tag.Div); h.Class("ak-top"u8);
         new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind), false, pictures.AddressOf(a.Institution)).Write(ref h);
-        Icon.Write(ref h, AccountRows.KindIcon(a.Kind));
+        Sign(ref h);
         h.Close(Tag.Div);
-        h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(a.Name); h.Close(Tag.H2);
+        h.Open(Tag.H2); h.Class("ak-name"u8); h.Open(Tag.Span); h.Text(a.Name); h.Close(Tag.Span);
+        if (_write) new LinkButton(EditHref, "place.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true }.Write(ref h);
+        h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(a.Kind switch { "depot" => "place.value", "credit_card" => "accounts.card.debt", _ => "place.free" }); h.Close(Tag.Span);
         h.Open(Tag.B); h.Class("ak-sum"u8);
         if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
@@ -112,6 +121,16 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Section);
+    }
+
+    /// <summary>The sign of the account on a white tile; a person who may change it gets the pencil on it and the form behind it.</summary>
+    private void Sign(ref Html h)
+    {
+        h.Open(_write ? Tag.A : Tag.Span); h.Class("ak-sign"u8);
+        if (_write) { h.Set(Attr.Href, EditHref); h.AttrT(Attr.AriaLabel, "account.edit"); h.AttrT(Attr.Title, "account.edit"); h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
+        new Avatar(Account.Name) { IconName = AccountRows.KindIcon(Account.Kind), Cat = 0, Square = true }.Write(ref h);
+        if (_write) { h.Open(Tag.Span); h.Class("ak-pen"u8); Icon.WriteSmall(ref h, Ic.Edit); h.Close(Tag.Span); }
+        h.Close(_write ? Tag.A : Tag.Span);
     }
 
     /// <summary>When the bank was read last, or that there is none.</summary>
@@ -145,11 +164,8 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             new PlaceFact("place.kind_bank", new Piece((ref Html h) => { h.T("kind." + a.Kind); if (a.Institution.Length > 0) { h.Text(" · "); h.Text(a.Institution); } })),
         ];
         if (_view.Group is { } group) facts.Add(new PlaceFact("account.group", new Text(group), Change("place.group_change")));
-        IComponent list = new Card(null, new FactRows(facts)) { Flush = true };
-        IComponent[] body = _write
-            ? [list, new Card(null, new Form(Here, new FormSwitch("inSum", "place.in_sum", Form, a.InSum, "place.in_sum_hint")) { Id = "in-sum", Autosave = true })]
-            : [list];
-        return new PlacePart("place.part.details", null, body) { Name = "details" };
+        if (_write) facts.Add(new PlaceFact(new Form(Here, new FormSwitch("inSum", "place.in_sum", Form, a.InSum, "place.in_sum_hint")) { Id = "in-sum", Autosave = true }));
+        return new PlacePart("place.part.details", null, new Card(null, new FactRows(facts)) { Flush = true }) { Name = "details" };
     }
 
     private PlacePart Fetch()
@@ -178,8 +194,8 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     {
         h.Open(Tag.Div); h.Class("ak-end"u8);
         var id = Account.Id.ToString();
-        if (Account.Source == "manual" && _view.Bookings.Count == 0) new LinkButton("/accounts/" + id + "/delete", "place.delete", ButtonKind.Danger) { IconName = Ic.Trash, Dialog = true }.Write(ref h);
-        else new PostButton("/accounts", Account.IsActive ? "place.hide" : "place.show") { Kind = ButtonKind.Neutral, Mini = false, IconName = Account.IsActive ? Sym.EyeOff : Ic.Eye, Fields = [("do", Account.IsActive ? "hide" : "show"), ("id", id)] }.Write(ref h);
+        if (Account.Source == "manual" && _view.Bookings.Count == 0) new LinkButton("/accounts/" + id + "/delete", "place.delete", ButtonKind.Confirm) { IconName = Ic.Trash, Dialog = true }.Write(ref h);
+        else new PostButton("/accounts", Account.IsActive ? "place.hide" : "place.show") { Kind = Account.IsActive ? ButtonKind.Confirm : ButtonKind.Neutral, Mini = false, IconName = Account.IsActive ? Sym.EyeOff : Ic.Eye, Fields = [("do", Account.IsActive ? "hide" : "show"), ("id", id)] }.Write(ref h);
         h.Close(Tag.Div);
     }
 }
