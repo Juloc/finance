@@ -293,9 +293,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         {
             h.Open(Tag.Small); Left(ref h, budget, true); h.Close(Tag.Small);
             var percent = (double)Math.Clamp(budget.Percent, 0m, 100m);
-            h.Open(Tag.Svg); h.Class("kg-bar"u8); h.Class("cat-" + Color(root).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
-            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, "0"); h.Set(Attr.Width, AnalysisPicture.Pct(percent)); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "3.5"); if (budget.State == "over") h.Class("kg-over"u8); h.Close(Tag.Rect);
-            h.Close(Tag.Svg);
+            new Meter(percent, 100) { Bare = true, Cat = Color(root), Tone = budget.State == "over" ? "danger" : "", LabelText = root.Name }.Write(ref h);
             if (PartOf(budget, root) is { } part) { h.Open(Tag.Small); h.T(part); h.Close(Tag.Small); }
         }
         else { h.Open(Tag.Small); h.T("categories.no_budget"); h.Close(Tag.Small); }

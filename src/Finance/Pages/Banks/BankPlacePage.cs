@@ -99,7 +99,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
                     h.Close(Tag.Span);
                     h.Open(Tag.Span); h.Class("ak-key"u8); new LinkButton(AccountLinks.Page(a.Id), "accounts.settings", ButtonKind.Quiet) { IconName = Ic.Settings, IconOnly = true }.Write(ref h); h.Close(Tag.Span); h.Close(Tag.Span);
                 }))
-            { Extra = share is { } width ? [new ShareBar([width], i)] : null };
+            { Extra = share is { } width ? [new Meter(width, 100) { Bare = true, LabelText = a.Name }] : null };
         }))) { Flush = true };
     }
 
@@ -231,8 +231,8 @@ public static class BankShares
     }
 }
 
-/// <summary>Shares as a bar, one tone per part; drawn, because the page writes no styles. With <paramref name="only"/> it is the bar of one account, in its tone.</summary>
-internal sealed class ShareBar(IReadOnlyList<int> shares, int only = -1) : IComponent
+/// <summary>Shares as one bar on the bank's card, one tone per part; drawn, because the page writes no styles.</summary>
+internal sealed class ShareBar(IReadOnlyList<int> shares) : IComponent
 {
     private static readonly string[] Tones = ["ak-t0", "ak-t1", "ak-t2", "ak-t3"];
     public static string Tone(int i) => Tones[i % Tones.Length];
@@ -244,7 +244,7 @@ internal sealed class ShareBar(IReadOnlyList<int> shares, int only = -1) : IComp
         for (var i = 0; i < shares.Count; i++)
         {
             if (shares[i] <= 0) continue;
-            h.Open(Tag.Rect); h.Class(Tone(only >= 0 ? only : i)); h.Set(Attr.Of("x"), Num(x)); h.Set(Attr.Of("width"), Num(shares[i])); h.Set(Attr.Of("height"), "1"); h.Close(Tag.Rect);
+            h.Open(Tag.Rect); h.Class(Tone(i)); h.Set(Attr.Of("x"), Num(x)); h.Set(Attr.Of("width"), Num(shares[i])); h.Set(Attr.Of("height"), "1"); h.Close(Tag.Rect);
             x += shares[i];
         }
         h.Close(Tag.Svg);

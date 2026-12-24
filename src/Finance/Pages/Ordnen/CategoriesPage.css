@@ -31,9 +31,6 @@
 .kg-budget small { font-size: var(--text-xs); }
 /* the figures end on one line and the budgets begin on one, however long a figure is */
 @container (min-width: 620px) { .kg-line > .kg-sum { min-width: 84px; text-align: end; } }
-.kg-bar { display: block; width: 100%; height: 7px; border-radius: 6px; background: var(--surface-2); box-shadow: var(--set-in); }
-.kg-bar rect { fill: var(--cat); }
-.kg-bar rect.kg-over { fill: var(--danger); }
 .kg-bad { color: var(--danger); font-weight: 600; }
 .kg-sum { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
 .kg-subs { display: grid; list-style: none; margin: 0; padding: 0 var(--s3) var(--s3) var(--s3); border-top: 1px solid var(--line); }
