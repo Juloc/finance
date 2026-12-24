@@ -41,6 +41,7 @@
 .vt-sort > .icon { position: absolute; z-index: 1; inset-inline-start: 13px; top: 50%; translate: 0 -50%; width: 18px; height: 18px; color: var(--text-2); pointer-events: none; }
 .vt-head .vt-sort .dd-button, .vt-sort .select { padding-inline-start: 39px; }
 .vt-sort .field { margin: 0; }
+.vt-sort .dd-button { min-height: 40px; border-radius: var(--r-btn); background: var(--surface); box-shadow: var(--raised-small), var(--sh); font-size: var(--text-s); font-weight: 500; }
 .vt-reset { display: none; }
 .vt-apply { grid-column: 1 / -1; }
 @media (scripting: enabled) { .vt-apply { display: none; } }
@@ -142,7 +143,7 @@
 @media (max-width: 599px) {
   .vt-tray { padding: 0; gap: var(--s2); background: none; box-shadow: none; }
   .vt-row .avatar { display: none; }
-  .vt-row { padding-inline-start: 14px; }
+  .vt-row { padding-inline-start: 14px; padding-block: 7px; }
   .vt-cols { --hoch: 104px; }
   .vt-z .vt-big b { font-size: 29px; }
   .vt-col small { font-size: 10px; }
@@ -179,7 +180,7 @@
 .vc-y span { position: absolute; inset-inline-end: 0; translate: 0 50%; font-size: var(--text-xs); color: var(--text-2); }
 .vc-plot { display: flex; align-items: flex-end; gap: 2px; height: 150px; padding-inline: 4px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); overflow: hidden; }
 /* the faint lines at the three marks of the scale */
-.vc-plot { background-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px), repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px), repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px); background-size: 100% 1px; background-position: 0 25%, 0 50%, 0 75%; background-repeat: no-repeat; }
+.vc-plot { background-image: repeating-linear-gradient(90deg, var(--hair-2) 0 4px, transparent 4px 8px), repeating-linear-gradient(90deg, var(--hair-2) 0 4px, transparent 4px 8px), repeating-linear-gradient(90deg, var(--hair-2) 0 4px, transparent 4px 8px); background-size: 100% 1px; background-position: 0 25%, 0 50%, 0 75%; background-repeat: no-repeat; }
 .vc-plot > span { display: flex; flex: 1; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; }
 .vc-plot i { display: block; width: 100%; max-width: 14px; border-radius: 3px 3px 0 0; background: var(--cat); }
 .vc-x { grid-column: 2; display: flex; justify-content: space-between; gap: var(--s2); font-size: var(--text-xs); color: var(--text-2); white-space: nowrap; }

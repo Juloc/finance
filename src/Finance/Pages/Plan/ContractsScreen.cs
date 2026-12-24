@@ -186,7 +186,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         Filters(ref h);
         var ended = view.Items.Where(c => c.Ended).OrderByDescending(c => c.EndsOn).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var running = view.Items.Where(c => !c.Ended).ToList();
-        // payments stopped: a group of its own at the end of the running ones, in no sum; by due day those with no payment ahead stand there too
+        // payments stopped: a group of its own after the running ones, before the income, in no sum; by due day those with no payment ahead stand there too
         var quiet = running.Where(c => c.StoppedSince is not null || c.NextDay is null && query.Group is null or ContractGroups.Due).OrderBy(c => c.StoppedSince ?? DateOnly.MaxValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var income = running.Where(c => c.Direction == "income" && !quiet.Contains(c)).ToList();
         var out_ = running.Where(c => c.Direction != "income" && !quiet.Contains(c)).ToList();
@@ -194,8 +194,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         {
             ColumnHead(ref h);
             foreach (var g in Groups(h, out_)) Group(ref h, g.Title, g.Right, g.Items);
-            if (income.Count > 0) Group(ref h, h.Plain("contracts.income"), IncomeSum(h, income), income);
             if (quiet.Count > 0) Group(ref h, h.Plain("contracts.group.due.none"), null, quiet);
+            if (income.Count > 0) Group(ref h, h.Plain("contracts.income"), IncomeSum(h, income), income);
         }
         if (ended.Count > 0)
         {
