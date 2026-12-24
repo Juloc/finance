@@ -337,7 +337,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         if (!c.Ended && c.StoppedSince is null && view.Page.Moves.TryGetValue(c.Id, out var move))
         {
             var diff = move.New - move.Old;
-            h.Text((diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), c.Currency));
+            h.Text((diff > 0 ? "+" : "−") + ContractWords.Money(h, Math.Abs(diff), c.Currency));
             h.Open(Tag.Small); h.T("contracts.since", "day", ContractWords.MonthYear(h, move.Since)); h.Close(Tag.Small);
         }
         h.Close(Tag.Span);

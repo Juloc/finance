@@ -94,7 +94,7 @@ internal sealed class AnalysisWords(bool german, AnalysisLookData look, Analysis
 
     public string Whole(decimal amount) => PlanText.Whole(german ? "de" : "en", amount, look.Currency);
 
-    public string Exact(decimal amount, string? currency = null) => PlanText.Money(german, amount, currency ?? look.Currency);
+    public string Exact(decimal amount, string? currency = null) => MoneyText.Minus(PlanText.Money(german, amount, currency ?? look.Currency));
 
     public Category? CategoryOf(Guid? id) => id is { } g && _categories.TryGetValue(g, out var c) ? c : null;
 

@@ -189,7 +189,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             h.Open(Tag.B); h.Text(ContractWords.Money(h, now.Amount, _row.Currency)); h.Close(Tag.B);
             h.Open(Tag.Span);
             h.T("contracts.since", "day", ContractWords.MonthYear(h, now.From));
-            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
+            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "−") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             if (steps.Count > 1)
@@ -236,7 +236,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         if (year.Count > 0)
         {
             var sum = year.Where(p => p.Status == "booked" && p.Currency == _row.Currency).Sum(p => p.Amount);
-            Title(ref h, h.Plain("contracts.payments_year").Replace("{year}", today.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), (sum > 0 ? "+" : sum < 0 ? "-" : "") + ContractWords.Money(h, Math.Abs(sum), _row.Currency));
+            Title(ref h, h.Plain("contracts.payments_year").Replace("{year}", today.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), (sum > 0 ? "+" : sum < 0 ? "−" : "") + ContractWords.Money(h, Math.Abs(sum), _row.Currency));
         }
         else Title(ref h, h.Plain("contract.payments"));
         if (shown.Count == 0) { h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); new Muted("contract.no_payments").Write(ref h); h.Close(Tag.Section); h.Close(Tag.Div); return; }
