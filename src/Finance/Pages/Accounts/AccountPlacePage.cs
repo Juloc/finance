@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ReadDepots depots, TimeProvider clock) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "details", "fetch"];
     private AccountPlace _view = null!;
@@ -91,7 +91,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
         h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(a.Institution, a.Kind));
         h.Open(Tag.Div); h.Class("ak-top"u8);
-        new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind)).Write(ref h);
+        new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind), false, pictures.AddressOf(a.Institution)).Write(ref h);
         Icon.Write(ref h, AccountRows.KindIcon(a.Kind));
         h.Close(Tag.Div);
         h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(a.Name); h.Close(Tag.H2);

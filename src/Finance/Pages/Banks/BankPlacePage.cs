@@ -18,10 +18,11 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/banks/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a bank with a depot pays for it
-public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDepots depots) : Page
+public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDepots depots, BankPictures pictures) : Page
 {
     private BankPlace _view = null!;
     private IReadOnlyList<AccountDto> _accounts = [];
+    private BankPictures Pictures => pictures;
     private bool _write, _errors;
 
     private BankConnection Bank => _view.Connection;
@@ -57,7 +58,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             PlaceBack.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("ak-bank"u8); h.Class(BankLook.Class(p.Bank.Institution));
             h.Open(Tag.Div); h.Class("ak-side"u8);
-            new BankCard(p.Bank, p._accounts).Write(ref h);
+            new BankCard(p.Bank, p._accounts, p.Pictures).Write(ref h);
             if (p._write) { h.Open(Tag.Div); h.Class("ak-tools"u8); PlaceKeys.Fetch(p.Bank, h.Context.Now, p.Here, "place.fetch_now").Write(ref h); h.Close(Tag.Div); }
             h.Close(Tag.Div);
             new PlacePart("place.accounts", null, p.Accounts()) { Name = "accounts" }.Write(ref h);
@@ -158,13 +159,13 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
 }
 
 /// <summary>The card of a bank, of the size and at the place of the card of an account: the bank, how the last fetch went, the balances together, what is available and noted, and a bar with the share of each account.</summary>
-internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> accounts) : IComponent
+internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> accounts, BankPictures pictures) : IComponent
 {
     public void Write(ref Html h)
     {
         var sums = Standing.Sum(accounts.SelectMany(a => a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : a.Standings));
         h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(bank.Institution));
-        h.Open(Tag.Div); h.Class("ak-top"u8); new BankPlate(bank.Institution).Write(ref h); BankState.Write(ref h, bank); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("ak-top"u8); new BankPlate(bank.Institution, false, pictures.AddressOf(bank.Institution)).Write(ref h); BankState.Write(ref h, bank); h.Close(Tag.Div);
         h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(bank.Institution); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(accounts.Any(a => a.Kind == "depot") && accounts.Count > 1 ? "place.together_depot" : accounts.Count > 1 ? "place.together" : "place.balance"); h.Close(Tag.Span);
         h.Open(Tag.B); h.Class("ak-sum"u8); if (sums.Count == 0) h.T("accounts.no_balance"); else h.Text(AccountCards.Sum(ref h, sums[0].Booked, sums[0].Currency)); h.Close(Tag.B);

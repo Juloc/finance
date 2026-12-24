@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, branch `feat/bank-logos`, pull request against `dev`)
+
+- **Built:** the plate of a known bank shows the bank's own picture, fetched by the runner from the websites in `BankLook` and kept in `bank_pictures` (migration 058, ARCHITECTURE 13.7). No logo is in the repository.
+- **Tested:** build here; the tests run on GitHub with the pull request (`BankPictureTests`).
+- **Not checked:** no real website was ever asked (which banks give a usable icon at the fixed paths is unknown, and whether each website in the table is the right one); the plate with a picture was not looked at in a browser (375 px, wide, dark, the filter tile).
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.52)
 
 - **On dev:** the pages of pull requests 84 and 90 (Buchungen, one booking, Planung, Analyse, Kategorien, Konten, one account, one bank, the filter, Prognose) on base 2.0.1-dev.87, with migration 057. Build and tests green on GitHub.

@@ -1,17 +1,22 @@
 using Base.Ui;
 using Finance.Accounts;
 using Finance.Balances;
+using Finance.Banks;
 
 namespace Finance.Pages;
 
-/// <summary>The white plate with the bank's sign on it (<see cref="BankLook"/>): its short name in its colour, in the place of a logo. <paramref name="small"/> is the plate of a row, of one width in every row.</summary>
-public sealed class BankPlate(string name, bool small = false) : IComponent
+/// <summary>The white plate with the bank's sign on it (<see cref="BankLook"/>): its short name in its colour. <paramref name="small"/> is the plate of a row, of one width in every row. With a <paramref name="picture"/> (the address of the bank's own picture, <see cref="BankPictures"/>)
+/// the large plate shows it before the sign and the small one shows it alone, with the name for a screen reader.</summary>
+public sealed class BankPlate(string name, bool small = false, string? picture = null) : IComponent
 {
     public void Write(ref Html h)
     {
         h.Use(AccountCards.Css);
-        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); h.Class(BankLook.Class(name)); h.Set(Attr.Title, name);
-        h.Open(Tag.Span); h.Text(BankLook.Sign(name)); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); if (picture is not null) h.Class("pic"u8); h.Class(BankLook.Class(name)); h.Set(Attr.Title, name);
+        if (picture is not null) { h.Open(Tag.Img); h.Set(Attr.Src, picture); h.Set(Attr.Alt, ""); h.Set(Attr.Width, "24"); h.Set(Attr.Height, "24"); h.Close(Tag.Img); }
+        h.Open(Tag.Span);
+        if (picture is not null && small) { h.Class("sr-only"u8); h.Text(name); } else h.Text(BankLook.Sign(name));
+        h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
 }
@@ -38,7 +43,7 @@ internal static class AccountCards
 /// One account of Konten as a card in its colour: the plate with the bank, the check mark (counts in the sum on top), the gear to the account's page, the name, the amount that is left after the noted bookings, a line that says how it
 /// comes about, and the last digits. A tap anywhere else opens the account's bookings (a depot's positions). Without script the check mark is a form and the rest are links; with script the mark swaps the card and the sum in place.
 /// </summary>
-public sealed class AccountCard(AccountDto a, bool write, DateOnly today) : IComponent
+public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPictures pictures) : IComponent
 {
     /// <summary>The name of the card as a part of the page that a tick swaps.</summary>
     public static string PartOf(Guid id) => "a-" + id.ToString("N");
@@ -48,7 +53,8 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today) : ICom
         var bookings = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
         h.Open(Tag.Section); h.Class("ak-card"u8); h.Class(BankLook.Class(a.Institution, a.Kind)); if (!a.InSum) h.Class("off"u8); h.Set(Swap.PartAttr, PartOf(a.Id));
         h.Open(Tag.Div); h.Class("ak-top"u8);
-        new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind)).Write(ref h);
+        var bankName = a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind);
+        new BankPlate(bankName, false, pictures.AddressOf(a.Institution)).Write(ref h);
         if (write)
         {
             h.Open(Tag.Div); h.Class("ak-keys"u8);
@@ -128,7 +134,7 @@ public sealed record BankRow(string Name, int Accounts, Banks.BankConnection? Co
 /// <summary>
 /// "Verbindungen" of Konten: one raised row per bank with its plate, the name, how many accounts, when it was read or what is wrong, and one key: fetch, sign in, or connect. The row leads to the page of the bank.
 /// </summary>
-public sealed class BankConnections(IReadOnlyList<BankRow> banks, bool write, string connectHref) : IComponent
+public sealed class BankConnections(IReadOnlyList<BankRow> banks, bool write, string connectHref, BankPictures pictures) : IComponent
 {
     public void Write(ref Html h) => new Card("accounts.connections", new RowList(banks.Select(Row))) { Id = "connections" }.Write(ref h);
 
@@ -140,7 +146,7 @@ public sealed class BankConnections(IReadOnlyList<BankRow> banks, bool write, st
         List<IComponent> end = [new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-wide-only"u8); BankState.Write(ref h, b.Connection); h.Close(Tag.Span); })];
         if (write) end.Add(new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-key"u8); Key(ref h, b); h.Close(Tag.Span); }));
         if (href is not null) end.Add(new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-go"u8); Icon.WriteSmall(ref h, Ic.Right); h.Close(Tag.Span); }));
-        return new ListRow(new BankPlate(b.Name, true), name,
+        return new ListRow(new BankPlate(b.Name, true, pictures.AddressOf(b.Name)), name,
             new Piece((ref Html h) =>
             {
                 h.Open(Tag.Span); h.Class("ak-wide-only"u8); h.Plural("accounts.count", b.Accounts); h.Close(Tag.Span);

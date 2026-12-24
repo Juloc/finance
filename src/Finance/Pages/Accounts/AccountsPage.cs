@@ -15,8 +15,9 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
+    private BankPictures Pictures => pictures;
     private AccountsView _view = new([], [], []);
     private IReadOnlyList<Standing> _sum = [];
     private bool _write, _later;
@@ -108,10 +109,10 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             if (shown.Count > 0)
             {
                 h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Class("w" + AccountCards.ColumnsBig(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (shown.Count <= 8) h.Class("few"u8);
-                foreach (var a in shown) new AccountCard(a, p._write, p._today).Write(ref h);
+                foreach (var a in shown) new AccountCard(a, p._write, p._today, p.Pictures).Write(ref h);
                 h.Close(Tag.Div);
             }
-            if (banks.Count > 0) new BankConnections(banks, p._write, p.ConnectHref).Write(ref h);
+            if (banks.Count > 0) new BankConnections(banks, p._write, p.ConnectHref, p.Pictures).Write(ref h);
             if (p._write && p.FetchAll() is { Count: > 0 } all)
                 new Form("/settings/banks/refresh", [new HiddenField("back", "/accounts"), .. all.Select(b => new HiddenField("id", b.Id.ToString()))]) { Id = "fetch-all", Layout = "" }.Write(ref h);
             var hidden = p._view.Accounts.Where(a => !a.IsActive).ToList();
