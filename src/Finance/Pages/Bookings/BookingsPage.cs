@@ -105,6 +105,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
     /// <summary>The list, then the keys of the action pill that the pattern does not know: "Datei einlesen" and "Auswählen" (no loose button in the page).</summary>
     public override void Define(PageBody page)
     {
+        page.SearchInPage();    // the search stands on the page on a phone too, as a line of its own
         page.Add(Bar());      // a part of the page itself, not of the list's spec: only there the frame finds its filter and shows it in the top bar of a phone
         Spec().Apply(page);
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
@@ -126,7 +127,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         {
             TitleKey = "bookings.label",
             HeadHidden = true,
-            Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new") : null,
+            Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "bookings.new") : null,
             // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
             Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest, cards: true),
             Selection = selection,

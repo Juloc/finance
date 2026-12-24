@@ -1,10 +1,11 @@
 /* Buchungen and the list of one account, as the accepted draft draws it: the day's date and balance above its card, rows with a squared category mark, the days to come flat and grey. Tokens only. */
-html .list-bar .list-bar-row > .list-bar-search.list-bar-search { display: flex; }
-html .top-search { display: none; }
 .day-list.day-cards .day-value .money, .day-list.day-cards .day-value .day-end-amount { color: var(--text-2); font-weight: 500; }
 .day-list.day-cards .day.future .day-title { color: var(--text-2); font-weight: 500; }
 .day-list.day-cards .day.future :is(.day-amount, .day-amount .money) { color: var(--text-2); font-weight: 500; }
-.day-list.day-cards .day-sub .badge { margin-right: 0; }
+.day-list.day-cards .day-sub .badge { vertical-align: middle; }
+/* today is a date like the others, not a pill */
+.day-list.day-cards .day-label.today { padding: 0; background: none; color: inherit; }
+.day-list.day-cards .day-divider::before, .day-list.day-cards .day-divider::after { border-top: 1px solid color-mix(in oklab, var(--text) 24%, transparent); }
 @media (min-width: 1100px) {
   .day-list.day-cards.day-dense .day-days { gap: var(--s4); }
   .day-list.day-cards.day-dense .day-row { min-height: 59px; }
