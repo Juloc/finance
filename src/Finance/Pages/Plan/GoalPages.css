@@ -9,26 +9,34 @@
 .gz-band b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gz-band > div:first-child b { font-size: 32px; letter-spacing: -.02em; line-height: 1.15; }
 .gz-cards { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); align-items: start; }
-.gz-col { display: grid; gap: var(--s5); align-content: start; min-width: 0; }
-.gz-goal { display: grid; gap: var(--s3); align-content: start; margin: 0; min-width: 0; }
-.gz-open { display: grid; gap: var(--s3); align-content: start; color: inherit; text-decoration: none; min-width: 0; }
+.gz-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-content: start; min-width: 0; }
+.gz-goal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; margin: 0; min-width: 0; }
+.gz-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; color: inherit; text-decoration: none; min-width: 0; }
 .gz-top { display: flex; align-items: center; gap: var(--s3); }
 .gz-top > .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
 .gz-who { display: grid; flex: 1; min-width: 0; }
 .gz-who h2 { margin: 0; font-size: var(--text-m, 16px); overflow-wrap: anywhere; }
+.gz-who > .muted { font-size: var(--text-s); }
 .gz-wide, .gz-large, .gz-course, .gz-last { display: none; }
 .gz-small { display: inline; }
 .gz-whole { white-space: nowrap; }
-.gz-of { display: block; text-align: end; font-size: var(--text-s); color: var(--text-2); order: 1; }
+.gz-of { display: block; text-align: end; font-size: var(--text-s); color: var(--text-2); }
 .gz-goal .meter-head { display: none; }
-.gz-moves .rm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* numbers are never cut: a long line of several goals goes on */
+.gz-moves .rm { white-space: normal; overflow: visible; }
 /* the base's columns, without a plate of their own and as wide as the draft draws them */
 .gz-course .panel.chart, .gz-all .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; }
 .gz-course .ch-legend, .gz-course .ch-target { display: none; }
-.gz-course .ch-cols, .gz-all .ch-cols { inset: 0 4px; }
+.gz-course .ch-cols, .gz-all .ch-cols { inset: 0 4px 3px; }
 .gz-course .ch-cols .ch-col, .gz-all .ch-cols .ch-col { padding: 0 1px; }
 .gz-course .ch-cols.ch-stack .ch-track, .gz-all .ch-cols.ch-stack .ch-track { flex: 1 1 auto; }
 .gz-all .ch-cols.ch-stack .ch-track { gap: 1px; }
+/* a phone's short row: tighter, the figures and the bar start under the name */
+@media (max-width: 899px) {
+  .gz .gz-goal { padding: var(--s3) var(--s4) var(--s3) var(--s3); }
+  .gz-open { gap: var(--s1); }
+  .gz-open > .meter-row, .gz-open > .gz-of { margin-inline-start: calc(38px + var(--s3)); }
+}
 @media (min-width: 900px) {
   .gz-band.gz-n4 { grid-template-columns: 1.6fr repeat(3, minmax(0, 1fr)); }
   .gz-band.gz-n3 { grid-template-columns: 1.6fr repeat(2, minmax(0, 1fr)); }

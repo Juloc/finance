@@ -81,10 +81,10 @@ select '00000000-0000-7000-8000-000000000f03', u.id, '00000000-0000-7000-8000-00
 from (select id from users order by created_at limit 1) u;
 
 insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub Beispiel', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now()
+select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now()
 from (select id from users order by created_at limit 1) u;
 insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen Beispiel', 5000.00, 'EUR', 5000.00, now() - interval '200 days', now()
+select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen', 5000.00, 'EUR', 5000.00, now() - interval '200 days', now()
 from (select id from users order by created_at limit 1) u;
 
 -- Bank connections (invented banks, never read): three connections fill the first three accounts and two more accounts share one name, so Konten shows
@@ -182,7 +182,7 @@ update bookings set merchant_id = '00000000-0000-7000-8000-000000000f01' where c
 update bookings set merchant_id = '00000000-0000-7000-8000-000000000f02' where counterparty_norm = 'BÄCKEREI BEISPIEL';
 
 insert into collections (id, user_id, name, name_norm, note, color, icon, starts_on, ends_on, status, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000f21', u.id, 'Urlaub Beispiel', 'urlaub beispiel', 'Eine erfundene Sammlung', 3, 'ticket', current_date - 30, current_date + 30, 'active', now(), now()
+select '00000000-0000-7000-8000-000000000f21', u.id, 'Urlaub', 'urlaub beispiel', 'Eine erfundene Sammlung', 3, 'ticket', current_date - 30, current_date + 30, 'active', now(), now()
 from (select id from users order by created_at limit 1) u;
 insert into booking_collections (user_id, collection_id, booking_id, added_at)
 select u.id, '00000000-0000-7000-8000-000000000f21', b.id, now() from bookings b, (select id from users order by created_at limit 1) u where b.key in ('walk1', 'walk2', 'walk3');
@@ -356,7 +356,7 @@ from (values ('412', -36.00, 'Tankstelle Beispiel', 'Tanken'), ('413', -45.01, '
 
 -- Sparziele as the draft shows them: a third goal that is behind its way, and money that came onto the savings account every month
 insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b03', u.id, 'Fahrrad Beispiel', 1800.00, 'EUR', 600.00, current_date + 180, now() - interval '180 days', now()
+select '00000000-0000-7000-8000-000000000b03', u.id, 'Fahrrad', 1800.00, 'EUR', 600.00, current_date + 180, now() - interval '180 days', now()
 from (select id from users order by created_at limit 1) u;
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
 select ('00000000-0000-7000-8000-0000000015' || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000202', 'looks' || m, 'booked',

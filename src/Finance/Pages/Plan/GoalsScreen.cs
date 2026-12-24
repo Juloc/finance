@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// </summary>
 internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
 {
-    private const int LastPerGoal = 3, LastOfAll = 4;
+    private const int LastPerGoal = 3, LastOfAll = 3;
 
     public void Write(ref Html h)
     {
@@ -52,7 +52,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         var put = view.Savings.FirstOrDefault(s => s.Currency == currency)?.PerMonth;
         var free = view.OnSavings.TryGetValue(currency, out var balance) ? balance - saved : (decimal?)null;
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("gz-band"u8);
-        h.Class(2 + (put is null ? 0 : 1) + (free is null ? 0 : 1) switch { 4 => "gz-n4", 3 => "gz-n3", _ => "gz-n2" });
+        h.Class((2 + (put is null ? 0 : 1) + (free is null ? 0 : 1)) switch { 4 => "gz-n4", 3 => "gz-n3", _ => "gz-n2" });
         Figure(ref h, h.Plain("goal.saved_sum"), BudgetPieces.Short(h, saved, currency), Fill(h.Plain("goal.target_sum"), "target", BudgetPieces.Short(h, target, currency)));
         Figure(ref h, h.Plain("goal.month_needed"), BudgetPieces.Short(h, needed, currency), Fill(h.Plain(open == 1 ? "goal.open_one" : "goal.open_other"), "n", Text(open)));
         if (put is { } average)
@@ -155,11 +155,11 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         h.Open(Tag.B); h.Text(BudgetPieces.Short(h, saved, currency)); h.Close(Tag.B);
         h.Open(Tag.Span); h.T("goal.of_target", "target", BudgetPieces.Short(h, target, currency)); h.Close(Tag.Span);
         h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("gz-small"u8); h.Class("gz-of"u8); h.T("goal.of", ("saved", BudgetPieces.Short(h, saved, currency)), ("target", BudgetPieces.Short(h, target, currency))); h.Close(Tag.Div);
         new Meter((double)Math.Min(saved, target), (double)target)
         {
             Cat = cat, Tone = reached ? "ok" : "", LabelKey = "goal.saved_sum", Text = Math.Floor(g.Percent).ToString(CultureInfo.InvariantCulture) + " %",
         }.Write(ref h);
-        h.Open(Tag.Div); h.Class("gz-small"u8); h.Class("gz-of"u8); h.T("goal.of", ("saved", BudgetPieces.Short(h, saved, currency)), ("target", BudgetPieces.Short(h, target, currency))); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bo-two"u8); h.Class("gz-wide"u8);
         Two(ref h, BudgetPieces.Short(h, month, currency), h.Plain("goal.need_month"));
         if (reached) Two(ref h, course.Reached is { } at ? MonthYear(h, at) : BudgetPieces.Short(h, saved, currency), h.Plain("goal.reached"));
