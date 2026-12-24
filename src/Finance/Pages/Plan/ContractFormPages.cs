@@ -234,7 +234,8 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
             new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Quiet) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true }];
-        if (_detail.MergeWith.Count > 0) actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
+        // also what was newly found can be the same: the dialog says so when there is nothing
+        actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
         if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true });
         actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         page.Add(new Form(here) { Id = "contract-state", Layout = "" });
@@ -304,23 +305,26 @@ public sealed class ContractDeletePage(ReadContract read, DeleteContract delete)
 }
 
 /// <summary>
-/// Two rows for one provider become one: choose the contract that stays and those that are the same; the page says how many payments move and asks (a preview writes nothing), then merges. Contracts of another currency or direction are refused by the service.
+/// Contracts that are one become one. First the contract that stays (when the address names none), then what is the same: other contracts of its currency and direction, ended ones too, and what was newly found. Then the name and the
+/// category, with what happens in a sentence (a preview writes nothing), then the merge.
 /// </summary>
 [Page("/contracts/merge", FinanzenHost.Perm.Write)]
-public sealed class ContractMergePage(ReadContracts read, MergeContracts merge) : Page
+public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge) : Page
 {
+    private const string Action = "/contracts/merge";
     private ContractsView _view = new([], [], [], [], []);
+    private BookingChoices _choices = new([], [], [], []);
     private MergePreview? _preview;
-    private Guid _survivor;
-    private Guid[] _absorbed = [];
+    private ContractRow? _survivor;
+    private string[] _picked = [];
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new ContractsQuery());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _survivor = c.QueryGuid("survivor") ?? Guid.Empty;
-        if (c.QueryGuid("absorbed") is { } other) _absorbed = [other];
+        _survivor = _view.Items.FirstOrDefault(x => x.Id == c.QueryGuid("survivor"));
+        if (c.QueryGuid("absorbed") is { } other) _picked = [other.ToString()];
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -328,33 +332,109 @@ public sealed class ContractMergePage(ReadContracts read, MergeContracts merge) 
         var all = await c.Run(read, new ContractsQuery());
         if (!all.Ok) return PageResult.Fail(all.Error!);
         _view = all.Value;
-        var allowed = _view.Items.Select(x => new CheckRow(x.Id.ToString(), null, false, x.Name)).ToArray();
-        _survivor = Guid.TryParse(form.Get("survivorId"), out var s) ? s : Guid.Empty;
-        _absorbed = [.. CheckList.Read(form, "absorbedIds", allowed).Select(Guid.Parse).Where(x => x != _survivor)];
+        var survivor = Guid.TryParse(form.Get("survivorId"), out var s) ? s : Guid.Empty;
+        if (form.Get("do") == "choose") return PageResult.Redirect(Action + "?survivor=" + survivor.ToString("D"));
+        _survivor = _view.Items.FirstOrDefault(x => x.Id == survivor);
+        _picked = [.. form.GetAll("absorbedIds").Distinct()];
+        var ids = _picked.Select(x => Guid.TryParse(x, out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty && x != survivor).ToArray();
+        var found = _picked.Select(ContractHints.Proposal).OfType<ProposalRequest>().ToArray();
+        var name = form.Get("name") is { Length: > 0 } typed && typed.Trim().Length > 0 ? typed : form.Get("namePick");
         var final = form.Get("do") == "merge";
-        var done = await c.Run(merge, new MergeRequest(_survivor == Guid.Empty ? null : _survivor, _absorbed, !final));
+        var done = await c.Run(merge, new MergeRequest(survivor == Guid.Empty ? null : survivor, ids, !final, found.Length > 0 ? found : null,
+            final ? name : null, final && Guid.TryParse(form.Get("categoryId"), out var category) ? category : null));
         if (!done.Ok) return PageResult.From(done.Error!);
-        if (final) return PageResult.Redirect("/contracts/" + _survivor, "contract.merged");
+        var here = "/contracts/" + survivor.ToString("D");
+        if (final) return PageResult.Redirect(here, "contract.merged");
         _preview = done.Value;
+        var categories = await c.Run(choices, new ChoiceQuery());
+        if (categories.Ok) _choices = categories.Value;
         return PageResult.Render();
     }
 
     public override void Define(PageBody page)
     {
+        page.Title("contract.merge");
+        if (_survivor is null) Choose(page);
+        else if (_preview is { } preview) Confirm(page, preview);
+        else Pick(page, _survivor);
+    }
+
+    private void Dialog(PageBody page, IComponent[] content, string back, string go, string icon, char size)
+    {
         const string id = "dialog-form";
-        if (_preview is { } preview)
+        page.AddDialog(new DialogCard("contract.merge", back, content, [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(go, ButtonKind.Primary) { IconName = icon, FormId = id }], size));
+    }
+
+    private void Choose(PageBody page)
+    {
+        var names = _view.Items.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
+        Dialog(page, [new Form(Action, new HiddenField("do", "choose"), new FormSelect("survivorId", "contract.keep", Form, names, "") { Search = true }) { Id = "dialog-form" }], "/contracts", "contract.merge_preview", Ic.Right, 'm');
+    }
+
+    private void Pick(PageBody page, ContractRow keep)
+    {
+        var back = "/contracts/" + keep.Id.ToString("D");
+        var others = _view.Items.Where(x => x.Id != keep.Id).ToList();
+        var rows = others.Where(x => x.Currency == keep.Currency && x.Direction == keep.Direction).ToList();
+        var found = _view.Proposals.Where(x => x.Currency == keep.Currency && x.Direction == keep.Direction).ToList();
+        var left = others.Count - rows.Count + _view.Proposals.Count - found.Count;
+        if (rows.Count + found.Count == 0)
         {
-            var fields = new List<IComponent> { new HiddenField("do", "merge"), new HiddenField("survivorId", _survivor.ToString()) };
-            fields.AddRange(_absorbed.Select(a => new HiddenField("absorbedIds", a.ToString())));
-            page.Title("contract.merge").AddDialog(new DialogCard("contract.merge", "/contracts", [new Notice("", new Say("contract.merge_keep", ("name", preview.Survivor))), new Notice("", new Say("contract.merge_count", ("n", preview.Bookings.ToString(CultureInfo.InvariantCulture)))),
-                new Form("/contracts/merge", [.. fields]) { Id = id }], [], [new LinkButton("/contracts/merge", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.merge_do", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+            page.AddDialog(new DialogCard("contract.merge", back, [new Notice("", new Say("contract.merge_none", ("name", keep.Name)))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }], 's'));
             return;
         }
-        var names = _view.Items.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
-        var rows = _view.Items.Select(x => new CheckRow(x.Id.ToString(), null, _absorbed.Contains(x.Id), x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
-        page.Title("contract.merge").AddDialog(new DialogCard("contract.merge", "/contracts",
-            [new Notice("", new T("contract.merge_text")), new Form("/contracts/merge", new HiddenField("do", "preview"), new FormSelect("survivorId", "contract.keep", Form, names, _survivor.ToString()) { Search = names.Length > 10 }, new CheckList("absorbedIds", "contract.absorb", Form, rows)) { Id = id }], [],
-            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.merge_preview", ButtonKind.Primary) { IconName = Ic.Right, FormId = id }], 'm'));
+        var content = new List<IComponent>
+        {
+            new Notice("", new Say("contract.merge_text", ("name", keep.Name))),
+            new Form(Action, new HiddenField("do", "preview"), new HiddenField("survivorId", keep.Id.ToString()), new Piece((ref Html h) => Options(ref h, rows, found))) { Id = "dialog-form" },
+        };
+        if (left > 0) content.Add(new Notice("", new T("contract.merge_other")));
+        Dialog(page, [.. content], back, "contract.merge_preview", Ic.Right, 'm');
+    }
+
+    // one line per row: name, amount, rhythm, last payment
+    private void Options(ref Html h, List<ContractRow> rows, List<ProposalDto> found)
+    {
+        var options = new List<Choice>(rows.Count + found.Count);
+        foreach (var x in rows)
+        {
+            var text = Line(h, x.Name, x.Amount, x.Currency, x.Cycle, x.Interval, x.LastPaid);
+            options.Add(new(x.Id.ToString(), "", Text: text));
+        }
+        foreach (var p in found)
+            options.Add(new(ContractHints.Of(p).Key, "", Text: Line(h, p.Name, p.Amount, p.Currency, p.Cycle, p.Interval, p.LastDay) + " · " + h.Plain("contract.merge_found")));
+        new FormSelect("absorbedIds", "contract.absorb", Form, [.. options]) { Multiple = true, Search = true, Chosen = _picked }.Write(ref h);
+    }
+
+    private static string Line(in Html h, string name, string amount, string currency, string cycle, int interval, DateOnly? last) =>
+        name + " · " + PlanText.Money(h, PlanText.Num(amount), currency) + " · " + ContractWords.Rhythm(h, cycle, interval) + (last is { } day ? " · " + PlanText.Day(day) : "");
+
+    private void Confirm(PageBody page, MergePreview preview)
+    {
+        var keep = _survivor!;
+        var fields = new List<IComponent> { new HiddenField("do", "merge"), new HiddenField("survivorId", keep.Id.ToString()) };
+        fields.AddRange(_picked.Select(a => new HiddenField("absorbedIds", a)));
+        if (preview.Names.Count > 1)
+        {
+            fields.Add(new CheckList("namePick", "contract.merge_name", Form, [.. preview.Names.Select((n, i) => new CheckRow(n, null, i == 0, n))]) { Single = true });
+            fields.Add(new FormControl("name", "contract.merge_name_other", Form, ControlKind.Text, 100));
+        }
+        else fields.Add(new FormControl("name", "contract.merge_name", Form, ControlKind.Text, 100, keep.Name));
+        var categories = _choices.Categories.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)).ToList();
+        if (preview.CategoryId is null) categories.Insert(0, new("", "contract.no_category"));
+        fields.Add(new FormSelect("categoryId", "booking.category", Form, [.. categories], preview.CategoryId?.ToString() ?? "") { Search = true });
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var sentence = new Piece((ref Html h) =>
+        {
+            var amount = PlanText.Money(h, PlanText.Num(preview.Amount), preview.Currency);
+            h.Open(Tag.P);
+            if (preview.OldAmount is { } old && preview.OldUntil is { } until && preview.NewFrom is { } from)
+                h.T("contract.merge_course", ("until", ContractWords.Month(h, until, today)), ("old", PlanText.Money(h, PlanText.Num(old), preview.Currency)), ("from", ContractWords.Month(h, from, today)), ("new", amount), ("provider", preview.Provider));
+            else h.T("contract.merge_from_now", ("new", amount), ("provider", preview.Provider));
+            h.Text(" "); h.Plural("contract.merge_total", (int)preview.Total);
+            h.Close(Tag.P);
+        });
+        Dialog(page, [sentence, new Form(Action, [.. fields]) { Id = "dialog-form" }], "/contracts/" + keep.Id.ToString("D"), "contract.merge_do", Ic.Check, 'm');
     }
 }
 

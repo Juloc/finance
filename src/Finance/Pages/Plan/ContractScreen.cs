@@ -342,7 +342,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
                     {
                         w.Text(PlanText.Day(c.Day)); w.Text(" · ");
                         if (c.Kind == "attach") { if (c.AliasKey is { Length: > 0 } key) w.T("contract.change_attach", ("key", CounterpartyName.Display(key)), ("n", c.Payments.ToString(CultureInfo.InvariantCulture))); else w.T("contract.change_attach_same", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
-                        else w.T("contract.change_change", "day", PlanText.Day(c.Day));
+                                                else w.T("contract.change_change", "day", PlanText.Day(c.Day));
                     }),
                     c.Undone ? new T("contract.undone") : null,
                     new Piece((ref Html w) =>

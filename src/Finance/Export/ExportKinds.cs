@@ -92,7 +92,7 @@ public static class ExportKinds
         new("refund_dismissals", "refund_dismissals", [U("refund_id", "bookings"), U("original_id", "bookings")], ["refund_id", "original_id"]),
         new("transfer_dismissals", "transfer_dismissals", [U("a_booking_id", "bookings"), U("b_booking_id", "bookings"), T("dismissed_at")], ["a_booking_id", "b_booking_id"]),
         new("contract_price_changes", "contract_price_changes", [U("id"), U("contract_id", "contracts"), N("old_amount"), N("new_amount"), N("percent"), D("detected_on"), U("evidence_id", "bookings"), S("status"), T("created_at")], Id),
-        new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["provider_key"]),
+        new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["contract_id", "provider_key"]),
         new("contract_changes", "contract_changes", [U("id"), U("contract_id", "contracts"), S("kind"), D("day"), N("old_amount"), N("new_amount"), U("old_account_id"), U("new_account_id"), D("old_ends_on"), S("alias_key"), J("booking_ids"), T("created_at"), T("undone_at")], Id),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at"), new("answer", ColType.Text, Missing: "ignored")], ["provider_key", "currency", "amount"]),
         new("hint_answers", "hint_answers", [S("key"), S("answer"), T("answered_at")], ["key"]),
