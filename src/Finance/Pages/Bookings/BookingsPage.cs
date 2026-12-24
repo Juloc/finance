@@ -109,7 +109,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         page.Add(Bar());      // a part of the page itself, not of the list's spec: only there the frame finds its filter and shows it in the top bar of a phone
         Spec().Apply(page);
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
-        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Outline) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }));
+        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }));
         page.Add(new Piece((ref Html h) => h.Use(BookingRows.Css)));
     }
 

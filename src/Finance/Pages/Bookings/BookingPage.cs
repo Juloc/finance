@@ -62,19 +62,19 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         page.Add(new BookingScreen(item, _names, _overview, _around, _today, editor));
         if (!editor) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton(here + "/split", "booking.split_label", ButtonKind.Outline) { IconName = Ic.Scissors, Dialog = true }];
+            new LinkButton(here + "/split", "booking.split_label", ButtonKind.Quiet) { IconName = Ic.Scissors, Dialog = true }];
         if (!guest)
         {
-            actions.Add(new LinkButton(here + "/transfer", "booking.link", ButtonKind.Outline) { IconName = Ic.External, Dialog = true });
-            actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Outline) { IconName = Ic.Bookmark, Dialog = true, InMenu = true });
-            actions.Add(new LinkButton(here + "/collections", "booking.collections", ButtonKind.Outline) { IconName = Ic.Folder, Dialog = true, InMenu = true });
+            actions.Add(new LinkButton(here + "/transfer", "booking.link", ButtonKind.Quiet) { IconName = Ic.External, Dialog = true });
+            actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Bookmark, Dialog = true, InMenu = true });
+            actions.Add(new LinkButton(here + "/collections", "booking.collections", ButtonKind.Quiet) { IconName = Ic.Folder, Dialog = true, InMenu = true });
             if (b.Status != "pending" || item.Contract is not null || b.ContractSource is not null)
-                actions.Add(new LinkButton(here + "/contract", "booking.contract_label", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true, InMenu = true });
-            if (b.Value > 0 || b.RefundOfId is not null) actions.Add(new LinkButton(here + "/refund", "booking.refund_label", ButtonKind.Outline) { IconName = Ic.Refresh, Dialog = true, InMenu = true });
-            if (_overview is not null) actions.Add(new LinkButton(here + "/overview", "overview.title", ButtonKind.Outline) { IconName = Ic.List, InMenu = true });
+                actions.Add(new LinkButton(here + "/contract", "booking.contract_label", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true, InMenu = true });
+            if (b.Value > 0 || b.RefundOfId is not null) actions.Add(new LinkButton(here + "/refund", "booking.refund_label", ButtonKind.Quiet) { IconName = Ic.Refresh, Dialog = true, InMenu = true });
+            if (_overview is not null) actions.Add(new LinkButton(here + "/overview", "overview.title", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
             if (b.IsManual || (b.Status == "pending" && b.EndedAt is not null)) actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         }
-        else actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Outline) { IconName = Ic.Bookmark, Dialog = true });
+        else actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Bookmark, Dialog = true });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 }

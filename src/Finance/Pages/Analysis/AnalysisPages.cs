@@ -491,7 +491,7 @@ internal sealed class AnalysisLargest(AnalysisLookData look, AnalysisAddress add
             h.Open(Tag.B); h.Text(b.Merchant ?? (b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose)); h.Close(Tag.B);
             h.Open(Tag.Span); h.Text(AnalysisWords.Day(h, b.Day) + (b.Purpose.Length > 0 && (b.Merchant is not null || b.Counterparty.Length > 0) ? " · " + b.Purpose : "")); h.Close(Tag.Span);
             h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("an-end"u8); h.Open(Tag.B); h.Text(words.Exact(b.Amount, b.Currency).Replace('-', '−')); h.Close(Tag.B); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("an-end"u8); h.Open(Tag.B); h.Text(words.Exact(b.Amount, b.Currency)); h.Close(Tag.B); h.Close(Tag.Span);
             h.Close(Tag.A);
             h.Close(Tag.Li);
         }

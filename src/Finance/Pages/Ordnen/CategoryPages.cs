@@ -165,7 +165,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
             h.Open(Tag.A); h.Class("kg-title"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D")); h.Text(name); h.Close(Tag.A);
             h.Open(Tag.Span);
             if (b.Day is { } day) { h.Text(AnalysisWords.Day(h, day)); h.Text(" · "); }
-            h.Text(b.Account + " · " + PlanText.Money(h, b.Amount, b.Currency).Replace('-', '−'));
+            h.Text(b.Account + " · " + PlanText.Money(h, b.Amount, b.Currency));
             h.Close(Tag.Span);
             if (write)
             {

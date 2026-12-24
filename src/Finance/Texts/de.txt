@@ -55,6 +55,7 @@ place.noted = Vorgemerkt
 place.latest = Zuletzt gebucht
 place.none = Noch keine Buchungen
 place.all = Alle Buchungen
+place.all_n = Alle {n} Buchungen
 place.no_category = Ohne Kategorie
 place.depot = Positionen ansehen
 place.free = Verfügbar

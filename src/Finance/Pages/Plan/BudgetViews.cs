@@ -55,7 +55,7 @@ internal static class BudgetPieces
     public static void Tag(ref Html h, string tone, string words)
     {
         h.Open(Base.Ui.Tag.Span); h.Class("badge"u8); h.Class(tone);
-        Icon.Write(ref h, Badge.IconOf(tone)!);
+        Icon.Write(ref h, tone == "ok" ? Ic.Check : Badge.IconOf(tone)!);
         h.Text(words);
         h.Close(Base.Ui.Tag.Span);
     }

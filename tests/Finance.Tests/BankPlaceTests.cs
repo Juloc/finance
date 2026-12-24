@@ -61,7 +61,7 @@ public class BankPlaceTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (_, dialog) = await GetAsync(link.Person, $"{page}/runs/{run}");
         Assert.Contains("von Hand", dialog);
         Assert.Contains("1 neue Buchung", dialog);
-        Assert.Contains("-12,50", dialog);
+        Assert.Contains("−12,50", dialog);
 
         var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, page)).Status);

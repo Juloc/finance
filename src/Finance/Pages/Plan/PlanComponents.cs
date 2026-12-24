@@ -57,7 +57,7 @@ public static class PlanText
         h.Plain(percent < 0 ? "contract.price_down" : "contract.price_up").Replace("{percent}", Number(h.Texts.Language == "de", Math.Abs(percent), "0.#"), StringComparison.Ordinal);
 
     /// <summary>An amount as a sentence says it ("1.234,56 €"): two decimals, the sign of the currency after it, in the language of the request (written by hand: the app may run without globalization data).</summary>
-    public static string Money(in Html h, decimal amount, string currency) => Money(h.Texts.Language == "de", amount, currency);
+    public static string Money(in Html h, decimal amount, string currency) => MoneyText.Minus(Money(h.Texts.Language == "de", amount, currency));
 
     /// <summary>The same for a text written outside a request (a reader's purpose): German or English by the flag.</summary>
     public static string Money(bool german, decimal amount, string currency) => amount.ToString("#,##0.00", german ? German : English) + " " + MoneyText.Sign(currency);
@@ -66,7 +66,7 @@ public static class PlanText
     public static string Whole(in Html h, decimal amount, string currency) => Whole(h.Texts.Language, amount, currency);
 
     /// <summary>The same by the language alone, for a closure (a lambda cannot hold the <c>ref</c> writer).</summary>
-    public static string Whole(string language, decimal amount, string currency) => decimal.Round(amount, 0, MidpointRounding.AwayFromZero).ToString("#,##0", language == "de" ? German : English) + " " + MoneyText.Sign(currency);
+    public static string Whole(string language, decimal amount, string currency) => decimal.Round(amount, 0, MidpointRounding.AwayFromZero).ToString("#,##0", language == "de" ? German : English).Replace('-', '−') + " " + MoneyText.Sign(currency);
 
     /// <summary>A period of a budget as a line says it: "01.12. – 31.12.2026".</summary>
     public static string Period(DateOnly from, DateOnly to) => from.ToString("dd.MM.", CultureInfo.InvariantCulture) + " – " + to.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
