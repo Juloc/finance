@@ -83,8 +83,12 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    /// <summary>SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts nowhere.</summary>
-    public static string Paid(string b) => $"{b}.ended_at is null";
+    /// <summary>
+    /// SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts
+    /// nowhere; a debit that came back in full (booked refunds of it, <c>refund_of_id</c>, of at least its amount) was not paid.
+    /// </summary>
+    public static string Paid(string b) => $"{b}.ended_at is null and ({b}.amount >= 0 or {b}.amount < coalesce((select -sum(back.amount) from bookings back "
+        + $"where back.user_id = {b}.user_id and back.refund_of_id = {b}.id and back.status = 'booked' and not back.is_ignored and back.ended_at is null), 0))";
 
     private static readonly string Columns =
         $"""
@@ -524,9 +528,9 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             .Where(n => Counterparty.ProviderKey(n) == providerKey).ToArray();
         if (norms.Length == 0) return [];
         var rows = await sql.QueryAsync(
-            """
+            $"""
             select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
-            where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.ended_at is null
+            where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.refund_of_id is null and {Paid("b")}
               and not exists (select 1 from contracts k where k.user_id = b.user_id and k.id = b.contract_id and k.ends_on < $5 and b.day <= k.ends_on)
             order by b.day desc, b.id desc limit 200
             """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
@@ -578,7 +582,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         select id, day, amount, currency, counterparty, category_id, account_id, key from (
           select b.id, b.day, b.amount, b.currency, b.counterparty, b.category_id, b.account_id, k.key, count(*) over (partition by b.counterparty_norm) as often
           from bookings b left join categories k on k.user_id = b.user_id and k.id = b.category_id
-          where b.user_id = $1 and not b.is_ignored and not b.is_transfer and b.day >= $2 and b.day <= $3 and b.counterparty_norm <> '' and b.contract_source is distinct from 'none' and {Paid("b")}
+          where b.user_id = $1 and not b.is_ignored and not b.is_transfer and b.day >= $2 and b.day <= $3 and b.counterparty_norm <> '' and b.contract_source is distinct from 'none' and b.refund_of_id is null and {Paid("b")}
         ) seen
         where day >= $4 or often <= {OftenPaid}
         """;

@@ -224,6 +224,26 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(new Guid?[] { first, second }.Order(), new[] { (await LinkOfAsync(c)).Contract, (await LinkOfAsync(d)).Contract }.Order());
     }
 
+    [Fact]
+    public async Task A_debit_that_came_back_in_full_is_not_paid()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, Contract("Verein Beispiel", 30m, anchorOn: Ago(0)));
+        var debit = await p.BookingAsync(account, Ago(0), -30m, "Verein Beispiel");
+        var back = await p.BookingAsync(account, Ago(0), 10m, "Verein Beispiel");
+        await app.Db.ExecAsync("update bookings set refund_of_id = $2 where id = $1", None, back, debit);
+        async Task<long> PaymentsAsync() => (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("payments").GetInt64();
+        Assert.Equal(1L, await PaymentsAsync());                                              // a part given back: it was paid
+
+        await app.Db.ExecAsync("update bookings set amount = 30 where id = $1", None, back);
+
+        Assert.Equal(0L, await PaymentsAsync());
+        var ahead = (await p.OkAsync(p.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => (r.GetProperty("source").GetString(), r.GetProperty("refId").GetGuid(), r.GetProperty("day").GetString()));
+        Assert.Contains(("contract", contract, Ago(0)), ahead);                               // still to pay
+    }
+
     // ---- proposals
 
     [Fact]
