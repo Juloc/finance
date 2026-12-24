@@ -357,8 +357,9 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Bank.Balances[Uid] = BalanceList("500.00");
 
         var (_, konten) = await GetAsync(link.Person, "/accounts");
-        Assert.Contains("action=\"/settings/banks/refresh\"", konten);                           // the group of the accounts a bank fills has ONE button for all its connections
-        Assert.Equal(1, konten.Split("action=\"/settings/banks/refresh\"").Length - 1);
+        Assert.Contains("action=\"/settings/banks/refresh\"", konten);                           // one key on the row of the bank, and the form of "Alle abrufen"
+        Assert.Contains("id=\"fetch-all\"", konten);
+        Assert.Equal(2, konten.Split("action=\"/settings/banks/refresh\"").Length - 1);
         Assert.Contains($"name=\"id\" value=\"{link.ConnectionId}\"", konten);
         Assert.DoesNotContain($"/settings/banks/{link.ConnectionId}/refresh", konten);
         Assert.DoesNotContain($"/accounts/{link.AccountId}/refresh", konten);                    // and the rows have none

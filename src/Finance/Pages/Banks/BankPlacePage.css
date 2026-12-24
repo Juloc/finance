@@ -11,10 +11,10 @@
 /* the share of each account: a bar on the card, white in four strengths, and one under each account in the colour of the card */
 .ak-bar { display: block; width: 100%; height: 7px; border-radius: 4px; background: var(--surface-2); }
 .ak-bar rect { stroke: transparent; }
-.ak-bar .ak-t0 { fill: var(--accent); }
-.ak-bar .ak-t1 { fill: color-mix(in oklab, var(--accent) 66%, var(--surface-2)); }
-.ak-bar .ak-t2 { fill: color-mix(in oklab, var(--accent) 42%, var(--surface-2)); }
-.ak-bar .ak-t3 { fill: color-mix(in oklab, var(--accent) 26%, var(--surface-2)); }
+.ak-bar .ak-t0 { fill: var(--bank); }
+.ak-bar .ak-t1 { fill: color-mix(in oklab, var(--bank) 66%, var(--surface-2)); }
+.ak-bar .ak-t2 { fill: color-mix(in oklab, var(--bank) 42%, var(--surface-2)); }
+.ak-bar .ak-t3 { fill: color-mix(in oklab, var(--bank) 26%, var(--surface-2)); }
 .ak-shares { display: grid; gap: 7px; margin-top: 10px; }
 .ak-shares .ak-bar { height: 14px; border-radius: 7px; background: rgb(255 255 255 / .12); }
 .ak-shares .ak-bar rect { stroke: var(--b); stroke-width: 3px; vector-effect: non-scaling-stroke; }
@@ -28,21 +28,22 @@
 
 .ak-bank :is(.part-accounts, .part-runs) li { position: relative; }
 .ak-bank .part-accounts li:has(.ak-bar) { padding-bottom: 12px; }
+.ak-bank .part-accounts .row { padding-inline-end: 4px; }
 .ak-bank .part-accounts .row.wrap { flex-wrap: nowrap; }
-.ak-bank .part-accounts .ak-bar { --from: 52px; position: absolute; inset-inline-start: var(--from); bottom: 8px; width: calc(100% - var(--from) - 48px); }
+.ak-bank .part-accounts .ak-bar { --from: 64px; position: absolute; inset-inline-start: var(--from); bottom: 8px; width: calc(100% - var(--from) - 56px); }
 .ak-last { display: flex; align-items: center; gap: var(--s1); flex: none; }
 .ak-figure { display: grid; justify-items: end; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ak-figure > b { font-weight: 600; }
 .ak-figure > span { color: var(--text-2); font-size: var(--text-s); }
 
 /* the history: on a phone the day stands above its rows, elsewhere in the row */
-.ak-day { padding: 12px 0 2px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.ak-day { padding: 10px 12px 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
 .ak-wide { display: contents; }
 
 @media (max-width: 999px) {
   .ak-bank .part-latest, .ak-bank .ak-at { display: none; }
   .ak-bank .part-accounts .avatar { display: none; }
-  .ak-bank .part-accounts .ak-bar { --from: 0px; }
+  .ak-bank .part-accounts .ak-bar { --from: 14px; }
 }
 @media (min-width: 1000px) {
   .ak-day { display: none; }
@@ -53,7 +54,7 @@
 }
 @media (min-width: 1000px) and (max-width: 1699px) {
   .ak-bank .part-accounts .avatar { display: none; }
-  .ak-bank .part-accounts .ak-bar { --from: 0px; }
+  .ak-bank .part-accounts .ak-bar { --from: 14px; }
   .ak-bank .part-booked li:nth-child(n + 7) { display: none; }
 }
 @media (min-width: 1700px) {

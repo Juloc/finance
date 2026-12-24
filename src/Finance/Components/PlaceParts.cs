@@ -20,12 +20,21 @@ public sealed class PlacePart(string titleKey, IComponent? end, params IComponen
     }
 }
 
+/// <summary>The way back to Konten on a computer, above the card (a phone has it in its bar).</summary>
+internal static class PlaceBack
+{
+    public static void Write(ref Html h) { h.Open(Tag.Div); h.Class("ak-back"u8); new LinkButton("/accounts", "nav.accounts", ButtonKind.Neutral) { IconName = Ic.Left }.Write(ref h); h.Close(Tag.Div); }
+}
+
 /// <summary>A fact of the page of an account or a bank as a row: what it is, small, above its value, and at the end the key that changes it.</summary>
 public sealed class PlaceFact(string labelKey, IComponent value, IComponent? end = null) : IComponent
 {
+    /// <summary>The row is a step, not a value: its name stands large and what it does small under it.</summary>
+    public bool NameFirst { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.Li); h.Class("ak-fact"u8);
+        h.Open(Tag.Li); h.Class("ak-fact"u8); if (NameFirst) h.Class("name-first"u8);
         h.Open(Tag.Span); h.Class("ak-fact-text"u8);
         h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
         h.Open(Tag.B); value.Write(ref h); h.Close(Tag.B);

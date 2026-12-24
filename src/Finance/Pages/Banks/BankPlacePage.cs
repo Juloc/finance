@@ -54,7 +54,8 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         public void Write(ref Html h)
         {
             h.Use(AccountCards.Css);
-            h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("ak-bank"u8);
+            PlaceBack.Write(ref h);
+            h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("ak-bank"u8); h.Class(BankLook.Class(p.Bank.Institution));
             h.Open(Tag.Div); h.Class("ak-side"u8);
             new BankCard(p.Bank, p._accounts).Write(ref h);
             if (p._write) { h.Open(Tag.Div); h.Class("ak-tools"u8); PlaceKeys.Fetch(p.Bank, h.Context.Now, p.Here, "place.fetch_now").Write(ref h); h.Close(Tag.Div); }
@@ -148,7 +149,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         if (_write)
         {
             var tan = Bank.State == "tan_needed";
-            facts.Add(new("place.renew_title", new T("place.renew_sub"), new LinkButton(Bank.Provider == "fints" ? BankLinks.Relogin(Bank.Id) : BankLinks.Renew(Bank.Id), "place.renew", ButtonKind.Neutral) { IconName = Ic.Key }));
+            facts.Add(new PlaceFact("place.renew_title", new T("place.renew_sub"), new LinkButton(Bank.Provider == "fints" ? BankLinks.Relogin(Bank.Id) : BankLinks.Renew(Bank.Id), "place.renew", ButtonKind.Neutral) { IconName = Ic.Key }) { NameFirst = true });
             return new PlacePart("place.access", null, new Card(null, new FactRows(facts)) { Flush = true },
                 new Card(null, new Form(Here, new FormSwitch(BankSettings.AutoSync, "place.auto_fetch", Form, _view.AutoSync, tan ? "place.auto_waits" : Apart ? "place.auto_apart" : "place.auto_hint")) { Id = "auto", Autosave = true })) { Name = "access" };
         }

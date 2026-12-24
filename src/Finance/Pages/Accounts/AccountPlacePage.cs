@@ -64,6 +64,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         public void Write(ref Html h)
         {
             h.Use(AccountCards.Css);
+            PlaceBack.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part);
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
