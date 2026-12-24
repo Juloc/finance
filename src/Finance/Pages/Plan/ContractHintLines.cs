@@ -70,7 +70,7 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
                 if (ContractFigures.NextEnd(end, row.AutoRenews, row.Cycle, row.Interval, row.RenewMonths) is { } later) { w.Text(", "); w.T("contracts.hint.else_until", "month", BudgetPieces.Month(w, later) + " " + later.Year.ToString(CultureInfo.InvariantCulture)); }
             }, new HintKey("contracts.hint.cancelled", Ic.Check, here, [("do", "cancel"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
         }
-        if (kind == "missing" && row.StoppedSince is { } since)
+        if (kind == "stopped" && row.StoppedSince is { } since)
             return new("clock", 5, row.Name, (ref Html w) => w.T("contracts.hint.stopped_sub", ("month", ContractWords.Month(w, since, today)), ("amount", ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency)), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval))),
                 new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "stop"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
         if (kind == "missing")

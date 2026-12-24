@@ -21,10 +21,10 @@ public static class ContractHints
             if (c.Ended) continue;
             if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
                 yield return new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))), $"/contracts/{c.Id}");
-            // payments that stopped are one reason for the whole gap, named by its first day; a late payment is named by the newest day missed
+            // a late payment is named by the newest day missed; payments that stopped are a reason of their own for the whole gap, named by its first day: "Kommt noch" about a late one does not answer it
             if (c.ReplacedBy is not null) continue;      // the question about the two names says it
             if (c.StoppedSince is { } since)
-                yield return new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.stopped", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
+                yield return new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:stopped", HintRules.Deadline, "hint.contract.stopped", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
             else if (c.MissingLast is { } missed)
                 yield return new($"contract:{c.Id:N}:{missed:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
         }

@@ -115,12 +115,17 @@ public partial class ContractPlanTests
         var row = Assert.Single(view.Items);
         Assert.Equal(MonthsAgo(3, 1), row.StoppedSince);
         var hint = Assert.Single(view.Hints);
-        Assert.Equal(("hint.contract.stopped", $"contract:{contract:N}:{MonthsAgo(3, 1):yyyy-MM-dd}:missing"), (hint.Code, hint.Key));
+        Assert.Equal(("hint.contract.stopped", $"contract:{contract:N}:{MonthsAgo(3, 1):yyyy-MM-dd}:stopped"), (hint.Code, hint.Key));
         var page = await PageAsync(p, "/contracts");
         Assert.Contains("Keine Zahlung mehr für Verein Beispiel", page);
         Assert.Contains("nichts mehr, sonst 12,00", page);
 
-        // "Kommt noch": the answer holds for the whole gap
+        // "Kommt noch" about the late payment, said before the second one was missed, does not hide that the payments stopped
+        var late = hint.Key.Replace(":stopped", ":missing", StringComparison.Ordinal);
+        Assert.True((await AnswerAsync(p, late)).Ok);
+        Assert.Single((await ViewAsync(p)).Hints);
+
+        // "Kommt noch" about the stop: the answer holds for the whole gap
         Assert.True((await AnswerAsync(p, hint.Key)).Ok);
         Assert.Empty((await ViewAsync(p)).Hints);
         Assert.True((await UndoAsync(p, hint.Key)).Ok);
