@@ -413,7 +413,7 @@ internal sealed class AnalysisLargest(AnalysisLookData look, AnalysisAddress add
         foreach (var b in look.Largest)
         {
             h.Open(Tag.Li);
-            h.Open(Tag.A); h.Class("an-line"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D"));
+            h.Open(Tag.A); h.Class("an-line"u8); h.Class("an-top"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D"));
             words.Mark(ref h, b.Category);
             h.Open(Tag.Span); h.Class("an-name"u8);
             h.Open(Tag.B); h.Text(b.Merchant ?? (b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose)); h.Close(Tag.B);

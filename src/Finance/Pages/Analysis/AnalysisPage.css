@@ -43,6 +43,10 @@ summary.an-line { cursor: pointer; }
 .an-name { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
 .an-name > b { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .an-name > span { font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
+/* the largest bookings: the purpose in one line, the name on a computer in two at most */
+.an-top > .an-name { grid-template-columns: minmax(0, 1fr); }
+.an-top > .an-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 900px) { .an-top > .an-name > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; } }
 .an-end { display: grid; justify-items: end; gap: 1px; flex: none; text-align: end; }
 .an-end > b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .an-word { display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-s); font-weight: 600; white-space: nowrap; }
