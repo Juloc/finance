@@ -55,7 +55,15 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
     /// <summary>"um einen Monat", "um 2 Jahre": how long one more term is.</summary>
     private string Period(in Html h) =>
-        h.Plain("contracts.period." + _row.Cycle + (_row.Interval == 1 ? "_one" : "")).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        _row.RenewMonths is not { } months ? Period(h, _row.Cycle, _row.Interval) : months % 12 == 0 ? Period(h, "yearly", months / 12) : Period(h, "monthly", months);
+
+    private static string Period(in Html h, string cycle, int n) =>
+        h.Plain("contracts.period." + cycle + (n == 1 ? "_one" : "")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    /// <summary>What one more term costs: the payments that fall in it (one, when it renews by its payment rhythm).</summary>
+    private decimal TermCost() => _row.RenewMonths is { } months
+        ? Math.Round(PlanText.Num(_row.Amount) * ContractCycle.PeriodsPerYear(_row.Cycle, _row.Interval) * months / 12m, Money.Digits(_row.Currency), MidpointRounding.AwayFromZero)
+        : PlanText.Num(_row.Amount);
 
     private void Head(ref Html h)
     {
@@ -141,7 +149,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             if (_row.AutoRenews)
             {
                 h.Text(" ");
-                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency)));
+                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, TermCost(), _row.Currency)));
             }
         }
         else h.T("contracts.cancel.no_term");
@@ -278,7 +286,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         if (_row.EndsOn is { } ends) Fact(ref h, "contract.ends_on", ContractWords.Long(h, ends));
         if (_row.MinTermEndsOn is { } term) Fact(ref h, "contract.min_term", ContractWords.Long(h, term));
         if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain((n == 1 ? "contracts.unit_one." : "contract.unit.") + (_row.NoticeUnit ?? "months")));
-        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", Period(h));
+        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", _row.RenewMonths is { } months ? Period(h, "monthly", months) : Period(h));
         Fact(ref h, "contracts.fact.cancel", h.Plain("contract.state." + _row.CancelState));
         if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
         if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));

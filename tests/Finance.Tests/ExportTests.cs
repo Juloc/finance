@@ -675,6 +675,18 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public void A_contract_from_a_file_written_before_the_renewal_months_has_none()
+    {
+        var kind = ExportKinds.Everything.Single(k => k.Table == "contracts");
+        var names = string.Join(",", kind.Cols.Where(c => c.Name != "renew_months").Select(c => $"\"{c.Name}\":null"));
+
+        var row = ExportRows.Parse(kind, Encoding.UTF8.GetBytes("{" + names + "}"));
+
+        Assert.NotNull(row);
+        Assert.Null(row[kind.Index("renew_months")]);
+    }
+
+    [Fact]
     public void A_dismissal_from_a_file_written_before_the_amount_column_is_read_as_every_size()
     {
         var kind = ExportKinds.Everything.Single(k => k.Table == "contract_dismissals");

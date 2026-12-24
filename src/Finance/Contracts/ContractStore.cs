@@ -17,13 +17,16 @@ namespace Finance.Contracts;
 /// <summary>What a person sets on a contract (ARCHITECTURE 14.1). The amount is the magnitude of one payment.</summary>
 public sealed record ContractFields(string Direction, string Name, decimal Amount, string Currency, string Cycle, int Interval, DateOnly AnchorOn, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
     bool IsActive, bool CountsAsFixedCost, DateOnly? MinTermEndsOn, int? NoticeValue, string? NoticeUnit, bool AutoRenews, string CancelState, DateOnly? CancelSentOn, DateOnly? CancelConfirmedOn,
-    string CustomerNumber, string Contact, string Note, bool AutoDetected = false, string MatchText = "");
+    string CustomerNumber, string Contact, string Note, bool AutoDetected = false, string MatchText = "", int? RenewMonths = null);
 
 /// <summary>A contract as the browser sees it: its fields (the amount as text, like every amount of the API) and what is derived from them and from its payments (never stored).</summary>
 public sealed record ContractRow(Guid Id, string Direction, string Name, string Amount, string Currency, string Cycle, int Interval, DateOnly AnchorOn, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
     bool IsActive, bool CountsAsFixedCost, bool AutoDetected, DateOnly? MinTermEndsOn, int? NoticeValue, string? NoticeUnit, bool AutoRenews, string CancelState, DateOnly? CancelSentOn, DateOnly? CancelConfirmedOn,
     string CustomerNumber, string Contact, string Note, DateOnly? NextDay, string PerMonth, string PerYear, DateOnly? CancelBy, DateOnly? MissingSince, long Payments, DateOnly? LastPaid, Guid? MerchantId, bool Ended, string MatchText)
 {
+    /// <summary>By how many months a term after the first one renews; null: by the payment rhythm.</summary>
+    public int? RenewMonths { get; init; }
+
     /// <summary>The anchor the due days are counted from (<see cref="ContractSchedule.DueAnchor"/>): <see cref="AnchorOn"/>, unless the payments came on another day.</summary>
     [JsonIgnore] public DateOnly DueAnchor { get; init; }
 
@@ -150,7 +153,8 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         c.match_text,
         (select b.account_id from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.ended_at is null order by b.day desc nulls last, b.id desc limit 1),
         {RecentDays("c")},
-        (select min(b.day) from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.status = 'booked' and not b.is_ignored and {Paid("b")})
+        (select min(b.day) from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.status = 'booked' and not b.is_ignored and {Paid("b")}),
+        c.renew_months
         """;
 
     /// <summary>SQL: the days of the newest booked payments of the contract <paramref name="c"/>, which tell its usual day.</summary>
@@ -167,7 +171,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     private static Raw ReadRaw(NpgsqlDataReader r) => new(r.GetGuid(0),
         new ContractFields(r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetFieldValue<DateOnly>(7), Day(r, 8), Id(r, 9), Id(r, 10), r.GetBoolean(11), r.GetBoolean(12),
-            Day(r, 13), r.IsDBNull(14) ? null : r.GetInt32(14), r.TextOrNull(15), r.GetBoolean(16), r.GetString(17), Day(r, 18), Day(r, 19), r.GetString(20), r.GetString(21), r.GetString(22), r.GetBoolean(23), MatchText: r.GetString(28)),
+            Day(r, 13), r.IsDBNull(14) ? null : r.GetInt32(14), r.TextOrNull(15), r.GetBoolean(16), r.GetString(17), Day(r, 18), Day(r, 19), r.GetString(20), r.GetString(21), r.GetString(22), r.GetBoolean(23), MatchText: r.GetString(28), RenewMonths: r.IsDBNull(32) ? null : r.GetInt32(32)),
         r.Time(24), r.GetInt64(25), Day(r, 26), Id(r, 27), Id(r, 29), r.GetFieldValue<DateOnly[]>(30), Day(r, 31));
 
 
@@ -218,7 +222,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         return new(raw.Id, f.Direction, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost, f.AutoDetected, f.MinTermEndsOn,
             f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, next,
             MoneyJson.Text(ContractCycle.PerMonth(f.Amount, f.Cycle, f.Interval, digits)), MoneyJson.Text(ContractCycle.PerYear(f.Amount, f.Cycle, f.Interval, digits)),
-            ended ? null : ContractTerm.NextCancelBy(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, today, f.CancelState), stopped ?? (missed.Count == 0 ? null : missed[0]), raw.Payments, raw.LastPaid, raw.MerchantId, ended, f.MatchText) { DueAnchor = anchor, StoppedSince = stopped, FirstPaid = raw.FirstPaid, UsualAccount = f.AccountId ?? raw.PaidFrom, MissingLast = stopped is not null ? gap[^1] : missed.Count == 0 ? null : missed[^1], NoPaymentYet = !ended && raw.PaidFrom is null };
+            ended ? null : ContractTerm.NextCancelBy(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, today, f.CancelState, f.RenewMonths), stopped ?? (missed.Count == 0 ? null : missed[0]), raw.Payments, raw.LastPaid, raw.MerchantId, ended, f.MatchText) { RenewMonths = f.RenewMonths, DueAnchor = anchor, StoppedSince = stopped, FirstPaid = raw.FirstPaid, UsualAccount = f.AccountId ?? raw.PaidFrom, MissingLast = stopped is not null ? gap[^1] : missed.Count == 0 ? null : missed[^1], NoPaymentYet = !ended && raw.PaidFrom is null };
     }
 
     private static readonly string PaymentsSql = $"select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2 and {Paid("bookings")}";
@@ -444,7 +448,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)
     {
         var (f, row) = (raw.Fields, Derive(raw, today, []));
-        return row.Ended || row.Cancelled ? null : f.EndsOn ?? ContractTerm.SuggestedEnd(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, row.DueAnchor, f.CancelSentOn ?? cancelledOn, today);
+        return row.Ended || row.Cancelled ? null : f.EndsOn ?? ContractTerm.SuggestedEnd(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, row.DueAnchor, f.CancelSentOn ?? cancelledOn, today, f.RenewMonths);
     }
 
     // ---- one contract
@@ -463,14 +467,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private const string Insert =
         """
         insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, is_active, counts_as_fixed_cost, auto_detected,
-          min_term_ends_on, notice_value, notice_unit, auto_renews, cancel_state, cancel_sent_on, cancel_confirmed_on, customer_number, contact, note, created_at, updated_at, match_text)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, $28)
+          min_term_ends_on, notice_value, notice_unit, auto_renews, cancel_state, cancel_sent_on, cancel_confirmed_on, customer_number, contact, note, created_at, updated_at, match_text, renew_months)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, $28, $29)
         """;
 
     private static object?[] Arguments(Guid id, Guid userId, ContractFields f, DateTimeOffset now) =>
     [
         id, userId, f.Direction, f.Name, Counterparty.ProviderKey(MatchTextOf(f)), f.Amount, f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost, f.AutoDetected,
-        f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, now, MatchTextOf(f),
+        f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, now, MatchTextOf(f), f.RenewMonths,
     ];
 
     /// <summary>The text a contract is found by in the statement: what the person set, else the name it started with. Renaming a contract never changes it.</summary>
@@ -503,10 +507,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
                 update contracts set direction = $3, name = $4, amount = $6, currency = $7, cycle = $8, interval = $9, anchor_on = $10, ends_on = $11, account_id = $12, category_id = $13,
                   is_active = $14, counts_as_fixed_cost = $15, min_term_ends_on = $16, notice_value = $17, notice_unit = $18, auto_renews = $19, cancel_state = $20, cancel_sent_on = $21,
                   cancel_confirmed_on = $22, customer_number = $23, contact = $24, note = $25, updated_at = $26,
-                  match_text = case when $27 = '' then match_text else $27 end, provider_key = case when $27 = '' then provider_key else $5 end
+                  match_text = case when $27 = '' then match_text else $27 end, provider_key = case when $27 = '' then provider_key else $5 end, renew_months = $28
                 where user_id = $1 and id = $2
                 """, ct, userId, id, f.Direction, f.Name, Counterparty.ProviderKey(f.MatchText), f.Amount, f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost,
-                f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, time.GetUtcNow(), f.MatchText);
+                f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, time.GetUtcNow(), f.MatchText, f.RenewMonths);
             if (changed == 0) return Error.NotFound();
             // an amount set in the form holds from today, like "Geändert ab" (an amount in another currency is not a change of the price)
             if (before is [var old] && old.Currency == f.Currency && old.Amount != f.Amount) await SetPriceAsync(db, userId, id, old.Amount, f.Amount, Today, ct);
@@ -926,6 +930,12 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var result = new MergePreview(survivor.Name, absorbed, absorbed.Sum(a => a.Bookings));
         if (preview) return result;
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = 'manual' where user_id = $1 and contract_id = any($2)", ct, userId, ids, survivorId);
+        // the survivor's renewal wins; one it has not got it takes from the others, the one changed last first
+        await db.ExecAsync(
+            """
+            update contracts set renew_months = coalesce(renew_months, (select o.renew_months from contracts o where o.user_id = $1 and o.id = any($2) and o.renew_months is not null order by o.updated_at desc, o.id limit 1))
+            where user_id = $1 and id = $3
+            """, ct, userId, ids, survivorId);
         await db.ExecAsync("delete from contracts where user_id = $1 and id = any($2)", ct, userId, ids);
         await audit.AddAsync(db, userId, "contract.merged", survivorId, new Dictionary<string, string> { ["absorbed"] = ids.Length.ToString(), ["bookings"] = result.Bookings.ToString() }, ct);
         return result;

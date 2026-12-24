@@ -118,7 +118,7 @@ internal static class ExportKit
         var back = await p.BookingAsync(a1, "2026-09-05", 30m, "Laden Beispiel");
         await p.DoneAsync(p.Put($"/api/bookings/{back}/refund-of", new { id = spend }));
         var plus = await p.BookingAsync(usd, "2026-11-02", 5.5m, "Dollar Beispiel");
-        var contract = (await p.OkAsync(p.Post("/api/contracts", new { name = "Streaming Beispiel" + tag, amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = "2026-09-09" }))).GetProperty("id").GetGuid();
+        var contract = (await p.OkAsync(p.Post("/api/contracts", new { name = "Streaming Beispiel" + tag, amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = "2026-09-09", autoRenews = true, renewMonths = 12 }))).GetProperty("id").GetGuid();
         var paid = await p.BookingAsync(a1, "2026-09-09", -9.99m, "Streaming Beispiel" + tag);
         await p.DoneAsync(p.Put($"/api/bookings/{paid}/contract", new { contractId = contract }));
         var collection = (await p.OkAsync(p.Post("/api/collections", new { name = "Reise Beispiel" + tag }))).GetProperty("id").GetGuid();

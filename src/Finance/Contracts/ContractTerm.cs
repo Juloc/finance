@@ -9,10 +9,12 @@ public static class ContractTerm
     /// <summary>
     /// The day by which a cancellation must be sent: the next end of a term that is not before <paramref name="today"/>, minus the notice. The first end is the
     /// minimum term's; with <paramref name="autoRenews"/> each following cycle is one more, and a term whose deadline has passed, the first one too, is skipped for
-    /// the next one (a deadline of the past is of no use). No notice or no term end means no deadline. A confirmed cancellation has none.
+    /// the next one (a deadline of the past is of no use). No notice or no term end means no deadline. A confirmed cancellation has none. With <paramref name="renewMonths"/> the terms after the first are that many months,
+    /// not the payment rhythm (a policy paid monthly that renews by the year).
     /// </summary>
-    public static DateOnly? NextCancelBy(DateOnly? minTermEndsOn, int? noticeValue, string? noticeUnit, bool autoRenews, string cycle, int interval, DateOnly today, string cancelState = "none")
+    public static DateOnly? NextCancelBy(DateOnly? minTermEndsOn, int? noticeValue, string? noticeUnit, bool autoRenews, string cycle, int interval, DateOnly today, string cancelState = "none", int? renewMonths = null)
     {
+        (cycle, interval) = Terms(cycle, interval, renewMonths);
         if (cancelState == "confirmed" || noticeValue is not { } value || noticeUnit is null || minTermEndsOn is not { } first) return null;
         var (end, n) = (first, 0);
         if (end < today)
@@ -25,6 +27,9 @@ public static class ContractTerm
         return Minus(end, value, noticeUnit);
     }
 
+    /// <summary>The rhythm of the terms after the first one: <paramref name="renewMonths"/> when it is set, else the payment rhythm.</summary>
+    public static (string Cycle, int Interval) Terms(string cycle, int interval, int? renewMonths) => renewMonths is { } months ? ("monthly", months) : (cycle, interval);
+
     public static DateOnly Minus(DateOnly end, int value, string unit) => unit switch { "weeks" => end.AddDays(-7 * value), "months" => end.AddMonths(-value), _ => end.AddDays(-value) };
 
     public static DateOnly Plus(DateOnly day, int value, string unit) => unit switch { "weeks" => day.AddDays(7 * value), "months" => day.AddMonths(value), _ => day.AddDays(value) };
@@ -35,16 +40,17 @@ public static class ContractTerm
     /// the first day it is due after that day plus the notice; without a notice it ends before the next day it is due, because what is paid is paid. A proposal, never
     /// more: the person can name another day.
     /// </summary>
-    public static DateOnly SuggestedEnd(DateOnly? minTermEndsOn, int? noticeValue, string? noticeUnit, bool autoRenews, string cycle, int interval, DateOnly anchor, DateOnly cancelledOn, DateOnly today)
+    public static DateOnly SuggestedEnd(DateOnly? minTermEndsOn, int? noticeValue, string? noticeUnit, bool autoRenews, string cycle, int interval, DateOnly anchor, DateOnly cancelledOn, DateOnly today, int? renewMonths = null)
     {
         var from = cancelledOn < today ? cancelledOn : today;
+        var (every, count) = Terms(cycle, interval, renewMonths);
         if (minTermEndsOn is { } first && (first >= from || autoRenews))
         {
             var (value, unit) = (noticeValue ?? 0, noticeUnit ?? "days");
-            var n = first >= from ? 0 : ContractCycle.IndexOnOrAfter(first, cycle, interval, from);
-            var end = ContractCycle.Occurrence(first, cycle, interval, n);
+            var n = first >= from ? 0 : ContractCycle.IndexOnOrAfter(first, every, count, from);
+            var end = ContractCycle.Occurrence(first, every, count, n);
             // a notice that came too late for this term ends the next one, when there is a next one
-            while (autoRenews && Minus(end, value, unit) < from) end = ContractCycle.Occurrence(first, cycle, interval, ++n);
+            while (autoRenews && Minus(end, value, unit) < from) end = ContractCycle.Occurrence(first, every, count, ++n);
             return end;
         }
         // the first day the contract is due on or after a day; a contract whose anchor is still to come has not begun, so nothing is due before it

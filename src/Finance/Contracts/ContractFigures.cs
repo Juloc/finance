@@ -43,5 +43,9 @@ public static class ContractFigures
     /// How a deadline goes on: when the contract ends if it is cancelled by <paramref name="cancelBy"/> (<paramref name="end"/>), and, when it renews by itself, the end of the term after that one, which is what is
     /// missed. A contract that does not renew has none.
     /// </summary>
-    public static DateOnly? NextEnd(DateOnly end, bool autoRenews, string cycle, int interval) => autoRenews ? ContractCycle.Occurrence(end, cycle, interval, 1) : null;
+    public static DateOnly? NextEnd(DateOnly end, bool autoRenews, string cycle, int interval, int? renewMonths = null)
+    {
+        var (every, count) = ContractTerm.Terms(cycle, interval, renewMonths);
+        return autoRenews ? ContractCycle.Occurrence(end, every, count, 1) : null;
+    }
 }

@@ -292,6 +292,32 @@ public partial class ContractPlanTests
         Assert.Empty((await ViewAsync(p)).PriceChanges);
     }
 
+    // ---- "Verlängert sich um … Monate" ---------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_renewal_in_months_is_kept_shown_and_survives_a_merge()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        object Body(string name, int? renew) => new { name, amount = 10m, currency = "EUR", cycle = "monthly", anchorOn = Today.AddDays(5).ToString("yyyy-MM-dd"), autoRenews = true, noticeValue = 1, noticeUnit = "months",
+            minTermEndsOn = Today.AddDays(45).ToString("yyyy-MM-dd"), renewMonths = renew };
+        var policy = (await p.OkAsync(p.Post("/api/contracts", Body("Police Beispiel", 12)))).GetProperty("id").GetGuid();
+        var plain = (await p.OkAsync(p.Post("/api/contracts", Body("Police Muster", null)))).GetProperty("id").GetGuid();
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await p.Post("/api/contracts", Body("Zu lang Beispiel", 121))).Status);
+
+        var view = await ViewAsync(p);
+        Assert.Equal((12, (int?)null), (view.Items.Single(c => c.Id == policy).RenewMonths, view.Items.Single(c => c.Id == plain).RenewMonths));
+        var page = await PageAsync(p, $"/contracts/{policy}");
+        Assert.Contains("um 12 Monate", page);
+        Assert.Contains("um ein Jahr weiter", page);
+        Assert.Contains("120,00", page);
+        Assert.Contains("name=\"renewMonths\"", await PageAsync(p, $"/contracts/{policy}/edit"));
+
+        // the survivor has none: it takes the other's
+        Assert.True((await RunAsync<MergeContracts, MergeRequest, MergePreview>(p, new(plain, [policy], false))).Ok);
+        Assert.Equal(12, Assert.Single((await ViewAsync(p)).Items).RenewMonths);
+    }
+
     private static async Task<(System.Net.HttpStatusCode Status, string Html, string? Location)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);

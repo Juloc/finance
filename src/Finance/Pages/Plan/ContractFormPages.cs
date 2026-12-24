@@ -23,7 +23,7 @@ internal static class ContractForm
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
         // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
-        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
+        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
         List<IComponent> more =
         [
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
@@ -36,6 +36,7 @@ internal static class ContractForm
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
             new FormSelect("noticeUnit", "contract.notice_unit", state, [new Choice("days", "contract.unit.days"), new Choice("weeks", "contract.unit.weeks"), new Choice("months", "contract.unit.months")], c?.NoticeUnit ?? "months"),
             new FormSwitch("autoRenews", "contract.auto_renews", state, c?.AutoRenews ?? false),
+            new ShownWhen(state, "autoRenews", ["1"], new FormControl("renewMonths", "contract.renew_months", state, ControlKind.Number, 3, c?.RenewMonths?.ToString(CultureInfo.InvariantCulture) ?? "").Range("1", "120").Hint("contract.renew_months_hint")),
             new FormSelect("cancelState", "contract.cancel_state", state, [.. ContractStore.CancelStates.Select(x => new Choice(x, "contract.state." + x))], c?.CancelState ?? "none"),
             new FormControl("cancelSentOn", "contract.sent_on", state, ControlKind.Date, start: Day(c?.CancelSentOn)),
             new FormControl("cancelConfirmedOn", "contract.confirmed_on", state, ControlKind.Date, start: Day(c?.CancelConfirmedOn)),
@@ -67,10 +68,14 @@ internal static class ContractForm
         var interval = 1;
         if (intervalText.Length > 0) { if (int.TryParse(intervalText, NumberStyles.None, CultureInfo.InvariantCulture, out var i)) interval = i; else wrongField ??= "interval"; }
         bool On(string name) => f.Get(name) is "on" or "true" or "1";
+        // only a contract that renews has a term to renew for: the field is hidden otherwise, and what it still holds is not taken
+        var renewText = On("autoRenews") ? f.Get("renewMonths").Trim() : "";
+        int? renew = null;
+        if (renewText.Length > 0) { if (int.TryParse(renewText, NumberStyles.None, CultureInfo.InvariantCulture, out var months)) renew = months; else wrongField ??= "renewMonths"; }
         Guid? Id(string name) => Guid.TryParse(f.Get(name), out var g) ? g : null;
         return new ContractRequest(f.Get("direction"), f.Get("name"), amount, currency, f.Get("cycle"), interval, PlanText.ReadDay(f.Get("anchorOn")),
             PlanText.ReadDay(f.Get("endsOn")), Id("accountId"), Id("categoryId"), isActive, On("countsAsFixedCost"), PlanText.ReadDay(f.Get("minTermEndsOn")), notice, notice is null ? null : f.Get("noticeUnit"), On("autoRenews"),
-            f.Get("cancelState"), PlanText.ReadDay(f.Get("cancelSentOn")), PlanText.ReadDay(f.Get("cancelConfirmedOn")), f.Get("customerNumber"), f.Get("contact"), f.Get("note"), f.Get("matchText"));
+            f.Get("cancelState"), PlanText.ReadDay(f.Get("cancelSentOn")), PlanText.ReadDay(f.Get("cancelConfirmedOn")), f.Get("customerNumber"), f.Get("contact"), f.Get("note"), f.Get("matchText"), renew);
     }
 
     /// <summary>The answer for a field whose text is no number: that field is marked, nothing is saved.</summary>
@@ -78,7 +83,7 @@ internal static class ContractForm
 
     /// <summary>The request that says what a contract is now, to change one thing of it (end it, take it up again) without the person's form.</summary>
     public static ContractRequest Of(ContractRow c, bool isActive) => new(c.Direction, c.Name, PlanText.Num(c.Amount), c.Currency, c.Cycle, c.Interval, c.AnchorOn, c.EndsOn, c.AccountId, c.CategoryId, isActive,
-        c.CountsAsFixedCost, c.MinTermEndsOn, c.NoticeValue, c.NoticeUnit, c.AutoRenews, c.CancelState, c.CancelSentOn, c.CancelConfirmedOn, c.CustomerNumber, c.Contact, c.Note, null);
+        c.CountsAsFixedCost, c.MinTermEndsOn, c.NoticeValue, c.NoticeUnit, c.AutoRenews, c.CancelState, c.CancelSentOn, c.CancelConfirmedOn, c.CustomerNumber, c.Contact, c.Note, null, c.RenewMonths);
 }
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
