@@ -48,7 +48,7 @@ public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
         page.Add(new PlanCapsule("goals"));
         if (_view.Goals.Count == 0) page.Add(new EmptyState(Ic.Clock, "goals.empty.title", "goals.empty.text", _write ? "/goals/new" : null, "goal.new_short"));
         else page.Add(new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime)));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 

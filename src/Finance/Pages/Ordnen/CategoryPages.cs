@@ -109,7 +109,7 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         page.Title("categories.title").HeadUnseen().Layout("stack");
         page.Add(new OrderCapsule("categories"));
         page.Add(new CategoryBoard(_all, _tidy, _month, _budgets, _write));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 

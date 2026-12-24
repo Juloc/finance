@@ -45,7 +45,7 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
         else
             page.Add(new Card(null, new OrderRows([.. _view.Rows.Select(MerchantLook.Row)])));
         if (_view.Next is { } next) page.Add(new Pager("/merchants?" + (_q.Length > 0 ? "q=" + Uri.EscapeDataString(_q) + "&" : "") + "after=" + Uri.EscapeDataString(next)));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/merchants/new", "merchant.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/merchants/new", "merchant.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 

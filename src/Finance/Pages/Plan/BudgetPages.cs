@@ -59,7 +59,7 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         page.Add(new PlanCapsule("budgets"));
         if (_view.Items.Count == 0 && _view.Shared.Count == 0) page.Add(new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new"));
         if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Count > 0)) page.Add(new BudgetsScreen(_view, _offers, _write));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 

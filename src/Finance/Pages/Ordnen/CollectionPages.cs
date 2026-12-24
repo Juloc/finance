@@ -64,7 +64,7 @@ public sealed class CollectionsPage(ReadCollections read) : Page
         }
         page.Add(new Card(null, new OrderRows([.. _rows.Select(x => new OrderRow("/collections/" + x.Id, x.Name, CollectionLook.Dates(x) is { Length: > 0 } d ? d : null, x.Icon ?? "folder", x.Color ?? 0, null, new SumsText(x.Sums), null, false, "collections.bookings", x.Bookings))])));
         page.Add(new Notice("", new T("collections.overlap")));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/collections/new", "collection.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/collections/new", "collection.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 
