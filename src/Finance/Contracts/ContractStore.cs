@@ -88,10 +88,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     /// <summary>
     /// SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts
-    /// nowhere; a debit that came back in full (booked refunds of it, <c>refund_of_id</c>, of at least its amount) was not paid.
+    /// nowhere; a debit that came back (one booked refund of it, <c>refund_of_id</c>, of at least its amount) was not paid.
     /// </summary>
-    public static string Paid(string b) => $"{b}.ended_at is null and ({b}.amount >= 0 or {b}.amount < coalesce((select -sum(back.amount) from bookings back "
-        + $"where back.user_id = {b}.user_id and back.refund_of_id = {b}.id and back.status = 'booked' and not back.is_ignored and back.ended_at is null), 0))";
+    public static string Paid(string b) => $"{b}.ended_at is null and not exists (select 1 from bookings back where back.user_id = {b}.user_id and back.refund_of_id = {b}.id "
+        + $"and back.status = 'booked' and not back.is_ignored and back.ended_at is null and back.amount >= -{b}.amount)";
 
     private static readonly string Columns =
         $"""
