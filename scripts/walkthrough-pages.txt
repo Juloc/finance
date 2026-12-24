@@ -48,6 +48,10 @@
 /contracts/00000000-0000-7000-8000-000000000601
 /contracts/00000000-0000-7000-8000-000000000601/edit
 /contracts/00000000-0000-7000-8000-000000000601/delete
+# Verträge with stopped payments and a contract under a new name: the hints at the top of the contract's page and the merge with both chosen
+/contracts/00000000-0000-7000-8000-000000000a31
+/contracts/00000000-0000-7000-8000-000000000a32
+/contracts/merge?survivor=00000000-0000-7000-8000-000000000a33&absorbed=00000000-0000-7000-8000-000000000a32
 /budgets
 /budgets/new
 /budgets/00000000-0000-7000-8000-000000000a01

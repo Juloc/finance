@@ -336,6 +336,7 @@ merge_contracts = Merges several contracts into one survivor. Ask for a preview 
 resolve_price_change = Confirms or rejects a price change the app noticed on a contract. This changes data.
 set_booking_contract = Links one booking to a contract, or takes the link away. This changes data.
 undo_contract_change = Undoes the last change of a contract that was made from a day on. This changes data.
+undo_price_answer = Takes back the answer to a price change: the amount is as before and the question waits again. Only while nothing newer changed the contract. This changes data.
 delete_savings_goal = Deletes one savings goal for good. Only when the person asked for it. This deletes data.
 create_asset = Writes down a new asset (a property, a vehicle, other valuables) and returns its id. This changes data.
 update_asset = Changes the fields of one asset; the id says which. This changes data.
