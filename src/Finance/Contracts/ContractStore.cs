@@ -513,6 +513,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             """
             select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.ended_at is null
+              and not exists (select 1 from contracts k where k.user_id = b.user_id and k.id = b.contract_id and k.ends_on < $5 and b.day <= k.ends_on)
             order by b.day desc, b.id desc limit 200
             """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
             ct, userId, norms, currency, today.AddDays(-ContractDetection.LookbackDays), today, income);
@@ -523,23 +524,34 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     // ---- proposals
 
     /// <summary>What detection reads: the bookings of the lookback with a counterparty, what the person said no to, and the contracts that exist.</summary>
-    public sealed class Detection(SqlBatch.Rows<DetectionRow> rows, SqlBatch.Rows<ProposalAnswer> answers, SqlBatch.Rows<(string, string, string, decimal)> existing)
+    public sealed class Detection(SqlBatch.Rows<DetectionRow> rows, SqlBatch.Rows<ProposalAnswer> answers, SqlBatch.Rows<Covered> covered)
     {
         /// <summary>Every proposal, with the answer the person gave when there is one: only the ones without are offered.</summary>
         public List<(ContractProposal Proposal, ProposalAnswer? Answer)> Proposals(DateOnly today) =>
-            [.. ContractDetection.Find(rows.Items, today, [], existing.Items).Select(p => (p, answers.Items.Where(a => ContractDetection.Answers(p, a.Key, a.Currency, a.Amount)).OrderByDescending(a => a.At).FirstOrDefault()))];
+            [.. Find(rows.Items, today, [], covered.Items).Select(p => (p, answers.Items.Where(a => ContractDetection.Answers(p, a.Key, a.Currency, a.Amount)).OrderByDescending(a => a.At).FirstOrDefault()))];
     }
+
+    /// <summary>A provider a contract covers: the contract's currency, direction and amount, and its end.</summary>
+    public sealed record Covered(string Key, string Currency, string Direction, decimal Amount, DateOnly? EndsOn);
+
+    /// <summary>Detection with the contracts told apart: one that has ended covers its provider only up to its end.</summary>
+    private static List<ContractProposal> Find(IReadOnlyList<DetectionRow> rows, DateOnly today, IReadOnlyCollection<(string, string, decimal)> dismissed, IReadOnlyList<Covered> covered) =>
+        ContractDetection.Find(rows, today, dismissed,
+            [.. covered.Where(c => !(c.EndsOn < today)).Select(c => (c.Key, c.Currency, c.Direction, c.Amount))],
+            [.. covered.Where(c => c.EndsOn < today).Select(c => (c.Key, c.Currency, c.Direction, c.Amount, c.EndsOn!.Value))]);
 
     /// <summary>The person's answer to a proposal: the provider, the currency and the size it was given for (0: every size).</summary>
     public sealed record ProposalAnswer(string Key, string Currency, decimal Amount, string Answer, DateTimeOffset At);
 
-    /// <summary>The provider keys that contracts cover: each contract's own and its aliases, with the contract's currency, direction and amount.</summary>
+    /// <summary>The provider keys that contracts cover: each contract's own and its aliases, with the contract's currency, direction, amount and end.</summary>
     private const string ExistingSql =
         """
-        select provider_key, currency, direction, amount from contracts where user_id = $1
+        select provider_key, currency, direction, amount, ends_on from contracts where user_id = $1
         union all
-        select a.provider_key, c.currency, c.direction, c.amount from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1
+        select a.provider_key, c.currency, c.direction, c.amount, c.ends_on from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1
         """;
+
+    private static Covered ReadCovered(NpgsqlDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), Day(r, 4));
 
     /// <summary>The bookings detection looks at; $1 person, $2 first day, $3 today.</summary>
     private static readonly string DetectionSql =
@@ -553,14 +565,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private static Detection AddDetection(SqlBatch batch, Guid userId, DateOnly today) =>
         new(batch.Add(DetectionSql, ReadDetection, userId, today.AddDays(-ContractDetection.LookbackDays), today),
             batch.Add("select provider_key, currency, amount, answer, dismissed_at from contract_dismissals where user_id = $1", r => new ProposalAnswer(r.GetString(0), r.GetString(1), r.GetDecimal(2), r.GetString(3), r.Time(4)), userId),
-            batch.Add(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), userId));
+            batch.Add(ExistingSql, ReadCovered, userId));
 
     private async Task<(List<ContractProposal> Proposals, List<(string, string, decimal)> Dismissed)> FindAsync(IWriteDb db, Guid userId, CancellationToken ct, DateOnly today)
     {
         var rows = await db.QueryAsync(DetectionSql, ReadDetection, ct, userId, today.AddDays(-ContractDetection.LookbackDays), today);
         var dismissed = await db.QueryAsync("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), ct, userId);
-        var existing = await db.QueryAsync(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), ct, userId);
-        return (ContractDetection.Find(rows, today, dismissed, existing), dismissed);
+        var covered = await db.QueryAsync(ExistingSql, ReadCovered, ct, userId);
+        return (Find(rows, today, dismissed, covered), dismissed);
     }
 
     /// <summary>
@@ -620,8 +632,9 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             await db.ExecAsync("insert into contract_aliases (user_id, contract_id, provider_key, created_at) values ($1, $2, $3, $4) on conflict (user_id, provider_key) do update set contract_id = excluded.contract_id", ct, userId, contractId, alias, time.GetUtcNow());
         var rows = await db.QueryAsync(
             """
-            select id, counterparty, amount from bookings
+            select id, counterparty, amount from bookings b
             where user_id = $1 and not is_ignored and ended_at is null and not is_transfer and currency = $2 and day >= $3 and day <= $4 and counterparty_norm <> '' and (contract_source is null or contract_source = 'auto')
+              and not exists (select 1 from contracts k where k.user_id = $1 and k.id = b.contract_id and k.ends_on < $4 and b.day <= k.ends_on)
             """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2)), ct, userId, p.Currency, Today.AddDays(-ContractDetection.LookbackDays), Today);
         var mine = rows.Where(b => Counterparty.ProviderKey(b.Counterparty) == p.ProviderKey && (b.Amount > 0) == (p.Direction == "income") && Math.Abs(Math.Abs(b.Amount) - p.Amount) <= p.Amount * ContractDetection.MaxVariation).Select(b => b.Id).ToArray();
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = 'manual', updated_at = $4 where user_id = $1 and id = any($2)", ct, userId, mine, contractId, time.GetUtcNow());

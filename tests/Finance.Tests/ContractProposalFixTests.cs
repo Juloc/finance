@@ -34,6 +34,18 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Single(ContractDetection.Find(rows, Today, NoDismissals, [("ALPHA DIENST", "USD", "expense", 4.99m)]));      // another currency does not cover it
     }
 
+    [Fact]
+    public void A_contract_that_has_ended_covers_its_provider_up_to_its_end_and_what_is_paid_after_it_is_found_again()
+    {
+        var rows = Expense("Alpha Dienst", 4.99m, 186, 155, 125, 95, 65, 34, 4);
+        List<ContractProposal> Found(int endedDaysAgo) => ContractDetection.Find(rows, Today, NoDismissals, [], [("ALPHA DIENST", "EUR", "expense", 4.99m, Today.AddDays(-endedDaysAgo))]);
+
+        var again = Assert.Single(Found(100));
+        Assert.Equal((4, Today.AddDays(-95)), (again.Payments, again.FirstDay));      // only what came after the end
+        Assert.Empty(Found(4));                                                       // nothing came after it
+        Assert.Empty(Found(50));                                                      // two payments are no rhythm yet
+    }
+
     private static DateOnly Pay(int monthsBack, int day)
     {
         var first = new DateOnly(Today.Year, Today.Month, 1).AddMonths(-monthsBack);
@@ -209,6 +221,24 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Equal("contract.undo_not_latest", (await RunAsync<UndoContractChange, ById, None>(p, new ById(changes[1].Id))).Error?.Code);
         var other = await PersonAsync();
         Assert.Equal(404, (await RunAsync<UndoContractChange, ById, None>(other, new ById(changes[0].Id))).Error?.Status);
+    }
+
+    [Fact]
+    public async Task A_provider_paid_again_after_its_contract_ended_is_proposed_with_the_later_payments_only()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Konto Beispiel");
+        foreach (var ago in new[] { 186, 155, 125 }) await p.BookingAsync(account, Ago(ago), -6m, "EPSILON DIENST");
+        var made = await RunAsync<AcceptProposalEnded, ProposalEnded, Guid>(p, new ProposalEnded(Request((await ViewAsync(p)).Proposals.Single()), null));
+        Assert.True(made.Ok, made.Error?.Code);
+        Assert.Empty((await ViewAsync(p)).Proposals);
+
+        foreach (var ago in new[] { 65, 34, 4 }) await p.BookingAsync(account, Ago(ago), -6m, "EPSILON DIENST");
+
+        var proposal = (await ViewAsync(p)).Proposals.Single();
+        Assert.Equal(3, proposal.Payments);
+        Assert.Equal(3, (await RunAsync<ReadProposalPayments, ProposalRequest, IReadOnlyList<ProposalPayment>>(p, Request(proposal))).Value.Count);
     }
 
     [Fact]

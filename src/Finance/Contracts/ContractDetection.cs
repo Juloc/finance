@@ -49,8 +49,10 @@ public static class ContractDetection
     }
 
     /// <param name="dismissed">What the person said "no" to: a provider, a currency and the size of the proposal (0: every size of that provider).</param>
-    /// <param name="existing">The provider keys that contracts already cover (a contract's own and its aliases, with the contract's currency and direction): a proposal of such a provider is not made again, whatever its amount (the amount of a contract changes, and "Gehört zu" gives it another provider). The amount in the tuple is not read.</param>
-    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlyCollection<(string Key, string Currency, decimal Amount)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing)
+    /// <param name="existing">The provider keys that running contracts cover (a contract's own and its aliases, with the contract's currency and direction): a proposal of such a provider is not made again, whatever its amount (the amount of a contract changes, and "Gehört zu" gives it another provider).</param>
+    /// <param name="ended">The same of contracts that have ended: each covers its provider's payments of about its size up to its end only, so what is paid after it is looked at again.</param>
+    public static List<ContractProposal> Find(IEnumerable<DetectionRow> rows, DateOnly today, IReadOnlyCollection<(string Key, string Currency, decimal Amount)> dismissed, IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount)> existing,
+        IReadOnlyCollection<(string Key, string Currency, string Direction, decimal Amount, DateOnly EndsOn)>? ended = null)
     {
         var from = today.AddDays(-LookbackDays);
         var found = new List<ContractProposal>();
@@ -63,7 +65,8 @@ public static class ContractDetection
             .GroupBy(r => (Key: Counterparty.ProviderKey(r.Counterparty), r.Currency, Income: r.Amount > 0));
         foreach (var group in groups)
         {
-            var all = group.OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
+            var over = ended?.Where(e => e.Currency == group.Key.Currency && e.Direction == (group.Key.Income ? "income" : "expense") && Counterparty.SameKey(e.Key, group.Key.Key)).ToList() ?? [];
+            var all = group.Where(r => !over.Any(e => r.Day <= e.EndsOn && Math.Abs(Math.Abs(r.Amount) - e.Amount) <= e.Amount * MaxVariation)).OrderBy(r => r.Day).ThenBy(r => r.Id).ToList();
             var whole = Evaluate(all, group.Key.Key, group.Key.Income);
             // income that moves its day or has an odd payment between (a salary on the 25th, then on the 3rd; a bonus) is read by the day of the month
             whole ??= group.Key.Income ? EvaluateIncome(all, group.Key.Key, today) : null;
