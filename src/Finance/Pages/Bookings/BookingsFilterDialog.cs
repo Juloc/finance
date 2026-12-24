@@ -1,3 +1,4 @@
+using Finance.Banks;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Base.Service;
@@ -43,7 +44,7 @@ public static class FilterWords
 // the numbers of every choice come from one pass over all of a person's bookings (measured: 220 ms with 85 000 of them, 5 ms with 300)
 [Page("/bookings/filter", FinanzenHost.Perm.Read)]
 [Budget(Ms = 250)]
-public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider time) : Page
+public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider time, BankPictures pictures) : Page
 {
     private const string Here = "/bookings/filter", FormId = "dialog-form";
     private BookingFilterView _view = null!;
@@ -205,7 +206,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
             // the bank's plate, the name, the last digits under it (they leave the name of a twin, which carries them elsewhere)
             var name = a.Digits is { } last && a.Name.EndsWith(" …" + last, StringComparison.Ordinal) ? a.Name[..^(last.Length + 2)] : a.Name;
             Tile(ref h, To(On(_q, on ? [.. _on.Where(x => x != a.Id)] : [.. _on, a.Id]), "accounts"), name, a.Digits is { } digits ? "…" + digits : null,
-                a.Bank.Length > 0 ? new BankPlate(a.Bank, true) : new Avatar { IconName = AccountRows.KindIcon(a.Mark), Cat = BankLook.Tone(a.Mark), Size = AvatarSize.Small }, a.Count, on);
+                a.Bank.Length > 0 ? new BankPlate(a.Bank, true, pictures.AddressOf(a.Bank)) : new Avatar { IconName = AccountRows.KindIcon(a.Mark), Cat = BankLook.Tone(a.Mark), Size = AvatarSize.Small }, a.Count, on);
         }
         h.Close(Tag.Div);
     }

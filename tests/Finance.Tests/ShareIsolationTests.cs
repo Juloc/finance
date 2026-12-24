@@ -285,6 +285,8 @@ public class ShareIsolationTests(FinanceApp app) : IClassFixture<FinanceApp>
     [
         "GET /api/groups", "GET /api/accounts", "GET /api/bookings", "GET /api/bookings/{id:guid}", "POST /api/bookings", "PUT /api/bookings/{id:guid}/lines", "PUT /api/bookings/{id:guid}/note", "PUT /api/bookings/{id:guid}/category",
         "GET /api/budgets", "GET /api/contracts", "GET /api/shares/categories", "GET /api/shares/merchants",
+        // the picture of a bank is the installation's: no row of anybody, the same for every signed-in person
+        "GET /api/banks/pictures/{key}",
     ];
 
     /// <summary>

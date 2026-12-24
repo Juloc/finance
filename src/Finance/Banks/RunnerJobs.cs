@@ -109,4 +109,7 @@ public static class RunnerJobs
 
     /// <summary>Daily: an invitation to a shared account that nobody answered in its days (14 by default) ends (ARCHITECTURE 17.2).</summary>
     public static RunnerJob ShareInvites(ShareStore shares) => new("share_invites", TimeSpan.FromDays(1), shares.ExpireInvitesAsync);
+
+    /// <summary>Daily, last in the order: the pictures of the banks people have that are still missing (ARCHITECTURE 13.7). A fetch that fails fails no job.</summary>
+    public static RunnerJob BankPictures(BankPictures pictures) => new("bank_pictures", TimeSpan.FromDays(1), pictures.FetchDueAsync);
 }
