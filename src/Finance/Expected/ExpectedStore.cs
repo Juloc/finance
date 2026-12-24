@@ -48,7 +48,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     }
 
     public static ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(
-        batch.Add("select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2",
+        batch.Add($"select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2 and {ContractStore.Paid("bookings")}",
             r => (Contract: r.GetGuid(0), Payment: new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2))), userId, today.AddDays(-30)),
         batch.Add(
             """

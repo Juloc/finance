@@ -352,6 +352,26 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- a payment that is missing
 
     [Fact]
+    public async Task A_pending_row_that_ended_counts_nowhere()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var due = Today.AddDays(2).ToString("yyyy-MM-dd");
+        var contract = await MakeAsync(p, Contract("Vorbei Beispiel", 20m, anchorOn: due));
+        var booking = await p.BookingAsync(account, Ago(0), -20m, "Vorbei Beispiel");
+        foreach (var ago in new[] { 60, 30 }) await p.BookingAsync(account, Ago(ago), -5m, "Zeitung Beispiel");
+        var third = await p.BookingAsync(account, Ago(0), -5m, "Zeitung Beispiel");
+        await app.Db.ExecAsync("update bookings set status = 'pending', ended_at = now() where id = any($1)", None, new[] { booking, third });
+
+        Assert.Equal(0L, (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("payments").GetInt64());
+        var ahead = (await p.OkAsync(p.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => (Source: r.GetProperty("source").GetString(), Ref: r.GetProperty("refId").GetGuid(), Day: r.GetProperty("day").GetString())).ToArray();
+        Assert.Contains(("contract", contract, due), ahead);                                          // the ended row did not pay it
+        Assert.DoesNotContain(ahead, r => r.Source == "pending");                                      // and is not coming any more
+        Assert.Empty((await p.OkAsync(p.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray());      // two payments of the paper are no contract
+    }
+
+    [Fact]
     public async Task No_payment_is_missing_on_an_account_that_has_not_been_read_since_it_was_due()
     {
         FinanceApp.SkipIfMissing();

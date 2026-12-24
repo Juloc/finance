@@ -106,7 +106,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
 
     /// <summary>
     /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
-    /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$24</c> and <c>$25</c> the amount from and to without its sign, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on).
+    /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$24</c> and <c>$25</c> the amount from and to without its sign, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on; a pending row that ended is never still to come).
     /// </summary>
     internal const string Conditions =
         """
@@ -125,8 +125,8 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
                and ($15::uuid is null or contract_id = $15)
                and ($16::uuid[] is null or id = any($16))
                and ($23::text[] is null or counterparty = any($23))
-               and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked')))
-                    or ($17 = 'ahead' and day >= $18 and (status = 'pending' or day > $18)))
+               and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked') or (day >= $18 and ended_at is not null)))
+                    or ($17 = 'ahead' and day >= $18 and ended_at is null and (status = 'pending' or day > $18)))
                and (not $19 or id in (select cr.booking_id from counted_rows cr
                                       where cr.user_id = $1 and cr.status = 'booked'
                                         and ($8::date is null or cr.day >= $8) and ($9::date is null or cr.day <= $9)
@@ -185,7 +185,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
             """
             select id, account_id, day, amount, currency, label, pending from (
               (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
-               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'pending')
+               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'pending' and ended_at is null)
               union all
               (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
                where user_id = $1 and account_id = any($2) and not is_ignored and status = 'booked' and day > $3)) c

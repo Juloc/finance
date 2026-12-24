@@ -83,16 +83,19 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    private const string Columns =
-        """
+    /// <summary>SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts nowhere.</summary>
+    public static string Paid(string b) => $"{b}.ended_at is null";
+
+    private static readonly string Columns =
+        $"""
         c.id, c.direction, c.name, c.amount, c.currency, c.cycle, c.interval, c.anchor_on, c.ends_on, c.account_id, c.category_id, c.is_active, c.counts_as_fixed_cost,
         c.min_term_ends_on, c.notice_value, c.notice_unit, c.auto_renews, c.cancel_state, c.cancel_sent_on, c.cancel_confirmed_on, c.customer_number, c.contact, c.note, c.auto_detected,
         c.created_at,
-        (select count(*) from bookings b where b.user_id = c.user_id and b.contract_id = c.id),
-        (select max(b.day) from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.status = 'booked'),
+        (select count(*) from bookings b where b.user_id = c.user_id and b.contract_id = c.id and {Paid("b")}),
+        (select max(b.day) from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.status = 'booked' and {Paid("b")}),
         (select b.merchant_id from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.merchant_id is not null order by b.day desc nulls last, b.id desc limit 1),
         c.match_text,
-        (select b.account_id from bookings b where b.user_id = c.user_id and b.contract_id = c.id order by b.day desc nulls last, b.id desc limit 1)
+        (select b.account_id from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.ended_at is null order by b.day desc nulls last, b.id desc limit 1)
         """;
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
@@ -148,7 +151,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             ended ? null : ContractTerm.NextCancelBy(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, today, f.CancelState), missed.Count == 0 ? null : missed[0], raw.Payments, raw.LastPaid, raw.MerchantId, ended, f.MatchText) { MissingLast = missed.Count == 0 ? null : missed[^1] };
     }
 
-    private const string PaymentsSql = "select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2";
+    private static readonly string PaymentsSql = $"select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2 and {Paid("bookings")}";
 
     private static Dictionary<Guid, List<Payment>> ByContract(IEnumerable<(Guid Contract, Payment Payment)> rows) => rows.GroupBy(r => r.Contract).ToDictionary(g => g.Key, g => g.Select(r => r.Payment).ToList());
 
@@ -209,10 +212,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         return await sql.QueryAsync(PriceChangesSql, ReadPriceChange, ct, userId);
     }
 
-    private const string LinkedSql =
-        """
+    private static readonly string LinkedSql =
+        $"""
         select b.contract_id, b.id, b.day, b.amount, b.currency, b.status = 'booked' from bookings b join contracts c on c.user_id = b.user_id and c.id = b.contract_id
-        where b.user_id = $1 and not b.is_ignored and b.day >= $2 and c.direction = 'expense' and c.counts_as_fixed_cost
+        where b.user_id = $1 and not b.is_ignored and b.day >= $2 and c.direction = 'expense' and c.counts_as_fixed_cost and {Paid("b")}
         """;
 
     /// <summary>
@@ -296,7 +299,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var batch = sql.Batch();
         var raw = batch.Add($"select {Columns} from contracts c where c.user_id = $1 and c.id = $2", ReadRaw, userId, id);
         var payments = batch.Add(PaymentsSql + " and contract_id = $3", ReadPayment, userId, today.AddDays(-140), id);
-        var last = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored order by day desc nulls last, id desc limit {PaymentsShown}",
+        var last = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and ended_at is null order by day desc nulls last, id desc limit {PaymentsShown}",
             r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
         var others = batch.Add("select o.id, o.name from contracts o, contracts c where c.user_id = $1 and c.id = $2 and o.user_id = $1 and o.id <> c.id and o.currency = c.currency and o.direction = c.direction order by lower(o.name), o.id limit 100",
@@ -506,7 +509,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var rows = await sql.QueryAsync(
             """
             select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
-            where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6
+            where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.ended_at is null
             order by b.day desc, b.id desc limit 200
             """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
             ct, userId, norms, currency, today.AddDays(-ContractDetection.LookbackDays), today, income);
@@ -535,22 +538,23 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         select a.provider_key, c.currency, c.direction, c.amount from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1
         """;
 
+    /// <summary>The bookings detection looks at; $1 person, $2 first day, $3 today.</summary>
+    private static readonly string DetectionSql =
+        $"""
+        select b.id, b.day, b.amount, b.currency, b.counterparty, b.category_id, b.account_id from bookings b
+        where b.user_id = $1 and not b.is_ignored and not b.is_transfer and b.day >= $2 and b.day <= $3 and b.counterparty_norm <> '' and b.contract_source is distinct from 'none' and {Paid("b")}
+        """;
+
+    private static DetectionRow ReadDetection(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6));
+
     private static Detection AddDetection(SqlBatch batch, Guid userId, DateOnly today) =>
-        new(batch.Add(
-            """
-            select id, day, amount, currency, counterparty, category_id, account_id from bookings
-            where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
-            """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), userId, today.AddDays(-ContractDetection.LookbackDays), today),
+        new(batch.Add(DetectionSql, ReadDetection, userId, today.AddDays(-ContractDetection.LookbackDays), today),
             batch.Add("select provider_key, currency, amount, answer, dismissed_at from contract_dismissals where user_id = $1", r => new ProposalAnswer(r.GetString(0), r.GetString(1), r.GetDecimal(2), r.GetString(3), r.Time(4)), userId),
             batch.Add(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), userId));
 
     private async Task<(List<ContractProposal> Proposals, List<(string, string, decimal)> Dismissed)> FindAsync(IWriteDb db, Guid userId, CancellationToken ct, DateOnly today)
     {
-        var rows = await db.QueryAsync(
-            """
-            select id, day, amount, currency, counterparty, category_id, account_id from bookings
-            where user_id = $1 and not is_ignored and not is_transfer and day >= $2 and day <= $3 and counterparty_norm <> '' and contract_source is distinct from 'none'
-            """, r => new DetectionRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Id(r, 5), r.GetGuid(6)), ct, userId, today.AddDays(-ContractDetection.LookbackDays), today);
+        var rows = await db.QueryAsync(DetectionSql, ReadDetection, ct, userId, today.AddDays(-ContractDetection.LookbackDays), today);
         var dismissed = await db.QueryAsync("select provider_key, currency, amount from contract_dismissals where user_id = $1", r => (r.GetString(0), r.GetString(1), r.GetDecimal(2)), ct, userId);
         var existing = await db.QueryAsync(ExistingSql, r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)), ct, userId);
         return (ContractDetection.Find(rows, today, dismissed, existing), dismissed);
@@ -614,7 +618,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var rows = await db.QueryAsync(
             """
             select id, counterparty, amount from bookings
-            where user_id = $1 and not is_ignored and not is_transfer and currency = $2 and day >= $3 and day <= $4 and counterparty_norm <> '' and (contract_source is null or contract_source = 'auto')
+            where user_id = $1 and not is_ignored and ended_at is null and not is_transfer and currency = $2 and day >= $3 and day <= $4 and counterparty_norm <> '' and (contract_source is null or contract_source = 'auto')
             """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2)), ct, userId, p.Currency, Today.AddDays(-ContractDetection.LookbackDays), Today);
         var mine = rows.Where(b => Counterparty.ProviderKey(b.Counterparty) == p.ProviderKey && (b.Amount > 0) == (p.Direction == "income") && Math.Abs(Math.Abs(b.Amount) - p.Amount) <= p.Amount * ContractDetection.MaxVariation).Select(b => b.Id).ToArray();
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = 'manual', updated_at = $4 where user_id = $1 and id = any($2)", ct, userId, mine, contractId, time.GetUtcNow());
@@ -791,7 +795,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private async Task DetectForAsync(Guid userId, DateOnly today, CancellationToken ct)
     {
         var contracts = await sources.Write.QueryAsync("select id from contracts where user_id = $1 and is_active", r => r.GetGuid(0), ct, userId);
-        var linked = (await sources.Write.QueryAsync("select contract_id, id, day, amount from bookings where user_id = $1 and contract_id is not null and made_by is null and status = 'booked' and not is_ignored and day >= $2",
+        var linked = (await sources.Write.QueryAsync($"select contract_id, id, day, amount from bookings where user_id = $1 and contract_id is not null and made_by is null and status = 'booked' and not is_ignored and day >= $2 and {Paid("bookings")}",
             r => (Contract: r.GetGuid(0), Row: (r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3))), ct, userId, today.AddDays(-PriceChanges.LookbackDays))).ToLookup(r => r.Contract, r => r.Row);
         foreach (var id in contracts)
             await sources.Write.InTransactionAsync(async (conn, tx) =>
