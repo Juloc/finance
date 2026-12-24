@@ -123,7 +123,7 @@ internal sealed class LimitColumns(IReadOnlyList<LimitBar> bars, string currency
             h.Open(Tag.Span); h.Class("lb-col"u8); h.Set(Attr.Of("tabindex"), "0"); h.Set(Attr.AriaLabel, words);
             h.Open(Tag.I); h.Class("lb-limit"u8); h.Class(BudgetPieces.Height(bar.Limit, top)); h.Close(Tag.I);
             var within = Math.Min(bar.Spent, bar.Limit);
-            if (within > 0) { h.Open(Tag.I); h.Class("lb-out"u8); h.Class(BudgetPieces.Height(within, top)); h.Close(Tag.I); }
+            if (within > 0) { h.Open(Tag.I); h.Class("lb-out"u8); if (bar.Spent > bar.Limit) h.Class("lb-cut"u8); h.Class(BudgetPieces.Height(within, top)); h.Close(Tag.I); }
             if (bar.Spent > bar.Limit) { h.Open(Tag.I); h.Class("lb-over"u8); h.Class(BudgetPieces.Bottom(within, top)); h.Class(BudgetPieces.Height(bar.Spent - within, top)); h.Close(Tag.I); }
             h.Open(Tag.Em); h.Class("lb-tip"u8); h.Set(Attr.Of("aria-hidden"), "true"); h.Text(words); h.Close(Tag.Em);
             h.Close(Tag.Span);
@@ -148,7 +148,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
     {
         h.Use(BudgetPieces.Css);
         var groups = view.Items.GroupBy(b => (b.Period, b.Currency)).OrderBy(g => Array.IndexOf(BudgetCycle.Periods, g.Key.Period)).ThenByDescending(g => g.Count())
-            .Select(g => new Group(g.Key.Period, g.Key.Currency, [.. g])).ToList();
+            .Select(g => new Group(g.Key.Period, g.Key.Currency, BudgetOrder.ByUrgency(g))).ToList();
         h.Open(Tag.Div); h.Class("bg"u8); if (groups.Count == 0) h.Class("bg-one"u8);
         if (groups.Count > 0)
         {
@@ -306,7 +306,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
     private void Offers(ref Html h)
     {
         h.Open(Tag.Div); h.Class("bg-block"u8);
-        Title(ref h, h.Plain("budget.proposals"));
+        Title(ref h, h.Plain(offers.Count == 1 ? "budget.proposal_one" : "budget.proposals"));
         h.Open(Tag.Div); h.Class("bg-tray"u8);
         h.Open(Tag.Ul);
         foreach (var o in offers)
@@ -319,8 +319,8 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
             h.Open(Tag.Span); h.Class("bg-note"u8); h.T("budget.proposal_line", "amount", PlanText.Whole(h, o.Amount, o.Currency)); h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("bg-answers"u8);
-            PostButton.Write(ref h, "/budgets", "budget.proposal_yes", ButtonKind.Tonal, Ic.Check, false, [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))]);
-            PostButton.Write(ref h, "/budgets", "budget.proposal_no", ButtonKind.Quiet, Ic.X, false, [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))]);
+            new PostButton("/budgets", "budget.proposal_yes") { IconName = Ic.Check, Mini = true, Fields = [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))] }.Write(ref h);
+            new PostButton("/budgets", "budget.proposal_no") { Kind = ButtonKind.Quiet, IconName = Ic.X, Mini = true, Fields = [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))] }.Write(ref h);
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             h.Close(Tag.Li);

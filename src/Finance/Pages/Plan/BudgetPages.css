@@ -46,6 +46,9 @@
 .bg-offer > .bg-name { grid-area: auto; display: grid; }
 .bg-offer > .bg-rest { grid-area: auto; }
 .bg-answers { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--s2); }
+.bg-answers .btn { min-height: 36px; }
+/* an amount at the end of a row is half bold */
+.bg-tray .money { font-weight: 600; }
 
 /* the small columns of the last periods with the line of the limit */
 .bg-mini { grid-area: m; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 52px; }
@@ -71,6 +74,9 @@
 .lb-col > .lb-out, .lb-col > .lb-over { left: 18%; right: 18%; max-width: 36px; }
 .lb-out { background: var(--cat-5); }
 .lb-over { background: var(--danger); }
+/* what is over sits on what was within, one column in two colours */
+.lb-col > .lb-out.lb-cut { border-top-left-radius: 0; border-top-right-radius: 0; }
+.lb-col > .lb-over { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .lb-tip { display: none; position: absolute; top: 4px; left: 50%; translate: -50% 0; z-index: 2; width: max-content; max-width: 150px; padding: 6px 10px; border-radius: 10px; background: var(--text); color: var(--surface); font-style: normal; font-size: var(--text-xs); text-align: center; pointer-events: none; }
 .lb-col:nth-child(-n + 2) .lb-tip { left: 0; translate: none; }
 .lb-col:nth-last-child(-n + 2) .lb-tip { left: auto; right: 0; translate: none; }
