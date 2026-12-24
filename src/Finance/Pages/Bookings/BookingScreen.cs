@@ -16,7 +16,8 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
 {
     public const string Css = "p/BookingPage.css";
 
-    private BookingDto B => item.Booking;
+    // the booking as read, wearing the names of its category and merchant (the sign, the colour)
+    private BookingDto B => around?.Named is { Names: { } words } ? item.Booking with { Names = words } : item.Booking;
     private string Here => "/bookings/" + B.Id;
     private bool Guest => item.Shared is not null;
 
@@ -68,7 +69,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var diff = day.DayNumber - today.DayNumber;
         if (diff == 0) { h.T("day.today"); h.Text(", "); }
         else if (diff == -1) { h.T("day.yesterday"); h.Text(", "); }
-        h.T("booking.long_day", ("day", day.Day.ToString(CultureInfo.InvariantCulture)), ("month", h.Plain("period.m" + day.Month.ToString(CultureInfo.InvariantCulture))), ("year", day.Year.ToString(CultureInfo.InvariantCulture)));
+        h.T("booking.long_day", ("day", day.Day.ToString(CultureInfo.InvariantCulture)), ("month", h.Plain("booking.month." + day.Month.ToString(CultureInfo.InvariantCulture))), ("year", day.Year.ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>What the date does not say, under it: the marks of the row, how it was paid, the day the bank booked it, the bank's own words.</summary>
@@ -254,12 +255,12 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         Title(ref h, B.Value < 0 ? "booking.latest_there" : "booking.latest_from");
         h.Open(Tag.Div); h.Class("bp-tray"u8);
         new RowList([.. rows.Select(r => new ListRow(new Piece((ref Html w) => BookingRows.Lead(ref w, r)),
-            new Piece((ref Html w) => w.T("booking.short_day", ("day", r.Day!.Value.Day.ToString(CultureInfo.InvariantCulture)), ("month", w.Plain("period.m" + r.Day!.Value.Month.ToString(CultureInfo.InvariantCulture))))),
+            new Piece((ref Html w) => w.T("booking.short_day", ("day", r.Day!.Value.Day.ToString(CultureInfo.InvariantCulture)), ("month", w.Plain("booking.month." + r.Day!.Value.Month.ToString(CultureInfo.InvariantCulture))))),
             new Piece((ref Html w) => w.Text(r.PurposeShown.Length > 0 ? r.PurposeShown : r.Names?.Account ?? "")),
             [new Piece((ref Html w) => MoneyText.Write(ref w, r.Value, r.Currency, plusSign: true))]) { Href = "/bookings/" + r.Id })]).Write(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.P); h.Class("bp-more"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Href, Here + "/overview"); h.T("booking.all_there", "n", all.ToString(CultureInfo.InvariantCulture)); Icon.WriteSmall(ref h, "chevron"); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Href, Here + "/overview"); h.T("booking.all_there", "n", all.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.A);
         h.Close(Tag.P);
     }
 

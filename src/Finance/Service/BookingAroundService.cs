@@ -13,9 +13,9 @@ public sealed record BookingAroundQuery(Guid Id, Guid AccountId, DateOnly? Day, 
 /// What stands around one booking: the last digits of its account, the budget it counts toward with its figures, and the balance of the account at the end of its day (<paramref name="Alone"/>: no other booked row of the account
 /// has that day, so it is the balance right after this one). Each is null when it cannot be known.
 /// </summary>
-public sealed record BookingAround(string? Last4, BudgetRow? Budget, DayBalance? After, bool Alone);
+public sealed record BookingAround(string? Last4, BudgetRow? Budget, DayBalance? After, bool Alone, BookingDto? Named);
 
-/// <summary>Only the person's own rows. One trip for the account and the balance, two for what the booking counts toward and two for that budget's figures.</summary>
+/// <summary>Only the person's own rows. The names of its category and merchant (one trip), one trip for the account and the balance, two for what the booking counts toward and two for that budget's figures.</summary>
 [NoTool("only feeds the page of a booking")]
 public sealed class ReadBookingAround(BudgetStore budgets) : Service<BookingAroundQuery, BookingAround>
 {
@@ -34,6 +34,7 @@ public sealed class ReadBookingAround(BudgetStore budgets) : Service<BookingArou
         BudgetRow? budget = null;
         if (q.Booked && await budgets.CountsTowardAsync(c.Sql, c.UserId, q.Id, c.Ct) is [var hit, ..])
             budget = await budgets.GetAsync(c.Sql, c.UserId, hit.Id, q.Day, c.Ct);
-        return new BookingAround(last4.Items.FirstOrDefault(), budget, end, others is { Items: [0, ..] });
+        var named = await BookingsRead.ByIdsAsync(c.Sql, c.UserId, [q.Id], PageRequest.From(1, null), c.Ct);
+        return new BookingAround(last4.Items.FirstOrDefault(), budget, end, others is { Items: [0, ..] }, named.Items.Count > 0 ? named.Items[0] : null);
     }
 }

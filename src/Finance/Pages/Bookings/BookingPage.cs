@@ -13,9 +13,9 @@ namespace Finance.Pages;
 /// provider or contract (figures and the months), and beside it the budget it counts toward, the latest bookings there and where the row came from. The whole overview of those bookings is a page of its own
 /// (<see cref="BookingOverviewPage"/>). Editing and the rest are keys of the bar and of its "⋮". A person who has a share of the account sees the facts the share allows and nothing that reads the owner's other rows.
 /// </summary>
-// the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the account and the balance 1, the budget 4) with the shell
+// the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the names 1, the account and the balance 1, the budget 4) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
-[Budget(Calls = 4, Trips = 9)]
+[Budget(Calls = 4, Trips = 10)]
 public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, TimeProvider time) : Page
 {
     private BookingView _view = null!;
