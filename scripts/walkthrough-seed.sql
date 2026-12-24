@@ -286,7 +286,7 @@ from (values (1, 'Hausverwaltung Beispiel'), (2, 'Supermarkt Beispiel'), (3, 'Re
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, merchant_id, first_seen_at, updated_at)
 select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walka' || m || '-' || k, 'booked', least(current_date, (date_trunc('month', current_date) - make_interval(months => m))::date + d - 1),
        case when k = 1 then amount when k = 2 then amount - (m * 23) % 90 when k = 4 and m = 1 then -96.00 when k = 4 then amount - (m * 11) % 30 when k = 6 and m = 5 then -1930.00 else amount end, 'EUR',
-       who, upper(who), what, cat::uuid, 'manual', mid::uuid, now(), now()
+       who, upper(who), what, cat::uuid, case when cat is null then null else 'manual' end, mid::uuid, now(), now()
 from generate_series(0, 11) m, (select id from users order by created_at limit 1) u,
      (values (1, 1, -780.00, 'Hausverwaltung Beispiel', 'Miete', '00000000-0000-7000-8000-000000000402', '00000000-0000-7000-8000-000000000a11'),
              (2, 10, -184.32, 'Supermarkt Beispiel', 'Wocheneinkauf', '00000000-0000-7000-8000-000000000401', '00000000-0000-7000-8000-000000000a12'),
