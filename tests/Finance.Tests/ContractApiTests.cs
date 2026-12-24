@@ -256,6 +256,21 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Empty((await app.Ben.OkAsync(app.Ben.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task A_yearly_payment_is_proposed_from_three_years_of_bookings_and_accepted_with_all_of_them()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        foreach (var ago in new[] { 760, 395, 30 }) await p.BookingAsync(account, Ago(ago), -120m, "Versicherung Beispiel");
+
+        var found = Assert.Single((await p.OkAsync(p.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray().ToArray());
+        Assert.Equal(("yearly", 3), (found.GetProperty("cycle").GetString(), found.GetProperty("payments").GetInt32()));
+
+        var made = await p.OkAsync(p.Post("/api/contracts/proposals/accept", new { providerKey = "VERSICHERUNG BEISPIEL", currency = "EUR", direction = "expense", cycle = "yearly", interval = 1, amount = 120m }));
+        Assert.Equal(3L, made.GetProperty("payments").GetInt64());
+    }
+
     // ---- merging
 
     [Fact]

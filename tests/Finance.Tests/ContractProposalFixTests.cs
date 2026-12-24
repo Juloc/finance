@@ -95,7 +95,8 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
     [Fact]
     public void A_salary_whose_day_moves_between_the_25th_and_the_3rd_is_found()
     {
-        var found = Assert.Single(Incomes(Salary((7, 25, 2800m), (6, 25, 2800m), (5, 25, 2800m), (3, 3, 2850m), (2, 3, 2800m), (1, 3, 2800m))));
+        // this month's pay is there once its day has come (a day to come is not read)
+        var found = Assert.Single(Incomes(Salary((7, 25, 2800m), (6, 25, 2800m), (5, 25, 2800m), (3, 3, 2850m), (2, 3, 2800m), (1, 3, 2800m), (0, 3, 2800m))));
         Assert.Equal("monthly", found.Cycle);
         Assert.Equal(2800m, found.Amount);
     }
@@ -230,8 +231,7 @@ public class ContractProposalFixTests(FinanceApp app) : IClassFixture<FinanceApp
         var p = await PersonAsync();
         var account = await p.AccountAsync("Konto Beispiel");
         foreach (var ago in new[] { 186, 155, 125 }) await p.BookingAsync(account, Ago(ago), -6m, "EPSILON DIENST");
-        var made = await RunAsync<AcceptProposalEnded, ProposalEnded, Guid>(p, new ProposalEnded(Request((await ViewAsync(p)).Proposals.Single()), null));
-        Assert.True(made.Ok, made.Error?.Code);
+        await p.OkAsync(p.Post("/api/contracts", new { name = "Epsilon Dienst", amount = 6m, currency = "EUR", cycle = "monthly", anchorOn = Ago(186), endsOn = Ago(100) }));
         Assert.Empty((await ViewAsync(p)).Proposals);
 
         foreach (var ago in new[] { 65, 34, 4 }) await p.BookingAsync(account, Ago(ago), -6m, "EPSILON DIENST");
