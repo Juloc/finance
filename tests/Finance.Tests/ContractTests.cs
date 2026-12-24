@@ -250,8 +250,8 @@ public class ContractTests
 
     // ---- the matcher
 
-    private static ContractRef Ref(string provider, decimal amount, string direction = "expense", string currency = "EUR", DateOnly? ends = null) =>
-        new(Guid.NewGuid(), Finance.Bookings.Counterparty.ProviderKey(provider), direction, currency, amount, ends);
+    private static ContractRef Ref(string provider, decimal amount, string direction = "expense", string currency = "EUR", DateOnly? ends = null, DateOnly? anchor = null, Guid? account = null) =>
+        new(Guid.CreateVersion7(), Finance.Bookings.Counterparty.ProviderKey(provider), direction, currency, amount, ends, null, account, anchor ?? Today, "monthly", 1);
 
     [Fact]
     public void A_booking_of_the_same_provider_within_35_percent_belongs_to_the_contract()
@@ -291,9 +291,38 @@ public class ContractTests
         Assert.Equal(line2.Id, index.Match("Mobil Beispiel", -25m, "EUR", Today));                       // equal to the cent
         Assert.Equal(line1.Id, index.Match("Mobil Beispiel", -21m, "EUR", Today));                       // the nearest
         Assert.Null(index.Match("Mobil Beispiel", -22.5m, "EUR", Today));                                // exactly in the middle: none
-        var twins = new ContractIndex([Ref("Mobil Beispiel", 20m), Ref("Mobil Beispiel", 20m)]);
-        Assert.Null(twins.Match("Mobil Beispiel", -20m, "EUR", Today));                                   // two equal to the cent: none
+        Assert.Equal(line1.Id, index.Match("Mobil Beispiel", -22.5m, "EUR", Today, current: line1.Id));    // in the middle, but it is linked: a tie never unlinks
         Assert.Null(ContractIndex.Empty.Match("Mobil Beispiel", -20m, "EUR", Today));
+    }
+
+    [Fact]
+    public void Contracts_of_the_same_amount_share_the_payments_and_a_tie_never_unlinks()
+    {
+        var (first, second) = (Ref("Mobil Beispiel", 20m), Ref("Mobil Beispiel", 20m));
+
+        // nothing tells them apart: one each, month by month
+        var index = new ContractIndex([first, second]);
+        var (a, b) = (index.Match("Mobil Beispiel", -20m, "EUR", Today), index.Match("Mobil Beispiel", -20m, "EUR", Today));
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), new[] { a!.Value, b!.Value }.Order());
+        var next = Today.AddMonths(1);
+        Assert.NotEqual(index.Match("Mobil Beispiel", -20m, "EUR", next), index.Match("Mobil Beispiel", -20m, "EUR", next));
+
+        // judged again, each keeps its own
+        Assert.Equal(b, index.Match("Mobil Beispiel", -20m, "EUR", Today, current: b));
+        Assert.Equal(a, index.Match("Mobil Beispiel", -20m, "EUR", Today, current: a));
+
+        // one that has its payment of this month is passed over, also when it is only known from the statement
+        var known = new ContractIndex([first with { Paid = [Today] }, second]);
+        Assert.Equal(second.Id, known.Match("Mobil Beispiel", -20m, "EUR", Today));
+
+        // the usual account first, then the nearer due day
+        var (giro, card) = (Guid.NewGuid(), Guid.NewGuid());
+        var byAccount = new ContractIndex([first with { AccountId = giro }, second with { AccountId = card }]);
+        Assert.Equal(second.Id, byAccount.Match("Mobil Beispiel", -20m, "EUR", Today, card));
+        Assert.Equal(first.Id, byAccount.Match("Mobil Beispiel", -20m, "EUR", Today, giro));
+        var byDay = new ContractIndex([first with { Anchor = Today.AddDays(-15) }, second]);
+        Assert.Equal(second.Id, byDay.Match("Mobil Beispiel", -20m, "EUR", Today));
+        Assert.Equal(second.Id, byDay.Match("Mobil Beispiel", -20m, "EUR", Today));                       // a second one the same day does not go to the far one
     }
 
     // ---- expected against actual

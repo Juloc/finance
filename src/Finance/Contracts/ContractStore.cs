@@ -426,13 +426,25 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     // ---- the link of a booking
 
     /// <summary>The active contracts as the matcher reads them.</summary>
-    public static async Task<ContractIndex> LoadIndexAsync(IWriteDb db, Guid userId, CancellationToken ct) =>
-        new(await db.QueryAsync(
-            """
-            select id, provider_key, direction, currency, amount, ends_on, category_id from contracts where user_id = $1 and is_active
-            union all
-            select c.id, a.provider_key, c.direction, c.currency, c.amount, c.ends_on, c.category_id from contract_aliases a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and c.is_active
-            """, r => new ContractRef(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetGuid(6)), ct, userId));
+    public static async Task<ContractIndex> LoadIndexAsync(IWriteDb db, Guid userId, CancellationToken ct) => new(await db.QueryAsync(IndexSql, ReadRef, ct, userId));
+
+    private static ContractRef ReadRef(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), Day(r, 5), Id(r, 6), Id(r, 7), r.GetFieldValue<DateOnly>(8), r.GetString(9), r.GetInt32(10)) { Paid = r.GetFieldValue<DateOnly[]>(11) };
+
+    /// <summary>The active contracts and their aliases; $1 person. The days paid are read only where two contracts share an amount, which is where the matcher spreads payments.</summary>
+    private static readonly string IndexSql =
+        $"""
+        with live as (
+          select c.id, c.user_id, c.provider_key, c.direction, c.currency, c.amount, c.ends_on, c.category_id, c.account_id, c.anchor_on, c.cycle, c.interval,
+            case when count(*) over (partition by c.direction, c.currency, c.amount) > 1
+              then array(select b.day from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.day is not null and not b.is_ignored and {Paid("b")})
+              else array[]::date[] end as paid
+          from contracts c where c.user_id = $1 and c.is_active)
+        select id, provider_key, direction, currency, amount, ends_on, category_id, account_id, anchor_on, cycle, interval, paid from live
+        union all
+        select l.id, a.provider_key, l.direction, l.currency, l.amount, l.ends_on, l.category_id, l.account_id, l.anchor_on, l.cycle, l.interval, l.paid
+        from contract_aliases a join live l on l.user_id = a.user_id and l.id = a.contract_id where a.user_id = $1
+        """;
 
     /// <summary>The active contracts as the matcher reads them, for a writer that has its own connection and transaction (the assigner of a page of rows).</summary>
     public static Task<ContractIndex> LoadIndexAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => LoadIndexAsync(new ConnDb(conn, tx), userId, ct);
@@ -454,13 +466,15 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
                 var key = Counterparty.ProviderKey(norm);
                 if (keys.Any(k => Counterparty.SameKey(k, key))) norms.Add(norm);
             }
+        // oldest first, so contracts that share an amount are filled payment by payment
         var rows = await db.QueryAsync(
-            """
-            select id, counterparty, amount, currency, day, is_transfer, contract_id from bookings
+            $"""
+            select id, counterparty, amount, currency, day, is_transfer, contract_id, account_id, not is_ignored and {Paid("bookings")} from bookings
             where user_id = $1 and ((contract_source is null and counterparty_norm = any($2) and not is_transfer)
               or (contract_source = 'auto' and contract_id in (select id from contracts where user_id = $1 and is_active)))
-            """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2), Currency: r.GetString(3), Day: Day(r, 4), Transfer: r.GetBoolean(5), Current: Id(r, 6)), ct, userId, norms.ToArray());
-        var changes = rows.Select(b => (b.Id, Target: b.Transfer ? null : index.Match(b.Counterparty, b.Amount, b.Currency, b.Day), b.Current)).Where(b => b.Target != b.Current).ToArray();
+            order by day nulls last, id
+            """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2), Currency: r.GetString(3), Day: Day(r, 4), Transfer: r.GetBoolean(5), Current: Id(r, 6), Account: r.GetGuid(7), Counts: r.GetBoolean(8)), ct, userId, norms.ToArray());
+        var changes = rows.Select(b => (b.Id, Target: b.Transfer ? null : index.Match(b.Counterparty, b.Amount, b.Currency, b.Day, b.Account, b.Current, b.Counts), b.Current)).Where(b => b.Target != b.Current).ToArray();
         foreach (var batch in changes.Chunk(2000))
             await db.ExecAsync(
                 """
@@ -477,10 +491,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     public async Task<Result> SetBookingContractAsync(IWriteDb db, Guid userId, Guid bookingId, Guid? contractId, bool none, CancellationToken ct = default)
     {
         await AccountLock.TakeForBookingsAsync(db, userId, [bookingId], ct);
-        var found = await db.QueryAsync("select amount, currency, counterparty, day, is_transfer from bookings where user_id = $1 and id = $2 for update",
-            r => (Amount: r.GetDecimal(0), Currency: r.GetString(1), Counterparty: r.GetString(2), Day: Day(r, 3), Transfer: r.GetBoolean(4)), ct, userId, bookingId);
+        var found = await db.QueryAsync("select amount, currency, counterparty, day, is_transfer, account_id, contract_id from bookings where user_id = $1 and id = $2 for update",
+            r => (Amount: r.GetDecimal(0), Currency: r.GetString(1), Counterparty: r.GetString(2), Day: Day(r, 3), Transfer: r.GetBoolean(4), Account: r.GetGuid(5), Current: Id(r, 6)), ct, userId, bookingId);
         if (found.Count == 0) return Error.NotFound();
-        var (amount, currency, counterparty, day, transfer) = found[0];
+        var (amount, currency, counterparty, day, transfer, account, current) = found[0];
         Guid? target = null;
         string? source = none ? "none" : null;
         if (contractId is { } chosen)
@@ -492,7 +506,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         }
         else if (!none && !transfer)
         {
-            target = (await LoadIndexAsync(db, userId, ct)).Match(counterparty, amount, currency, day);
+            target = (await LoadIndexAsync(db, userId, ct)).Match(counterparty, amount, currency, day, account, current);
             source = target is null ? null : "auto";
         }
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = $4, updated_at = $5 where user_id = $1 and id = $2", ct, userId, bookingId, target, source, time.GetUtcNow());

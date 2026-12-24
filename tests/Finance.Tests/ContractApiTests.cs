@@ -202,6 +202,28 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(await app.Db.ScalarAsync<bool>($"select {BookingStore.Untouched("b")} from bookings b where b.id = $1", None, booking));
     }
 
+    [Fact]
+    public async Task A_second_contract_of_the_same_amount_takes_its_half_of_the_payments_and_the_first_keeps_its_own()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var first = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
+        var bookings = new List<Guid>();
+        foreach (var ago in new[] { 40, 40, 10, 10 }) bookings.Add(await p.BookingAsync(account, Ago(ago), -20m, "Mobil Beispiel"));
+        Assert.All(await Task.WhenAll(bookings.Select(LinkOfAsync)), l => Assert.Equal(((Guid?)first, "auto"), l));
+
+        var second = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
+
+        var links = (await Task.WhenAll(bookings.Select(LinkOfAsync))).Select(l => l.Contract).ToArray();
+        Assert.Equal(new Guid?[] { first, second }.Order(), links[..2].Order());
+        Assert.Equal(new Guid?[] { first, second }.Order(), links[2..].Order());
+
+        // a new pair is shared too
+        var (c, d) = (await p.BookingAsync(account, Ago(0), -20m, "Mobil Beispiel"), await p.BookingAsync(account, Ago(1), -20m, "Mobil Beispiel"));
+        Assert.Equal(new Guid?[] { first, second }.Order(), new[] { (await LinkOfAsync(c)).Contract, (await LinkOfAsync(d)).Contract }.Order());
+    }
+
     // ---- proposals
 
     [Fact]

@@ -29,7 +29,8 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
 
     /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
     /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
-    public Guid? MatchContract(string counterparty, decimal amount, string currency, DateOnly? day, bool transfer) => transfer ? null : contracts.Match(counterparty, amount, currency, day);
+    public Guid? MatchContract(Guid accountId, string counterparty, decimal amount, string currency, DateOnly? day, bool transfer, Guid? current = null, bool counts = true) =>
+        transfer ? null : contracts.Match(counterparty, amount, currency, day, accountId, current, counts);
 
     /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
     public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
@@ -49,7 +50,7 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
         byMemory |= f.Amount != 0 && own.IsOther(accountId, f.IbanToken);
         // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
         Guid? contractCategory = null;
-        if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day)) is { } paid) contractCategory = contracts.CategoryOf(paid);
+        if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day, accountId, counts: false)) is { } paid) contractCategory = contracts.CategoryOf(paid);
         var decision = Categorizer.Decide(f with { MerchantId = merchant, ContractCategoryId = contractCategory });
         return new(merchant, decision.CategoryId, decision.Source, decision.MarkTransfer || byMemory, merchantSource);
     }
@@ -125,14 +126,15 @@ public sealed class Assigner(CategoryStore categories)
                 select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
                   b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source, b.merchant_source,
                   b.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = o.user_id and oa.id = o.account_id
-                    where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")}) as via_provider
+                    where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")}) as via_provider,
+                  not b.is_ignored and {Finance.Contracts.ContractStore.Paid("b")} as is_payment
                 from bookings b
                 where b.user_id = $1 and b.id > $2 and ($3::uuid is null or b.account_id = $3) and ($4::uuid[] is null or b.id = any($4))
                   and ($5::uuid is null or b.merchant_id = $5) and ($6::text is null or b.counterparty_norm = $6) and ($7::boolean is null or (b.amount > 0) = $7)
                 order by b.id limit $8
                 """,
                 r => new Row(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6), r.GetDecimal(7), r.GetString(8),
-                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.TextOrNull(18), r.GetBoolean(19)),
+                    r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.TextOrNull(11), r.GetBoolean(12), r.TextOrNull(13), !r.IsDBNull(14), r.IsDBNull(15) ? null : r.GetFieldValue<DateOnly>(15), r.IsDBNull(16) ? null : r.GetGuid(16), r.TextOrNull(17), r.TextOrNull(18), r.GetBoolean(19), r.GetBoolean(20)),
                 ct, userId, after, scope.AccountId, scope.Ids, scope.MerchantId, scope.CounterpartyNorm, scope.Income, Chunk);
             if (rows.Count == 0) break;
             after = rows[^1].Id;
@@ -157,7 +159,7 @@ public sealed class Assigner(CategoryStore categories)
                 // a contract a person chose (or refused) stays, and so does an automatic link to a contract that is not active any more (its history, as RelinkAsync leaves it);
                 // any other automatic link follows the contracts as they are now
                 var (contract, contractSource) = row.ContractSource is "manual" or "none" || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
-                    : ctx.MatchContract(row.Counterparty, row.Amount, row.Currency, row.Day, transfer) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
+                    : ctx.MatchContract(row.AccountId, row.Counterparty, row.Amount, row.Currency, row.Day, transfer, row.ContractId, row.IsPayment) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
                 // the source of the merchant: a brand's is "rule"; one that stays is what it was (a "rule" no brand gives any more is dropped)
                 a = a with { MerchantSource = a.MerchantId is null ? null : a.MerchantSource ?? (a.MerchantId == row.MerchantId && row.MerchantSource != "rule" ? row.MerchantSource : null) };
                 if (!assigned && a.MerchantId == row.MerchantId && a.MerchantSource == row.MerchantSource && contract == row.ContractId) continue;
@@ -188,5 +190,5 @@ public sealed class Assigner(CategoryStore categories)
         ReassignAsync(new Finance.Logic.ConnDb(conn, tx), userId, ctx, scope, dryRun, examples, ct);
 
     private sealed record Row(Guid Id, Guid AccountId, string Counterparty, string CounterpartyNorm, string Purpose, string? Mcc, byte[]? IbanToken, decimal Amount, string Currency,
-        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, string? MerchantSource, bool ViaProvider);
+        Guid? MerchantId, Guid? CategoryId, string? CategorySource, bool IsTransfer, string? TransferSource, bool Linked, DateOnly? Day, Guid? ContractId, string? ContractSource, string? MerchantSource, bool ViaProvider, bool IsPayment);
 }
