@@ -126,6 +126,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         var german = h.Texts.Language == "de";
         h.Open(Tag.Div); h.Class("vt-year"u8);
         h.Open(Tag.P); h.Class("vt-says"u8); h.T("contracts.next_year"); h.Close(Tag.P);
+        if (average > 0) LineName.Write(ref h, h.Plain("contracts.average_short"));
         new Chart("contracts-year-" + currency, [ChartSeries.Keyed("contracts.bar_average") with { Cat = 0 }, ChartSeries.Keyed("contracts.bar_above") with { Cat = 5 }], points)
         {
             Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 110, Targets = average > 0 ? [ChartTarget.Keyed("contracts.average_short", (double)average)] : null,

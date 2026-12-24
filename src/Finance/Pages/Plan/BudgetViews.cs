@@ -91,6 +91,16 @@ internal static class BudgetPieces
 /// <summary>One column of <see cref="LimitChart"/>: its name under it, the limit of the period (zero: there was none) and what was spent.</summary>
 internal readonly record struct LimitBar(string Name, decimal Limit, decimal Spent);
 
+/// <summary>The name of the dashed line of a chart, at the right above it.</summary>
+internal static class LineName
+{
+    public static void Write(ref Html h, string name)
+    {
+        h.Use("p/LineName.css");
+        h.Open(Tag.P); h.Class("ln-name"u8); h.Set(Attr.AriaHidden, "true"); h.Text(name); h.Close(Tag.P);
+    }
+}
+
 /// <summary>
 /// Spent against the limit, one column a period, drawn by the base's chart: what was spent, what was over the limit red on top of it, and the limit of the latest period as a line across.
 /// </summary>
@@ -109,7 +119,9 @@ internal sealed class LimitChart(string id, IReadOnlyList<LimitBar> bars, int he
         }
         var german = h.Texts.Language == "de";
         h.Open(Tag.Div); h.Class("bg-chart"u8);
-        new Chart(id, [ChartSeries.Keyed("budget.legend_spent") with { Cat = cat }, ChartSeries.Keyed("budget.legend_over", -1, "danger")], points)
+        // the name of the line stands above the chart: on it, it would cover the first column
+        if (limit > 0) LineName.Write(ref h, h.Plain("budget.legend_limit") + " " + PlanText.Number(german, limit, "#,##0"));
+        new Chart(id, [ChartSeries.Keyed("budget.legend_spent") with { Cat = cat ?? 5 }, ChartSeries.Keyed("budget.legend_over", -1, "danger")], points)
         {
             Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
             Format = v => PlanText.Number(german, (decimal)v, "#,##0"),

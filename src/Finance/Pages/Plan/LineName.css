@@ -1,0 +1,6 @@
+/* the name of a chart's dashed line, at the right above the chart instead of on its first columns. Tokens only; the component is LineName (BudgetViews.cs) */
+.ln-name { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); margin: 0; color: var(--text-2); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.ln-name::before { content: ""; width: 18px; border-top: 2px dashed var(--text); }
+.ln-name ~ .panel.chart .ch-target :is(rect, text) { display: none; }
+.vt-year:has(> .ln-name) { position: relative; }
+.vt-year > .ln-name { position: absolute; top: 0; right: 0; }
