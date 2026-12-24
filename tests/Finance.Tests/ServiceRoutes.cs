@@ -157,7 +157,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
             Guid.TryParse(q["merchantId"], out var m) ? m : null, Guid.TryParse(q["collectionId"], out var c) ? c : null, Guid.TryParse(q["contractId"], out var k) ? k : null,
             On(q["unconfirmed"]), On(q["transfers"]), !On(q["past"]), On(q["counted"]), On(q["uncategorised"]), Ids(q["accountIds"]), On(q["notSavings"]),
             q["cursor"], q["before"], int.TryParse(q["limit"], out var limit) ? limit : PageRequest.DefaultLimit, On(q["wholeDays"]),
-            decimal.TryParse(q["min"], System.Globalization.CultureInfo.InvariantCulture, out var min) ? min : null, decimal.TryParse(q["max"], System.Globalization.CultureInfo.InvariantCulture, out var max) ? max : null);
+            decimal.TryParse(q["min"], System.Globalization.CultureInfo.InvariantCulture, out var min) ? min : null, decimal.TryParse(q["max"], System.Globalization.CultureInfo.InvariantCulture, out var max) ? max : null, On(q["withContract"]), On(q["noTransfers"]));
     }
 
     private static (HttpStatusCode Status, JsonElement Body) Fail(Error e) =>
