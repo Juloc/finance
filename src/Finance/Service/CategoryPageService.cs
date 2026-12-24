@@ -16,7 +16,8 @@ public sealed record CategoryMonthView(DateOnly Month, string Currency, IReadOnl
 [NoTool("feeds the page; the tools read the categories, the analysis and the bookings")]
 public sealed class ReadCategoryMonth(AnalysisService analysis, CategoryStore categories, NpgsqlDataSource db, TimeProvider time) : StoreRead<None, CategoryMonthView>
 {
-    private const int Shown = 3;
+    /// <summary>More than a phone shows: a wide page fills the height beside the groups with them.</summary>
+    private const int Shown = 12;
 
     protected override async ValueTask<Result<CategoryMonthView>> Run(Call<None> c)
     {
