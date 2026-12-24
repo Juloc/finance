@@ -20,7 +20,7 @@ public sealed record AnalysisAnswer(PeriodDto Period, PeriodDto? PreviousPeriod,
 /// <summary>The figures of a period without its tables: what the start page needs (two reads of the cells, none of the categories, merchants or pending rows).</summary>
 public sealed record PeriodFigures(PeriodDto Period, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, IncompleteDto Incomplete);
 
-public sealed class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, LoanStore loans, SettingsStore settings, TimeProvider time)
+public sealed partial class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, LoanStore loans, SettingsStore settings, TimeProvider time)
 {
     /// <summary>The splits of the person's loan payments when their switch "Kreditraten aufteilen" is on (the default), else null: the sums then count a payment whole (ARCHITECTURE 15.12).</summary>
     public async Task<LoanSplitBook?> LoanSplitsAsync(Guid userId, CancellationToken ct) =>
