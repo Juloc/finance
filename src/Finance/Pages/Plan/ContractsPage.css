@@ -10,6 +10,7 @@
 .vt-grp > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding-inline: 14px; }
 .vt-ct { margin: 0; padding: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
 .vt-grp > header > span { color: var(--text-2); font-size: var(--text-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt-needs .vt-ct { display: flex; align-items: baseline; gap: var(--s3); }
 .vt-count { margin-inline-start: 6px; color: var(--text-2); font-size: var(--text-s); font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* raised rows in a set-in tray */
@@ -30,30 +31,31 @@
 .vt-in { color: var(--ok); }
 @container vtli (min-width: 600px) { .vt-hint { grid-template-columns: minmax(0, 1fr) 320px; } }
 
-/* search, order, filters */
-.vt-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "q f" "s s"; align-items: center; gap: var(--s3); margin: 0; }
-.vt-head .field { margin: 0; min-width: 0; }
-.vt-head .dd-button { min-height: 40px; border-radius: var(--r-btn); background: var(--surface); box-shadow: var(--raised-small), var(--sh); font-size: var(--text-s); font-weight: 500; padding-inline: var(--s3); }
-/* a list of several choices would stand as high as its list box; with script it is one key */
-@media (scripting: enabled) { .vt-head b-dropdown > select { height: 40px; } }
-.vt-search { grid-area: q; min-width: 0; margin: 0; }
-.vt-filter { grid-area: f; flex: none; margin: 0; }
-.vt-sort { grid-area: s; position: relative; min-width: 212px; }
+/* search, order, filters: the search and the order on one line, the base's filter bar under them; a phone has the search and the key of the filters side by side and the order under them */
+.vt-head { display: grid; grid-template-columns: minmax(0, 1fr) var(--input-h); column-gap: var(--s3); row-gap: var(--s3); align-items: start; }
+.vt-form { display: contents; }
+.vt-search { grid-area: 1 / 1; position: relative; z-index: 1; min-width: 0; margin: 0; }
+.vt-bar { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.vt-bar [role="group"] { justify-content: flex-end; }
+.vt-sort { grid-area: 2 / 1 / 3 / -1; position: relative; min-width: 212px; }
 .vt-sort > .icon { position: absolute; z-index: 1; inset-inline-start: 13px; top: 50%; translate: 0 -50%; width: 18px; height: 18px; color: var(--text-2); pointer-events: none; }
 .vt-head .vt-sort .dd-button, .vt-sort .select { padding-inline-start: 39px; }
-.vt-filters { display: none; }
+.vt-sort .field { margin: 0; }
+.vt-reset { display: none; }
 .vt-apply { grid-column: 1 / -1; }
 @media (scripting: enabled) { .vt-apply { display: none; } }
-.vt-chips { margin: 0; }
 @container vtli (min-width: 560px) {
-  .vt-head { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "q s" "fs fs"; }
-  .vt-filter, .vt-chips { display: none; }
-  .vt-filters { grid-area: fs; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-  .vt-filters > .field { flex: 0 1 auto; min-width: 150px; max-width: 230px; }
+  .vt-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .vt-sort { grid-area: 1 / 2; }
+  .vt-bar { grid-area: 2 / 1 / 3 / -1; }
+  .vt-bar [role="group"] { justify-content: flex-start; }
+  .vt-reset { display: inline-flex; grid-area: 2 / 2; justify-self: end; position: relative; z-index: 1; margin: 0; }
 }
-@container vtli (min-width: 1040px) {
-  .vt-head { grid-template-columns: minmax(200px, 1fr) auto auto; grid-template-areas: "q fs s"; }
-  .vt-filters { flex-wrap: nowrap; }
+@container vtli (min-width: 1280px) {
+  .vt-head { grid-template-columns: minmax(200px, 1fr) 50rem auto; }
+  .vt-bar { grid-area: 1 / 2; }
+  .vt-reset { grid-area: 1 / 2; }
+  .vt-sort { grid-area: 1 / 3; }
 }
 
 /* one contract's row: two lines on a phone, columns where there is room */
@@ -124,12 +126,16 @@
 .vt-cat[aria-current="true"] { background: color-mix(in oklab, var(--cat) 16%, var(--surface)); box-shadow: inset 0 0 0 2px var(--cat); }
 .vt-cats:has([aria-current="true"]) .vt-cat:not([aria-current="true"]) { opacity: .5; }
 
+.vt-list { scroll-margin-top: 90px; }
+.vt-down { justify-self: start; margin-top: var(--s1); }
+
 /* a computer: two thirds the list, one third the fixed costs that stay in sight */
 @container vt (min-width: 860px) {
   .vt-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .vt-main { grid-row: 1; grid-column: 1; }
   .vt-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--s4); align-self: start; }
   .vt-side .vt-grp > header { min-height: 40px; align-items: center; }
+  .vt-down { display: none; }
 }
 @media (max-height: 760px) { @container vt (min-width: 860px) { .vt-side { max-height: calc(100vh - 2 * var(--s4)); overflow-y: auto; scrollbar-width: thin; } } }
 @container vt (min-width: 1700px) { .vt-box { padding: var(--s5); } .vt-cols { --hoch: 170px; } }
@@ -137,7 +143,6 @@
   .vt-tray { padding: 0; gap: var(--s2); background: none; box-shadow: none; }
   .vt-row .avatar { display: none; }
   .vt-row { padding-inline-start: 14px; }
-  .vt-sort { grid-column: 1 / -1; }
   .vt-cols { --hoch: 104px; }
   .vt-z .vt-big b { font-size: 29px; }
   .vt-col small { font-size: 10px; }

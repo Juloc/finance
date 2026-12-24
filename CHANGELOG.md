@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Verträge: the filters are the bar of the base ("Alle Konten", "Alle Kategorien", "Jeder Turnus", "Jeder Zustand"), one key resets them, and on a phone a tap on a category shows "n Verträge ansehen", which leads to the list. Only "Vertrag" is filled in the bar.
 - Neuer Vertrag: the dialog as in the accepted draft. Examples stand in the empty fields, the rhythm reads "Monatlich", the day is "Nächste Zahlung", the account that pays the most contracts is chosen already, a phone shows one field below the other and the key says "Anlegen". Changing a contract uses the same fields.
 - The pages follow their drafts more closely: a real minus and a plus before what came in, "Heute, 14:05" for when a bank was read, a day without its year where it is near, squared signs on the page of an account and a bank with the purpose in the line, how many bookings "Alle" opens, a plain check in a tag, and one filled key on the smooth bar.
 - Prognose opens at once right after a large import; it could run out of time until the database had looked at the new rows.

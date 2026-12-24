@@ -166,6 +166,15 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);
+        // a phone has the statistics above the list: the way down to what the category leaves
+        if (chosen.Length > 0)
+        {
+            var found = view.Items.Count(c => !c.Ended && c.Direction != "income");
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("vt-down"u8); h.Set(Attr.Href, "#vt-list");
+            Icon.WriteSmall(ref h, Ic.Down);
+            h.T(found == 1 ? "contracts.see_one" : "contracts.see_many", "n", found.ToString(CultureInfo.InvariantCulture));
+            h.Close(Tag.A);
+        }
         h.Close(Tag.Div);
     }
 
@@ -173,7 +182,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
 
     private void List(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("vt-list"u8);
+        h.Open(Tag.Div); h.Class("vt-list"u8); h.Set(Attr.Id, "vt-list");
         Filters(ref h);
         var ended = view.Items.Where(c => c.Ended).OrderByDescending(c => c.EndsOn).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var running = view.Items.Where(c => !c.Ended).ToList();
@@ -278,7 +287,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     {
         h.Open(Tag.Div); h.Class("vt-row"u8); h.Class("vt-colhead"u8); h.Set(Attr.AriaHidden, "true");
         h.Open(Tag.Span); h.Close(Tag.Span);
-        Cell(ref h, "vt-g", "contracts.col.contract"); Cell(ref h, "vt-sp vt-mid", "contract.account"); Cell(ref h, "vt-sp vt-mid", "contract.cycle");
+        Cell(ref h, "vt-g", "contracts.col.contract"); Cell(ref h, "vt-sp vt-mid", "contract.account"); Cell(ref h, "vt-sp vt-mid", "contracts.col.cycle");
         Cell(ref h, "vt-sp vt-wide", "contract.next_payment"); Cell(ref h, "vt-sp vt-wide", "contract.cancel_until"); Cell(ref h, "vt-sp vt-far", "contracts.col.price"); Cell(ref h, "vt-sp vt-mid vt-right", "contracts.col.year"); Cell(ref h, "vt-num", "contract.amount");
         h.Close(Tag.Div);
     }
@@ -378,62 +387,37 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         for (var i = 0; i < cycles.Length; i++) cycles[i] = new Choice(ContractGroups.CycleKey(kinds[i].Cycle, kinds[i].Interval), "", Text: ContractWords.Capital(ContractWords.Rhythm(h, kinds[i].Cycle, kinds[i].Interval)));
         string[] Chosen(string? v) => v?.Split(',') ?? [];
 
-        h.Open(Tag.Form); h.Class("vt-head"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
-        h.Set(Attr.Role, "search"); h.AttrT(Attr.AriaLabel, "contracts.filter");
-        if (allNeeds) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "needs"); h.Set(Attr.Value, "all"); }
+        List<FilterItem> items = [];
+        if (accounts.Length > 0) items.Add(FilterItem.Multi("accountIds", "contracts.all_accounts", accounts, Chosen(query.AccountIds)));
+        if (cats.Length > 0) items.Add(FilterItem.Multi("categoryIds", "contracts.all_categories", cats, Chosen(query.CategoryIds)));
+        if (cycles.Length > 0) items.Add(FilterItem.Multi("cycles", "contracts.all_cycles", cycles, Chosen(query.Cycles)));
+        items.Add(FilterItem.Select("state", "contracts.any_state", [new("", "contracts.any_state"), new("running", "contracts.state.running"), new("cancelled", "contracts.state.cancelled"), new("ended", "contracts.state.ended")], query.State ?? ""));
+        var pairs = ContractsAddress.Pairs(query, allNeeds);
+        var bar = new FilterBar("contracts.filter", ContractsAddress.Path, [.. items]) { HasSearch = false, Keep = pairs.Where(x => x.Name is "q" or "group" or "needs").ToArray() };
+
+        h.Open(Tag.Div); h.Class("vt-head"u8);
+        // the search and the order are a form of their own, because the draft has them on a line above the filters
+        h.Open(Tag.Form); h.Class("vt-form"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
+        h.Set(Attr.Role, "search"); h.AttrT(Attr.AriaLabel, "contracts.search");
+        foreach (var (name, value) in pairs.Where(x => x.Name is not ("q" or "group"))) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); }
         h.Open(Tag.Div); h.Class("search"u8); h.Class("vt-search"u8);
         Icon.Write(ref h, Ic.Search);
         h.Open(Tag.Input); h.Class("input"u8); h.Set(Attr.Type, "search"); h.Set(Attr.NameOf, "q"); h.Set(Attr.Value, query.Q ?? ""); h.AttrT(Attr.Placeholder, "contracts.search"); h.AttrT(Attr.AriaLabel, "contracts.search"); h.Set(Attr.Autocomplete, "off");
         h.Close(Tag.Div);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("vt-filter"u8); h.Set(Attr.Href, FilterSheet.Opener("vt-filter")); h.AttrT(Attr.AriaLabel, "filterbar.title"); Icon.Write(ref h, Ic.Filter); h.Close(Tag.A);
         h.Open(Tag.Div); h.Class("vt-sort"u8);
         Icon.WriteSmall(ref h, Ic.Sort);
         new FormSelect("group", "contracts.sort", FormState.Empty, [new Choice("", "contracts.sort.due"), new Choice(ContractGroups.Category, "contracts.sort.category"), new Choice(ContractGroups.Account, "contracts.sort.account"),
             new Choice(ContractGroups.Cycle, "contracts.sort.cycle"), new Choice(ContractGroups.Amount, "contracts.sort.amount"), new Choice(ContractGroups.Year, "contracts.sort.year")], query.Group is null or ContractGroups.Due ? "" : query.Group) { Dropdown = true, HideLabel = true }.Write(ref h);
         h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("vt-filters"u8);
-        Several(ref h, "accountIds", "contract.account", accounts, Chosen(query.AccountIds));
-        Several(ref h, "categoryIds", "contract.category", cats, Chosen(query.CategoryIds));
-        Several(ref h, "cycles", "contract.cycle", cycles, Chosen(query.Cycles));
-        new FormSelect("state", "contracts.state", FormState.Empty, [new Choice("", "contracts.any_state"), new Choice("running", "contracts.state.running"), new Choice("cancelled", "contracts.state.cancelled"), new Choice("ended", "contracts.state.ended")], query.State ?? "") { Dropdown = true, HideLabel = true }.Write(ref h);
-        h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("vt-apply"u8); new Button("filterbar.apply", ButtonKind.Tonal) { Size = ButtonSize.Small }.Write(ref h); h.Close(Tag.Div);
         h.Close(Tag.Form);
-
-        var chips = new List<(string Text, ContractsQuery Without)>();
-        void Add(string? value, IEnumerable<Choice> names, Func<string?, ContractsQuery> with)
+        h.Open(Tag.Div); h.Class("vt-bar"u8); bar.Write(ref h); h.Close(Tag.Div);
+        if (bar.Filtered)
         {
-            foreach (var v in Chosen(value))
-                if (names.FirstOrDefault(x => x.Value == v) is { Text: { } text }) { var rest = Chosen(value).Where(x => x != v).ToArray(); chips.Add((text, with(rest.Length == 0 ? null : string.Join(',', rest)))); }
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("vt-reset"u8); h.Set(Attr.Data("vt"), "1"); h.Set(Attr.Href, bar.ResetHref);
+            h.AttrT(Attr.AriaLabel, "contracts.reset_filters"); h.AttrT(Attr.Title, "contracts.reset_filters"); Icon.WriteSmall(ref h, Ic.X);
+            h.Close(Tag.A);
         }
-        Add(query.AccountIds, accounts, v => query with { AccountIds = v });
-        Add(query.CategoryIds, cats, v => query with { CategoryIds = v });
-        Add(query.Cycles, cycles, v => query with { Cycles = v });
-        if (query.State is { } state) chips.Add((h.Plain("contracts.state." + state), query with { State = null }));
-        if (chips.Count > 0)
-        {
-            h.Open(Tag.Div); h.Class("chips"u8); h.Class("wraps"u8); h.Class("vt-chips"u8);
-            foreach (var c in chips)
-            {
-                h.Open(Tag.A); h.Class("chip"u8); h.Class("on"u8); h.Set(Attr.Data("vt"), "1"); h.Set(Attr.Href, ContractsAddress.Href(c.Without, allNeeds)); h.Set(Attr.AriaLabel, h.Plain("filterbar.clear").Replace("{name}", c.Text, StringComparison.Ordinal));
-                h.Text(c.Text); Icon.WriteSmall(ref h, Ic.X);
-                h.Close(Tag.A);
-            }
-            h.Close(Tag.Div);
-        }
-
-        FilterOption[] Options(Choice[] list, string? value) => [.. list.Select(c => new FilterOption(c.Value, null, Chosen(value).Contains(c.Value), c.Text))];
-        List<FilterGroup> groups = [];
-        if (accounts.Length > 0) groups.Add(new("accountIds", "contract.account", Options(accounts, query.AccountIds), Multi: true));
-        if (cats.Length > 0) groups.Add(new("categoryIds", "contract.category", Options(cats, query.CategoryIds), Multi: true));
-        if (cycles.Length > 0) groups.Add(new("cycles", "contract.cycle", Options(cycles, query.Cycles), Multi: true));
-        groups.Add(new("state", "contracts.state", [new("running", "contracts.state.running", query.State == "running"), new("cancelled", "contracts.state.cancelled", query.State == "cancelled"), new("ended", "contracts.state.ended", query.State == "ended")], AnyKey: "contracts.any_state"));
-        var keep = ContractsAddress.Pairs(query, allNeeds).Where(x => x.Name is "q" or "group" or "needs").ToArray();
-        new FilterSheet("vt-filter", "contracts.filter", ContractsAddress.Path, [.. groups]) { Keep = keep, ResetHref = ContractsAddress.Href(query with { AccountIds = null, CategoryIds = null, Cycles = null, State = null }, allNeeds), Count = view.Items.Count }.Write(ref h);
-    }
-
-    private static void Several(ref Html h, string name, string labelKey, Choice[] choices, string[] chosen)
-    {
-        if (choices.Length > 0) new FormSelect(name, labelKey, FormState.Empty, choices) { Dropdown = true, Multiple = true, Chosen = chosen, LabelInside = true, HideLabel = true, Search = choices.Length >= 8 }.Write(ref h);
+        h.Close(Tag.Div);
     }
 }

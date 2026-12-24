@@ -28,20 +28,23 @@ async function show(address) {
   }
 }
 
+// the links of the list, and those of the filter bar that take a filter off
 document.addEventListener('click', (event) => {
-  const link = event.target.closest?.('a[data-vt]');
+  const link = event.target.closest?.(`a[data-vt], ${PART} .fbar a[href^="/contracts"]`);
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
   event.preventDefault();
   show(link.getAttribute('href'));
 });
 
+// the order chosen
 document.addEventListener('change', (event) => {
-  const form = event.target.closest?.(`${PART} form.vt-head`);
+  const form = event.target.closest?.(`${PART} form.vt-form`);
   if (form && event.target.name !== 'q') show(addressOf(form));
 });
 
+// the search's form, and the filter bar's (its script submits on every change)
 document.addEventListener('submit', (event) => {
-  if (!event.target.matches?.(`${PART} form.vt-head`)) return;
+  if (!event.target.matches?.(`${PART} form[method="get"]`)) return;
   event.preventDefault();
   show(addressOf(event.target));
 });

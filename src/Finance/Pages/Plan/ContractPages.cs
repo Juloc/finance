@@ -97,7 +97,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
         page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today));
         if (_write)
             page.Add(new ActionBar(null, null, [new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus },
-                .. _view.Page.All.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.Link } } : []]));
+                .. _view.Page.All.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Quiet) { IconName = Ic.Link } } : []]));
     }
 }
 
