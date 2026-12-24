@@ -29,6 +29,9 @@
 .bp-fact .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
 .bp-words { display: grid; min-width: 0; }
 .bp-value { font-weight: 600; overflow-wrap: anywhere; }
+.bp-numbered { display: flex; gap: .3em; white-space: nowrap; }
+.bp-numbered > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 399px) { .bp-fact .avatar { width: 32px; height: 32px; } .bp-numbered { font-size: 13px; } }
 .bp-note { display: grid; gap: var(--s1); margin: 0; }
 .bp-note textarea { field-sizing: content; }
 .bp-note .bp-save { justify-self: end; }

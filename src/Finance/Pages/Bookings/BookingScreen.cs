@@ -102,7 +102,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var collections = string.Join(", ", names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name));
         h.Open(Tag.Div); h.Class("bp-facts"u8);
         Fact(ref h, "booking.category", category ?? h.Plain("booking.none_f"), b.Names?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : "tag", b.Names?.CategoryColor ?? 3, editor ? Here + "/category" : null);
-        if (account is not null) Fact(ref h, "booking.account", around?.Last4 is { Length: > 0 } last ? account + " …" + last : account, "bank", 0, "/accounts/" + b.AccountId);
+        if (account is not null) Fact(ref h, "booking.account", account, "bank", 0, "/accounts/" + b.AccountId, around?.Last4 is { Length: > 0 } last ? "…" + last : null);
         Fact(ref h, "booking.purpose_short", b.PurposeShown.Length > 0 ? b.PurposeShown : h.Plain("booking.none_m"), "file", 9, editor && !Guest ? Here + "/edit" : null);
         if (!Guest)
         {
@@ -115,14 +115,23 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Close(Tag.Div);
     }
 
-    private static void Fact(ref Html h, string key, string value, string icon, int cat, string? href)
+    private static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null)
     {
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);
         new Avatar(value) { IconName = icon, Cat = cat, Square = true }.Write(ref h);
         h.Open(Tag.Span); h.Class("bp-words"u8);
         h.Open(Tag.Span); h.Class("muted"u8); h.T(key); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("bp-value"u8); h.Text(value); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-value"u8);
+        if (number is null) h.Text(value);
+        else
+        {
+            // a long name is cut, the last digits never
+            h.Class("bp-numbered"u8);
+            h.Open(Tag.Span); h.Text(value); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Text(number); h.Close(Tag.Span);
+        }
+        h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(tag);
     }
@@ -234,7 +243,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         }
         var language = h.Texts.Language;
         var currency = B.Currency;
-        new Chart("booking-months", [new ChartSeries("", color ?? 0) { LabelKey = "overview.sum" }], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency), Height = 180 }.Write(ref h);
+        new Chart("booking-months", [new ChartSeries("") { LabelKey = "overview.sum", Cat = color ?? 0 }], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency), Height = 180 }.Write(ref h);
         h.Open(Tag.P); h.Class("muted"u8); h.Class("bp-span"u8);
         h.Text(points[0].Title! + " – " + points[^1].Title!);
         h.Close(Tag.P);
