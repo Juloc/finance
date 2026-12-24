@@ -25,8 +25,8 @@ public sealed record ExportResult(IReadOnlyDictionary<string, long> Rows, long B
 public sealed class ExportWriter(NpgsqlDataSource db, TimeProvider time, SettingsStore settings, ReportCurrency report, AppInfo app, ExportLimits limits)
 {
     public const string Format = "finanzen-export";
-    /// <summary>The version of the format (docs/EXPORT-FORMAT.md): 2 since the kind <c>savings_goals</c>, 3 since <c>savings_goal_steps</c>; a build that reads less refuses such a file as too new, never half reads it.</summary>
-    public const int Version = 3;
+    /// <summary>The version of the format (docs/EXPORT-FORMAT.md): 2 since the kind <c>savings_goals</c>, 3 since <c>savings_goal_steps</c>, 4 since <c>hint_answers</c>; a build that reads less refuses such a file as too new, never half reads it.</summary>
+    public const int Version = 4;
 
     private static readonly JsonWriterOptions Pretty = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

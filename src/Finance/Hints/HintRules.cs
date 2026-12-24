@@ -4,7 +4,12 @@ namespace Finance.Hints;
 /// One thing to look at (ARCHITECTURE 16.4): a stable <see cref="Key"/> (what <c>hint_dismissals</c> hides), a <see cref="Code"/> that has a text in both languages, its <see cref="Args"/> for that text and the
 /// <see cref="Link"/> to where it is handled. <see cref="Rank"/> orders the list: a bank that needs the person first, then over, near, deadlines, forecast, data.
 /// </summary>
-public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary<string, string> Args, string Link);
+public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary<string, string> Args, string Link)
+{
+    /// <summary>What the person did with it: <c>done</c> or <c>ignored</c> (until it is taken back), <c>hidden</c> (for some days), or null while it is open.</summary>
+    public string? Answer { get; init; }
+    public DateTimeOffset? AnsweredAt { get; init; }
+}
 
 /// <summary>The rules that need a number, pure and tested on both sides of it. Everything else in <see cref="HintService"/> only reads a state that already exists.</summary>
 public static class HintRules

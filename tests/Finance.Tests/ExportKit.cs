@@ -90,7 +90,7 @@ internal static class ExportKit
     public static async Task EraseAsync(this FinanceApp app, Guid id)
     {
         foreach (var table in new[] { "budgets", "accounts", "securities", "contracts", "loans", "assets", "category_rules", "categories", "merchants", "collections", "account_groups", "category_seeds", "transfer_rules",
-                                      "net_worth_parts", "import_runs", "contract_dismissals", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals" })
+                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals" })
             await app.Db.ExecAsync($"delete from {table} where user_id = $1", CancellationToken.None, id);
     }
 

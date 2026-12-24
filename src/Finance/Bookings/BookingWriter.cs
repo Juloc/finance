@@ -40,8 +40,16 @@ public sealed class BookingWriter
         {
             var norm = batch.Select(b => Counterparty.Normalise(b.Counterparty)).ToArray();
             if (context is not null) await context.EnsureBrandsAsync(db, userId, norm, now, ct);
-            var assigned = batch.Select((b, i) => b.Restored is null ? context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null), b.Currency, b.BookingDay ?? b.ValueDay) : default).ToArray();
-            var contracts = batch.Select((b, i) => b.Restored is { } r ? r.ContractId : context!.MatchContract(b.Counterparty, b.Amount, b.Currency, b.BookingDay ?? b.ValueDay, b.FileTransfer || assigned[i].Transfer)).ToArray();
+            // row by row: contracts that share an amount are filled one after the other, and a row's category follows the contract it gets
+            var assigned = new Assigned[batch.Length];
+            var contracts = new Guid?[batch.Length];
+            for (var i = 0; i < batch.Length; i++)
+            {
+                var b = batch[i];
+                if (b.Restored is { } r) { contracts[i] = r.ContractId; continue; }
+                assigned[i] = context!.Assign(accountId, new Facts(b.Amount, b.Counterparty, norm[i], b.Purpose, b.Mcc, b.CounterIbanToken, null), b.Currency, b.BookingDay ?? b.ValueDay);
+                contracts[i] = context.MatchContract(accountId, b.Counterparty, b.Amount, b.Currency, b.BookingDay ?? b.ValueDay, b.FileTransfer || assigned[i].Transfer);
+            }
             await db.ExecAsync(
                 """
                 insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, mcc, counter_iban_token,

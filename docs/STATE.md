@@ -2,6 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.60)
+
+- **Built and compared with the accepted drafts by picture (375, 1440, 2560 px, light and dark):** Verträge (draft "A Reihen": what needs an answer, the list in groups with search and filters in the address, the fixed costs month by month) and one contract (cancelling with its last day, the price over time, the payments of the year).
+- **Under it** (ARCHITECTURE 14.2, 14.12; DECISIONS of 2026-12-24): hints are answered as done or ignored and come back only for a new reason; payments are missing only on accounts that were read; rhythms, prices, shared payments and deadlines are read stricter. Migration 060, export format version 4.
+- **Differs from the drafts:** "Löschen" of a contract is behind the dots; an answer to a price has no "Zurück"; the dialog of a new contract is the old one.
+- **Not checked:** real data, a real phone, filtering in place by hand, the filter sheet of a phone by picture.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.59)
 
 - **Built and compared with the accepted draft by picture (375, 1440, 2560 px, light and dark):** Sparziele with the course of each goal. Migration 059 keeps a step whenever the saved figure of a goal really changes (`savings_goal_steps`, `GoalSteps`); a goal that was there starts with the one figure known. The band says what is free on the savings accounts. Export format version 3.

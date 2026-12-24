@@ -118,7 +118,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 /// </summary>
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
-public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan) : Page
+public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private Finance.Loans.LoanRow? _loan;
@@ -169,160 +169,18 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var row = _detail.Contract;
         var here = "/contracts/" + row.Id;
-        List<IComponent> first = [];
-        if (row.MissingSince is not null) first.Add(new Notice("warn", new T("contract.missing")));
-        if (_detail.PriceChange is { } change)
-        {
-            first.Add(new Notice("", new Piece((ref Html w) => new Say("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(change.OldAmount), change.Currency)), ("to", PlanText.Money(w, PlanText.Num(change.NewAmount), change.Currency)), ("change", PlanText.PriceChange(w, change.Percent))).Write(ref w))));
-            if (_write)
-                first.Add(new Row(new PostButton(here, "contract.price_yes") { Kind = ButtonKind.Tonal, Fields = [("do", "price_confirm"), ("change", change.Id.ToString())] },
-                    new PostButton(here, "contract.price_no") { Fields = [("do", "price_ignore"), ("change", change.Id.ToString())] }));
-        }
-        if (row.CancelBy is { } by) first.Add(new Card("contract.term", new Say("contract.cancel_by_line", ("day", PlanText.Day(by)))));
-        // the loan this contract pays: "Kredit: Restschuld X, abbezahlt am D", a link to it; a payment out that is no loan yet offers "Ist ein Kredit"
-        if (_loan is { } loan)
-            first.Add(new Notice("", new Piece((ref Html w) =>
-            {
-                var cur = loan.Currency;
-                var text = loan.Debt is { } debt
-                    ? loan.PayoffOn is { } end ? new Say("contract.loan_line_end", ("amount", PlanText.Money(w, PlanText.Num(debt.Amount), cur)), ("day", PlanText.Day(end))) : new Say("contract.loan_line", ("amount", PlanText.Money(w, PlanText.Num(debt.Amount), cur)))
-                    : new Say("contract.loan_line_none");
-                new Link("/wealth/loans/" + loan.Id.ToString("D"), text).Write(ref w);
-            })));
-        else if (_write && row.Direction == "expense") first.Add(new Card(null, new LinkRow("contract.is_loan", null, "/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan_hint")));
-        if (_detail.History.Count > 0 || _detail.Changes.Count > 0) first.Add(new History(_detail.History, _detail.Changes, _write, row.Id));
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.TitleOf(row.Name).Back("/contracts").HeadUnseen();
-        page.Add(new Head(row, _choices));
-        page.Add(new PanelRow(
-            (1, new Stacked([.. first])),
-            (1, new Payments(_detail.Payments, row.Id)),
-            (1, new Facts(row, _choices))));
+        page.Add(new ContractScreen(_detail, _choices, _loan, _write, today));
         if (!_write) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton(here + "/change", "contract.change_from", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true },
-            new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Outline) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true }];
+            new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true },
+            new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Outline) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true },
+            new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }];
         if (_detail.MergeWith.Count > 0) actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Outline) { IconName = Ic.List, InMenu = true });
-        actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
+        if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Outline) { IconName = Ic.Right, InMenu = true });
         page.Add(new Form(here) { Id = "contract-state", Layout = "" });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
-    }
-
-    /// <summary>Parts one under the other with the page's spaces.</summary>
-    private sealed class Stacked(params IComponent[] items) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Div); h.Class("stack"u8);
-            foreach (var i in items) i.Write(ref h);
-            h.Close(Tag.Div);
-        }
-    }
-
-    /// <summary>The head: the mark, the name, the category, rhythm and account, and the three figures.</summary>
-    private sealed class Head(ContractRow row, BookingChoices choices) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            var category = choices.Categories.FirstOrDefault(x => x.Id == row.CategoryId)?.Name;
-            var account = choices.Accounts.FirstOrDefault(x => x.Id == row.AccountId)?.Name;
-            var boxes = new List<NumberBox> { new("clock", PlanText.Money(h, PlanText.Signed(row.Direction, row.Amount), row.Currency), "contract.amount") { Sub = h.Plain("contract.per_year") + ": " + PlanText.Money(h, PlanText.Num(row.PerYear), row.Currency) } };
-            if (row.NextDay is { } next) boxes.Add(new NumberBox("clock", PlanText.Day(next), "contract.next_payment"));
-            if (row.CancelBy is { } by) boxes.Add(new NumberBox("clock", PlanText.Day(by), "contract.cancel_until"));
-            new Card(null,
-                new RowList(new ListRow(new Piece((ref Html w) => PlanText.Mark(ref w, row.Name, row.Id, "clock")), new Text(row.Name), new Piece((ref Html w) =>
-                {
-                    var first = true;
-                    if (category is not null) { PlanText.Dot(ref w, ref first); w.Text(category); }
-                    PlanText.Dot(ref w, ref first); PlanText.Cycle(ref w, row.Cycle, row.Interval);
-                    if (account is not null) { PlanText.Dot(ref w, ref first); w.Text(account); }
-                    if (row.Ended) { PlanText.Dot(ref w, ref first); w.T("contract.ended"); }
-                }))),
-                new NumberStrip("contract.numbers", [.. boxes])).Write(ref h);
-        }
-    }
-
-    /// <summary>What was entered about the contract, to read.</summary>
-    private sealed class Facts(ContractRow row, BookingChoices choices) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            List<ValueLine> lines = [];
-            void Add(string key, IComponent value) => lines.Add(new ValueLine(new T(key), value));
-            void Words(string key, string? value) { if (!string.IsNullOrEmpty(value)) Add(key, new Text(value)); }
-            Words("contract.anchor", PlanText.Day(row.AnchorOn));
-            if (row.EndsOn is { } ends) Words("contract.ends_on", PlanText.Day(ends));
-            if (row.MinTermEndsOn is { } term) Words("contract.min_term", PlanText.Day(term));
-            if (row.NoticeValue is { } n) Words("contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain("contract.unit." + (row.NoticeUnit ?? "months")));
-            if (row.AutoRenews) Add("contract.auto_renews", new T("contract.yes"));
-            Add("contract.cancel_state", new T("contract.state." + row.CancelState));
-            Words("contract.account", choices.Accounts.FirstOrDefault(x => x.Id == row.AccountId)?.Name);
-            Words("contract.customer", row.CustomerNumber);
-            Words("contract.contact", row.Contact);
-            Words("contract.match_text", row.MatchText);
-            Add("contract.fixed", new T(row.CountsAsFixedCost ? "contract.yes" : "contract.no_word"));
-            Words("contract.note", row.Note);
-            new Card("contract.details", new ValuesBox([.. lines])).Write(ref h);
-        }
-    }
-
-    /// <summary>Two buttons side by side.</summary>
-    private sealed class Row(params IComponent[] items) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Div); h.Class("row-actions"u8);
-            foreach (var i in items) i.Write(ref h);
-            h.Close(Tag.Div);
-        }
-    }
-
-    /// <summary>
-    /// The contract's changes: what "Gehört zu" and "Geändert ab" did (the newest one that is not undone has "Rückgängig"), then the changes of price that were confirmed otherwise (the day, the old and the new amount).
-    /// </summary>
-    private sealed class History(IReadOnlyList<PriceChangeRow> items, IReadOnlyList<ContractChangeRow> changes, bool write, Guid contract) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            new Card("contract.history", new Piece((ref Html cw) =>
-            {
-            if (changes.Count > 0)
-                new RowList(changes.Select(c => new ListRow(null,
-                    new Piece((ref Html w) =>
-                    {
-                        w.Text(PlanText.Day(c.Day)); w.Text(" · ");
-                        if (c.Kind == "attach") { if (c.AliasKey is { Length: > 0 } key) w.T("contract.change_attach", ("key", CounterpartyName.Display(key)), ("n", c.Payments.ToString(CultureInfo.InvariantCulture))); else w.T("contract.change_attach_same", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
-                        else w.T("contract.change_change", "day", PlanText.Day(c.Day));
-                    }),
-                    c.Undone ? new T("contract.undone") : null,
-                    new Piece((ref Html w) =>
-                    {
-                        w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency));
-                        if (write && c.CanUndo) PostButton.Write(ref w, "/contracts/" + contract.ToString("D"), "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
-                    })) { })).Write(ref cw);
-            if (items.Count > 0)
-                new RowList(items.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
-                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent))))))).Write(ref cw);
-            })).Write(ref h);
-        }
-    }
-
-    /// <summary>The last payments of the contract (the linked bookings), each a link to its booking, with a small line of their amounts above.</summary>
-    private sealed class Payments(IReadOnlyList<ContractPayment> items, Guid contract) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            new Card("contract.payments", new Piece((ref Html cw) =>
-            {
-            if (items.Count == 0) { new Muted("contract.no_payments").Write(ref cw); return; }
-            // the overview of every payment of the contract (this list shows the last ones only)
-            new LinkButton("/overview?contractId=" + contract.ToString("D"), "contract.all_payments", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref cw);
-            if (items.Count > 1) new Spark([.. items.Reverse().Select(p => (double)Math.Abs(p.Amount))]) { LabelKey = "contract.spark_label" }.Write(ref cw);
-            new RowList(items.Select(p => new ListRow(null,
-                new Piece((ref Html w) => { if (p.Day is { } d) w.Text(PlanText.Day(d)); else w.T("bookings.no_day"); }),
-                p.Status == "pending" ? new T("booking.pending") : null,
-                new Piece((ref Html w) => MoneyText.Write(ref w, p.Amount, p.Currency, plusSign: true))) { Href = "/bookings/" + p.Id.ToString("D") })).Write(ref cw);
-            })).Write(ref h);
-        }
     }
 }
 

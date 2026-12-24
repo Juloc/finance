@@ -1,0 +1,17 @@
+# Verträge: a hint is answered and the answer taken back; the search narrows the list in place and says so in the address; the page of a contract opens.
+open /contracts
+expect text Cancel Fitness Beispiel?
+press Keeps running
+expect text Answer noted.
+expect no text Cancel Fitness Beispiel?
+press Undo
+expect text Cancel Fitness Beispiel?
+press Show all
+expect text Show less
+fill Search contracts = Internet
+expect no text Haftpflicht Beispiel
+expect text Internet Beispiel
+open /contracts?group=category
+expect text Haftpflicht Beispiel
+open /contracts/00000000-0000-7000-8000-000000000f04
+expect text 62.00

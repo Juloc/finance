@@ -82,6 +82,9 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var late = await ContractAsync(p, "Spaet Beispiel", 20m, Ahead(-3));
         var gone = await ContractAsync(p, "Vorbei Beispiel", 20m, Ahead(-10));
         await app.Db.ExecAsync("update contracts set created_at = created_at - interval '60 days' where user_id = $1", None, p.Id);        // they have been there a while
+        var account = await p.AccountAsync();
+        await p.BookingAsync(account, Ago(40), -20m, "Vorbei Beispiel");                                  // paid once before
+        await p.BookingAsync(account, Ahead(0), -3m, "Bäckerei Beispiel");                                // and the account is read up to today
 
         var rows = await RowsAsync(p);
 

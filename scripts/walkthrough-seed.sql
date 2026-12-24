@@ -362,6 +362,38 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-0000000015' || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000202', 'looks' || m, 'booked',
        least(current_date, (date_trunc('month', current_date) - make_interval(months => m))::date + 14), (array[400, 200, 200, 180, 250, 300])[m + 1], 'EUR', 'Umbuchung Girokonto', 'UMBUCHUNG GIROKONTO', 'Sparen', now(), now()
 from generate_series(0, 5) m, (select id from users order by created_at limit 1) u;
+
+-- Verträge as the drafts show them: a contract in every group of the due day, each of the four hints (a deadline near, a payment that is missing, a changed price, a found contract: the proposals above),
+-- one that is cancelled and still runs, ended ones and a fitness contract with a price that rose, two years of payments and the facts of its page (invented).
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-00000000041' || n)::uuid, u.id, 'walk.v' || n, (array['Wohnen Beispiel', 'Versicherungen', 'Freizeit Beispiel'])[n - 3], (array[5, 3, 1])[n - 3], (array['home', 'shield', 'ticket'])[n - 3], 10 + n, false, now(), now()
+from generate_series(4, 6) n, (select id from users order by created_at limit 1) u;
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, is_active, counts_as_fixed_cost, auto_detected,
+  min_term_ends_on, notice_value, notice_unit, auto_renews, cancel_state, cancel_confirmed_on, customer_number, contact, note, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-000000000f0' || x.n)::uuid, u.id, 'expense', x.name, upper(x.name), x.amount, 'EUR', x.cycle, x.every, current_date + x.anchor, case when x.ends is not null then current_date + x.ends end,
+       ('00000000-0000-7000-8000-000000000' || x.account)::uuid, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, x.active, true, false,
+       case when x.term is not null then current_date + x.term end, case when x.term is not null then 1 end, case when x.term is not null then 'months' end, x.term is not null,
+       case when x.cancelled then 'confirmed' else 'none' end, case when x.cancelled then current_date - 5 end, '', '', '', now() - interval '1 year', now(), x.name
+from (values
+  (1, 'Internet Beispiel', 39.99, 'monthly', 1, 12, null::int, '201', '414', true, 170, false),
+  (2, 'Handyvertrag Beispiel', 14.99, 'monthly', 1, 3, null, '203', '413', true, 100, false),
+  (3, 'Stadtwerke Strom', 64.00, 'monthly', 1, -40, null, '201', '414', true, null, false),
+  (4, 'Haftpflicht Beispiel', 62.00, 'yearly', 1, 75, null, '201', '415', true, null, false),
+  (5, 'Sportverein Beispiel', 84.00, 'yearly', 1, 200, 98, '201', '416', true, null, true),
+  (6, 'Stadtreinigung Beispiel', 46.00, 'monthly', 2, 45, null, '201', '414', true, null, false),
+  (7, 'Kabelanschluss Beispiel', 12.50, 'monthly', 1, -300, -170, '201', '414', false, null, false),
+  (8, 'Hörbücher Beispiel', 9.95, 'monthly', 1, -400, -280, '203', '413', false, null, false)
+) as x(n, name, amount, cycle, every, anchor, ends, account, category, active, term, cancelled), (select id from users order by created_at limit 1) u;
+update contracts set amount = 29.90, category_id = '00000000-0000-7000-8000-000000000416', auto_renews = true, min_term_ends_on = current_date + 40, notice_value = 1, notice_unit = 'months', anchor_on = current_date + 6,
+  customer_number = 'FB-0000', contact = 'service@example.com', match_text = 'FITNESS BEISPIEL', created_at = now() - interval '2 years' where id = '00000000-0000-7000-8000-000000000602';
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, contract_id, contract_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000f10' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkv' || n, 'booked', ((current_date + 6) - make_interval(months => n))::date,
+       case when n > 11 then -24.90 else -29.90 end, 'EUR', 'Fitness Beispiel', 'FITNESS BEISPIEL', 'Monatsbeitrag', '00000000-0000-7000-8000-000000000602', 'manual', now(), now()
+from generate_series(1, 30) n, (select id from users order by created_at limit 1) u;
+insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, status, created_at)
+select '00000000-0000-7000-8000-000000000f21'::uuid, u.id, '00000000-0000-7000-8000-000000000602'::uuid, 24.90, 29.90, 20.08, (current_date + 6 - interval '11 months')::date, 'confirmed', now() from (select id from users order by created_at limit 1) u
+union all select '00000000-0000-7000-8000-000000000f22'::uuid, u.id, '00000000-0000-7000-8000-000000000601'::uuid, 11.99, 13.99, 16.68, current_date - 20, 'pending', now() from (select id from users order by created_at limit 1) u;
+
 -- the course of the three goals: what each said on the 15th of the last months (m months ago); the third goal reached its target six months ago
 insert into savings_goal_steps (id, user_id, goal_id, at, saved)
 select gen_random_uuid(), u.id, ('00000000-0000-7000-8000-000000000' || x.goal)::uuid, least(now(), date_trunc('month', now()) - make_interval(months => x.m) + interval '14 days 12 hours'), x.saved

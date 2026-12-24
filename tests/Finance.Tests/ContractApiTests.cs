@@ -202,6 +202,48 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(await app.Db.ScalarAsync<bool>($"select {BookingStore.Untouched("b")} from bookings b where b.id = $1", None, booking));
     }
 
+    [Fact]
+    public async Task A_second_contract_of_the_same_amount_takes_its_half_of_the_payments_and_the_first_keeps_its_own()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var first = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
+        var bookings = new List<Guid>();
+        foreach (var ago in new[] { 40, 40, 10, 10 }) bookings.Add(await p.BookingAsync(account, Ago(ago), -20m, "Mobil Beispiel"));
+        Assert.All(await Task.WhenAll(bookings.Select(id => LinkOfAsync(id))), l => Assert.Equal(((Guid?)first, "auto"), l));
+
+        var second = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
+
+        var links = (await Task.WhenAll(bookings.Select(id => LinkOfAsync(id)))).Select(l => l.Contract).ToArray();
+        Assert.Equal(new Guid?[] { first, second }.Order(), links[..2].Order());
+        Assert.Equal(new Guid?[] { first, second }.Order(), links[2..].Order());
+
+        // a new pair is shared too
+        var (c, d) = (await p.BookingAsync(account, Ago(0), -20m, "Mobil Beispiel"), await p.BookingAsync(account, Ago(1), -20m, "Mobil Beispiel"));
+        Assert.Equal(new Guid?[] { first, second }.Order(), new[] { (await LinkOfAsync(c)).Contract, (await LinkOfAsync(d)).Contract }.Order());
+    }
+
+    [Fact]
+    public async Task A_debit_that_came_back_in_full_is_not_paid()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, Contract("Verein Beispiel", 30m, anchorOn: Ago(0)));
+        var debit = await p.BookingAsync(account, Ago(0), -30m, "Verein Beispiel");
+        var back = await p.BookingAsync(account, Ago(0), 10m, "Verein Beispiel");
+        await app.Db.ExecAsync("update bookings set refund_of_id = $2 where id = $1", None, back, debit);
+        async Task<long> PaymentsAsync() => (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("payments").GetInt64();
+        Assert.Equal(1L, await PaymentsAsync());                                              // a part given back: it was paid
+
+        await app.Db.ExecAsync("update bookings set amount = 30 where id = $1", None, back);
+
+        Assert.Equal(0L, await PaymentsAsync());
+        var ahead = (await p.OkAsync(p.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => (r.GetProperty("source").GetString(), r.GetProperty("refId").GetGuid(), r.GetProperty("day").GetString()));
+        Assert.Contains(("contract", contract, Ago(0)), ahead);                               // still to pay
+    }
+
     // ---- proposals
 
     [Fact]
@@ -232,6 +274,21 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await p.Post("/api/contracts/proposals/accept", new { providerKey = "X" })).Status);
         // another person's bookings are not proposed to this one
         Assert.Empty((await app.Ben.OkAsync(app.Ben.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_yearly_payment_is_proposed_from_three_years_of_bookings_and_accepted_with_all_of_them()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        foreach (var ago in new[] { 760, 395, 30 }) await p.BookingAsync(account, Ago(ago), -120m, "Versicherung Beispiel");
+
+        var found = Assert.Single((await p.OkAsync(p.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray().ToArray());
+        Assert.Equal(("yearly", 3), (found.GetProperty("cycle").GetString(), found.GetProperty("payments").GetInt32()));
+
+        var made = await p.OkAsync(p.Post("/api/contracts/proposals/accept", new { providerKey = "VERSICHERUNG BEISPIEL", currency = "EUR", direction = "expense", cycle = "yearly", interval = 1, amount = 120m }));
+        Assert.Equal(3L, made.GetProperty("payments").GetInt64());
     }
 
     // ---- merging
@@ -276,9 +333,10 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var url in new[] { "/", "/contracts" })
         {
             var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None));
-            Assert.Contains("20,8 % günstiger", page);
-            Assert.Contains("12,5 % teurer", page);
-            Assert.DoesNotContain("-20", page);
+            // the start page says the percent, Verträge the two prices under "wurde günstiger" / "wurde teurer" (the accepted draft)
+            if (url == "/") { Assert.Contains("20,8 % günstiger", page); Assert.Contains("12,5 % teurer", page); }
+            else { Assert.Contains("7,92 € statt 10,00 €", page); Assert.Contains("wurde günstiger", page); Assert.Contains("wurde teurer", page); }
+            Assert.DoesNotContain("-20,8", page);
         }
     }
 
@@ -314,7 +372,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("9.99", (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("amount").GetString());
 
         // a second price, confirmed: the contract's amount follows and the links are judged against it
-        var newer = await p.BookingAsync(account, Ago(1), -12.99m, "Streaming Beispiel");
+        var newer = await p.BookingAsync(account, Ago(3), -12.99m, "Streaming Beispiel");        // 30 % more, a week after the due day: still its payment
         clock.Advance(TimeSpan.FromDays(1));
         await runner.TickAsync(None);
         var second = (await p.OkAsync(p.Get("/api/contracts/price-changes"))).GetProperty("items").EnumerateArray().Single();
@@ -324,6 +382,33 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NotFound, (await p.Post($"/api/contracts/price-changes/{second.GetProperty("id").GetGuid()}/confirm")).Status);       // it is answered now
         Assert.Equal(contract, (await LinkOfAsync(newer)).Contract);
         _ = old;
+    }
+
+    [Fact]
+    public async Task A_price_the_person_set_is_not_reported_back_from_the_payments_before_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var store = app.Services.GetRequiredService<ContractStore>();
+        var form = await MakeAsync(p, Contract());
+        var fromADay = await MakeAsync(p, Contract("Zeitung Beispiel", 20m));
+        await p.BookingAsync(account, Ago(10), -11.99m, "Streaming Beispiel");
+        await p.BookingAsync(account, Ago(10), -20m, "Zeitung Beispiel");
+        async Task<int> WaitingAsync() => (await p.OkAsync(p.Get("/api/contracts/price-changes"))).GetProperty("items").GetArrayLength();
+        await store.DetectPriceChangesAsync();
+        Assert.Equal(1, await WaitingAsync());                                                    // 9.99 became 11.99
+
+        // the person says 12.99 in the form, and for the paper 25 from three days ago: neither is answered with the price paid before
+        await p.OkAsync(p.Put($"/api/contracts/{form}", new { name = "Streaming Beispiel GmbH", amount = 12.99m, currency = "EUR", cycle = "monthly", anchorOn = Ago(10) }));
+        Assert.Equal(0, await WaitingAsync());                                                    // at once, not only after the job
+        await app.Db.InTransactionAsync(async (conn, tx) =>
+        {
+            var done = await app.Services.GetRequiredService<ContractStore>().ChangeAsync(new Finance.Logic.ConnDb(conn, tx), p.Id, fromADay, 25m, null, Today.AddDays(-3));
+            Assert.True(done.Ok, done.Error?.Code);
+        }, None);
+        await store.DetectPriceChangesAsync();
+        Assert.Equal(0, await WaitingAsync());
     }
 
     // ---- the sums
@@ -352,6 +437,81 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- a payment that is missing
 
     [Fact]
+    public async Task A_contract_no_payment_was_ever_linked_to_says_so_and_is_not_missing_month_after_month()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, new { name = "Nie Beispiel", amount = 20m, currency = "EUR", cycle = "monthly", anchorOn = Ago(90), accountId = account });
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);
+        await p.BookingAsync(account, Ago(0), -3m, "Bäckerei Beispiel");                                  // the account is read up to today
+
+        var row = await p.OkAsync(p.Get($"/api/contracts/{contract}"));
+        Assert.True(row.GetProperty("noPaymentYet").GetBoolean());
+        Assert.False(row.TryGetProperty("missingSince", out _));
+        Assert.DoesNotContain((await p.OkAsync(p.Get("/api/hints"))).GetProperty("items").EnumerateArray(), h => h.GetProperty("code").GetString() == "hint.contract.missing");
+
+        await p.BookingAsync(account, Ago(90), -20m, "Nie Beispiel");
+
+        row = await p.OkAsync(p.Get($"/api/contracts/{contract}"));
+        Assert.False(row.GetProperty("noPaymentYet").GetBoolean());
+        Assert.True(row.TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
+    public async Task A_pending_row_that_ended_counts_nowhere()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var due = Today.AddDays(2).ToString("yyyy-MM-dd");
+        var contract = await MakeAsync(p, Contract("Vorbei Beispiel", 20m, anchorOn: due));
+        var booking = await p.BookingAsync(account, Ago(0), -20m, "Vorbei Beispiel");
+        foreach (var ago in new[] { 60, 30 }) await p.BookingAsync(account, Ago(ago), -5m, "Zeitung Beispiel");
+        var third = await p.BookingAsync(account, Ago(0), -5m, "Zeitung Beispiel");
+        await app.Db.ExecAsync("update bookings set status = 'pending', ended_at = now() where id = any($1)", None, new[] { booking, third });
+
+        Assert.Equal(0L, (await p.OkAsync(p.Get($"/api/contracts/{contract}"))).GetProperty("payments").GetInt64());
+        var ahead = (await p.OkAsync(p.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => (Source: r.GetProperty("source").GetString(), Ref: r.GetProperty("refId").GetGuid(), Day: r.GetProperty("day").GetString())).ToArray();
+        Assert.Contains(("contract", contract, due), ahead);                                          // the ended row did not pay it
+        Assert.DoesNotContain(ahead, r => r.Source == "pending");                                      // and is not coming any more
+        Assert.Empty((await p.OkAsync(p.Get("/api/contracts/proposals"))).GetProperty("items").EnumerateArray());      // two payments of the paper are no contract
+    }
+
+    [Fact]
+    public async Task No_payment_is_missing_on_an_account_that_has_not_been_read_since_it_was_due()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, Contract("Stand Beispiel", 20m, anchorOn: Ago(60)));
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);
+        await p.BookingAsync(account, Ago(60), -20m, "Stand Beispiel");
+
+        // the newest booking of this manual account is that payment: what came since is not known
+        Assert.False((await p.OkAsync(p.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+
+        await p.BookingAsync(account, Ago(0), -3m, "Bäckerei Beispiel");
+        Assert.True((await p.OkAsync(p.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
+    public async Task A_bank_account_counts_as_read_up_to_its_last_complete_read()
+    {
+        FinanceApp.SkipIfMissing();
+        var bank = await BankKit.LinkedAsync(app);
+        var contract = await MakeAsync(bank.Person, Contract(anchorOn: Ago(60)));
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, bank.Person.Id);
+        Rows(app, Tx("ER-1", Ago(60), -9.99m, "Streaming Beispiel"));
+        await SyncAsync(app, bank);
+        // the read of today saw no newer payment: the one a month ago is missing, although no newer booking is there
+        Assert.True((await bank.Person.OkAsync(bank.Person.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+
+        await app.Db.ExecAsync("update bank_accounts set last_complete_at = now() - interval '45 days' where user_id = $1", None, bank.Person.Id);
+        Assert.False((await bank.Person.OkAsync(bank.Person.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
     public async Task A_contract_whose_payment_did_not_come_says_so_and_one_that_was_paid_does_not()
     {
         FinanceApp.SkipIfMissing();
@@ -361,6 +521,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var late = await MakeAsync(p, Contract("Fehlt Beispiel", 20m, anchorOn: Ago(60)));
         await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);   // they have been there for a while
         foreach (var ago in new[] { 60, 30, 0 }) await p.BookingAsync(account, Ago(ago), -10m, "Bezahlt Beispiel");
+        await p.BookingAsync(account, Ago(60), -20m, "Fehlt Beispiel");                                   // it was paid once, and never again
 
         var rows = (await p.OkAsync(p.Get("/api/contracts"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("id").GetGuid());
 

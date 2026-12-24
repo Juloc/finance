@@ -1,0 +1,5 @@
+/* The two answers of a hint: two keys of one size in fixed columns (the accepted draft, ?k=1). Tokens only; the component is HintAnswerKeys. */
+.vt-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.vt-keys > form { margin: 0; min-width: 0; }
+.vt-keys .btn { display: grid; grid-template-columns: 18px 86px; gap: 8px; align-items: center; justify-content: center; width: 100%; min-height: 40px; margin: 0; padding-inline: 6px; text-align: start; white-space: nowrap; }
+.vt-keys .btn .icon { width: 18px; height: 18px; margin: 0; }

@@ -217,6 +217,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
             """
             select cr.booking_id, cr.day, cr.status, cr.amount, cr.currency, cr.category_id, cr.merchant_id, coalesce(cr.original_account_id, cr.account_id) from counted_rows cr
             where cr.user_id = $1 and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null)
+              and (cr.status <> 'pending' or not exists (select 1 from bookings e where e.user_id = cr.user_id and e.id = cr.booking_id and e.ended_at is not null))
             """, r => new Row(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.IsDBNull(6) ? null : r.GetGuid(6), r.GetGuid(7)), userId, from, to);
         var members = collections.Length == 0 ? null : batch.Add("select collection_id, booking_id from booking_collections where user_id = $1 and collection_id = any($2)", r => (r.GetGuid(0), r.GetGuid(1)), userId, collections);
         return new(rows, members, [.. targets.Distinct()], from, to);
