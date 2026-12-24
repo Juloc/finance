@@ -320,3 +320,12 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-0000000014' || lpad(row_number() over ()::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'lookn' || row_number() over (), 'booked', date_trunc('month', current_date)::date,
        x.amount, 'EUR', x.who, upper(x.who), x.what, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, 'manual', now(), now()
 from (values ('412', -36.00, 'Tankstelle Beispiel', 'Tanken'), ('413', -45.01, 'Zeitung Beispiel', 'Abo')) as x(category, amount, who, what), (select id from users order by created_at limit 1) u;
+
+-- Sparziele as the draft shows them: a third goal that is behind its way, and money that came onto the savings account every month
+insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000b03', u.id, 'Fahrrad Beispiel', 1800.00, 'EUR', 600.00, current_date + 180, now() - interval '180 days', now()
+from (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000015' || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000202', 'looks' || m, 'booked',
+       least(current_date, (date_trunc('month', current_date) - make_interval(months => m))::date + 14), (array[400, 200, 200, 180, 250, 300])[m + 1], 'EUR', 'Umbuchung Girokonto', 'UMBUCHUNG GIROKONTO', 'Sparen', now(), now()
+from generate_series(0, 5) m, (select id from users order by created_at limit 1) u;

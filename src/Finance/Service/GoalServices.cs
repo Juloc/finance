@@ -8,7 +8,12 @@ namespace Finance.Services;
 
 // Sparziele, and the spending summary (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03).
 
-public sealed record GoalsView(IReadOnlyList<GoalRow> Goals);
+public sealed record GoalsView(IReadOnlyList<GoalRow> Goals)
+{
+    /// <summary>What the savings accounts did, per currency: for the page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<SavingsFigures> Savings { get; init; } = [];
+}
 
 /// <summary>The person's savings goals, newest first, with the percent saved and what to put aside each month until the day it is due.</summary>
 [Tool(Main = true)]
@@ -16,8 +21,15 @@ public sealed class ReadSavingsGoals(TimeProvider time) : Service<None, GoalsVie
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<GoalsView>> Run(Call<None> c) =>
-        new GoalsView(await SavingsGoals.ListAsync(c.Sql, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct));
+    protected override async ValueTask<Result<GoalsView>> Run(Call<None> c)
+    {
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var batch = c.Sql.Batch();
+        var goals = SavingsGoals.Add(batch, c.UserId);
+        var saved = SavingsAccounts.Add(batch, c.UserId, today);
+        await batch.RunAsync(c.Ct);
+        return new GoalsView([.. goals.Items.Select(g => SavingsGoals.Row(g, today))]) { Savings = SavingsAccounts.Of(saved.Items, today) };
+    }
 }
 
 /// <summary>One goal for its page. Another person's goal is "not found".</summary>

@@ -174,6 +174,27 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         }
     }
 
+    /// <summary>"im Plan" is an even way from the day a goal was made to its due day; the savings accounts are read by month, the average over the three closed ones.</summary>
+    [Fact]
+    public void Behind_follows_an_even_way_and_the_savings_accounts_are_read_by_month()
+    {
+        var made = new DateOnly(2026, 1, 1);
+        var due = made.AddDays(100);
+        Assert.Equal(300m, SavingsGoals.Behind(1000m, 200m, made, due, made.AddDays(50), 2));
+        Assert.Equal(0m, SavingsGoals.Behind(1000m, 600m, made, due, made.AddDays(50), 2));
+        Assert.Equal(400m, SavingsGoals.Behind(1000m, 600m, made, due, due.AddDays(5), 2));       // the day has passed: all that is missing
+        Assert.Null(SavingsGoals.Behind(1000m, 600m, made, null, made, 2));
+        Assert.Null(SavingsGoals.Behind(1000m, 1000m, made, due, made, 2));
+
+        var today = new DateOnly(2026, 12, 20);
+        SavingsBooking On(int month, decimal amount) => new(Guid.NewGuid(), new DateOnly(2026, month, 5), amount, "EUR", "x", "Tagesgeld");
+        var figures = Assert.Single(SavingsAccounts.Of([On(12, 500m), On(11, 300m), On(10, -60m), On(9, 60m), On(7, 90m)], today));
+        Assert.Equal([90m, 0m, 60m, -60m, 300m, 500m], figures.ByMonth.Select(m => m.Net));
+        Assert.Equal(100m, figures.PerMonth);
+        Assert.Equal([500m, 300m, 60m, 90m], figures.Latest.Select(b => b.Amount));
+        Assert.Null(Assert.Single(SavingsAccounts.Of([On(12, 5m)], today)).PerMonth);
+    }
+
     /// <summary>AI-5: a text that is no number in the goal form saves nothing (it was saved as 0, or ignored, and the page said "added" / "changed").</summary>
     [Fact]
     public async Task A_wrong_number_in_the_goal_form_saves_nothing()
