@@ -4,6 +4,7 @@
 .day-list.day-cards .day-value .money, .day-list.day-cards .day-value .day-end-amount { color: var(--text-2); font-weight: 500; }
 .day-list.day-cards .day.future .day-title { color: var(--text-2); font-weight: 500; }
 .day-list.day-cards .day.future :is(.day-amount, .day-amount .money) { color: var(--text-2); font-weight: 500; }
+.day-list.day-cards .day.future .day-amount .money.in { color: var(--ok); }
 .day-list.day-cards .day-sub .badge { vertical-align: middle; }
 /* today is a date like the others, not a pill */
 .day-list.day-cards .day-label.today { padding: 0; background: none; color: inherit; }

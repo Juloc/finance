@@ -75,7 +75,7 @@ public static class BookingRows
             return;
         }
         // the mark of a noted row comes first: the line is cut at its end, never the mark
-        if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); }
+        if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); h.Text(" "); first = true; }     // the tag is a mark of its own: no dot after it
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
         if (b.Names?.ViaProvider == true) { Dot(ref h, ref first); h.T("booking.via_provider"); }
         if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)

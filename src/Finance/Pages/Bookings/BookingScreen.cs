@@ -258,11 +258,11 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     private void Latest(ref Html h)
     {
         if (overview is null) return;
-        var rows = overview.Rows.Where(r => r.Id != B.Id && r.Day is { } d && d <= today).Take(4).ToList();
+        var rows = overview.Rows.Where(r => r.Id != B.Id && r.Day is { } d && d <= today).Take(9).ToList();      // four in sight, nine where a very wide screen has the room (BookingPage.css)
         if (rows.Count == 0) return;
         var all = new OverviewMath(overview.Months, B.Currency).Count;
         Title(ref h, B.Value < 0 ? "booking.latest_there" : "booking.latest_from");
-        h.Open(Tag.Div); h.Class("bp-tray"u8);
+        h.Open(Tag.Div); h.Class("bp-tray"u8); h.Class("bp-latest"u8);
         new RowList([.. rows.Select(r => new ListRow(new Piece((ref Html w) => BookingRows.Lead(ref w, r)),
             new Piece((ref Html w) => w.T("booking.short_day", ("day", r.Day!.Value.Day.ToString(CultureInfo.InvariantCulture)), ("month", w.Plain("booking.month." + r.Day!.Value.Month.ToString(CultureInfo.InvariantCulture))))),
             new Piece((ref Html w) => w.Text(r.PurposeShown.Length > 0 ? r.PurposeShown : r.Names?.Account ?? "")),

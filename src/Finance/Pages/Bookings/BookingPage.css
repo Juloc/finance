@@ -55,5 +55,6 @@
 .bp-tray .list > li + li { border: 0; }
 .bp-tray .list > li > .row { min-height: 56px; margin: 0; padding: 8px 16px 8px 12px; }
 .bp-tray .avatar { border-radius: 12px; }
+@media (max-width: 1999px), (max-height: 1199px) { .bp-latest .list > li:nth-child(n + 5) { display: none; } }
 .bp-more { margin: 0; padding-inline: var(--s2); }
 @media (max-width: 899px) { .bp-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
