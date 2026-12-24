@@ -11,6 +11,19 @@ public class BudgetTests
     private static DateOnly D(int y, int m, int d) => new(y, m, d);
     private static BudgetCycle Monthly => BudgetCycle.Resolve("monthly", null, null);
 
+    // ---- the order on the page
+
+    private static BudgetRow Row(string name, string state, decimal percent, bool active = true) =>
+        new(Guid.CreateVersion7(), name, "100", "EUR", "monthly", null, null, null, null, "off", "start", null, active, new BudgetScope([], [], [], []),
+            D(2026, 12, 1), D(2026, 12, 31), "0", "100", "0", "100", percent, state, 10, null, [], null);
+
+    [Fact]
+    public void Over_comes_first_then_nearly_then_the_most_used_and_paused_ones_last()
+    {
+        var rows = new[] { Row("Abos", "ok", 40), Row("Freizeit", "near", 81), Row("Ruht", "over", 200, active: false), Row("Bus", "ok", 78), Row("Essen", "over", 110), Row("Lebensmittel", "near", 85), Row("Mehr", "over", 130), Row("Alt", "ok", 40) };
+        Assert.Equal(["Mehr", "Essen", "Lebensmittel", "Freizeit", "Bus", "Abos", "Alt", "Ruht"], BudgetOrder.ByUrgency(rows).Select(b => b.Name));
+    }
+
     // ---- the cycles
 
     [Fact]

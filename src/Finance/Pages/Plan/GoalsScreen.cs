@@ -97,7 +97,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
             : goals.Select(g => new ChartSeries(g.Name) { Cat = Cat(g) }).ToList();
         new Chart(id, series, points)
         {
-            Kind = ChartKind.BarsStacked, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
+            Kind = ChartKind.BarsStacked, Form = PartForm.A, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
             Format = v => double.IsNaN(v) || double.IsNegative(v) ? "–" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }
@@ -129,7 +129,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("gz-goal"u8);
         h.Open(Tag.A); h.Class("gz-open"u8); h.SetUrl(Attr.Href, "/goals/", g.Id);
         h.Open(Tag.Div); h.Class("gz-top"u8);
-        new Avatar(g.Name) { IconName = "piggy", Cat = cat }.Write(ref h);
+        new Avatar(g.Name) { IconName = g.Icon is { } sign && IconSprite.Has(sign) ? sign : "piggy", Cat = cat }.Write(ref h);
         h.Open(Tag.Div); h.Class("gz-who"u8);
         h.Open(Tag.H2); h.Text(g.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8);
@@ -163,7 +163,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         h.Open(Tag.Div); h.Class("gz-small"u8); h.Class("gz-of"u8); h.T("goal.of", ("saved", BudgetPieces.Short(h, saved, currency)), ("target", BudgetPieces.Short(h, target, currency))); h.Close(Tag.Div);
         new Meter((double)Math.Min(saved, target), (double)target)
         {
-            Cat = cat, Tone = reached ? "ok" : "", LabelKey = "goal.saved_sum", Text = Math.Floor(g.Percent).ToString(CultureInfo.InvariantCulture) + " %",
+            Cat = cat, LabelKey = "goal.saved_sum", Text = Math.Floor(g.Percent).ToString(CultureInfo.InvariantCulture) + " %",
         }.Write(ref h);
         h.Open(Tag.Div); h.Class("bo-two"u8); h.Class("gz-wide"u8);
         Two(ref h, BudgetPieces.Short(h, month, currency), h.Plain("goal.need_month"));

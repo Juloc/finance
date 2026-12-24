@@ -80,11 +80,11 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select '00000000-0000-7000-8000-000000000f03', u.id, '00000000-0000-7000-8000-000000000201', 'walkp3', 'pending', current_date + 2, -34.90, 'EUR', 'Vorgemerkt Beispiel 3', 'VORGEMERKT BEISPIEL 3', 'Vorgemerkt', now(), now()
 from (select id from users order by created_at limit 1) u;
 
-insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now()
+insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at, icon)
+select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now(), 'plane'
 from (select id from users order by created_at limit 1) u;
-insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen', 5000.00, 'EUR', 5000.00, now() - interval '200 days', now()
+insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at, icon)
+select '00000000-0000-7000-8000-000000000b03', u.id, 'Notgroschen', 5000.00, 'EUR', 5000.00, now() - interval '200 days', now(), 'shield'
 from (select id from users order by created_at limit 1) u;
 
 -- Bank connections (invented banks, never read): three connections fill the first three accounts and two more accounts share one name, so Konten shows
@@ -355,8 +355,8 @@ select ('00000000-0000-7000-8000-0000000014' || lpad(row_number() over ()::text,
 from (values ('412', -36.00, 'Tankstelle Beispiel', 'Tanken'), ('413', -45.01, 'Zeitung Beispiel', 'Abo')) as x(category, amount, who, what), (select id from users order by created_at limit 1) u;
 
 -- Sparziele as the draft shows them: a third goal that is behind its way, and money that came onto the savings account every month
-insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b03', u.id, 'Fahrrad', 1800.00, 'EUR', 600.00, current_date + 180, now() - interval '180 days', now()
+insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at, icon)
+select '00000000-0000-7000-8000-000000000b02', u.id, 'Fahrrad', 1800.00, 'EUR', 600.00, current_date + 180, now() - interval '180 days', now(), 'bag'
 from (select id from users order by created_at limit 1) u;
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
 select ('00000000-0000-7000-8000-0000000015' || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000202', 'looks' || m, 'booked',
@@ -398,8 +398,8 @@ union all select '00000000-0000-7000-8000-000000000f22'::uuid, u.id, '00000000-0
 insert into savings_goal_steps (id, user_id, goal_id, at, saved)
 select gen_random_uuid(), u.id, ('00000000-0000-7000-8000-000000000' || x.goal)::uuid, least(now(), date_trunc('month', now()) - make_interval(months => x.m) + interval '14 days 12 hours'), x.saved
 from (values ('b01', 6, 720), ('b01', 5, 800), ('b01', 4, 900), ('b01', 3, 1000), ('b01', 2, 1080), ('b01', 1, 1160), ('b01', 0, 1240),
-             ('b03', 5, 0), ('b03', 4, 60), ('b03', 3, 180), ('b03', 2, 300), ('b03', 1, 420), ('b03', 0, 600),
-             ('b02', 7, 4600), ('b02', 6, 5000)) as x(goal, m, saved), (select id from users order by created_at limit 1) u;
+             ('b02', 5, 0), ('b02', 4, 60), ('b02', 3, 180), ('b02', 2, 300), ('b02', 1, 420), ('b02', 0, 600),
+             ('b03', 7, 4600), ('b03', 6, 5000)) as x(goal, m, saved), (select id from users order by created_at limit 1) u;
 
 -- Verträge with real-looking faults: payments that stopped (a newspaper paid seven, six and five months ago) and one contract under a new name (a club paid until two months ago, then another name with the same amount) (invented).
 insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, account_id, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)

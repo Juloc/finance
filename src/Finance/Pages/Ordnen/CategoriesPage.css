@@ -1,12 +1,14 @@
 /* Kategorien, as the accepted draft: what waits beside the list of groups, raised rows in a set-in tray. Tokens only. */
-.kg-grid { display: grid; gap: var(--s5); align-items: start; }
+.kg-grid { display: grid; gap: var(--s5); align-items: start; margin-top: var(--s2); }
 @media (min-width: 1100px) { .kg-grid.kg-two { grid-template-columns: minmax(360px, 1fr) minmax(0, 1.9fr); } }
 .kg-col { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
 .kg-part { min-width: 0; container-type: inline-size; }
 .kg-h { margin: 0 0 var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
 .kg-tray { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: var(--set-in); }
 .kg-tray > li { min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--raised-small); }
-.kg-ask { display: flex; align-items: flex-start; gap: var(--s3); padding: 10px 14px 10px 12px; }
+.kg-ask { display: flex; align-items: flex-start; gap: 12px; padding: 9px 14px 9px 12px; }
+.kg-tray .avatar { width: 38px; height: 38px; }
+.kg-ask .kg-do { margin-top: var(--s1); }
 @media (max-width: 1099px) { .kg-tray > .kg-ask:nth-child(n + 4) { display: none; } }
 .kg-group { display: flex; align-items: flex-start; }
 .kg-group > .kg-open { flex: 1 1 0; min-width: 0; }
@@ -37,17 +39,24 @@
 .kg-subs { display: grid; list-style: none; margin: 0; padding: 0 var(--s3) var(--s3) var(--s3); border-top: 1px solid var(--line); }
 .kg-subs > li { display: flex; align-items: center; gap: var(--s3); min-height: 56px; }
 .kg-subs > li + li { border-top: 1px solid var(--line); }
+.kg-subs .avatar { width: 32px; height: 32px; border-radius: 10px; }
+.kg-subs .avatar .icon { width: 18px; height: 18px; }
+.kg-subs .kg-sum { font-weight: 600; }
 @media (min-width: 900px) { .kg-group .kg-subs { padding-inline-start: 56px; } }
 .kg-subs .menu-wrap { flex: none; }
 .kg-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.kg-do .btn { min-height: 36px; white-space: nowrap; }
+.kg-do .btn.kg-suggest { font-weight: 700; }
 .kg-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: inherit; text-decoration: none; }
 .kg-more > .icon { width: 16px; height: 16px; }
 .kg-twice-title { margin: 0; font-size: var(--text-m, 16px); }
 .kg-pair { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); justify-content: space-between; }
 .kg-one { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; }
 .kg-pair .kg-name { flex: 0 1 auto; }
-.kg-archive { padding: var(--s3) var(--s4); }
-.kg-archive > summary { display: flex; align-items: center; gap: var(--s3); cursor: pointer; list-style: none; min-height: 44px; }
+.kg-archive { padding: var(--s4); }
+.kg-merge-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.kg-more.kg-pairs { margin: 0; padding-inline: 0; align-self: flex-start; }
+.kg-archive > summary { display: flex; align-items: center; gap: var(--s3); cursor: pointer; list-style: none; }
 .kg-archive > summary > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
 .kg-archive[open] > summary > .icon { rotate: 90deg; }
 .kg-archive .kg-subs { padding-inline: 0; margin-top: var(--s2); }
@@ -57,3 +66,4 @@
 div.kg-line { padding-inline-end: calc(18px + var(--s3) + 4px); }
 .kg-pair { align-items: center; }
 .kg-pair > .icon { width: 18px; height: 18px; color: var(--text-2); }
+@media (max-width: 599px) { .kg-line { gap: 10px; } }

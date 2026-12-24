@@ -55,6 +55,9 @@ public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
 /// <summary>The form of a goal and its reading. The currency is chosen once: a goal keeps the one it was made in.</summary>
 internal static class GoalForm
 {
+    // the piggy bank is what "none" shows, so it is not offered a second time
+    public static readonly string[] Symbols = [.. Finance.Categories.CategoryDefaults.Symbols.Where(s => s != "piggy").Order(StringComparer.Ordinal)];
+
     public static IComponent[] Fields(FormState state, GoalRow? g)
     {
         var currency = g?.Currency ?? "EUR";
@@ -66,6 +69,7 @@ internal static class GoalForm
         if (g is null) fields.Add(new FormControl("currency", "goal.currency", state, maxLength: 3, start: currency).Required().Raw("characters"));
         fields.Add(new FormControl("saved", "goal.saved", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Saved), currency)).Hint("goal.saved_hint").Hints("off", "decimal"));
         fields.Add(new FormControl("due", "goal.due_field", state, ControlKind.Date, start: g?.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
+        fields.Add(new Base.Ui.MarkChoice(state, Symbols, icon: g?.Icon ?? "").SymbolsOnly("icon", "goal.symbol").NoneShows("piggy"));
         return [.. fields];
     }
 
@@ -92,7 +96,7 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
         var (name, target, _, saved, due) = GoalForm.Read(form, currency, out var wrong);
         // a text that is no number is refused as it is: it is neither "no amount" (0) nor "not given" (the old figure stays), AI-5
         if (wrong is not null) return PageResult.From(FormAmount.Refused(wrong));
-        var made = await c.Run(add, new GoalAdd(name, target, currency, saved ?? 0m, due));
+        var made = await c.Run(add, new GoalAdd(name, target, currency, saved ?? 0m, due, form.Get("icon")));
         if (made.Ok) return PageResult.Redirect("/goals", "goal.added");
         return PageResult.From(made.Error!);
     }
@@ -127,7 +131,7 @@ public sealed class GoalPage(ReadSavingsGoal read, UpdateSavingsGoal update) : P
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var (name, target, _, saved, due) = GoalForm.Read(form, current.Value.Currency, out var wrong);
         if (wrong is not null) return PageResult.From(FormAmount.Refused(wrong));         // AI-5: nothing is saved from a form with a wrong number
-        var done = await c.Run(update, new GoalChange(id, name, target, saved ?? 0m, due, due is null));
+        var done = await c.Run(update, new GoalChange(id, name, target, saved ?? 0m, due, due is null, form.Get("icon")));
         if (done.Ok) return PageResult.Redirect("/goals/" + id, "goal.changed");
         return PageResult.From(done.Error!);
     }

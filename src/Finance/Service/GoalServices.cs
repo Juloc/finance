@@ -87,7 +87,7 @@ public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : Ser
         var made = await SavingsGoals.AddAsync(db, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), time.GetUtcNow(), c.Ct);
         if (!made.Ok) return made;
         await audit.AddAsync(db, c.UserId, "goal.created", made.Value, null, c.Ct);
-        if (c.Recording) c.Changed("create", "savings_goal", made.Value.ToString("D"), null, System.Text.Json.JsonSerializer.SerializeToNode(new { name = c.In.Name?.Trim(), target = c.In.Target, currency = c.In.Currency ?? "EUR" }));
+        if (c.Recording) c.Changed("create", "savings_goal", made.Value.ToString("D"), null, System.Text.Json.JsonSerializer.SerializeToNode(new { name = c.In.Name?.Trim(), target = c.In.Target, currency = c.In.Currency ?? "EUR", icon = c.In.Icon }));
         return made;
     }
 }
@@ -109,7 +109,7 @@ public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : 
     }
 
     private static System.Text.Json.Nodes.JsonNode? Shown(GoalRow g) =>
-        System.Text.Json.JsonSerializer.SerializeToNode(new { name = g.Name, target = g.Target, saved = g.Saved, currency = g.Currency, due = g.Due });
+        System.Text.Json.JsonSerializer.SerializeToNode(new { name = g.Name, target = g.Target, saved = g.Saved, currency = g.Currency, due = g.Due, icon = g.Icon });
 }
 
 [Tool]

@@ -19,6 +19,8 @@ Written by `POST /api/export`, read by `POST /api/export/import/plan` and `/appl
 
 **Savings goals.** The steps of a goal come back only with a goal that is new in the restore. A new goal of a file without steps (version 1 or 2) gets one step: its saved figure at its `updated_at`.
 
+**The sign of a goal.** `icon` is the symbol of a savings goal, or `null` for the piggy bank. A file from before it has no such field; it is read as `null`.
+
 **Proposed contracts.** `contract_dismissals.answer` says whether the proposal was `done` or `ignored`. A file from before it has no such field; every one is then `ignored`.
 
 **Accounts.** `in_sum` says whether the account counts in the sum on top of Konten. A file from before it has no such field; the restore then takes the start value of the kind (true for `current`, `credit_card`, `cash` and `wallet`, else false).

@@ -1,5 +1,5 @@
 /* Sparziele as the accepted draft "Sparziele A" draws it. Tokens only; the tray, the titles and the large figure are those of BudgetPages.css, the columns the base's chart. */
-.gz { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); }
+.gz { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s2); }
 .gz-band { display: grid; gap: var(--s3) var(--s4); grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 .gz-band.gz-n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gz-band.gz-n2 { grid-template-columns: minmax(0, 1fr); }
@@ -48,6 +48,7 @@
   .gz-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
   .gz-top > .avatar { width: 56px; height: 56px; border-radius: 17px; }
   .gz-top > .avatar .icon { width: 28px; height: 28px; }
+  .gz-top { gap: var(--s4); }
   .gz-who h2 { font-size: 19px; }
   .gz-wide { display: flex; }
   .bo-two.gz-wide { display: grid; }

@@ -70,7 +70,8 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Bekleidung → Einkaufen › Kleidung", html);
         Assert.DoesNotContain("Mein Hobby", html);
         Assert.Contains("href=\"/categories/tidy\"", notice);
-        Assert.Contains("2 Kategorien aus einer Datei", notice);
+        Assert.Contains("Zweimal dasselbe?", notice);
+        Assert.Contains("Alle 2", notice);
         Assert.Equal(HttpStatusCode.SeeOther, posted.Status);
         Assert.StartsWith("/categories", posted.Location);
         Assert.Equal(shopping, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, one));
@@ -85,6 +86,39 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PostAsync(p, "/categories/tidy", ("ids", dress.ToString()));
         Assert.Equal(clothing, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, two));
         Assert.Contains("Nichts aufzuräumen.", await (await p.RawGetAsync("/categories/tidy", withCookie: true)).Content.ReadAsStringAsync(None));
+    }
+
+    [Fact]
+    public async Task A_pair_that_stays_two_is_asked_no_more_until_the_answer_is_taken_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var other = await PersonAsync();
+        var shop = (await p.OkAsync(p.Post("/api/categories", new { name = "Shopping" }))).GetProperty("id").GetGuid();
+        var key = await app.Db.ScalarAsync<string>("select key from categories where id = $1", None, shop);
+        var apart = FileCategoryMap.ApartKey(key!, "shopping");
+
+        // another person's category is no proposal of this one
+        await PostAsync(other, "/categories", ("do", "keep"), ("id", shop.ToString()));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from hint_answers where key = $1", None, apart));
+
+        var posted = await PostAsync(p, "/categories", ("do", "keep"), ("id", shop.ToString()));
+        Assert.Equal(HttpStatusCode.SeeOther, posted.Status);
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from hint_answers where user_id = $1 and key = $2", None, p.Id, apart));
+        Assert.DoesNotContain("Zweimal dasselbe?", await (await p.RawGetAsync("/categories", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Nichts aufzuräumen.", await (await p.RawGetAsync("/categories/tidy", withCookie: true)).Content.ReadAsStringAsync(None));
+
+        await PostAsync(p, "/categories?undo=" + Uri.EscapeDataString(apart));
+        Assert.Contains("Zweimal dasselbe?", await (await p.RawGetAsync("/categories", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from categories where id = $1", None, shop));
+    }
+
+    [Fact]
+    public void Only_the_kept_target_is_left_out()
+    {
+        var target = Guid.NewGuid();
+        var rows = new List<TidyRow> { new(target, "shopping", null, "Einkaufen", false, 0), new(Guid.NewGuid(), "custom.aaa", null, "Shopping", false, 2, ["shopping"]), new(Guid.NewGuid(), "custom.bbb", null, "Shopping", false, 1, ["fees"]) };
+        Assert.Equal(FileCategoryMap.ApartKey("custom.bbb", "shopping"), Assert.Single(FileCategoryMap.Propose(rows)).Apart);
     }
 
     [Fact]

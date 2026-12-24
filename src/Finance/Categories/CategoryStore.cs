@@ -105,11 +105,12 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
     public const string TidySql =
         """
         select c.id, c.key, c.parent_id, c.name, c.archived_at is not null,
-          case when c.key like 'custom.%' then (select count(*) from bookings b where b.user_id = c.user_id and b.category_id = c.id) + (select count(*) from booking_lines l where l.user_id = c.user_id and l.category_id = c.id) else 0 end
+          case when c.key like 'custom.%' then (select count(*) from bookings b where b.user_id = c.user_id and b.category_id = c.id) + (select count(*) from booking_lines l where l.user_id = c.user_id and l.category_id = c.id) else 0 end,
+          case when c.key like 'custom.%' then array(select substr(a.key, length('tidy:' || c.key || ':') + 1) from hint_answers a where a.user_id = $1 and starts_with(a.key, 'tidy:' || c.key || ':')) end
         from categories c where c.user_id = $1
         """;
 
-    public static TidyRow ReadTidy(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetBoolean(4), r.GetInt64(5));
+    public static TidyRow ReadTidy(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetBoolean(4), r.GetInt64(5), r.IsDBNull(6) ? null : r.GetFieldValue<string[]>(6));
 
     /// <summary>What a person's file imports left that the catalogue has already (one trip, no seeding: a person without categories has none).</summary>
     public async Task<List<TidyProposal>> ReadTidyAsync(Guid userId, CancellationToken ct = default) =>

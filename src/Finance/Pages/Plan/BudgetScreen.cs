@@ -92,7 +92,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
             {
                 var (day, spent) = Look.Days[i];
                 var even = Math.Round(Math.Max(0, effective) * (day.DayNumber - B.PeriodStart.DayNumber + 1) / days, 2, MidpointRounding.AwayFromZero);
-                var name = day.Day.ToString(CultureInfo.InvariantCulture) + ".";
+                var name = i == points.Length - 1 ? BudgetPieces.Day(h, day) : day.Day.ToString(CultureInfo.InvariantCulture) + ".";
                 points[i] = new(name, [(double)even, (double)spent], BudgetPieces.Day(h, day));
             }
             var (language, currency) = (h.Texts.Language, B.Currency);

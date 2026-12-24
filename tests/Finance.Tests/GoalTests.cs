@@ -118,6 +118,31 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Db.QueryAsync("select saved from savings_goal_steps where user_id = $1 and goal_id = $2 order by at, id", r => r.GetDecimal(0), None, p.Id, goal);
 
     [Fact]
+    public async Task The_sign_of_a_goal_is_chosen_in_its_form_and_comes_back_with_an_export()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/goals/new", ("name", "Reise Zeichen"), ("target", "900"), ("currency", "EUR"), ("saved", ""), ("due", ""), ("icon", "plane"))).Status);
+        var goal = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals.Single();
+        Assert.Equal("plane", goal.Icon);
+
+        // left out it stays, a name that is no symbol is refused
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(goal.Id, "Reise Zeichen 2", null, null, null, null));
+        Assert.Equal("invalid", (await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(goal.Id, null, null, null, null, null, "nothing-such"))).Error?.Code);
+        Assert.Equal("plane", await app.Db.ScalarAsync<string>("select icon from savings_goals where id = $1", None, goal.Id));
+
+        var zip = await app.ExportAsync(p);
+        await app.Db.ExecAsync("delete from savings_goals where user_id = $1", None, p.Id);
+        await app.ApplyAsync(p, zip);
+        Assert.Equal("plane", await app.Db.ScalarAsync<string>("select icon from savings_goals where user_id = $1", None, p.Id));
+
+        // the piggy bank again: nothing is kept
+        var back = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals.Single();
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/goals/{back.Id}", ("name", back.Name), ("target", "900"), ("saved", "0"), ("due", ""), ("icon", ""))).Status);
+        Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from savings_goals where user_id = $1 and icon is null", None, p.Id));
+    }
+
+    [Fact]
     public async Task A_goal_gets_a_step_when_it_is_made_and_when_its_saved_figure_really_changes()
     {
         FinanceApp.SkipIfMissing();

@@ -143,7 +143,7 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
         var (p, food, name, _, otherName) = await SetupAsync();
         var (status, html) = await GetAsync(p, "/budgets");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains("Vorschläge", html);
+        Assert.Contains(">Vorschlag<", html);
         Assert.Contains(WebUtility.HtmlEncode(name), html);
         Assert.Contains("etwa 80 €", html);
         Assert.Contains(food.ToString("D"), html);
@@ -163,7 +163,7 @@ public partial class BudgetProposalTests(FinanceApp app) : IClassFixture<Finance
         Assert.Equal([(name, 80m, "EUR", "monthly", false)], row);
         var (_, html) = await GetAsync(p, "/budgets");
         Assert.DoesNotContain("etwa 80 €", html);
-        Assert.DoesNotContain("Vorschläge", html);
+        Assert.DoesNotContain(">Vorschlag<", html);
         // the same answer again: the proposal is not there any more, nothing is made twice
         var again = await PostAsync(p, "/budgets", ("do", "accept"), ("categoryId", food.ToString("D")));
         Assert.Equal(HttpStatusCode.SeeOther, again.Status);

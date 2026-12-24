@@ -156,7 +156,7 @@ public sealed class BudgetPage(ReadBudgetDetail read) : Page
         if (_write)
             page.Add(new ActionBar(null, null,
                 new LinkButton($"/budgets/{b.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-                new LinkButton($"/budgets/{b.Id}/suggest", "budget.suggest_limit", ButtonKind.Quiet) { IconName = Ic.Bot, Dialog = true },
+                new LinkButton($"/budgets/{b.Id}/suggest", "budget.suggest_limit", ButtonKind.Quiet) { IconName = "spark", Dialog = true },
                 new LinkButton($"/budgets/{b.Id}/scope/collections", "budget.add_collections", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true },
                 new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }) { Pill = true });
     }
