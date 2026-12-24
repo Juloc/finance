@@ -1,17 +1,13 @@
-# A contract whose payments stopped goes on elsewhere: the third answer opens the choice as a window, the other contract is chosen, the merged one has the payments of both, and "Undo" brings both back (made-up data).
-# The merge itself runs on the page of its own: after a window the runner looks again only when the message with "Undo" is gone (8 seconds).
+# A contract whose payments stopped goes on elsewhere: the third answer opens the choice as a window; two contracts become one, and "Undo" brings both back (made-up data).
+# The runner cannot press an entry of the base's list, so the second contract comes with the address, as the question about two names gives it; the merge runs on the page of its own, because after a window
+# the runner looks again only when the message with "Undo" is gone (8 seconds).
 open /contracts/00000000-0000-7000-8000-000000000a31
 expect text No more payments for Zeitungsabo Beispiel
 expect no text Payment for Zeitungsabo Beispiel is missing
 press Runs elsewhere now
-press Choose one
-press Streaming Beispiel*
-press Next
-expect text via
+expect text What is the same contract as Zeitungsabo Beispiel?
 press Cancel
-open /contracts/merge?survivor=00000000-0000-7000-8000-000000000a31
-press Choose one
-press Streaming Beispiel*
+open /contracts/merge?survivor=00000000-0000-7000-8000-000000000a31&absorbed=00000000-0000-7000-8000-000000000601
 press Next
 expect text via
 press Merge
