@@ -10,14 +10,6 @@ namespace Finance.Pages;
 internal static class BudgetPieces
 {
     public const string Css = "p/BudgetPages.css";
-    private static readonly string[] Heights = [.. Enumerable.Range(0, 101).Select(n => "h-" + n.ToString(CultureInfo.InvariantCulture))];
-    private static readonly string[] Bottoms = [.. Enumerable.Range(0, 101).Select(n => "b-" + n.ToString(CultureInfo.InvariantCulture))];
-
-    private static int Percent(decimal value, decimal top) => value <= 0 || top <= 0 ? 0 : Math.Clamp((int)Math.Round(value * 100 / top, MidpointRounding.AwayFromZero), 1, 100);
-
-    public static string Height(decimal value, decimal top) => Heights[Percent(value, top)];
-    public static string Bottom(decimal value, decimal top) => Bottoms[Percent(value, top)];
-
     /// <summary>A large figure in whole units ("52 €"); a sum under one unit keeps its cents, so it never reads as nothing.</summary>
     public static string Short(in Html h, decimal amount, string currency) =>
         amount != 0 && Math.Abs(amount) < 1 ? PlanText.Money(h, amount, currency) : PlanText.Whole(h, amount, currency);

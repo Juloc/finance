@@ -13,7 +13,7 @@ namespace Finance.Pages;
 /// </summary>
 internal sealed class ContractScreen(ContractDetail detail, BookingChoices choices, Finance.Loans.LoanRow? loan, bool write, DateOnly today) : IComponent
 {
-    public const int PaymentsOfYearShown = 8;
+    public const int PaymentsOfYearShown = 8, PaymentsInCourse = 12;
 
     private readonly ContractRow _row = detail.Contract;
 
@@ -23,7 +23,6 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
     public void Write(ref Html h)
     {
-        h.Use("p/BudgetPages.css");      // the heights of the columns
         h.Use(ContractWords.Css);
         h.Open(Tag.Div); h.Class("vc"u8);
         // the card "Kündigung" says the day to cancel by itself; what else needs an answer stands on top
@@ -218,26 +217,20 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Close(Tag.Div);
     }
 
+    /// <summary>The last twelve payments as the base's columns in the category's colour.</summary>
     private void Course(ref Html h)
     {
-        var bars = detail.Course.Where(p => p.Day is not null).Select(p => (Day: p.Day!.Value, Amount: Math.Abs(p.Amount))).ToList();
-        var top = (decimal)ChartMath.TopWithRoom((double)bars.Max(b => b.Amount), true);
-        h.Open(Tag.Div); h.Class("vc-chart"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, h.Plain("contract.spark_label"));
-        h.Open(Tag.Div); h.Class("vc-y"u8); h.Set(Attr.AriaHidden, "true");
-        foreach (var quarter in new[] { 1, 2, 3 }) { h.Open(Tag.Span); h.Class("b-" + (quarter * 25).ToString(CultureInfo.InvariantCulture)); h.Text(PlanText.Number(h.Texts.Language == "de", top * quarter / 4, "#,##0")); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("vc-plot"u8);
-        foreach (var bar in bars) { h.Open(Tag.Span); h.Open(Tag.I); h.Class("cat-" + ContractWords.Colour(_row, Categories).ToString(CultureInfo.InvariantCulture)); h.Class(BudgetPieces.Height(bar.Amount, top)); h.Close(Tag.I); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("vc-x"u8); h.Set(Attr.AriaHidden, "true");
-        var shown = Math.Min(4, bars.Count);
-        for (var i = 0; i < shown; i++)
+        var paid = detail.Course.Where(p => p.Day is not null).TakeLast(PaymentsInCourse).ToList();
+        var points = new Base.Ui.ChartPoint[paid.Count];
+        for (var i = 0; i < points.Length; i++)
         {
-            var at = shown == 1 ? 0 : (int)Math.Round((double)i * (bars.Count - 1) / (shown - 1), MidpointRounding.AwayFromZero);
-            h.Open(Tag.Span); h.Text(ContractWords.MonthYear(h, bars[at].Day)); h.Close(Tag.Span);
+            var day = paid[i].Day!.Value;
+            var month = BudgetPieces.Month(h, day);
+            points[i] = new(month.Length > 3 ? month[..3] : month, [(double)Math.Abs(paid[i].Amount)], ContractWords.MonthYear(h, day));
         }
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
+        var german = h.Texts.Language == "de";
+        new Chart("contract-course", [ChartSeries.Keyed("contract.spark_label") with { Cat = ContractWords.Colour(_row, Categories) }], points)
+        { Kind = ChartKind.Bars, Form = PartForm.B, Height = 150, Format = v => PlanText.Number(german, (decimal)v, "#,##0.##") }.Write(ref h);
     }
 
     private void Payments(ref Html h)

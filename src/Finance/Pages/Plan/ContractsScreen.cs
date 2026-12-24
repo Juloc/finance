@@ -22,7 +22,6 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
 
     public void Write(ref Html h)
     {
-        h.Use("p/BudgetPages.css");      // the heights of the columns
         h.Use(ContractWords.Css);
         h.Use("p/ContractsPage.js");
         h.Use("c/DialogHost.js");
@@ -90,10 +89,10 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Open(Tag.Small); h.T(f.Contracts == 1 ? "contracts.year_one" : "contracts.year_many", ("amount", ContractWords.Money(h, year, cur)), ("n", f.Contracts.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.Small);
         h.Close(Tag.Div);
         var open = PlanText.Num(f.ThisMonth.Open);
-        Pair(ref h, BudgetPieces.Month(h, f.ThisMonth.Month), ContractWords.Money(h, PlanText.Num(f.ThisMonth.Amount), cur),
+        Pair(ref h, MonthHref(f.ThisMonth.Month, cur), BudgetPieces.Month(h, f.ThisMonth.Month), ContractWords.Money(h, PlanText.Num(f.ThisMonth.Amount), cur),
             open > 0 ? h.Plain("contracts.open").Replace("{amount}", ContractWords.Money(h, open, cur), StringComparison.Ordinal) : h.Plain("contracts.all_paid"));
         var over = PlanText.Num(next.Amount) - average;
-        Pair(ref h, BudgetPieces.Month(h, next.Month), ContractWords.Money(h, PlanText.Num(next.Amount), cur),
+        Pair(ref h, MonthHref(next.Month, cur), BudgetPieces.Month(h, next.Month), ContractWords.Money(h, PlanText.Num(next.Amount), cur),
             Math.Abs(over) < 1 ? h.Plain("contracts.as_average") : h.Plain(over > 0 ? "contracts.over_average" : "contracts.under_average").Replace("{amount}", PlanText.Whole(h, Math.Abs(over), cur), StringComparison.Ordinal));
         h.Close(Tag.Div);
         Columns(ref h, months, average, cur);
@@ -101,39 +100,37 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Close(Tag.Div);
     }
 
-    private static void Pair(ref Html h, string name, string value, string under)
+    private static string MonthHref(DateOnly month, string currency) => "/contracts/month?m=" + month.ToString("yyyy-MM", CultureInfo.InvariantCulture) + "&c=" + currency;
+
+    /// <summary>A month's figure; a tap opens the month's payments, from where every month of the twelve is reached.</summary>
+    private static void Pair(ref Html h, string href, string name, string value, string under)
     {
-        h.Open(Tag.Div);
+        h.Open(Tag.A); h.Set(Attr.Href, href); h.Flag(Attr.DataDialog);
         h.Open(Tag.Span); h.Text(name); h.Close(Tag.Span);
         h.Open(Tag.B); h.Text(value); h.Close(Tag.B);
         h.Open(Tag.Small); h.Text(under); h.Close(Tag.Small);
-        h.Close(Tag.Div);
+        h.Close(Tag.A);
     }
 
+    /// <summary>The twelve months in the base's chart: a month up to the average in one colour, a month above it in another, the average as a line.</summary>
     private static void Columns(ref Html h, List<FixedCostMonth> months, decimal average, string currency)
     {
-        var top = months.Max(m => PlanText.Num(m.Amount)) * 1.04m;
-        h.Open(Tag.Div); h.Class("vt-year"u8);
-        h.Open(Tag.P); h.Class("vt-says"u8); h.Set(Attr.AriaLive, "polite");
-        h.Open(Tag.Span); h.T("contracts.next_year"); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Open(Tag.I); h.Close(Tag.I); h.T("contracts.average_short"); h.Close(Tag.Span);
-        h.Close(Tag.P);
-        h.Open(Tag.Div); h.Class("vt-cols"u8);
-        foreach (var m in months)
+        var points = new Base.Ui.ChartPoint[months.Count];
+        for (var i = 0; i < points.Length; i++)
         {
-            var amount = PlanText.Num(m.Amount);
-            var label = BudgetPieces.Month(h, m.Month) + " " + m.Month.Year.ToString(CultureInfo.InvariantCulture);
-            h.Open(Tag.A); h.Class("vt-col"u8); if (amount > average + 1) h.Class("vt-dear"u8);
-            h.Set(Attr.Href, "/contracts/month?m=" + m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture) + "&c=" + currency); h.Flag(Attr.DataDialog);
-            h.Set(Attr.Data("name"), label); h.Set(Attr.Data("value"), ContractWords.Money(h, amount, currency));
-            h.Set(Attr.AriaLabel, label + ": " + ContractWords.Money(h, amount, currency));
-            h.Open(Tag.Span); h.Open(Tag.I); h.Class(BudgetPieces.Height(amount, top)); h.Close(Tag.I); h.Close(Tag.Span);
-            var month = BudgetPieces.Month(h, m.Month);
-            h.Open(Tag.Small); h.Text(month.Length > 3 ? month[..3] : month); h.Close(Tag.Small);
-            h.Close(Tag.A);
+            var amount = PlanText.Num(months[i].Amount);
+            var dear = amount > average + 1;
+            var month = BudgetPieces.Month(h, months[i].Month);
+            points[i] = new(month.Length > 3 ? month[..3] : month, [dear ? 0 : (double)amount, dear ? (double)amount : 0], month + " " + months[i].Month.Year.ToString(CultureInfo.InvariantCulture));
         }
-        if (top > 0 && average > 0) { h.Open(Tag.Div); h.Class("vt-scale"u8); h.Open(Tag.Span); h.Class(BudgetPieces.Bottom(average, top)); h.Close(Tag.Span); h.Close(Tag.Div); }
-        h.Close(Tag.Div);
+        var german = h.Texts.Language == "de";
+        h.Open(Tag.Div); h.Class("vt-year"u8);
+        h.Open(Tag.P); h.Class("vt-says"u8); h.T("contracts.next_year"); h.Close(Tag.P);
+        new Chart("contracts-year-" + currency, [ChartSeries.Keyed("contracts.bar_average") with { Cat = 0 }, ChartSeries.Keyed("contracts.bar_above") with { Cat = 5 }], points)
+        {
+            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 110, Targets = average > 0 ? [ChartTarget.Keyed("contracts.average_short", (double)average)] : null,
+            Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
+        }.Write(ref h);
         h.Close(Tag.Div);
     }
 

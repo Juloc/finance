@@ -56,24 +56,3 @@ document.addEventListener('input', (event) => {
   const form = event.target.form;
   typing = setTimeout(() => show(addressOf(form)), 400);
 });
-
-// the month under the pointer or the keyboard is named in the line above the columns
-function says(column) {
-  const line = column.closest('.vt-year')?.querySelector('.vt-says');
-  if (!line) return;
-  line.dataset.was ??= line.innerHTML;
-  const month = document.createElement('b'), sum = document.createElement('b');
-  month.textContent = column.dataset.name;
-  sum.textContent = column.dataset.value;
-  line.replaceChildren(month, sum);
-}
-
-for (const type of ['pointerover', 'focusin']) {
-  document.addEventListener(type, (event) => { const column = event.target.closest?.('.vt-col'); if (column) says(column); });
-}
-for (const type of ['pointerout', 'focusout']) {
-  document.addEventListener(type, (event) => {
-    const line = event.target.closest?.('.vt-year')?.querySelector('.vt-says');
-    if (line?.dataset.was && !event.relatedTarget?.closest?.('.vt-col')) line.innerHTML = line.dataset.was;
-  });
-}

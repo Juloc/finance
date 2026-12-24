@@ -188,13 +188,14 @@ public sealed class ContractCancelPage(ReadContract read, ReadContracts all, Und
     }
 }
 
-/// <summary>The payments of one month of the fixed costs, as a dialog over Verträge: a tap on a column of the twelve months.</summary>
+/// <summary>The payments of one month of the fixed costs, as a dialog over Verträge (a tap on one of the two months above the chart), with a key to the month before and after.</summary>
 [Page("/contracts/month", FinanzenHost.Perm.Read)]
 public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private FixedCostMonth _month = null!;
     private string _currency = "EUR";
+    private DateOnly? _before, _after;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -202,9 +203,13 @@ public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : P
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
         var costs = _view.FixedCosts.FirstOrDefault(f => f.Currency == c.Query("c")) ?? _view.FixedCosts.FirstOrDefault();
-        var month = costs?.Ahead.Prepend(costs.ThisMonth).FirstOrDefault(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture) == c.Query("m"));
-        if (month is null) { c.Fail(Error.NotFound()); return; }
-        _month = month;
+        // the twelve months the chart shows
+        var months = costs?.Ahead.Take(FixedCostPlan.Months - 1).Prepend(costs.ThisMonth).ToList() ?? [];
+        var at = months.FindIndex(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture) == c.Query("m"));
+        if (at < 0) { c.Fail(Error.NotFound()); return; }
+        _month = months[at];
+        _before = at > 0 ? months[at - 1].Month : null;
+        _after = at < months.Count - 1 ? months[at + 1].Month : null;
         _currency = costs!.Currency;
     }
 
@@ -241,8 +246,14 @@ public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : P
             h.Close(Tag.Ul);
         });
         var title = "booking.month." + _month.Month.Month.ToString(CultureInfo.InvariantCulture);
-        page.Title(title).AddDialog(new DialogCard(title, "/contracts", [body], [], [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
+        var keys = new List<IComponent>(2);
+        if (_before is { } before) keys.Add(MonthKey(before, "contracts.month.back", Ic.Left));
+        if (_after is { } after) keys.Add(MonthKey(after, "contracts.month.next", Ic.Right));
+        page.Title(title).AddDialog(new DialogCard(title, "/contracts", [body], [.. keys], [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
     }
+
+    private LinkButton MonthKey(DateOnly month, string label, string icon) =>
+        new("/contracts/month?m=" + month.ToString("yyyy-MM", CultureInfo.InvariantCulture) + "&c=" + _currency, label, ButtonKind.Quiet) { IconName = icon, IconOnly = true, Dialog = true };
 }
 
 /// <summary>The fields that name a proposal in a request: the list posts them, the dialogs and the proposal's own page carry them in the address.</summary>
