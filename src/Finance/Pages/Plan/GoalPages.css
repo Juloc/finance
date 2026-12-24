@@ -18,6 +18,7 @@
 .gz-of { display: block; text-align: end; font-size: var(--text-s); color: var(--text-2); order: 1; }
 .gz-goal .meter-head { display: none; }
 .gz-accounts { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.gz-latest .rm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gz-note { margin-top: var(--s3); }
 @media (min-width: 900px) {
   .gz-band { grid-template-columns: 1.6fr 1fr 1fr; gap: var(--s5); }
@@ -29,7 +30,7 @@
   .gz-top > .avatar .icon { width: 28px; height: 28px; }
   .gz-who h2 { font-size: 19px; }
   .gz-wide { display: flex; }
-  .bd-two.gz-wide { display: grid; }
+  .bo-two.gz-wide { display: grid; }
   .gz-small { display: none; }
   .gz-goal .meter-head { display: flex; }
 }

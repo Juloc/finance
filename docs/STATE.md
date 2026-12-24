@@ -2,6 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.56)
+
+- **Built and compared with the accepted drafts by picture (375, 1440, 2560 px):** Budgets (what is left of all, a row per budget with its last months), one budget (spending against an even course, the bookings it counts, last months, where) and Sparziele (a card per goal, under them the savings accounts).
+- **A rule of its own:** a goal is "im Plan" when what is saved is at or above an even line from the day it was made to its due day (`SavingsGoals.Behind`).
+- **Differs from the drafts:** a goal shows no course of its own, because the app keeps no history of a goal and ties no money to one; "Auf dem Tagesgeld frei" is missing for the same reason; "Löschen" of a budget is behind the three dots.
+- **Not checked:** shared budgets, weekly budgets, several currencies, the empty states, the dialogs by picture, English, a real phone.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.55)
 
 - **Built and compared with the accepted drafts by picture (375, 1440, 2560 px):** Analyse (`AnalysisService.LookAsync`: the figures, twelve months, categories, largest bookings and what differs from one scan) and Kategorien (the month and the budget of every group, bookings without a category with a suggestion, archived ones at the end).

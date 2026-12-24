@@ -20,10 +20,10 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
     public void Write(ref Html h)
     {
         h.Use(BudgetPieces.Css);
-        h.Open(Tag.Div); h.Class("bd"u8);
-        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bd-head"u8); Head(ref h); Course(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bd-list"u8); Bookings(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bd-rest"u8); Periods(ref h); Where(ref h); Counts(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("bo"u8);
+        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-head"u8); Head(ref h); Course(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-list"u8); Bookings(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-rest"u8); Periods(ref h); Where(ref h); Counts(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
 
@@ -42,10 +42,10 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
     private void Head(ref Html h)
     {
         var (left, currency, cat) = (PlanText.Num(B.Left), B.Currency, BudgetPieces.Colour(B.Id, Look.Sign));
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bd-card"u8);
-        h.Open(Tag.Div); h.Class("bd-top"u8);
-        h.Open(Tag.Span); h.Class("bd-sign"u8); BudgetPieces.Sign(ref h, B.Name, B.Id, Look.Sign); h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("bd-who"u8);
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bo-card"u8);
+        h.Open(Tag.Div); h.Class("bo-top"u8);
+        h.Open(Tag.Span); h.Class("bo-sign"u8); BudgetPieces.Sign(ref h, B.Name, B.Id, Look.Sign); h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("bo-who"u8);
         h.Open(Tag.H2); h.Text(B.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8); h.Text(BudgetPieces.Span(h, B.PeriodStart, B.PeriodEnd)); h.Close(Tag.Span);
         h.Close(Tag.Div);
@@ -63,7 +63,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         h.Close(Tag.Span);
         h.Close(Tag.Div);
         BudgetPieces.Meter(ref h, B, cat);
-        h.Open(Tag.Div); h.Class("bd-two"u8);
+        h.Open(Tag.Div); h.Class("bo-two"u8);
         Figure(ref h, PlanText.Money(h, B.PerDay is { } perDay ? PlanText.Num(perDay) : 0, currency), "budget.per_day_possible");
         var passed = Look.Days.Count;
         Figure(ref h, PlanText.Money(h, passed == 0 ? 0 : Math.Round(PlanText.Num(B.Spent) / passed, 2, MidpointRounding.AwayFromZero), currency), "budget.per_day_sofar");
@@ -112,7 +112,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
             EndCard(ref h);
             return;
         }
-        h.Open(Tag.Div); h.Class("bg-tray"u8); h.Class("bd-rows"u8);
+        h.Open(Tag.Div); h.Class("bg-tray"u8); h.Class("bo-rows"u8);
         var currency = B.Currency;
         new RowList([.. Look.Bookings.Take(Shown).Select(c => new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, c.Booking)),
@@ -126,7 +126,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         h.Close(Tag.Div);
         if (Look.Count > Shown)
         {
-            h.Open(Tag.P); h.Class("bd-more"u8);
+            h.Open(Tag.P); h.Class("bo-more"u8);
             h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Href, "/overview?budget=" + B.Id.ToString("D"));
             h.T("budget.all_bookings", "n", Look.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.A);
             h.Close(Tag.P);
@@ -160,7 +160,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         var over = closed.Where(m => m.Spent > amount).OrderByDescending(m => m.Spent - amount).Take(2).ToList();
         var names = new List<string>();
         foreach (var m in over) names.Add((B.Period == "monthly" ? BudgetPieces.Month(h, m.Start) : BudgetPieces.PeriodName(h, B.Period, m.Start)) + " " + BudgetPieces.Short(h, m.Spent - amount, B.Currency));
-        h.Open(Tag.P); h.Class("bg-note"u8); h.Class("bd-sentence"u8);
+        h.Open(Tag.P); h.Class("bg-note"u8); h.Class("bo-sentence"u8);
         h.T(over.Count == 0 ? "budget.never_over" : "budget.over_list", ("list", string.Join(" " + h.Plain("budget.and") + " ", names)), ("average", average));
         h.Close(Tag.P);
     }
@@ -173,7 +173,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         if (places.Count == 0) return;
         Open(ref h, h.Plain("budget.where"));
         Card(ref h);
-        h.Open(Tag.Ul); h.Class("bd-where"u8); h.Class("cat-" + BudgetPieces.Colour(B.Id, Look.Sign).ToString(CultureInfo.InvariantCulture));
+        h.Open(Tag.Ul); h.Class("bo-where"u8); h.Class("cat-" + BudgetPieces.Colour(B.Id, Look.Sign).ToString(CultureInfo.InvariantCulture));
         foreach (var p in places)
         {
             h.Open(Tag.Li); h.Open(Tag.I); h.Close(Tag.I);
@@ -195,7 +195,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         var n = detail.Names;
         Open(ref h, h.Plain("budget.counts"));
         Card(ref h);
-        h.Open(Tag.Dl); h.Class("bd-facts"u8);
+        h.Open(Tag.Dl); h.Class("bo-facts"u8);
         var all = h.Plain("budget.all");
         foreach (var (kind, names) in new[] { ("categories", n.Categories), ("accounts", n.Accounts), ("merchants", n.Merchants), ("collections", n.Collections) })
         {

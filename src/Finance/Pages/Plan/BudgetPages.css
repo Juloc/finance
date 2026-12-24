@@ -16,7 +16,7 @@
 .bg-red { color: var(--danger); }
 
 /* the large figure */
-.bg-total, .bd-card { display: grid; gap: var(--s3); }
+.bg-total, .bo-card { display: grid; gap: var(--s3); }
 .bg-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
 .bg-big b { font-size: clamp(30px, 3vw, 42px); line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bg-big a { color: inherit; text-decoration: none; }
@@ -28,7 +28,7 @@
 .bg-tray > ul > li, .bg-tray .list > li { border-radius: 18px; background: var(--surface); box-shadow: var(--sh); overflow: hidden; }
 .bg-tray .list > li + li { border: 0; }
 .bg-tray .list > li > .row { min-height: 56px; margin: 0; padding: 8px 16px 8px 12px; }
-.bg-tray .avatar, .bd-sign .avatar { border-radius: 12px; }
+.bg-tray .avatar, .bo-sign .avatar { border-radius: 12px; }
 @media (max-width: 899px) { .bg-tray > ul, .bg-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
 
 /* one budget's row */
@@ -85,34 +85,34 @@
 .bg-k-over { background: var(--danger); }
 
 /* one budget: head and course, bookings, the rest */
-.bd { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 1000px) { .bd { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1320px) { .bd { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.bd-card { margin: 0; }
-.bd-top { display: flex; align-items: center; gap: var(--s4); }
-.bd-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
-.bd-sign .avatar .icon { width: 28px; height: 28px; }
-.bd-who { display: grid; flex: 1; min-width: 0; }
-.bd-who h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.bd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
-.bd-two > div { display: grid; gap: 1px; align-content: start; }
-.bd-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bd-two span { font-size: var(--text-s); }
+.bo { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1000px) { .bo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1320px) { .bo { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bo-card { margin: 0; }
+.bo-top { display: flex; align-items: center; gap: var(--s4); }
+.bo-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
+.bo-sign .avatar .icon { width: 28px; height: 28px; }
+.bo-who { display: grid; flex: 1; min-width: 0; }
+.bo-who h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bo-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
+.bo-two > div { display: grid; gap: 1px; align-content: start; }
+.bo-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bo-two span { font-size: var(--text-s); }
 /* the band's own legend: what was spent first */
-.bd-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; }
-.bd-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
-.bd-more { margin: 0; padding-inline: var(--s2); }
-.bd-rest .lb { --lb-h: 170px; }
-.bd-sentence { margin-top: var(--s2); }
-.bd-where { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.bd-where li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 3px 0; }
-.bd-where i { width: 12px; height: 12px; border-radius: 4px; background: var(--cat); }
-.bd-where b { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.bd-facts { display: grid; gap: var(--s3); margin: 0; }
-.bd-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
-.bd-facts dt { color: var(--text-2); }
-.bd-facts dd { margin: 0; min-width: 0; text-align: end; font-weight: 600; overflow-wrap: anywhere; }
-.bd-facts dd a { color: inherit; text-decoration: none; }
+.bo-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; }
+.bo-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
+.bo-more { margin: 0; padding-inline: var(--s2); }
+.bo-rest .lb { --lb-h: 170px; }
+.bo-sentence { margin-top: var(--s2); }
+.bo-where { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.bo-where li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 3px 0; }
+.bo-where i { width: 12px; height: 12px; border-radius: 4px; background: var(--cat); }
+.bo-where b { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.bo-facts { display: grid; gap: var(--s3); margin: 0; }
+.bo-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
+.bo-facts dt { color: var(--text-2); }
+.bo-facts dd { margin: 0; min-width: 0; text-align: end; font-weight: 600; overflow-wrap: anywhere; }
+.bo-facts dd a { color: inherit; text-decoration: none; }
 
 /* the heights of the columns: a class per whole percent, because a page may not write a style (SEC-02) */
 .h-0 { height: 0%; } .h-1 { height: 1%; } .h-2 { height: 2%; } .h-3 { height: 3%; } .h-4 { height: 4%; } .h-5 { height: 5%; } .h-6 { height: 6%; } .h-7 { height: 7%; } .h-8 { height: 8%; } .h-9 { height: 9%; }

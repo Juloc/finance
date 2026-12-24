@@ -322,8 +322,8 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
             h.Open(Tag.Span); h.Class("bg-note"u8); h.T("budget.proposal_line", "amount", PlanText.Whole(h, o.Amount, o.Currency)); h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("bg-answers"u8);
-            PostButton.Write(ref h, "/budgets", "budget.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))]);
-            PostButton.Write(ref h, "/budgets", "budget.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))]);
+            PostButton.Write(ref h, "/budgets", "budget.proposal_yes", ButtonKind.Tonal, Ic.Check, false, [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))]);
+            PostButton.Write(ref h, "/budgets", "budget.proposal_no", ButtonKind.Quiet, Ic.X, false, [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))]);
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             h.Close(Tag.Li);

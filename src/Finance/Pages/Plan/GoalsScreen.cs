@@ -88,10 +88,10 @@ internal sealed class GoalsScreen(GoalsView view) : IComponent
         h.Close(Tag.Div);
         new Meter((double)Math.Min(saved, target), (double)target)
         {
-            Cat = cat, Tone = reached ? "ok" : "", LabelKey = "goal.saved_sum", Text = GoalLine.Percent(h, g.Percent) + " %",
+            Cat = cat, Tone = reached ? "ok" : "", LabelKey = "goal.saved_sum", Text = Math.Floor(g.Percent).ToString(CultureInfo.InvariantCulture) + " %",
         }.Write(ref h);
         h.Open(Tag.Div); h.Class("gz-small"u8); h.Class("gz-of"u8); h.T("goal.of", ("saved", BudgetPieces.Short(h, saved, currency)), ("target", BudgetPieces.Short(h, target, currency))); h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("bd-two"u8); h.Class("gz-wide"u8);
+        h.Open(Tag.Div); h.Class("bo-two"u8); h.Class("gz-wide"u8);
         Two(ref h, BudgetPieces.Short(h, month, currency), "goal.need_month");
         if (reached) Two(ref h, BudgetPieces.Short(h, saved, currency), "goal.reached");
         else Two(ref h, BudgetPieces.Short(h, target - saved, currency), "goal.still_missing");
@@ -124,7 +124,7 @@ internal sealed class GoalsScreen(GoalsView view) : IComponent
         if (s.Latest.Count == 0) return;
         h.Open(Tag.Div); h.Class("bg-block"u8);
         h.Open(Tag.H2); h.Class("bg-title"u8); h.Open(Tag.Span); h.T("goal.latest"); h.Close(Tag.Span); h.Close(Tag.H2);
-        h.Open(Tag.Div); h.Class("bg-tray"u8);
+        h.Open(Tag.Div); h.Class("bg-tray"u8); h.Class("gz-latest"u8);
         new RowList([.. s.Latest.Select(b => new ListRow(
             new Avatar(b.Counterparty) { IconName = Ic.Plus, Cat = 1 },
             new Piece((ref Html w) => w.Text(BudgetPieces.Day(w, b.Day))),
