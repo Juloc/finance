@@ -1,13 +1,13 @@
 /* The page of one bank. The card, its accounts, the access and the red key stand in one column; beside it the latest bookings and the history: under each other, from 1700 px on beside each other. */
 .ak-place.ak-bank { --title: 54px; }
-.ak-bank .ak-title { min-height: 0; margin-bottom: 10px; padding: 0 0 0 22px; }
+.ak-bank .ak-title { min-height: 0; margin-bottom: 10px; padding: 0 0 0 22px; color: var(--text-2); font-size: 13px; }
 .ak-place.ak-bank .part-booked > .ak-title { padding-inline-start: 22px; font-size: 13px; font-weight: 600; }
 .ak-bank .part-runs > .ak-title { min-height: 46px; }
 .ak-place.ak-bank .ak-title .capsule { flex: none; width: auto; min-width: 0; margin: 0; padding-inline-end: 3px; --fade-r: 0px; }
 .ak-place.ak-bank .ak-title .capsule .capsule-item { flex: 1; height: 40px; font-size: 15px; }
 .ak-bank .ak-state { flex: none; font-size: 13px; }
 .ak-bank .ak-card .ak-state { color: inherit; }
-.ak-bank .ak-end { margin-top: var(--s2); }
+.ak-bank .ak-end { margin-top: var(--s2); padding: var(--s4) 0 0; border: 0; }
 .ak-in { display: none; }
 
 /* the share of each account: a bar on the card, white in four strengths, and one under each account in the colour of the card */
