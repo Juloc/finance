@@ -9,8 +9,8 @@ using BaseChartPoint = Base.Ui.ChartPoint;
 namespace Finance.Pages;
 
 /// <summary>
-/// The body of the page of one booking (the accepted draft "Buchung A"): at the left the head with its facts and the note, and the figures and months of the provider or contract; at the right the budget, the latest bookings
-/// there and where the row came from. A phone shows head, budget, figures, latest. It draws what the services read and works nothing out that they already give.
+/// The body of the page of one booking (the accepted draft "Buchung A"): at the left the head with its facts and the note; at the right the budget, the figures and months of the provider or contract, the latest bookings
+/// there and where the row came from. A phone shows them in this order. It draws what the services read and works nothing out that they already give.
 /// </summary>
 public sealed class BookingScreen(BookingView item, BookingChoices names, OverviewView? overview, BookingAround? around, DateOnly today, bool editor) : IComponent
 {
@@ -29,10 +29,10 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Open(Tag.Div); h.Class("bp-col"u8); h.Class("bp-main"u8);
         Head(ref h);
         Links(ref h);
-        There(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bp-col"u8); h.Class("bp-side"u8);
         if (around?.Budget is { } budget) Budget(ref h, budget);
+        There(ref h);
         Latest(ref h);
         Origins(ref h);
         h.Close(Tag.Div);
@@ -45,10 +45,10 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bp-head"u8);
         h.Open(Tag.Div); h.Class("bp-top"u8);
-        h.Open(Tag.Span); h.Class("bp-sign"u8); BookingRows.Lead(ref h, B); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-sign"u8); BookingRows.Lead(ref h, B, square: true); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("bp-who"u8);
         h.Open(Tag.H2); BookingEditPage.Facts.Name(ref h, B); h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("muted"u8); LongDay(ref h); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8); LongDay(ref h); h.Close(Tag.Span);
         Extra(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bp-amount"u8);
@@ -121,8 +121,8 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);
         new Avatar(value) { IconName = icon, Cat = cat, Square = true }.Write(ref h);
         h.Open(Tag.Span); h.Class("bp-words"u8);
-        h.Open(Tag.Span); h.Class("muted"u8); h.T(key); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("bp-value"u8);
+        h.Open(Tag.Span); h.Class("rm"u8); h.T(key); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rn"u8); h.Class("bp-value"u8);
         if (number is null) h.Text(value);
         else
         {
@@ -149,9 +149,11 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         new Form(Here, [new Piece((ref Html w) =>
         {
             w.Open(Tag.Input); w.Set(Attr.Type, "hidden"); w.Set(Attr.NameOf, "version"); w.Set(Attr.Value, version);
-            w.Open(Tag.Label); w.Class("muted"u8); w.Set(Attr.For, "bp-note"); w.T("booking.note"); w.Close(Tag.Label);
+            w.Open(Tag.Div); w.Class("field"u8);
+            w.Open(Tag.Label); w.Set(Attr.For, "bp-note"); w.T("booking.note"); w.Close(Tag.Label);
             w.Open(Tag.Textarea); w.Class("textarea"u8); w.Set(Attr.Id, "bp-note"); w.Set(Attr.NameOf, "note"); w.Set(Attr.Rows, "1"); w.AttrT(Attr.Placeholder, "booking.note_write");
             w.Set(Attr.Autocomplete, "off"); w.Text(B.Note); w.Close(Tag.Textarea);
+            w.Close(Tag.Div);
             w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Class("bp-save"u8); w.Set(Attr.Type, "submit"); w.T("common.save"); w.Close(Tag.Button);
         })]) { Id = "bp-note-form", Layout = "bp-note" }.Write(ref h);
     }
@@ -197,7 +199,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var left = PlanText.Num(budget.Left);
         Title(ref h, "booking.budget_title", ("name", budget.Name));
         h.Open(Tag.A); h.Class("bp-budget"u8); h.Set(Attr.Href, "/budgets/" + budget.Id);
-        h.Open(Tag.Span); h.Class("bp-mark"u8); BookingRows.Lead(ref h, B); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-mark"u8); BookingRows.Lead(ref h, B, square: true); h.Close(Tag.Span);
         new Meter((double)spent, (double)limit)
         {
             LabelText = h.Plain("booking.budget_of_limit").Replace("{spent}", PlanText.Money(h, spent, budget.Currency), StringComparison.Ordinal).Replace("{limit}", PlanText.Money(h, limit, budget.Currency), StringComparison.Ordinal),
@@ -238,15 +240,13 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var points = new BaseChartPoint[bars.Count];
         for (var i = 0; i < bars.Count; i++)
         {
-            var name = h.Plain("period.m" + bars[i].Month.Month.ToString(CultureInfo.InvariantCulture));
-            points[i] = new BaseChartPoint(name.Length > 3 ? name[..3] : name, [(double)Math.Abs(bars[i].Sum)], name + " " + bars[i].Month.Year.ToString(CultureInfo.InvariantCulture));
+            var month = h.Plain("fmt.month." + bars[i].Month.Month.ToString(CultureInfo.InvariantCulture));
+            points[i] = new BaseChartPoint(month, [(double)Math.Abs(bars[i].Sum)], month + " " + bars[i].Month.Year.ToString(CultureInfo.InvariantCulture));
         }
-        var language = h.Texts.Language;
-        var currency = B.Currency;
-        new Chart("booking-months", [new ChartSeries("") { LabelKey = "overview.sum", Cat = color ?? 0 }], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency), Height = 180 }.Write(ref h);
-        h.Open(Tag.P); h.Class("muted"u8); h.Class("bp-span"u8);
-        h.Text(points[0].Title! + " – " + points[^1].Title!);
-        h.Close(Tag.P);
+        var german = h.Texts.Language == "de";
+        // the figures of the axis without the currency, the sums stand above
+        new Chart("booking-months", [new ChartSeries("") { LabelKey = "overview.sum", Cat = color ?? 0 }], points)
+        { Kind = ChartKind.Area, AreaForm = AreaForm.Plate, Format = v => PlanText.Number(german, (decimal)v, "#,##0"), Height = 150 }.Write(ref h);
         h.Close(Tag.Section);
     }
 
@@ -263,13 +263,13 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var all = new OverviewMath(overview.Months, B.Currency).Count;
         Title(ref h, B.Value < 0 ? "booking.latest_there" : "booking.latest_from");
         h.Open(Tag.Div); h.Class("bp-tray"u8); h.Class("bp-latest"u8);
-        new RowList([.. rows.Select(r => new ListRow(new Piece((ref Html w) => BookingRows.Lead(ref w, r)),
+        new RowList([.. rows.Select(r => new ListRow(new Piece((ref Html w) => BookingRows.Lead(ref w, r, square: true)),
             new Piece((ref Html w) => w.T("booking.short_day", ("day", r.Day!.Value.Day.ToString(CultureInfo.InvariantCulture)), ("month", w.Plain("booking.month." + r.Day!.Value.Month.ToString(CultureInfo.InvariantCulture))))),
             new Piece((ref Html w) => w.Text(r.PurposeShown.Length > 0 ? r.PurposeShown : r.Names?.Account ?? "")),
             [new Piece((ref Html w) => MoneyText.Write(ref w, r.Value, r.Currency, plusSign: true))]) { Href = "/bookings/" + r.Id })]).Write(ref h);
         h.Close(Tag.Div);
-        h.Open(Tag.P); h.Class("bp-more"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Href, Here + "/overview"); h.T("booking.all_there", "n", all.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.A);
+        h.Open(Tag.P); h.Class("more-link"u8);
+        h.Open(Tag.A); h.Set(Attr.Href, Here + "/overview"); h.T("booking.all_there", "n", all.ToString(CultureInfo.InvariantCulture)); Icon.WriteSmall(ref h, Ic.Right); h.Close(Tag.A);
         h.Close(Tag.P);
     }
 
