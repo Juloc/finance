@@ -139,7 +139,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_new_person_sees_the_page_of_the_draft_in_at_most_fifteen_trips()
+    public async Task A_new_person_sees_the_page_of_the_draft_in_at_most_ten_trips()
     {
         FinanceApp.SkipIfMissing();
         var p = await FilledAsync();
@@ -152,7 +152,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("sp-draft", html);
         var counts = response.Headers.GetValues("X-Base-Counts").Single();
         var trips = PageBudgetTests.TripsOf(counts);
-        Assert.True(trips <= 15, $"/ made {trips} trips to the database: {counts}");
+        Assert.True(trips <= 10, $"/ made {trips} trips to the database: {counts}");
     }
 
     [Fact]

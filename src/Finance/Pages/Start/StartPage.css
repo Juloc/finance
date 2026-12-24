@@ -9,7 +9,7 @@
 .sp-tray .avatar { border-radius: 12px; }
 @media (max-width: 899px) { .sp-tray > ul, .sp-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
 /* a chart stands in the card itself, not on a plate of its own inside it; one series needs no legend */
-.sp-card > .card .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border: 0; }
+.sp-card > .card .panel.chart { margin: 0; padding: 0 var(--s2) 0 0; background: none; box-shadow: none; border: 0; }
 .sp-worth .ch-legend { display: none; }
 .sp-change { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; white-space: nowrap; }
 .sp-change svg { width: 1em; height: 1em; }
