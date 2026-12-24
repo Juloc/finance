@@ -275,7 +275,7 @@ public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choic
         const string id = "dialog-form";
         var back = "/contracts/" + _row.Id;
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        page.Title("plan.contracts").AddDialog(new DialogCard("plan.contracts", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today)) { Id = id }], [],
+        page.Title("contract.edit_title").AddDialog(new DialogCard("contract.edit_title", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today)) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }

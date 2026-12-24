@@ -3433,3 +3433,4 @@ contracts.span.weekly_one = for another week
 contracts.span.monthly_one = for another month
 contracts.span.quarterly_one = for another quarter
 contracts.span.yearly_one = for another year
+contract.edit_title = Edit contract

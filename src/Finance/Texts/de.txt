@@ -3433,3 +3433,4 @@ contracts.span.weekly_one = eine Woche
 contracts.span.monthly_one = einen Monat
 contracts.span.quarterly_one = ein Quartal
 contracts.span.yearly_one = ein Jahr
+contract.edit_title = Vertrag bearbeiten
