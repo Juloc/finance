@@ -71,7 +71,11 @@ internal sealed class GoalsScreen(GoalsView view) : IComponent
         h.Open(Tag.Div); h.Class("gz-who"u8);
         h.Open(Tag.H2); h.Text(g.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8); h.Text(due);
-        if (g.PerMonth is not null) { h.Open(Tag.Span); h.Class("gz-small"u8); h.Text(" · "); h.T("goal.per_month", "amount", BudgetPieces.Short(h, month, currency)); h.Close(Tag.Span); }
+        if (g.PerMonth is not null)
+        {
+            h.Open(Tag.Span); h.Class("gz-small"u8); h.Text(" · "); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("gz-small"u8); h.Class("gz-whole"u8); h.T("goal.per_month", "amount", BudgetPieces.Short(h, month, currency)); h.Close(Tag.Span);
+        }
         h.Close(Tag.Span);
         h.Close(Tag.Div);
         if (reached) BudgetPieces.Tag(ref h, "ok", h.Plain("goal.reached"));
@@ -84,7 +88,7 @@ internal sealed class GoalsScreen(GoalsView view) : IComponent
         h.Close(Tag.Div);
         new Meter((double)Math.Min(saved, target), (double)target)
         {
-            Cat = cat, LabelKey = "goal.saved_sum", Text = GoalLine.Percent(h, g.Percent) + " %",
+            Cat = cat, Tone = reached ? "ok" : "", LabelKey = "goal.saved_sum", Text = GoalLine.Percent(h, g.Percent) + " %",
         }.Write(ref h);
         h.Open(Tag.Div); h.Class("gz-small"u8); h.Class("gz-of"u8); h.T("goal.of", ("saved", BudgetPieces.Short(h, saved, currency)), ("target", BudgetPieces.Short(h, target, currency))); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bd-two"u8); h.Class("gz-wide"u8);

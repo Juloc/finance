@@ -99,8 +99,8 @@
 .bd-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bd-two span { font-size: var(--text-s); }
 /* the band's own legend: what was spent first */
-.bd-head .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; }
-.bd-head .ch-legend { flex-direction: row-reverse; justify-content: flex-end; }
+.bd-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; }
+.bd-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
 .bd-more { margin: 0; padding-inline: var(--s2); }
 .bd-rest .lb { --lb-h: 170px; }
 .bd-sentence { margin-top: var(--s2); }

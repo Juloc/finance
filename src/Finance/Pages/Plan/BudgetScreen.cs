@@ -92,7 +92,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
             {
                 var (day, spent) = Look.Days[i];
                 var even = Math.Round(Math.Max(0, effective) * (day.DayNumber - B.PeriodStart.DayNumber + 1) / days, 2, MidpointRounding.AwayFromZero);
-                var name = i == points.Length - 1 ? BudgetPieces.Day(h, day) : day.Day.ToString(CultureInfo.InvariantCulture) + ".";
+                var name = day.Day.ToString(CultureInfo.InvariantCulture) + ".";
                 points[i] = new(name, [(double)even, (double)spent], BudgetPieces.Day(h, day));
             }
             var (language, currency) = (h.Texts.Language, B.Currency);
@@ -199,11 +199,11 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         var all = h.Plain("budget.all");
         foreach (var (kind, names) in new[] { ("categories", n.Categories), ("accounts", n.Accounts), ("merchants", n.Merchants), ("collections", n.Collections) })
         {
-            // collections only when the budget names some, and the way to choose them when it does not is the menu of the page
-            if (kind == "collections" && names.Count == 0 && !write) continue;
+            // collections only when the budget names some; else the way to choose them stands in the menu of the page
+            if (kind == "collections" && names.Count == 0) continue;
             Fact(ref h, kind == "categories" && names.Count == 1 ? "budget.fact.category" : "budget.scope." + kind, names.Count == 0 ? all : string.Join(", ", names), write ? Here + "/scope/" + kind : null);
         }
-        Fact(ref h, "budget.carry", h.Plain("budget.carry." + B.Carry), null);
+        Fact(ref h, "budget.carry", h.Plain(B.Carry == "off" ? "budget.carry_none" : "budget.carry." + B.Carry), null);
         if (B.Period != "monthly") Fact(ref h, "budget.period", h.Plain("budget.period." + B.Period), null);
         var holds = (B.StartsOn, B.EndsOn) switch
         {

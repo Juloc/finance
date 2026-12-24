@@ -14,6 +14,7 @@
 .gz-who h2 { margin: 0; font-size: var(--text-m, 16px); overflow-wrap: anywhere; }
 .gz-wide { display: none; }
 .gz-small { display: inline; }
+.gz-whole { white-space: nowrap; }
 .gz-of { display: block; text-align: end; font-size: var(--text-s); color: var(--text-2); order: 1; }
 .gz-goal .meter-head { display: none; }
 .gz-accounts { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
