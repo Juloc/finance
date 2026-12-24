@@ -108,7 +108,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             with {RefundItems}
             select cr.booking_id, cr.line_id, cr.day, cr.amount + coalesce(rl.refunded, 0), cr.currency, cr.category_id, c.key, cr.merchant_id, coalesce(m.name, ''), b.counterparty, b.counterparty_norm, b.purpose, b.contract_id is not null
             from counted_rows cr
-            join bookings b on b.id = cr.booking_id and b.user_id = cr.user_id
+            join bookings b on b.id = cr.booking_id and b.user_id is not distinct from cr.user_id
             left join categories c on c.id = cr.category_id and c.user_id = cr.user_id
             left join merchants m on m.id = cr.merchant_id and m.user_id = cr.user_id
             left join rl on rl.booking_id = cr.booking_id and rl.line_key = coalesce(cr.line_id, '00000000-0000-0000-0000-000000000000'::uuid)

@@ -12,7 +12,6 @@ Every session updates this page at the end of its work: what was built, what was
 
 - **Fixed:** Kategorien with a budget that is over (its text had gone with the old Budgets page); a test now looks for every text a page asks for by name, and `AllPagesTests` opens every page of the walkthrough with its sample rows.
 - **Built:** base 2.0.1-dev.89; a bare bank code such as `PMNT` is no purpose; Buchungen share a very wide row evenly; the bar of a phone names every main page.
-- **Known:** right after many rows came in at once (before the database has looked at them, about a minute) Prognose can take longer than the limit of a statement; which read it is is open.
 - **Looked at with the new base (375 and 1440 px):** Konten, Buchungen, Analyse, Budgets, one budget, Prognose, Start, Bankverbindungen. **Not checked:** the other pages, a real phone.
 
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.57)

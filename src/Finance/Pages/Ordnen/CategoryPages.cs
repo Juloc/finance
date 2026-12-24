@@ -154,7 +154,9 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Open(Tag.Section); h.Class("kg-part"u8);
         h.Open(Tag.H2); h.Class("kg-h"u8); h.T("analysis.no_category"); h.Close(Tag.H2);
         h.Open(Tag.Ul); h.Class("kg-tray"u8);
-        foreach (var b in month.Open)
+        // beside the groups as many as fill their height (a row is about 105 px, a group 67, the card "Zweimal dasselbe?" 230); a phone shows the first three
+        var groups = all.Count(x => x.ParentId is null && x.ArchivedAt is null);
+        foreach (var b in month.Open.Take(Math.Max(3, (groups * 67 - (tidy.Count > 0 ? 230 : 0)) / 105)))
         {
             var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
             h.Open(Tag.Li); h.Class("kg-ask"u8);
@@ -254,7 +256,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         SubNumber(ref h, "categories.bookings", bookings);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("kg-narrow"u8);
-        if (budget is not null) Left(ref h, budget, false); else SubNumber(ref h, "categories.bookings", bookings);
+        if (budget is not null) { Left(ref h, budget, false); if (PartOf(budget, root) is { } some) { h.Text(" · "); h.T(some); } } else SubNumber(ref h, "categories.bookings", bookings);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("kg-budget"u8);
@@ -265,6 +267,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
             h.Open(Tag.Svg); h.Class("kg-bar"u8); h.Class("cat-" + Color(root).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
             h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, "0"); h.Set(Attr.Width, AnalysisPicture.Pct(percent)); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "3.5"); if (budget.State == "over") h.Class("kg-over"u8); h.Close(Tag.Rect);
             h.Close(Tag.Svg);
+            if (PartOf(budget, root) is { } part) { h.Open(Tag.Small); h.T(part); h.Close(Tag.Small); }
         }
         else { h.Open(Tag.Small); h.T("categories.no_budget"); h.Close(Tag.Small); }
         h.Close(Tag.Span);
@@ -308,15 +311,30 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Open(Tag.B); h.Class("kg-sum"u8); h.Text(spent == 0 && income != 0 ? "+" + text : text); h.Close(Tag.B);
     }
 
-    /// <summary>The monthly budget that counts this category (itself, or through a parent that takes its children in).</summary>
+    /// <summary>The monthly budget that names this category and runs this month: the one that counts all of it and nothing else first, so the amount beside it is what it was used for.</summary>
     private BudgetRow? BudgetOf(Category c) =>
-        budgets.FirstOrDefault(b => b.IsActive && b.Period == "monthly" && b.Scope.Categories.Any(s => s.Id == c.Id));
+        budgets.Where(b => b.IsActive && b.Period == "monthly" && b.Scope.Categories.Any(s => s.Id == c.Id) && !(b.StartsOn > b.PeriodEnd) && !(b.EndsOn < b.PeriodStart)).OrderBy(b => PartOf(b, c) is null ? 0 : 1).FirstOrDefault();
+
+    /// <summary>What a budget counts other than the whole category (the key of its words), or null: without these words "80 € of 80 € left" beside 50 € spent looks like a mistake.</summary>
+    private string? PartOf(BudgetRow b, Category c) =>
+        b.Scope.Accounts.Count > 0 ? "categories.part.accounts"
+        : b.Scope.Merchants.Count > 0 ? "categories.part.merchants"
+        : b.Scope.Collections.Count > 0 ? "categories.part.collections"
+        : b.Scope.Categories.Count > 1 ? "categories.part.more"
+        : !b.Scope.Categories[0].IncludeChildren && Below(c).Count > 0 ? "categories.part.no_subs"
+        : PlanText.Num(b.CarriedIn) != 0 ? "categories.part.carried" : null;
 
     private void Left(ref Html h, BudgetRow b, bool withTotal)
     {
-        var left = PlanText.Num(b.Left);
-        if (left < 0) { h.Open(Tag.Span); h.Class("kg-bad"u8); h.T("budget.over", "over", PlanText.Whole(h, -left, b.Currency)); h.Close(Tag.Span); }
-        else if (withTotal) h.T("categories.left_of", ("left", PlanText.Whole(h, left, b.Currency)), ("total", PlanText.Whole(h, PlanText.Num(b.Effective), b.Currency)));
+        var (left, total) = (PlanText.Num(b.Left), PlanText.Whole(h, PlanText.Num(b.Effective), b.Currency));
+        if (left < 0)
+        {
+            var over = PlanText.Whole(h, -left, b.Currency);
+            h.Open(Tag.Span); h.Class("kg-bad"u8);
+            if (withTotal) h.T("categories.over_of", ("over", over), ("total", total)); else h.T("budget.over", "over", over);
+            h.Close(Tag.Span);
+        }
+        else if (withTotal) h.T("categories.left_of", ("left", PlanText.Whole(h, left, b.Currency)), ("total", total));
         else h.T("categories.left", "left", PlanText.Whole(h, left, b.Currency));
     }
 
