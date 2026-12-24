@@ -58,14 +58,16 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         var editor = !guest ? _write : item.Shared == "editor";
         var here = "/bookings/" + b.Id;
 
-        page.Title("booking.title").Back("/bookings").HeadUnseen();
+        // the bar of a phone and the tab say who it was, as the draft has it
+        if (b.Counterparty.Length > 0) page.TitleOf(BookingRows.Name(b)); else page.Title("booking.title");
+        page.Back("/bookings").HeadUnseen();
         page.Add(new BookingScreen(item, _names, _overview, _around, _today, editor));
         if (!editor) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/split", "booking.split_label", ButtonKind.Quiet) { IconName = Ic.Scissors, Dialog = true }];
         if (!guest)
         {
-            actions.Add(new LinkButton(here + "/transfer", "booking.link", ButtonKind.Quiet) { IconName = Ic.External, Dialog = true });
+            actions.Add(new LinkButton(here + "/transfer", "booking.link", ButtonKind.Quiet) { IconName = Ic.Link, Dialog = true });
             actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Bookmark, Dialog = true, InMenu = true });
             actions.Add(new LinkButton(here + "/collections", "booking.collections", ButtonKind.Quiet) { IconName = Ic.Folder, Dialog = true, InMenu = true });
             if (b.Status != "pending" || item.Contract is not null || b.ContractSource is not null)

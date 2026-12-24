@@ -38,7 +38,7 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
     {
         page.Title("merchants.title").Back("/settings").Layout("narrow stack");
         page.Add(new OrderCapsule("merchants"));
-        page.Add(new Toolbar("merchants.title", "/merchants") { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
+        page.Add(new FilterBar("merchants.title", "/merchants", []) { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
         if (_write && !_later && _q.Length == 0) page.Add(new Deferred("/merchants/common", 80, 80));
         if (_view.Rows.Count == 0)
             page.Add(new EmptyState(Ic.List, "merchants.empty.title", "merchants.empty.text", _write ? "/merchants/new" : null, "merchant.new"));

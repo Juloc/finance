@@ -8,6 +8,8 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
 .bf-rows { position: relative; display: grid; gap: 8px; align-content: start; }
 
 .bf-row { min-width: 0; border-radius: 20px; background: var(--surface); box-shadow: var(--raised-small), var(--sh); }
+.bf-row > summary .avatar { width: 38px; height: 38px; border-radius: 12px; }
+.bf-row > summary .avatar .icon { width: 21px; height: 21px; }
 .bf-row > summary { display: flex; align-items: center; gap: 11px; padding: 8px 13px 8px 10px; border-radius: inherit; cursor: pointer; list-style: none; font-weight: 600; }
 .bf-row > summary::-webkit-details-marker { display: none; }
 .bf-row > summary > span:not([aria-hidden]) { flex: none; }
@@ -17,7 +19,14 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
 .bf-row > summary > .icon { flex: none; width: 17px; height: 17px; color: var(--text-2); }
 
 .bf-panel { display: grid; gap: 12px; align-content: start; }
-.bf-panel h2 { font-size: var(--text-md); }
+.bf-panel h2 { padding: 0; }
+.bf-short { display: none; }
+@media (max-width: 599px) {
+  .bf-long { display: none; }
+  .bf-short { display: inline; }
+  /* "Zurücksetzen" keeps its word on a phone */
+  dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold { width: auto; padding-inline: var(--s3); gap: var(--s2); font-size: var(--text-m); }
+}
 .bf-hint { color: var(--text-2); font-size: 12.5px; }
 .bf-line > .capsule { margin: 0; }
 .bf-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -49,6 +58,7 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
   .bf { gap: 9px; }
   .bf-rows { gap: 7px; }
   .bf-panel { gap: 10px; padding: 4px 11px 13px; }
+  .bf-row > summary { padding-block: 6px; }
   .bf-panel h2, .bf-hint { display: none; }
   .bf-wide { grid-template-columns: 1fr; gap: 5px; }
   /* half a phone: the number stands under the name, so the name has the whole tile */
@@ -67,7 +77,7 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
   .bf-row[open], .bf-rows:not(:has([open])) > :first-child { box-shadow: inset 0 0 0 2px var(--text), var(--sh); }
   .bf-rows:not(:has([open])) > :first-child::details-content { content-visibility: visible; }      /* nothing chosen yet: the first row's choice stands there */
   .bf-months { gap: 3px; }
-  .bf-months a { flex: 1 1 0; min-width: 0; height: 128px; }
+  .bf-months a { flex: 1 1 0; min-width: 0; height: 150px; }
   .bf-panel .bf-tile { background: var(--surface); box-shadow: var(--raised-small); }
   .bf-panel .bf-tile.on { background: color-mix(in oklab, var(--cat-0) 18%, var(--surface)); box-shadow: inset 0 0 0 2px var(--cat-0); }
   .bf-panel .bf-months .on { background: var(--surface); }

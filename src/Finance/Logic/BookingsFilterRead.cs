@@ -12,7 +12,7 @@ public sealed record FilterChoice(Guid Id, string Name, string Mark, int? Colour
 }
 
 /// <summary>What the filter of Buchungen shows: how many bookings the choice has and their sum (one figure for each currency), the months with what went out (or came in) under the other choices, the accounts and the categories.</summary>
-public sealed record BookingFilterView(long Count, IReadOnlyList<(decimal Sum, string Currency)>? Sums, IReadOnlyList<(DateOnly First, decimal Sum)> Months, string Currency, IReadOnlyList<FilterChoice> Accounts, IReadOnlyList<FilterChoice> Categories, long Uncategorised);
+public sealed record BookingFilterView(long Count, IReadOnlyList<(decimal Sum, string Currency)>? Sums, IReadOnlyList<(DateOnly First, decimal Sum)> Months, string Currency, IReadOnlyList<FilterChoice> Accounts, IReadOnlyList<FilterChoice> Categories, long Uncategorised, DateOnly? Oldest = null);
 
 /// <summary>
 /// The figures of the filter in one trip and one scan of the bookings: every figure is counted under all the <b>other</b> choices (an account says how many bookings it would show in the period chosen), and the number and the sum under all of them.
@@ -25,17 +25,17 @@ public static class BookingsFilterRead
     private const string Facets =
         $"""
          {BookingStore.With},
-           picked as (select id from categories where user_id = $1 and id = any($30::uuid[]) union select c.id from categories c join picked p on c.parent_id = p.id where c.user_id = $1),
+           picked as (select id from categories where user_id = $1 and id = any($32::uuid[]) union select c.id from categories c join picked p on c.parent_id = p.id where c.user_id = $1),
            b as (select date_trunc('month', day)::date as m, account_id, category_id, amount, currency, (is_transfer = $13 and not is_ignored) as adds,
-                   ($28::date is null or day >= $28) and ($29::date is null or day <= $29) as z,
-                   ($26::uuid[] is null or account_id = any($26)) as k,
-                   (not $31 or category_id is null) and ($30::uuid[] is null or category_id in (select id from picked)) as c,
-                   ($27::text is null or ($27 = 'in' and amount > 0) or ($27 = 'out' and amount < 0)) and ($32::numeric is null or abs(amount) >= $32) and ($33::numeric is null or abs(amount) <= $33) as a
+                   ($30::date is null or day >= $30) and ($31::date is null or day <= $31) as z,
+                   ($28::uuid[] is null or account_id = any($28)) as k,
+                   (not $33 or category_id is null) and ($32::uuid[] is null or category_id in (select id from picked)) as c,
+                   ($29::text is null or ($29 = 'in' and amount > 0) or ($29 = 'out' and amount < 0)) and ($34::numeric is null or abs(amount) >= $34) and ($35::numeric is null or abs(amount) <= $35) as a
                  from bookings where {BookingStore.Conditions} and $3::uuid is null and $4::date is null and $5 > 0)
          select case when grouping(account_id) = 0 then 'a' when grouping(category_id) = 0 then 'c' when grouping(m) = 0 then 'm' else 's' end, account_id, category_id, m, currency,
            count(*) filter (where z and k and c and a), coalesce(sum(amount) filter (where z and k and c and a and adds), 0),
            count(*) filter (where z and c and a), count(*) filter (where z and k and a),
-           coalesce(sum(abs(amount)) filter (where k and c and a and adds and (amount > 0) = ($27 is not distinct from 'in')), 0)
+           coalesce(sum(abs(amount)) filter (where k and c and a and adds and (amount > 0) = ($29 is not distinct from 'in')), 0)
          from b group by grouping sets ((account_id), (category_id), (m, currency), (currency))
          """;
 
@@ -56,6 +56,7 @@ public static class BookingsFilterRead
         // "like in the analysis" counts lines and refunds its own way: the number and the sum come from the statement the overview of that figure uses
         var counted = q.Counted ? batch.Add($"{OverviewRead.Sums} select currency, sum(amt), count(*) from s group by currency order by count(*) desc, currency", r => (Currency: r.GetString(0), Sum: r.GetDecimal(1), Count: r.GetInt64(2)),
             BookingStore.Arguments(userId, on is { Length: 1 } ? on[0] : null, null, null, 1, all with { AccountIds = on is { Length: > 1 } ? on : null })) : null;
+        var oldest = batch.Add("select min(day) from bookings where user_id = $1", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId);
         await batch.RunAsync(ct);
 
         // an account or a category that is not the person's own is "not found" (DATA-03)
@@ -82,6 +83,6 @@ public static class BookingsFilterRead
             [.. categories.Items.Where(c => with.ContainsKey(c.Id) || q.CategoryIds?.Contains(c.Id) == true)
                 .Select(c => new FilterChoice(c.Id, c.Name, c.Icon ?? (c.Parent is { } p ? tree[p].Icon : null) ?? "", c.Colour ?? (c.Parent is { } q2 ? tree[q2].Colour : null), with.GetValueOrDefault(c.Id), c.Parent is { } over ? tree[over].Name : null))
                 .OrderByDescending(c => c.Count)],
-            rows.Where(r => r.Kind == "c" && r.Category is null).Sum(r => r.OfCategory));
+            rows.Where(r => r.Kind == "c" && r.Category is null).Sum(r => r.OfCategory), oldest.Items.FirstOrDefault());
     }
 }

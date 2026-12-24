@@ -109,8 +109,40 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         page.Add(Bar());      // a part of the page itself, not of the list's spec: only there the frame finds its filter and shows it in the top bar of a phone
         Spec().Apply(page);
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
-        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }));
+        List<IComponent> actions = [];
+        if (_write && !_guest) actions.AddRange([new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }]);
+        actions.AddRange(RareActions());
+        if (actions.Count > 0) page.Add(new ActionBar(null, null, [.. actions]));
         page.Add(new Piece((ref Html h) => h.Use(BookingRows.Css)));
+        // the key back to today, which the page's script shows while today is out of sight
+        if (_query.After is null && _query.Before is null) page.Add(new Piece(TodayKey));
+    }
+
+    private static void TodayKey(ref Html h)
+    {
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("go"u8); h.Class("fin-today"u8); h.Set(Attr.Href, "#today"); h.Flag(Attr.Hidden);
+        Icon.WriteSmall(ref h, Ic.Calendar);
+        h.Open(Tag.Span); h.T("day.today"); h.Close(Tag.Span);
+        h.Close(Tag.A);
+    }
+
+    /// <summary>What the bar over the list has no place for stands behind the "⋮" of the head: the keys of one account's list, and the import for a person who may only read.</summary>
+    private List<IComponent> RareActions()
+    {
+        List<IComponent> rare = [];
+        if (_guest) return rare;
+        if (!_write) rare.Add(new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload, InMenu = true });
+        if (!_account || _query.AccountId is not { } id) return rare;
+        var here = "/accounts/" + id;
+        var active = _view.Account?.Active ?? true;
+        rare.Add(new LinkButton("/accounts", "nav.accounts", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
+        rare.Add(new LinkButton(here + "/edit", "account.edit", ButtonKind.Quiet) { IconName = Ic.Edit, InMenu = true });
+        rare.Add(new LinkButton(here + "/share", "menu.share", ButtonKind.Quiet) { IconName = Ic.User, InMenu = true });
+        rare.Add(new LinkButton(here + "/balance", "accounts.enter_balance", ButtonKind.Quiet) { IconName = Ic.Plus, InMenu = true });
+        if (_view.Account?.Bank == true) rare.Add(new PostButton(here + "/refresh", "accounts.refresh") { IconName = Ic.Refresh });
+        rare.Add(new PostButton("/accounts", active ? "account.hide" : "account.show") { IconName = active ? Sym.EyeOff : Ic.Eye, Fields = [("do", active ? "hide" : "show"), ("id", id.ToString())] });
+        if (_view.Account?.Manual == true) rare.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
+        return rare;
     }
 
     private ListSpec<BRow> Spec()
@@ -163,24 +195,25 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         if (_query.NoFuture && !_query.Counted) Chip("filter.no_future", "noFuture");
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");
+        if (_query.WithContract) Chip("filter.contracts", "withContract");
+        if (_query.NoTransfers) Chip("filter.no_transfers", "noTransfers");
         var keep = BookingsAddress.Pairs(_query).Where(p => p.Name != "q" && !(_account && p.Name == "accountId")).ToList();
-        List<MenuItem> menu = [.. _write && !_guest ? Array.Empty<MenuItem>() : [MenuItem.Link("menu.import", "/settings/import", Ic.Plus)], MenuItem.Link("nav.accounts", "/accounts", Ic.List)];
-        if (_account && !_guest && _query.AccountId is { } id)
-        {
-            menu.Add(MenuItem.Separator());
-            menu.Add(MenuItem.Link("account.edit", "/accounts/" + id + "/edit", Ic.Edit));
-            menu.Add(MenuItem.Link("menu.share", "/accounts/" + id + "/share", Ic.User));
-            menu.Add(MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus));
-            if (_view.Account?.Bank == true) menu.Add(MenuItem.Post("accounts.refresh", "/accounts/" + id + "/refresh", Ic.Refresh));
-            menu.Add(MenuItem.Link("menu.booking", "/bookings/new?account=" + id, Ic.Plus));
-            menu.Add(MenuItem.Post((_view.Account?.Active ?? true) ? "account.hide" : "account.show", "/accounts", (_view.Account?.Active ?? true) ? Sym.EyeOff : Ic.Eye, false, ("do", (_view.Account?.Active ?? true) ? "hide" : "show"), ("id", id.ToString())));
-            if ((_view.Account?.Manual == true)) menu.Add(MenuItem.Link("common.delete", "/accounts/" + id + "/delete", Ic.Trash, danger: true));
-        }
+        // the key that opens the filter is the page's own, not a filter of the base's bar: the frame would move that into the top bar of a phone, and the draft has it beside the search
+        var filter = BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path));
+        var on = chips.Count - (_account ? 1 : 0);
         return new Toolbar("bookings.label", _path)
         {
             Search = true, Chips = [.. chips], SearchValue = _query.Q ?? "", SearchPlaceholderKey = "bookings.search", Keep = keep,
-            Filters = _guest ? [] : [new ToolbarFilter(BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path)), "filter.title", Sym.Filter, chips.Count - (_account ? 1 : 0))],
-            Menu = _guest ? null : new Menu("bookings.more", [.. menu]),
+            Menu = _guest ? null : new Piece((ref Html h) => FilterKey(ref h, filter, on)),
         };
+    }
+
+    private static void FilterKey(ref Html h, string href, int count)
+    {
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("fin-filter-key"u8); h.Set(Attr.Href, href); h.AttrT(Attr.AriaLabel, "filter.title");
+        Icon.WriteSmall(ref h, Sym.Filter);
+        h.Open(Tag.Span); h.T("filter.title"); h.Close(Tag.Span);
+        if (count > 0) { h.Open(Tag.Span); h.Class("list-bar-count"u8); h.Number(count); h.Close(Tag.Span); }
+        h.Close(Tag.A);
     }
 }

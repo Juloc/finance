@@ -20,7 +20,7 @@ public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, Date
 
 /// <summary>What narrows the future: the account, words, the direction, categories (with their subcategories) and one contract.</summary>
 public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null,
-    Guid[]? AccountIds = null, bool Uncategorised = false, decimal? Min = null, decimal? Max = null);
+    Guid[]? AccountIds = null, bool Uncategorised = false, decimal? Min = null, decimal? Max = null, bool WithContract = false);
 
 /// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
 public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
@@ -93,6 +93,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     public static Func<ExpectedItem, bool> Keeps(AheadFilter filter, IReadOnlyDictionary<Guid, ScopeSet> scopes, Guid[]? categories) => r =>
     {
         if (filter.ContractId is { } contract && (r.Source != ExpectedGenerator.ContractSource || r.RefId != contract)) return false;
+        if (filter.WithContract && r.Source != ExpectedGenerator.ContractSource) return false;
         bool On(Guid[] accounts) => r.Source == ExpectedGenerator.BudgetSource ? scopes[r.RefId].Accounts.Length == 0 || scopes[r.RefId].Accounts.Intersect(accounts).Any() : r.AccountId is { } own && accounts.Contains(own);
         if (filter.AccountId is { } account && !On([account]) || filter.AccountIds is { Length: > 0 } several && !On(several)) return false;
         if (filter.Uncategorised && (r.Source == ExpectedGenerator.BudgetSource || r.CategoryId is not null)) return false;

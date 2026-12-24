@@ -67,8 +67,8 @@ public class BookingsFilterTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (p, giro, card, food) = await SampleAsync();
         var plain = await FilterAsync(p);
         Assert.Equal(5, Count(plain));
-        Assert.Equal("Summe 1.877,50 €", Sum(plain));                    // 2000 - 12.50 - 80 - 30; the transfer is shown and counted, and in no sum
-        foreach (var query in new[] { $"&accountId={giro}", $"&accountIds={giro},{card}", $"&categoryIds={food}", "&uncategorised=1", "&direction=out", "&transfers=1", "&min=30", "&max=30", "&min=12.5&max=80", $"&from={Iso(Month.AddMonths(-1))}&to={Iso(Month.AddDays(-1))}", "&q=kino" })
+        Assert.Equal("Summe +1.877,50 €", Sum(plain));                    // 2000 - 12.50 - 80 - 30; the transfer is shown and counted, and in no sum
+        foreach (var query in new[] { $"&accountId={giro}", $"&accountIds={giro},{card}", $"&categoryIds={food}", "&uncategorised=1", "&direction=out", "&transfers=1", "&min=30", "&max=30", "&noTransfers=1", "&withContract=1", "&min=12.5&max=80", $"&from={Iso(Month.AddMonths(-1))}&to={Iso(Month.AddDays(-1))}", "&q=kino" })
             Assert.Equal((query, await ListedAsync(p, query)), (query, Count(await FilterAsync(p, "?" + query[1..]))));
         Assert.Equal(4, Count(await FilterAsync(p, "?min=30")));           // the amount is meant without its sign, and the end of a span belongs to it
         Assert.Equal(2, Count(await FilterAsync(p, "?max=30")));
@@ -132,6 +132,21 @@ public class BookingsFilterTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, wrong.Status);
         Assert.Contains("value=\"abc\"", wrong.Html);
         Assert.Contains("aria-invalid", wrong.Html);
+    }
+
+    [Fact]
+    public async Task A_day_field_left_as_it_was_filled_chooses_nothing()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, _, _, _) = await SampleAsync();
+        var (oldest, today) = (Iso(Month.AddMonths(-2)), Iso(Today));
+        var html = await FilterAsync(p);
+        Assert.Contains($"name=\"from0\" value=\"{oldest}\"", html);
+        Assert.Contains($"name=\"to0\" value=\"{today}\"", html);
+        var sent = await GetAsync(p, $"/bookings/filter?go=1&from={oldest}&from0={oldest}&to={today}&to0={today}");
+        Assert.Equal("/bookings", sent.Location);
+        // one field changed is a choice, the other still none
+        Assert.Equal($"/bookings?from={Iso(Month)}", (await GetAsync(p, $"/bookings/filter?go=1&from={Iso(Month)}&from0={oldest}&to={today}&to0={today}")).Location);
     }
 
     [Fact]
