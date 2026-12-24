@@ -226,6 +226,11 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
             order by day desc, id desc limit 3000
             """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), ct, userId);
 
+    /// <summary><see cref="DailySumsAllAsync"/> for every account of the person, as a statement of a batch of the caller's.</summary>
+    public static SqlBatch.Rows<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)> AddDailySums(SqlBatch batch, Guid userId) => batch.Add(
+        "select account_id, currency, day, sum(amount) from bookings where user_id = $1 and status = 'booked' and day is not null group by account_id, currency, day",
+        r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), userId);
+
     /// <summary>The same for every currency at once: the booked rows of each account, currency and day (the walk of a net-worth history). <paramref name="since"/>: only the days from it on, which is all a balance of today needs after its newest figure.</summary>
     public Task<List<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)>> DailySumsAllAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default, DateOnly? since = null) =>
         db.QueryAsync(

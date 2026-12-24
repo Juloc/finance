@@ -92,8 +92,7 @@ internal sealed class StartData
         {
             Latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
             Booked = batch.Add($"select {BalanceStore.Columns} from balances where user_id = $1 and type = any($2)", BalanceStore.Read, userId, BalanceStore.BookedTypes);
-            Sums = batch.Add("select account_id, currency, day, sum(amount) from bookings where user_id = $1 and status = 'booked' and day is not null group by account_id, currency, day",
-                r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), userId);
+            Sums = BookingStore.AddDailySums(batch, userId);
             Assets = AssetStore.Add(batch, userId);
             Loans = LoanStore.Add(batch, userId);
             Parts = batch.Add(WealthStore.PartsSql, WealthStore.ReadPart, userId, from, today);
