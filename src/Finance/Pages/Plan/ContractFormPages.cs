@@ -119,7 +119,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
 public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
-    CancelContract cancel, TimeProvider time) : Page
+    CancelContract cancel, UndoPriceAnswer unprice, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private Finance.Loans.LoanRow? _loan;
@@ -141,7 +141,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var here = "/contracts/" + id;
-        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update);
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update, unprice);
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var row = current.Value.Contract;
@@ -178,7 +178,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change") is { Length: > 0 } named ? named : form.Get("id"), out var change):
             {
                 var done = await c.Run(resolve, new PriceChangeAnswer(change, form.Get("do") == "price_confirm"));
-                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored", action: ContractUndo.Action(here, "undo=price&id=" + change.ToString("D"))) : PageResult.Fail(done.Error!);
             }
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));

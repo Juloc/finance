@@ -418,6 +418,19 @@ public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceC
     }
 }
 
+/// <summary>"Zurück" of an answer to a price: the amount comes back and the question too, as long as nothing newer changed the contract.</summary>
+[Tool]
+public sealed class UndoPriceAnswer(ContractStore contracts) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await contracts.UndoPriceAnswerAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
 /// <summary>By hand: the contract a booking pays (manual), "not a payment of any contract" (none), or back to what the app judges (neither).</summary>
 [Tool]
 public sealed class SetBookingContract(ContractStore contracts) : Service<BookingContractChange, None>

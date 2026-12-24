@@ -261,6 +261,37 @@ public partial class ContractPlanTests
         Assert.DoesNotContain("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
     }
 
+    // ---- "Zurück" of an answer to a price ------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("price_confirm")]
+    [InlineData("price_ignore")]
+    public async Task An_answer_to_a_price_can_be_taken_back_while_nothing_newer_changed_the_contract(string answer)
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, other) = (await PersonAsync(), await PersonAsync());
+        var contract = await ContractAsync(p, "Streaming Beispiel", 10m, Today.AddDays(-5));
+        var change = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values ($1, $2, $3, 10, 12, 20, $4, now())", None, change, p.Id, contract, Today);
+        Assert.Equal(ErrorKind.NotFound, (await RunAsync<UndoPriceAnswer, ById, None>(p, new(change))).Error!.Kind);      // nothing answered yet
+
+        var posted = await PostAsync(p, $"/contracts/{contract}", ("do", answer), ("id", change.ToString()));
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, posted.Status);
+        Assert.Equal(answer == "price_confirm" ? "12" : "10", Assert.Single((await ViewAsync(p)).Items).Amount);
+        Assert.Equal(ErrorKind.NotFound, (await RunAsync<UndoPriceAnswer, ById, None>(other, new(change))).Error!.Kind);
+
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts?undo=price&id={change}")).Status);
+        var view = await ViewAsync(p);
+        Assert.Equal("10", Assert.Single(view.Items).Amount);
+        Assert.Equal(change, Assert.Single(view.PriceChanges).Id);
+
+        // something newer on the contract: the answer stays
+        Assert.True((await RunAsync<ResolvePriceChange, PriceChangeAnswer, None>(p, new(change, answer == "price_confirm"))).Ok);
+        Assert.True((await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract, Today.AddDays(30)))).Ok);
+        Assert.Equal("contract.price_undo_late", (await RunAsync<UndoPriceAnswer, ById, None>(p, new(change))).Error!.Code);
+        Assert.Empty((await ViewAsync(p)).PriceChanges);
+    }
+
     private static async Task<(System.Net.HttpStatusCode Status, string Html, string? Location)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);

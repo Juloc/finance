@@ -949,7 +949,40 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             // the contract's amount decides what a booking is matched with: the links are judged again
             await RelinkAsync(db, userId, ct);
         }
-        await audit.AddAsync(db, userId, confirm ? "contract.price_confirmed" : "contract.price_ignored", contract, null, ct);
+        await audit.AddAsync(db, userId, confirm ? "contract.price_confirmed" : "contract.price_ignored", contract, new Dictionary<string, string> { ["change"] = id.ToString("D") }, ct);
+        return Result.Success;
+    }
+
+    /// <summary>
+    /// "Zurück" of an answer to a price: the change is a question again and, when it was confirmed, the contract has its old amount back. Only while the answer is the newest thing that happened to the contract: the last answer
+    /// about a price of it, nothing changed on it since (<c>updated_at</c>, its changes), its amount still what the answer left, and no newer question waiting. Another person's change is "not found", like one that waits.
+    /// </summary>
+    public async Task<Result> UndoPriceAnswerAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct = default)
+    {
+        await LockAllAsync(db, userId, ct);
+        var found = await db.QueryAsync("select contract_id, old_amount, new_amount, status from contract_price_changes where user_id = $1 and id = $2 and status <> 'pending' for update",
+            r => (Contract: r.GetGuid(0), Old: r.GetDecimal(1), New: r.GetDecimal(2), Status: r.GetString(3)), ct, userId, id);
+        if (found.Count == 0) return Error.NotFound();
+        var c = found[0];
+        var confirmed = c.Status == "confirmed";
+        var late = Error.Conflict("contract.price_undo_late", "The contract has changed since this answer.");
+        var answered = await db.QueryAsync("select at, detail->>'change' from app_audit where user_id = $1 and subject = $2 and action in ('contract.price_confirmed', 'contract.price_ignored') order by at desc, id desc limit 1",
+            r => (At: r.Time(0), Change: r.TextOrNull(1)), ct, userId, c.Contract);
+        if (answered.Count == 0 || answered[0].Change != id.ToString("D")) return late;
+        var newer = await db.QueryAsync(
+            """
+            select count(*) from contracts k where k.user_id = $1 and k.id = $2 and (k.amount <> $3 or k.updated_at > $4
+              or exists (select 1 from contract_changes h where h.user_id = $1 and h.contract_id = $2 and h.created_at > $4)
+              or exists (select 1 from contract_price_changes p where p.user_id = $1 and p.contract_id = $2 and p.status = 'pending'))
+            """, r => r.GetInt64(0), ct, userId, c.Contract, confirmed ? c.New : c.Old, answered[0].At);
+        if (newer[0] > 0) return late;
+        await db.ExecAsync("update contract_price_changes set status = 'pending' where user_id = $1 and id = $2", ct, userId, id);
+        if (confirmed)
+        {
+            await db.ExecAsync("update contracts set amount = $3, updated_at = $4 where user_id = $1 and id = $2", ct, userId, c.Contract, c.Old, time.GetUtcNow());
+            await RelinkAsync(db, userId, ct);
+        }
+        await audit.AddAsync(db, userId, "contract.price_undone", c.Contract, new Dictionary<string, string> { ["change"] = id.ToString("D") }, ct);
         return Result.Success;
     }
 

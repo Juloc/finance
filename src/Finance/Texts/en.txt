@@ -1105,6 +1105,7 @@ collection.empty.title = No booking in this collection yet
 collection.empty.text = Add bookings that belong together.
 err.contract.too_many = There are too many contracts.
 err.contract.proposal_gone = This proposal is not there any more.
+err.contract.price_undo_late = The contract has changed since.
 err.contract.already_ended = The contract has already ended.
 err.budget.proposal_gone = This proposal is not there any more.
 err.contract.merge_self = Choose at least one other contract.

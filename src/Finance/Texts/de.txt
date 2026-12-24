@@ -1105,6 +1105,7 @@ collection.empty.title = Noch keine Buchung in dieser Sammlung
 collection.empty.text = Füge Buchungen hinzu, die zusammengehören.
 err.contract.too_many = Es gibt zu viele Verträge.
 err.contract.proposal_gone = Diesen Vorschlag gibt es nicht mehr.
+err.contract.price_undo_late = Am Vertrag hat sich seitdem etwas geändert.
 err.contract.already_ended = Der Vertrag ist schon beendet.
 err.budget.proposal_gone = Diesen Vorschlag gibt es nicht mehr.
 err.contract.merge_self = Wähle mindestens einen anderen Vertrag.
