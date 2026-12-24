@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, branch `claude/nice-franklin-mvvbau`, from `dev`)
+
+- **The services under Verträge, without a new look** (ARCHITECTURE 14.12): answers to hints (`AnswerHint`, `UndoHint`), "Ist gekündigt" (`CancelContract`), groups and filters from the address, the fixed costs month by month (`ContractsView.FixedCosts`). Migration 058, export format version 3.
+- **For the page that comes:** `ReadContracts` answers everything in one read (`Groups`, `FixedCosts`, `Hints`, `Answered`); `ContractDetail.SuggestedEnd` is the day to fill in for "Ist gekündigt". The buttons, the choice of the grouping and the figures ahead have no place on the page yet; the page only reads the address.
+- **Tested:** all tests, among them `ContractPlanTests`; the page with every grouping at 375 px and one at 1440 px on test data. **Not checked:** the full walkthrough, real data, the file rules (no base repository there). The ui guard is red from the pages of `feat/look-accounts`, none of it from this branch.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.50)
 
 - **On dev:** the pages of pull requests 84 and 90 (Buchungen, one booking, Planung, Analyse, Kategorien, Konten, one account, one bank, the filter, Prognose) on base 2.0.1-dev.87, with migration 057. Build and tests green on GitHub.

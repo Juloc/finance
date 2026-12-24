@@ -17,7 +17,13 @@ public sealed record BudgetsQuery(DateOnly? At = null);
 public sealed record BudgetQuery(Guid Id, DateOnly? At = null);
 public sealed record BudgetRowsQuery(Guid Id, DateOnly? At = null, int? Limit = null, string? Cursor = null);
 public sealed record BudgetChange(Guid Id, BudgetRequest Fields);
-public sealed record ContractsQuery(string? State = null);
+/// <summary>
+/// What Verträge shows. <see cref="State"/>: active, ended, income or cancelled. Several accounts, categories (a main one with those under it) or rhythms are divided by commas; a rhythm is <c>monthly</c> or, with its interval,
+/// <c>monthly:3</c>. <see cref="Group"/>: due, category, account, cycle, amount or year.
+/// </summary>
+public sealed record ContractsQuery(string? State = null, string? Q = null, string? AccountIds = null, string? CategoryIds = null, string? Cycles = null, string? Group = null);
+/// <summary>"Ist gekündigt": the last day of the contract; none is the day the contract's page proposes.</summary>
+public sealed record ContractCancel(Guid Id, DateOnly? EndsOn = null);
 public sealed record ContractChange(Guid Id, ContractRequest Fields);
 public sealed record PriceChangeAnswer(Guid Id, bool Confirm);
 public sealed record BookingContractChange(Guid Id, BookingContractRequest Fields);
@@ -202,10 +208,11 @@ public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared
     {
         var v = new Validator();
         if (input.State is not null) v.OneOf("state", input.State, ContractStore.States);
+        ContractInput.Filter(input, v);
         return v.Error;
     }
 
-    protected override async ValueTask<Result<ContractsView>> Run(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, c.In.State, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+    protected override async ValueTask<Result<ContractsView>> Run(Call<ContractsQuery> c) => await contracts.ViewAsync(c.Sql, shared, c.UserId, ContractInput.Filter(c.In, new Validator()), c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>One contract with its latest payments, the price change waiting and the contracts it could be merged with. One trip; another person's contract is "not found".</summary>
@@ -248,6 +255,22 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
         var done = await contracts.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, ContractInput.Fields(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
+}
+
+/// <summary>"Ist gekündigt": the contract gets its last day and the state "confirmed"; it runs and counts as a fixed cost until then. The last day.</summary>
+[Tool]
+public sealed class CancelContract(ContractStore contracts, TimeProvider time) : Service<ContractCancel, DateOnly>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+
+    protected override Error? Validate(ContractCancel input)
+    {
+        var v = new Validator();
+        PlanDates.Check(v, "endsOn", input.EndsOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<DateOnly>> Run(Call<ContractCancel> c) => await contracts.CancelAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.EndsOn, c.Ct);
 }
 
 [Tool]

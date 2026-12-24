@@ -713,6 +713,7 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 
 - **Buchungen:** "Buchung", "Datei einlesen" and "Auswählen" stand in the action bar; no button stands loose in the list.
 - **One booking:** a head card with its facts, beside it the overview of the same provider or contract; "Bearbeiten", "Aufteilen", "Verknüpfen" and "Löschen" stand in the action bar, the rest behind its menu.
+- **Verträge, the address:** `?group=due|category|account|cycle|amount|year` shows the list in groups, each a fold with its name and its sum; `state`, `q`, `accountIds`, `categoryIds`, `cycles` narrow it. There is no control for the grouping yet (its look is being agreed), and "Ist gekündigt", "Erledigt", "Ignorieren" and "Rückgängig" are services without a button (ARCHITECTURE 14.12).
 - **Verträge:** what needs the person (proposals, price changes, deadlines), the contracts by their next payment, the fixed costs. **A contract** (`/contracts/{id}`) is read; `/contracts/{id}/edit` is its form.
 - **The dialogs** of a new booking and of a contract show the few fields that are needed; the rest is folded under "Mehr Angaben".
 - **A budget** (`/budgets/{id}`) is read; `/budgets/{id}/edit` is its form. **Budgets** show a tag on a tight or overdrawn budget and count them beside the list. **Sparziele** are cards, three beside each other, under what is saved and what a month needs.

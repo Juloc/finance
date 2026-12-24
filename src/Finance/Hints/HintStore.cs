@@ -5,13 +5,53 @@ using Npgsql;
 
 namespace Finance.Hints;
 
-/// <summary>The dismissals of hints (ARCHITECTURE 16.4): a key and the day it stops being hidden. At most <see cref="MaxDismissals"/> per person, counted and written under the person's lock.</summary>
+/// <summary>
+/// What a person did with a hint (ARCHITECTURE 16.4): the dismissals (a key and the day it stops being hidden, at most <see cref="MaxDismissals"/> per person), and the answers, which stand until they are taken back.
+/// Both are written under the person's lock.
+/// </summary>
 public sealed class HintStore(NpgsqlDataSource db, TimeProvider time)
 {
     public const int MaxDismissals = 500, HiddenDays = 30;
 
-    public async Task<HashSet<string>> HiddenAsync(Guid userId, DateOnly today, CancellationToken ct) =>
-        [.. await db.QueryAsync("select key from hint_dismissals where user_id = $1 and until > $2", r => r.GetString(0), ct, userId, today)];
+    /// <summary>The answers "Erledigt" and "Ignorieren"; <see cref="Hidden"/> is what a dismissal of some days reads as beside them.</summary>
+    public const string Done = "done", Ignored = "ignored", Hidden = "hidden";
+    public static readonly string[] Answers = [Done, Ignored];
+
+    /// <summary>At most this many answers per person: the oldest goes when there is one more. An answered reason is long over by then (a deadline of years ago).</summary>
+    public const int MaxAnswers = 2000;
+
+    private const string AnswersSql =
+        """
+        select key, answer, answered_at from hint_answers where user_id = $1
+        union all
+        select key, 'hidden', null from hint_dismissals d where user_id = $1 and until > $2 and not exists (select 1 from hint_answers a where a.user_id = $1 and a.key = d.key)
+        """;
+
+    /// <summary>What the person answered, by the key of the hint.</summary>
+    public sealed class Answered(Func<IReadOnlyList<(string Key, string Answer, DateTimeOffset? At)>> rows)
+    {
+        /// <summary>The hints with the answer of each (none: still open).</summary>
+        public IEnumerable<Hint> Apply(IEnumerable<Hint> hints)
+        {
+            var by = rows().ToDictionary(r => r.Key, StringComparer.Ordinal);
+            return hints.Select(h => by.TryGetValue(h.Key, out var a) ? h with { Answer = a.Answer, AnsweredAt = a.At } : h);
+        }
+    }
+
+    private static (string, string, DateTimeOffset?) Read(NpgsqlDataReader r) => (r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.Time(2));
+
+    /// <summary>The answers as a statement of a batch of the caller's (call <see cref="Answered.Apply"/> after it ran).</summary>
+    public static Answered AddAnswers(SqlBatch batch, Guid userId, DateOnly today)
+    {
+        var rows = batch.Add(AnswersSql, Read, userId, today);
+        return new(() => rows.Items);
+    }
+
+    public async Task<Answered> AnsweredAsync(Guid userId, DateOnly today, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(AnswersSql, Read, ct, userId, today);
+        return new(() => rows);
+    }
 
     /// <summary>The job `hints` (ARCHITECTURE 16.5): the dismissals whose day has passed, for everybody, and nothing else.</summary>
     public Task<int> PurgeAsync(CancellationToken ct) =>

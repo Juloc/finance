@@ -23,6 +23,10 @@ public static class PlanText
         if (interval == 1) h.T("cycle." + cycle); else h.T("cycle.every." + cycle, "n", interval.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>The words of <see cref="Cycle"/> as text, for a title.</summary>
+    public static string CycleWords(in Html h, string cycle, int interval) =>
+        interval == 1 ? h.Plain("cycle." + cycle) : h.Plain("cycle.every." + cycle).Replace("{n}", interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     /// <summary>The next part of a second line: a middle dot between the parts.</summary>
     public static void Dot(ref Html h, ref bool first)
     {

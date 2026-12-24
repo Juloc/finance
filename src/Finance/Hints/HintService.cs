@@ -20,8 +20,8 @@ public sealed record HintList(IReadOnlyList<Hint> Items, bool Incomplete);
 public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<BudgetRow> Budgets, string Currency, IReadOnlyList<Account> Accounts, IReadOnlyList<SourceValue> Sources, Guid[] Savings);
 
 /// <summary>
-/// The hints (ARCHITECTURE 16.4), computed when the page asks: a pure function of state that already exists, with no stored feed, no snooze and no read state. The same functions are what milestone 7 notifies from. A hint a
-/// person hid is left out until the day of its dismissal has passed; the key names the specific thing, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
+/// The hints (ARCHITECTURE 16.4), computed when the page asks: a pure function of state that already exists, with no stored feed. The same functions are what milestone 7 notifies from. A hint a
+/// person hid is left out until the day of its dismissal has passed, one they answered (done, ignored) until they take the answer back; the key names the reason, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
 /// </summary>
 public sealed class HintService(BankStore banks, BudgetStore budgets, ContractStore contracts, TransferService transfers, ForecastService forecast, AnalysisStore analysis, CategoryStore categories,
     AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, TimeProvider time, ILogger<HintService> log)
@@ -29,7 +29,8 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <param name="shared">What the caller has read already (the start page does).</param>
-    public async Task<HintList> AllAsync(Guid userId, CancellationToken ct, HintShared? shared = null)
+    /// <param name="answered">The hints the person answered or hid whose reason still stands, instead of the open ones.</param>
+    public async Task<HintList> AllAsync(Guid userId, CancellationToken ct, HintShared? shared = null, bool answered = false)
     {
         var today = Today;
         // the families do not wait for each other: each reads on a connection of its own, and each fails alone (null: its kind of failure is in the log)
@@ -45,8 +46,8 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, ct)),
             Family("transfers", () => TransfersAsync(userId, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
             Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, ct)));
-        var hidden = await store.HiddenAsync(userId, today, ct);
-        return new([.. families.SelectMany(f => f ?? []).Where(h => !hidden.Contains(h.Key)).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
+        var answers = await store.AnsweredAsync(userId, today, ct);
+        return new([.. answers.Apply(families.SelectMany(f => f ?? [])).Where(h => h.Answer is not null == answered).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
 
     /// <summary>"Steuerjahr prüfen" in December and January, while the assistant is on and suggestions of that year are open; the key names the year, so the next year's is a new hint (ARCHITECTURE 20.6).</summary>
@@ -78,21 +79,9 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         return hints;
     }
 
-    private async Task<List<Hint>> ContractsAsync(Guid userId, DateOnly today, CancellationToken ct)
-    {
-        var hints = new List<Hint>();
-        foreach (var c in await contracts.ListAsync(userId, null, ct))
-        {
-            if (c.Ended) continue;
-            if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
-                hints.Add(new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd"))), $"/contracts/{c.Id}"));
-            if (c.MissingSince is { } since)
-                hints.Add(new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}"));
-        }
-        foreach (var p in await contracts.PriceChangesAsync(userId, ct))
-            hints.Add(new($"price:{p.Id:N}", HintRules.Deadline, p.Percent < 0 ? "hint.contract.price_down" : "hint.contract.price", HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(Math.Abs(p.Percent), 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))), $"/contracts/{p.ContractId}"));
-        return hints;
-    }
+    /// <summary>The deadlines, missing payments and price changes. The contracts that were found are only on Verträge: detection reads more than a year of bookings, which the start page does not pay for.</summary>
+    private async Task<List<Hint>> ContractsAsync(Guid userId, DateOnly today, CancellationToken ct) =>
+        [.. ContractHints.Of(await contracts.ListAsync(userId, null, ct), await contracts.PriceChangesAsync(userId, ct), today)];
 
     private async Task<List<Hint>> TransfersAsync(Guid userId, CancellationToken ct)
     {

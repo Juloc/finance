@@ -21,15 +21,17 @@ public static class ExpectedGenerator
     public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending";
 
     /// <summary>The rows of the contracts from the first late day to <paramref name="to"/>. Nothing before today minus the longest window is asked for.</summary>
-    public static List<ExpectedItem> Contracts(IEnumerable<ExpectedContract> contracts, DateOnly today, DateOnly to)
+    /// <param name="since">A day from which an unmet payment stays in the list however late it is (the month a person looks at); without it a payment is given up after its window.</param>
+    public static List<ExpectedItem> Contracts(IEnumerable<ExpectedContract> contracts, DateOnly today, DateOnly to, DateOnly? since = null)
     {
         var rows = new List<ExpectedItem>();
         foreach (var c in contracts)
         {
             var window = ContractSchedule.Window(c.Cycle, c.Interval);
-            var start = new[] { today.AddDays(-window), c.Anchor, c.MadeOn }.Max();
+            var earliest = since is { } s && s < today.AddDays(-window) ? s : today.AddDays(-window);
+            var start = new[] { earliest, c.Anchor, c.MadeOn }.Max();
             var end = c.EndsOn is { } e && e < to ? e : to;
-            var occurrences = ContractCycle.Between(c.Anchor, c.Cycle, c.Interval, new[] { c.Anchor, today.AddDays(-2 * window) }.Max(), to).Select(o => o.Day).ToList();
+            var occurrences = ContractCycle.Between(c.Anchor, c.Cycle, c.Interval, new[] { c.Anchor, earliest.AddDays(-window) }.Max(), to).Select(o => o.Day).ToList();
             var met = ContractSchedule.Meet(occurrences, c.Payments, window);
             var sign = c.Direction == "income" ? 1m : -1m;
             rows.AddRange(occurrences.Where(d => d >= start && d <= end && !met.ContainsKey(d))
