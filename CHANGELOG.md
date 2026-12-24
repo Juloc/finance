@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Buchungen as in its draft: today and yesterday say their date, the filter key stands beside the search (also on a phone), no dots beside it (what one account can do is in the dots of the head), rows and days with the draft's room, and a key "Heute" leads back to today.
 - The page of a bank shows what is noted in a block of its own above what was booked last, as the page of an account does; the gear on an account's card is white.
 - One bank: on a phone "Jetzt abrufen" is in the card; "Von selbst abrufen" is in "Zugang"; the red key; the history says "von selbst", "06:00 Uhr", "Die Bank hat nicht geantwortet" in yellow, with the month written out.
 - One account: the sign on a white tile and a pencil beside the name open the form; what is noted says its sum in its title; no bar any more, the rest is in the dots (a phone's head, beside the way back on a computer); hiding or deleting is the red key at the end.

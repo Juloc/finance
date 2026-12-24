@@ -6,7 +6,7 @@ const params = new URLSearchParams(location.search);
 const arrived = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
 const mark = document.getElementById('today');
 if (mark && arrived && !location.hash && !params.has('after') && !params.has('before') && document.querySelector('.day.future')) {
-  const day = mark.closest('.day') ?? mark;
+  const day = document.querySelector('.day-divider') ?? mark.closest('.day') ?? mark;
   const bar = document.querySelector('.list-bar');
   day.scrollIntoView({ block: 'start', behavior: 'instant' });
   // the search bar is sticky too, under the top bar: the day must start under it, not behind it (two passes, the bar changes its look while the page moves)
@@ -14,4 +14,13 @@ if (mark && arrived && !location.hash && !params.has('after') && !params.has('be
     const gap = day.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
     if (Math.abs(gap) > 1) scrollBy({ top: gap, behavior: 'instant' });
   }
+}
+// the key "Heute" shows while the day of today is out of sight, and leads back to it
+const back = document.querySelector('.fin-today');
+if (mark && back) {
+  const day = mark.closest('.day') ?? mark;
+  const show = () => { const box = day.getBoundingClientRect(); back.hidden = box.bottom > 0 && box.top < innerHeight; };
+  addEventListener('scroll', show, { passive: true });
+  show();
+  back.addEventListener('click', (e) => { e.preventDefault(); day.scrollIntoView({ block: 'center' }); });
 }

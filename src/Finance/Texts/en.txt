@@ -2405,7 +2405,6 @@ booking.latest_from = Latest payments from there
 booking.all_there = All {n} ›
 booking.transfer.to_label = Transfer to
 booking.transfer_refused = This transfer is not possible: the two sides need different accounts and equal amounts with opposite signs.
-bookings.more = More about bookings
 bookings.nothing.title = No booking fits
 bookings.nothing.text = Take a filter off or search for something else.
 bulk.add = Add

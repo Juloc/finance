@@ -37,6 +37,7 @@ public static class BookingRows
             HeadAbove = cards,
             Square = cards,
             DividerKey = cards ? "bookings.planned" : null,
+            WithDate = cards,
             // a list of one account has no column for the account
             Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Wide)]
                 : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Wide)],
