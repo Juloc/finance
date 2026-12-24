@@ -23,9 +23,18 @@ public static class StartLayout
 
     private static readonly string[] Rows = ["3", "5", "7", "10"];
 
-    /// <summary>The widgets the page can show (the parts of the page of draft B; the other kinds of 16.11 come with their areas).</summary>
+    /// <summary>The cards of the draft "Zahlen zuerst", which are the default, in its order.</summary>
+    public static readonly string[] Board = ["tiles", "important", "flow", "budgets", "categories", "wealth"];
+
+    /// <summary>The widgets the page can show: the cards of the draft first, then those of the page before it (the other kinds of 16.11 come with their areas).</summary>
     public static readonly IReadOnlyList<WidgetKind> Catalogue =
     [
+        new("tiles", "coins", "/wealth", 2, []),
+        new("important", "bell", "/", 1, [new("rows", ["3", "5"], "5")]),
+        new("flow", "chart", "/analysis", 1, []),
+        new("budgets", "gauge", "/budgets", 1, [new("rows", ["4", "6", "10"], "4")]),
+        new("categories", "tag", "/analysis", 1, [new("rows", ["4", "6", "10"], "6")]),
+        new("wealth", "coins", "/wealth", 1, []),
         new("available", "wallet", "/forecast", 2, []),
         new("hints", "bell", "/", 2, [new("rows", Rows, "5")]),
         new("month", "calendar", "/analysis", 1, []),
@@ -39,8 +48,8 @@ public static class StartLayout
     public static StartWidget Make(WidgetKind kind, string id) =>
         new(id, kind.Kind, kind.DefaultWidth, null, kind.Settings.ToDictionary(s => s.Key, s => s.Default));
 
-    /// <summary>The page as it was before it could be changed: the hero, the hints, the month and the next days side by side, the last bookings.</summary>
-    public static IReadOnlyList<StartWidget> Default() => [.. Catalogue.Select((k, i) => Make(k, "w" + (i + 1)))];
+    /// <summary>The page of the draft: the four figures, "Wichtig" beside income and spending, the budgets and the categories beside the net worth of twelve months. A person who never changed the page sees it.</summary>
+    public static IReadOnlyList<StartWidget> Default() => [.. Board.Select((k, i) => Make(Find(k)!, "w" + (i + 1)))];
 
     /// <summary>The stored layout, or the default when none is stored (or the stored text is not a layout: it is never shown half).</summary>
     public static IReadOnlyList<StartWidget> Read(string? json)

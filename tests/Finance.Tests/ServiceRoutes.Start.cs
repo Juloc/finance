@@ -18,7 +18,7 @@ public sealed partial class ServiceRoutes
         {
             "GET /api/hints" => Call<ReadHints, HintsQuery, HintsPage>(cookie, new(int.TryParse(query["limit"], out var limit) ? limit : null, query["cursor"]), p => new { items = p.Items, next = p.Next, incomplete = p.Incomplete }),
             "POST /api/hints/dismiss" => Call<DismissHint, HintDismiss, None>(cookie, In<HintDismiss>(), null),
-            "GET /api/start" => Call<ReadStart, None, StartScreen>(cookie, new(), v => v.Answer),
+            "GET /api/start" => Call<ReadStart, None, Finance.Start.StartAnswer>(cookie, new(), v => v),
             // the layout (16.11) never had a JSON address: these are the test host's own doors to its services, not routes of the app
             "GET /api/start/layout" => Call<ReadStartLayout, None, StartLayoutView>(cookie, new(), v => new { items = v.Widgets }),
             "POST /api/start/layout" => Call<EditStartLayout, StartLayoutEdit, None>(cookie, In<StartLayoutEdit>(), null),

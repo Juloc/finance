@@ -21,61 +21,104 @@ internal sealed record StartCategory(Guid Id, string Key, Guid? ParentId, string
 
 /// <summary>
 /// Everything the start page reads that does not depend on anything else it reads, as statements of <b>one batch</b> (one trip). Every statement names the person (DATA-03): the ids come from the person's own rows only.
+/// <b>One part that fails does not take the page with it</b> (16.10): then, and only then, each part is read on its own, the one that fails stays empty and its name is in <see cref="Broken"/>.
 /// </summary>
 internal sealed class StartData
 {
-    public required SqlBatch.Rows<(string Key, string Json)> Settings { get; init; }
-    public required SqlBatch.Rows<Account> Accounts { get; init; }
-    public required SqlBatch.Rows<StartCategory> Categories { get; init; }
-    public required SqlBatch.Rows<FillNotice> Fill { get; init; }
-    public required SqlBatch.Rows<Balance> Latest { get; init; }
-    public required SqlBatch.Rows<Balance> Booked { get; init; }
-    public required SqlBatch.Rows<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)> Sums { get; init; }
-    public required Func<List<AssetData>> Assets { get; init; }
-    public required (SqlBatch.Rows<LoanStore.Raw> Raws, SqlBatch.Rows<(Guid LoanId, LoanFigure Figure, Guid Id, string Note)> Figures) Loans { get; init; }
-    public required SqlBatch.Rows<MeasuredPart> Parts { get; init; }
-    public required BudgetStore.Basics Basics { get; init; }
-    public required SqlBatch.Rows<(Guid Id, BudgetSign Sign)> Signs { get; init; }
-    public required ContractStore.Standing Contracts { get; init; }
-    public required SqlBatch.Rows<PriceChangeRow> Changes { get; init; }
-    public required HintStore.Answered Answered { get; init; }
-    public required SqlBatch.Rows<BankConnection> Banks { get; init; }
-    public required SqlBatch.Rows<TidyRow> Tidy { get; init; }
-    public required SqlBatch.Rows<string> Covered { get; init; }
-    public required SqlBatch.Rows<string> Held { get; init; }
-    public required Func<(bool Enabled, long Open)>? Tax { get; init; }
-    public required SqlBatch.Rows<BookingStore.Coming> Coming { get; init; }
-    public required SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; init; }
-    public required Func<int> Offers { get; init; }
+    public SqlBatch.Rows<(string Key, string Json)> Settings { get; private set; } = null!;
+    public SqlBatch.Rows<Account> Accounts { get; private set; } = null!;
+    public SqlBatch.Rows<StartCategory> Categories { get; private set; } = null!;
+    public SqlBatch.Rows<FillNotice> Fill { get; private set; } = null!;
+    public SqlBatch.Rows<Balance> Latest { get; private set; } = null!;
+    public SqlBatch.Rows<Balance> Booked { get; private set; } = null!;
+    public SqlBatch.Rows<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)> Sums { get; private set; } = null!;
+    public Func<List<AssetData>> Assets { get; private set; } = null!;
+    public (SqlBatch.Rows<LoanStore.Raw> Raws, SqlBatch.Rows<(Guid LoanId, LoanFigure Figure, Guid Id, string Note)> Figures) Loans { get; private set; }
+    public SqlBatch.Rows<MeasuredPart> Parts { get; private set; } = null!;
+    public BudgetStore.Basics Basics { get; private set; } = null!;
+    public SqlBatch.Rows<(Guid Id, BudgetSign Sign)> Signs { get; private set; } = null!;
+    public ContractStore.Standing Contracts { get; private set; } = null!;
+    public SqlBatch.Rows<PriceChangeRow> Changes { get; private set; } = null!;
+    public HintStore.Answered Answered { get; private set; } = null!;
+    public SqlBatch.Rows<BankConnection> Banks { get; private set; } = null!;
+    public SqlBatch.Rows<TidyRow> Tidy { get; private set; } = null!;
+    public SqlBatch.Rows<string> Covered { get; private set; } = null!;
+    public SqlBatch.Rows<string> Held { get; private set; } = null!;
+    public Func<(bool Enabled, long Open)>? Tax { get; private set; }
+    public SqlBatch.Rows<BookingStore.Coming> Coming { get; private set; } = null!;
+    public SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; private set; } = null!;
+    public Func<int> Offers { get; private set; } = null!;
+
+    /// <summary>The parts that could not be read.</summary>
+    public HashSet<string> Broken { get; } = [];
 
     /// <param name="from">The first day of the months the page shows (the first of the month eleven before this one).</param>
-    public static StartData Add(SqlBatch batch, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers) => new()
+    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct)
     {
-        Settings = batch.Add("select key, value::text from user_settings where user_id = $1", r => (r.GetString(0), r.GetString(1)), userId),
-        Accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId),
-        Categories = batch.Add("select id, key, parent_id, name, color, icon from categories where user_id = $1 order by sort, name, id",
-            r => new StartCategory(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4), r.IsDBNull(5) ? null : r.GetString(5)), userId),
-        Fill = batch.Add("select r.id, (select count(*) from category_fill_effects e where e.user_id = r.user_id and e.run_id = r.id) from category_fills r where r.user_id = $1 and r.closed_at is null",
-            r => new FillNotice(r.GetGuid(0), r.GetInt64(1)), userId),
-        Latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId),
-        Booked = batch.Add($"select {BalanceStore.Columns} from balances where user_id = $1 and type = any($2)", BalanceStore.Read, userId, BalanceStore.BookedTypes),
-        Sums = batch.Add("select account_id, currency, day, sum(amount) from bookings where user_id = $1 and status = 'booked' and day is not null group by account_id, currency, day",
-            r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), userId),
-        Assets = AssetStore.Add(batch, userId),
-        Loans = LoanStore.Add(batch, userId),
-        Parts = batch.Add(WealthStore.PartsSql, WealthStore.ReadPart, userId, from, today),
-        Basics = BudgetStore.AddSnapshot(batch, userId),
-        Signs = BudgetStore.AddSigns(batch, userId),
-        Contracts = ContractStore.AddStanding(batch, userId, today, zone),
-        Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId),
-        Answered = HintStore.AddAnswers(batch, userId, today),
-        Banks = batch.Add(BankStore.ListSql, BankStore.ReadConnection, userId),
-        Tidy = batch.Add(CategoryStore.TidySql, CategoryStore.ReadTidy, userId),
-        Covered = batch.Add(Rates.RateStore.CoveredSql, r => r.GetString(0), today.AddDays(-Rates.RateBook.LookbackDays), today),
-        Held = batch.Add(Rates.RateStore.HeldSql, r => r.GetString(0), userId),
-        Tax = HintRules.TaxYearToReview(today) is { } year && GermanyTax.Supports(year) ? TaxStore.AddOpen(batch, userId, year) : null,
-        Coming = BookingStore.AddComing(batch, userId, today),
-        Cells = AnalysisStore.AddDayCells(batch, userId, from, today),
-        Offers = transfers.AddOffers(batch, userId),
-    };
+        var d = new StartData();
+        var parts = d.Statements(userId, today, from, zone, transfers);
+        var all = sql.Batch();
+        foreach (var part in parts) part.Add(all);
+        try { await all.RunAsync(ct); return d; }
+        catch (PostgresException e) { log.LogWarning("The batch of the start page failed: {Code}", e.SqlState); }
+        foreach (var (name, add) in parts)
+        {
+            var one = sql.Batch();
+            add(one);
+            // without the person's settings, accounts and categories there is no page: that failure is the page's
+            if (name == "base") { await one.RunAsync(ct); continue; }
+            try { await one.RunAsync(ct); }
+            catch (PostgresException e)
+            {
+                d.Broken.Add(name);
+                log.LogWarning("The part {Part} of the start page could not be read: {Code}", name, e.SqlState);
+            }
+        }
+        return d;
+    }
+
+    private (string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers) =>
+    [
+        ("base", batch =>
+        {
+            Settings = batch.Add("select key, value::text from user_settings where user_id = $1", r => (r.GetString(0), r.GetString(1)), userId);
+            Accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId);
+            Categories = batch.Add("select id, key, parent_id, name, color, icon from categories where user_id = $1 order by sort, name, id",
+                r => new StartCategory(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4), r.IsDBNull(5) ? null : r.GetString(5)), userId);
+        }),
+        ("fill", batch => Fill = batch.Add("select r.id, (select count(*) from category_fill_effects e where e.user_id = r.user_id and e.run_id = r.id) from category_fills r where r.user_id = $1 and r.closed_at is null",
+            r => new FillNotice(r.GetGuid(0), r.GetInt64(1)), userId)),
+        ("wealth", batch =>
+        {
+            Latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
+            Booked = batch.Add($"select {BalanceStore.Columns} from balances where user_id = $1 and type = any($2)", BalanceStore.Read, userId, BalanceStore.BookedTypes);
+            Sums = batch.Add("select account_id, currency, day, sum(amount) from bookings where user_id = $1 and status = 'booked' and day is not null group by account_id, currency, day",
+                r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), userId);
+            Assets = AssetStore.Add(batch, userId);
+            Loans = LoanStore.Add(batch, userId);
+            Parts = batch.Add(WealthStore.PartsSql, WealthStore.ReadPart, userId, from, today);
+        }),
+        ("budgets", batch =>
+        {
+            Basics = BudgetStore.AddSnapshot(batch, userId);
+            Signs = BudgetStore.AddSigns(batch, userId);
+        }),
+        ("contracts", batch =>
+        {
+            Contracts = ContractStore.AddStanding(batch, userId, today, zone);
+            Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId);
+        }),
+        ("answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),
+        ("banks", batch => Banks = batch.Add(BankStore.ListSql, BankStore.ReadConnection, userId)),
+        ("data", batch =>
+        {
+            Tidy = batch.Add(CategoryStore.TidySql, CategoryStore.ReadTidy, userId);
+            Covered = batch.Add(Rates.RateStore.CoveredSql, r => r.GetString(0), today.AddDays(-Rates.RateBook.LookbackDays), today);
+            Held = batch.Add(Rates.RateStore.HeldSql, r => r.GetString(0), userId);
+        }),
+        ("tax", batch => Tax = HintRules.TaxYearToReview(today) is { } year && GermanyTax.Supports(year) ? TaxStore.AddOpen(batch, userId, year) : null),
+        ("expected", batch => Coming = BookingStore.AddComing(batch, userId, today)),
+        ("month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
+        ("transfers", batch => Offers = transfers.AddOffers(batch, userId)),
+    ];
 }

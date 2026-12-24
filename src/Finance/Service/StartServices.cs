@@ -7,29 +7,11 @@ using Finance.Start;
 
 namespace Finance.Services;
 
-/// <summary>What the start page shows: the figures (<see cref="Answer"/>) and the widgets the person chose for them, in order (<see cref="Layout"/>; <see cref="Custom"/> false: nobody changed it, it is the default).</summary>
-public sealed record StartScreen(StartAnswer Answer, IReadOnlyList<StartWidget> Layout, bool Custom, Finance.Categories.FillNotice? Fill = null);
-
-/// <summary>
-/// The start page as one read: what <see cref="StartService"/> works out (the five tiles and the hints), unchanged. Every figure is the answer of the function that owns it; this only hands it to the page. The one thing it adds is the
-/// name of the category a "spending" hint is about (the hint holds its id), so the sentence can be written.
-/// </summary>
-// stopgap (move to base 1.0): StartService opens its own connections (0.x stores); the reads move onto the request's connection in M7
+/// <summary>The start page as one read: what <see cref="StartService"/> works out (the figures, the hints and the person's cards). This only hands it to the page.</summary>
 [NoTool("feeds the start page; the figures are the owning services' own")]
-public sealed class ReadStart(StartService start, CategoryStore categories, SettingsStore settings, CategoryFillStore fill) : StoreRead<None, StartScreen>
+public sealed class ReadStart(StartService start) : StoreRead<None, StartAnswer>
 {
-    protected override async ValueTask<Result<StartScreen>> Run(Call<None> c)
-    {
-        var stored = (await settings.GetAllAsync(c.UserId, c.Ct)).TryGetValue(StartLayout.Key, out var json) ? json : null;
-        var layout = StartLayout.Read(stored);
-        var answer = await start.AnswerAsync(c.UserId, c.Ct);
-        var notice = await fill.NoticeAsync(c.UserId, c.Ct);
-        if (!answer.Hints.Items.Any(h => h.Args.ContainsKey("categoryId"))) return new StartScreen(answer, layout, stored is not null, notice);
-        var names = (await categories.ListAsync(c.UserId, c.Ct)).ToDictionary(x => x.Id.ToString(), x => x.Name);
-        var items = answer.Hints.Items.Select(h => h.Args.TryGetValue("categoryId", out var id) && names.TryGetValue(id, out var name)
-            ? h with { Args = new Dictionary<string, string>(h.Args) { ["category"] = name } } : h).ToList();
-        return new StartScreen(answer with { Hints = answer.Hints with { Items = items } }, layout, stored is not null, notice);
-    }
+    protected override async ValueTask<Result<StartAnswer>> Run(Call<None> c) => await start.AnswerAsync(c.UserId, c.Ct);
 }
 
 /// <summary>One change of the layout: <c>up</c>, <c>down</c> and <c>remove</c> name a widget by <see cref="Id"/>; <c>add</c> a <see cref="Kind"/> of the catalogue; <c>set</c> the <see cref="Title"/> ("" for the name of its kind), the <see cref="Width"/> and the <see cref="Settings"/> of a widget; <c>order</c> every id in a new <see cref="Order"/>; <c>reset</c> the default.</summary>

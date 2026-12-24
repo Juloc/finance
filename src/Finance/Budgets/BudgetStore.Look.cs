@@ -34,7 +34,7 @@ public sealed partial class BudgetStore
         "select c.id, coalesce(c.icon, p.icon), coalesce(c.color, p.color) from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1",
         r => (Id: r.GetGuid(0), Sign: new BudgetSign(r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2))), userId);
 
-    private static BudgetSign SignOf(BudgetScope scope, IReadOnlyDictionary<Guid, BudgetSign> categories) =>
+    internal static BudgetSign SignOf(BudgetScope scope, IReadOnlyDictionary<Guid, BudgetSign> categories) =>
         scope.Categories.Select(c => categories.GetValueOrDefault(c.Id)).FirstOrDefault(s => s is not null) ?? new BudgetSign(null, null);
 
     private static List<BudgetMonth> MonthsOf(Raw raw, Frame frame, Ledger ledger, ScopeSet scope)

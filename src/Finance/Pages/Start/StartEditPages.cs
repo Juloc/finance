@@ -65,7 +65,7 @@ public sealed class StartWidgetPage(EditStartLayout edit, ReadStartLayout read) 
     }
 
     /// <summary>The cards that have a heading take a title of the person's own; the money card and the chips have none to replace.</summary>
-    private static bool HasTitle(StartWidget w) => w.Kind is "month" or "upcoming" or "recent";
+    private static bool HasTitle(StartWidget w) => w.Kind is "important" or "flow" or "budgets" or "categories" or "wealth" or "month" or "upcoming" or "recent";
 
     public override void Define(PageBody page)
     {
@@ -82,11 +82,17 @@ public sealed class StartWidgetPage(EditStartLayout edit, ReadStartLayout read) 
     }
 }
 
-/// <summary>"Zurücksetzen": the question before the layout is deleted, so the page is as it was at the start.</summary>
+/// <summary>"Zurücksetzen": the question before the layout is deleted, so the page is as it was at the start. With <c>?new=1</c> it is asked as "Neue Startseite übernehmen", which is the same step for a person whose own page has none of the new cards.</summary>
 [Page("/start/reset", FinanzenHost.Perm.Write)]
 public sealed class StartResetPage(EditStartLayout edit) : Page
 {
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+    private bool _adopt;
+
+    public override ValueTask Load(PageContext c)
+    {
+        _adopt = c.Query("new") == "1";
+        return ValueTask.CompletedTask;
+    }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
@@ -94,6 +100,9 @@ public sealed class StartResetPage(EditStartLayout edit) : Page
         return done.Ok ? PageResult.Redirect("/?edit=1", "start.reset_done") : PageResult.Fail(done.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("start.reset_title").AddDialog(new Confirm("start.reset_title", "start.reset_text", null, null, "start.reset", "/start/reset", "/?edit=1", danger: false));
+    public override void Define(PageBody page)
+    {
+        var (title, text, yes) = _adopt ? ("start.adopt_title", "start.adopt_text", "start.adopt") : ("start.reset_title", "start.reset_text", "start.reset");
+        page.Title(title).AddDialog(new Confirm(title, text, null, null, yes, _adopt ? "/start/reset?new=1" : "/start/reset", "/?edit=1", danger: false));
+    }
 }

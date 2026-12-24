@@ -23,6 +23,17 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         return await r.Content.ReadAsStringAsync(None);
     }
 
+    /// <summary>The page of a person who arranged it before the cards of the draft: the five cards of then.</summary>
+    private static async Task OldCardsAsync(Person p) => await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting", new object[]
+    {
+        new { id = "w1", kind = "available", width = 2, settings = new { } }, new { id = "w2", kind = "hints", width = 2, settings = new { rows = "5" } },
+        new { id = "w3", kind = "month", width = 1, settings = new { } }, new { id = "w4", kind = "upcoming", width = 1, settings = new { rows = "5", days = "7" } },
+        new { id = "w5", kind = "recent", width = 2, settings = new { rows = "5" } },
+    }));
+
+    [GeneratedRegex("[0-9]\\s*€")]
+    private static partial Regex ShownAmount();
+
     [GeneratedRegex("href=\"/bookings/[0-9a-f]{8}-")]
     private static partial Regex BookingLink();
 
@@ -46,6 +57,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
+        await OldCardsAsync(p);
         var account = await p.AccountAsync("Giro Start");
         await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 1234.56m, currency = "EUR", asOf = Day(0) }));
         for (var i = 0; i < 7; i++) await p.BookingAsync(account, Day(-i), -(10 + i), $"Laden{i} Beispiel");
@@ -82,6 +94,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
+        await OldCardsAsync(p);
         var account = await p.AccountAsync("Giro Zeile");
         await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 100m, currency = "EUR", asOf = Day(0) }));
         var html = WebUtility.HtmlDecode(await HtmlAsync(p));
@@ -106,5 +119,74 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Essen Hash", html);
         var main = html[html.IndexOf("<main", StringComparison.Ordinal)..];
         Assert.Empty(HashLink().Matches(main));
+    }
+
+    /// <summary>A person with something to show on every card: a balance, a budget nearly used up, a payment of the month before.</summary>
+    private async Task<Person> FilledAsync()
+    {
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Giro Voll");
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 7654.32m, currency = "EUR", asOf = Day(0) }));
+        var food = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().Single(c => c.GetProperty("key").GetString() == "food").GetProperty("id").GetGuid();
+        await p.OkAsync(p.Post("/api/budgets", new { name = "Essen Voll", amount = 143m, currency = "EUR", period = "monthly", carry = "off", categories = new[] { new { id = food, includeChildren = true } } }));
+        foreach (var (day, amount) in new[] { (Day(0), -123.45m), (Day(-40), -67.89m), (Day(-40), 2345.67m) })
+        {
+            var booking = await p.BookingAsync(account, day, amount, "Markt Beispiel");
+            if (amount < 0) await p.OkAsync(p.Put($"/api/bookings/{booking}/category", new { categoryId = food }));
+        }
+        await p.OkAsync(p.Post("/api/contracts", new { name = "Vertrag Voll", amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = Day(3), accountId = account }));
+        return p;
+    }
+
+    [Fact]
+    public async Task A_new_person_sees_the_page_of_the_draft_in_at_most_fifteen_trips()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await FilledAsync();
+        var response = await p.RawGetAsync("/", withCookie: true);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
+        foreach (var words in new[] { "Vermögen", "Einnahmen", "Ausgaben", "Übrig", "Wichtig", "Essen Voll fast aufgebraucht", "Alle Budgets", "Ausgaben nach Kategorie", "Einnahmen und Ausgaben", "Vermögen, 12 Monate", "Beträge verbergen", "Anpassen" })
+            Assert.Contains(words, html);
+        Assert.DoesNotContain("Letzte Buchungen", html);
+        Assert.Contains("sp-draft", html);
+        var counts = response.Headers.GetValues("X-Base-Counts").Single();
+        var trips = PageBudgetTests.TripsOf(counts);
+        Assert.True(trips <= 15, $"/ made {trips} trips to the database: {counts}");
+    }
+
+    [Fact]
+    public async Task A_person_who_changed_the_page_keeps_their_cards_and_is_offered_the_new_one()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await FilledAsync();
+        await OldCardsAsync(p);
+        var html = WebUtility.HtmlDecode(await HtmlAsync(p));
+        Assert.Contains("Letzte Buchungen", html);
+        Assert.DoesNotContain("sp-tiles", html);
+        var edit = WebUtility.HtmlDecode(await (await p.RawGetAsync("/?edit=1", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Neue Startseite übernehmen", edit);
+        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "reset" }));
+        Assert.Contains("sp-tiles", await HtmlAsync(p));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_the_amounts_hidden_no_amount_is_in_the_page(bool oldCards)
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await FilledAsync();
+        if (oldCards) await OldCardsAsync(p);
+        var shown = WebUtility.HtmlDecode(await HtmlAsync(p));
+        Assert.Matches(ShownAmount(), shown);
+        var response = await p.RawGetAsync("/", "fin_hide=1");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
+        var main = html[html.IndexOf("<main", StringComparison.Ordinal)..];
+        Assert.Contains("•••• €", main);
+        Assert.DoesNotMatch(ShownAmount(), main);
+        foreach (var amount in new[] { "7654", "7.654", "7,654", "123,45", "123.45", "2.345", "2345", "67,89", "67.89", "9,99", "9.99" }) Assert.DoesNotContain(amount, main);
+        Assert.Contains("Beträge zeigen", html);
     }
 }

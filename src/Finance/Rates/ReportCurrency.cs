@@ -19,12 +19,19 @@ public sealed class ReportCurrency(AccountStore accounts, BalanceStore balances,
         return await DerivedAsync(userId, ct);
     }
 
+    /// <summary>The derived currency from accounts and latest figures a caller has read (the start page).</summary>
+    public static string Derived(IReadOnlyList<Account> all, IEnumerable<Balance> latest)
+    {
+        if (all.Count == 0) return "EUR";
+        var by = latest.ToLookup(b => b.AccountId);
+        var held = all.SelectMany(a => CurrentBalance.Choose(by[a.Id], a.Currency).PerCurrency).GroupBy(b => b.Currency).ToDictionary(g => g.Key, g => g.Sum(b => b.Amount));
+        return all.GroupBy(a => a.Currency).OrderByDescending(g => g.Count()).ThenByDescending(g => held.GetValueOrDefault(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
+    }
+
     public async Task<string> DerivedAsync(Guid userId, CancellationToken ct)
     {
         var all = await accounts.AllAsync(userId, ct);
         if (all.Count == 0) return "EUR";
-        var latest = (await balances.LatestDayAsync(userId, [.. all.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
-        var held = all.SelectMany(a => CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency).GroupBy(b => b.Currency).ToDictionary(g => g.Key, g => g.Sum(b => b.Amount));
-        return all.GroupBy(a => a.Currency).OrderByDescending(g => g.Count()).ThenByDescending(g => held.GetValueOrDefault(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
+        return Derived(all, await balances.LatestDayAsync(userId, [.. all.Select(a => a.Id)], ct));
     }
 }

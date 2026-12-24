@@ -205,6 +205,9 @@ public sealed class Person(HttpClient http, Guid id, string cookie, Func<string,
     public Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, HttpCompletionOption option, CancellationToken ct) => http.SendAsync(request, option, ct);
 
     /// <summary>A plain GET as a browser sends it, with the cookie or without (the bank sends the browser back from another site, so none arrives).</summary>
+    /// <summary>A page as this person's browser asks for it with one more cookie of the device.</summary>
+    public Task<HttpResponseMessage> RawGetAsync(string url, string deviceCookie) => http.SendAsync(Request(HttpMethod.Get, url, null, Cookie + "; " + deviceCookie));
+
     public Task<HttpResponseMessage> RawGetAsync(string url, bool withCookie) => http.SendAsync(Request(HttpMethod.Get, url, null, withCookie ? Cookie : null));
 
     public Task<(HttpStatusCode Status, JsonElement Body)> Get(string url) => SendAsync(HttpMethod.Get, url);

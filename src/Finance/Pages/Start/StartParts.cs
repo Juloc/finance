@@ -34,7 +34,7 @@ internal static class StartText
 }
 
 /// <summary>"Verfügbar": the money that is available now as one big figure, under it what is expected by the end of the month and the net worth, and the net worth of 90 days as a line. The whole card opens the forecast (or the wealth page when there is no forecast).</summary>
-internal sealed class StartHero(StartAnswer a) : IComponent
+internal sealed class StartHero(StartAnswer a, Amounts amounts) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -44,25 +44,26 @@ internal sealed class StartHero(StartAnswer a) : IComponent
         var line = new Piece((ref Html w) =>
         {
             var first = true;
-            if (available is { EndOfMonth: { } end }) { first = false; w.T("start.until_month_end", "amount", PlanText.Money(w, PlanText.Num(end), available.Currency)); }
+            if (available is { EndOfMonth: { } end }) { first = false; w.T("start.until_month_end", "amount", amounts.Money(w, PlanText.Num(end), available.Currency)); }
             if (available is not null && wealth is not null)
             {
                 if (!first) w.Text("\u00a0· ");
                 first = false;
-                w.T("start.wealth_short", "amount", PlanText.Whole(w, PlanText.Num(wealth.Today.Total.Amount), wealth.Today.Currency));
+                w.T("start.wealth_short", "amount", amounts.Whole(w, PlanText.Num(wealth.Today.Total.Amount), wealth.Today.Currency));
             }
             // the whole card is the link; the word says where it leads (a link inside a link is not allowed, so it is a look, not a second anchor). It stands last: between two parts it read as two dots
             if (available is not null) { if (!first) w.Text("\u00a0· "); w.Open(Tag.Span); w.Class("start-hero-link"u8); w.T("start.outlook"); Icon.Write(ref w, Ic.Right); w.Close(Tag.Span); }
         });
         var figure = new Piece((ref Html w) =>
         {
-            if (available is not null) w.Text(PlanText.Money(w, PlanText.Num(available.Now), available.Currency));
+            if (available is not null) w.Text(amounts.Money(w, PlanText.Num(available.Now), available.Currency));
+            else if (amounts.Hidden) w.Text(amounts.Whole(w, 0, wealth!.Today.Currency));
             else WealthText.Total(ref w, wealth!.Today.Total);
         });
         var foot = new Piece((ref Html w) =>
         {
             if (available is { Incomplete: true } && available.Missing.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("forecast.missing", "what", string.Join(", ", available.Missing)); })).Write(ref w); }
-            if (wealth is { Spark.Count: > 0 }) new Spark([.. wealth.Spark.Select(s => (double)PlanText.Num(s))]) { LabelKey = "start.spark_label", Min = null }.Write(ref w);
+            if (wealth is { Spark.Count: > 0 } && !amounts.Hidden) new Spark([.. wealth.Spark.Select(s => (double)PlanText.Num(s))]) { LabelKey = "start.spark_label", Min = null }.Write(ref w);
         });
         new HeroCard(new T(available is not null ? "start.available" : "nav.wealth"), new NumberTrio(new TrioItem(figure, available is not null ? line : new T("start.wealth_only")))) { Foot = foot }.Write(ref h);
         h.Close(Tag.A);
@@ -70,7 +71,7 @@ internal sealed class StartHero(StartAnswer a) : IComponent
 }
 
 /// <summary>The hints as a row of chips under the hero: the sentence of the hint with its words filled in, a mark by its rank, and the link to where it is handled. A chip wraps to a second line and is never cut.</summary>
-internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) : IComponent
+internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amounts, int rows = 5) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -80,11 +81,7 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
             var chips = new List<Chip>();
             foreach (var hint in hints.Items.Take(rows))
             {
-                var args = Args(h, hint);
-                // a count of one has its own text where the language needs it ("1 possible transfer is waiting"): the key with "_one", else the key itself
-                var key = hint.Args.GetValueOrDefault("n") == "1" && h.Texts.TryGet(hint.Code + "_one", out _) ? hint.Code + "_one" : hint.Code;
-                var text = h.Plain(key);
-                foreach (var (name, value) in args) text = text.Replace("{" + name + "}", value, StringComparison.Ordinal);
+                var text = StartHintWords.Of(h, hint, amounts);
                 // an overdrawn budget is red (the base's danger chip)
                 chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
             }
@@ -92,27 +89,10 @@ internal sealed class StartHints(Finance.Start.StartHints hints, int rows = 5) :
         }
         if (hints.Incomplete) { new Muted("start.hints_incomplete").Write(ref h); }
     }
-
-    /// <summary>The words of a hint as the sentence wants them: a day as dd.MM.yyyy, an amount with its currency sign, the name of the category (<c>ReadStart</c> puts it in).</summary>
-    private static (string Name, string Value)[] Args(in Html h, Finance.Hints.Hint hint)
-    {
-        var currency = hint.Args.GetValueOrDefault("currency", "EUR");
-        var list = new List<(string, string)>();
-        foreach (var a in hint.Args)
-        {
-            if (a.Key == "categoryId") continue;
-            var value = a.Value;
-            if (a.Key == "day" && DateOnly.TryParseExact(a.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) value = PlanText.Day(d);
-            else if (a.Key is "amount" or "usual" && PlanText.TryNum(a.Value, out var n)) value = PlanText.Money(h, n, currency);
-            else if (a.Key == "percent" && PlanText.TryNum(a.Value, out var share)) value = PlanText.Number(h.Texts.Language == "de", share, "0.#");
-            list.Add((a.Key, value));
-        }
-        return [.. list];
-    }
 }
 
 /// <summary>"{Monat} bis heute": a bar for the share of the spending in the income (only to look at), the three figures, the change of the spending against the same days of the month before, and the budgets that are near or over.</summary>
-internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = null) : IComponent
+internal sealed class StartMonth(StartAnswer a, DateOnly today, Amounts amounts, string? title = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -135,8 +115,8 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         var items = new List<TrioItem>
         {
             // each figure opens the overview of the bookings it sums: the counted rows of the month so far (the spending without what is set aside), as the analysis counts them
-            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "in", false)); Base.Ui.Money.Write(ref w, PlanText.Whole(w, income, f.Income.Currency), Base.Ui.MoneyTone.In); w.Close(Tag.A); }), new T("start.in")),
-            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "out", true)); w.Text(PlanText.Whole(w, spending, f.Spending.Currency)); w.Close(Tag.A); }), new T("start.out")),
+            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "in", false)); Base.Ui.Money.Write(ref w, amounts.Whole(w, income, f.Income.Currency), Base.Ui.MoneyTone.In); w.Close(Tag.A); }), new T("start.in")),
+            new(new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, MonthRows(month.Period, "out", true)); w.Text(amounts.Whole(w, spending, f.Spending.Currency)); w.Close(Tag.A); }), new T("start.out")),
         };
         // a rate below −100 % (spent more than twice the income, as early in a month before the salary) says nothing: it is left out (DECISIONS)
         if (f.SavingsRate is { } rate && PlanText.TryNum(rate, out var r) && r >= -1m)
@@ -145,10 +125,10 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         if (month.Change?.Spending is { } change && PlanText.TryNum(change, out var diff))
         {
             h.Open(Tag.P); h.Class("rm"u8);
-            h.Text(diff > 0 ? "↑ " : diff < 0 ? "↓ " : ""); h.Text(PlanText.Whole(h, Math.Abs(diff), f.Spending.Currency)); h.Text(" · "); h.T("start.same_days");
+            h.Text(diff > 0 ? "↑ " : diff < 0 ? "↓ " : ""); h.Text(amounts.Whole(h, Math.Abs(diff), f.Spending.Currency)); h.Text(" · "); h.T("start.same_days");
             h.Close(Tag.P);
         }
-        if (a.Budgets.Count > 0) new RowList(a.Budgets.Select(Budget)).Write(ref h);
+        if (a.Budgets.Count > 0) new RowList(a.Budgets.Select(b => Budget(b, amounts))).Write(ref h);
         StartText.Link(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Section);
     }
@@ -157,7 +137,7 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         BookingsAddress.Href("/overview", new Finance.Bookings.BookingsQuery(null, null, direction, period.From, period.Through, null, null, null, null, false, false, true, true, false, null, notSavings));
 
     /// <summary>A budget that is near or over: its meter in the tone of its state, "{Percent} % · noch {Left}".</summary>
-    private static IComponent Budget(BudgetTile b) => new ListRow(new Lead("cart", b.State == "over" ? "d" : null), new Piece((ref Html h) => h.Text(b.Name)), null)
+    private static IComponent Budget(BudgetTile b, Amounts amounts) => new ListRow(new Lead("cart", b.State == "over" ? "d" : null), new Piece((ref Html h) => h.Text(b.Name)), null)
     {
         Href = "/budgets/" + b.Id,
         Danger = b.State == "over",
@@ -165,13 +145,13 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, string? title = 
         {
             Tone = b.State == "over" ? "danger" : "warn", LabelText = b.Name,
             // an over-spent budget says how much it is over, never "left"
-            Text = h.Plain(b.State == "over" ? "start.budget_over" : "start.budget_percent").Replace("{percent}", decimal.Round(b.Percent, 0).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{left}", PlanText.Whole(h, Math.Abs(PlanText.Num(b.Left)), b.Currency), StringComparison.Ordinal),
+            Text = h.Plain(b.State == "over" ? "start.budget_over" : "start.budget_percent").Replace("{percent}", decimal.Round(b.Percent, 0).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{left}", amounts.Whole(h, Math.Abs(PlanText.Num(b.Left)), b.Currency), StringComparison.Ordinal),
         }.Write(ref h))],
     };
 }
 
 /// <summary>"Als Nächstes · 7 Tage": what comes in the next seven days from the rows StartService gives (contracts, pending bookings, budgets), each with its day, its mark, its words and its amount.</summary>
-internal sealed class StartNext(StartAnswer a, DateOnly today, int count = 5, int days = 7, string? title = null) : IComponent
+internal sealed class StartNext(StartAnswer a, DateOnly today, Amounts amounts, int count = 5, int days = 7, string? title = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -200,13 +180,13 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, int count = 5, in
             if (n.CancelBy is { } by) { h.Text(" · "); h.T("start.cancel_by", "day", PlanText.Day(by)); }
             if (n.Late) { h.Text(" · "); h.T("start.missing"); }
         });
-        var amount = new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Num(n.Amount), n.Currency));
+        var amount = new Piece((ref Html h) => amounts.Signed(ref h, PlanText.Num(n.Amount), n.Currency));
         return new ListRow(lead, new Piece((ref Html h) => h.Text(n.Label)), sub, amount) { Href = href };
     }
 }
 
 /// <summary>"Letzte Buchungen": the five newest booked rows, with the mark and the title of the list of Buchungen, the category and the day under them.</summary>
-internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, string? title = null) : IComponent
+internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, Amounts amounts, string? title = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -226,6 +206,6 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
             if (b.Day is { } day) StartText.PastDay(ref h, day, today);
             if (b.Status == "pending") { h.Text(" · "); Badge.Write(ref h, "booking.pending", BadgeKind.Wait); }
         });
-        return new ListRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, row)), sub, new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id };
+        return new ListRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, row)), sub, new Piece((ref Html h) => amounts.Signed(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id };
     }
 }

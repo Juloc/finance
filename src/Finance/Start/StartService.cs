@@ -1,16 +1,22 @@
+using System.Globalization;
+using System.Text.Json;
+using Base.Data;
+using Finance.Accounts;
 using Finance.Analysis;
+using Finance.Balances;
+using Finance.Bookings;
 using Finance.Budgets;
+using Finance.Categories;
 using Finance.Contracts;
+using Finance.Depot;
 using Finance.Expected;
 using Finance.Forecast;
 using Finance.Hints;
+using Finance.Loans;
 using Finance.Rates;
+using Finance.Transfers;
 using Finance.Wealth;
-using Finance.Accounts;
-using Finance.Bookings;
-using Finance.Categories;
-using Base.Core;
-using Finance.Depot;
+using Npgsql;
 
 namespace Finance.Start;
 
@@ -23,95 +29,259 @@ public sealed record MonthTile(PeriodDto Period, FigureDto Figures, FigureDto? P
 public sealed record BudgetTile(Guid Id, string Name, string State, decimal Percent, string Left, string Currency);
 public sealed record NextTile(string Source, Guid RefId, DateOnly Day, string Amount, string Currency, string Label, bool Late, DateOnly? CancelBy);
 
-/// <summary>What the start page shows (ARCHITECTURE 16.4): <see cref="HasAccounts"/> false is the empty state; a tile with nothing to show is null, and <see cref="Failed"/> names a tile that could not be worked out (logged; the others are here). Every figure is the answer of the function that owns it, never a second sum.</summary>
-public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile? Wealth, AvailableTile? Available, MonthTile? ThisMonth, IReadOnlyList<BudgetTile> Budgets, IReadOnlyList<NextTile> Next, IReadOnlyList<string> Failed);
+/// <summary>One month of the chart of income and spending, in the report currency.</summary>
+public sealed record StartMonthPoint(DateOnly Month, decimal Income, decimal Spending);
+/// <summary>The net worth at the end of a month (today for the running one); null is a gap.</summary>
+public sealed record StartWorthPoint(DateOnly Month, decimal? Total);
+/// <summary>What one category (with its subcategories) took this month; <see cref="Name"/> null: bookings without a category.</summary>
+public sealed record StartCategorySpend(Guid? Id, string? Name, string? Icon, int Colour, decimal Amount);
+public sealed record StartBudgetLine(BudgetRow Row, string? Icon, int Colour);
 
 /// <summary>
-/// The five tiles and the hints in one call (ARCHITECTURE 16.4), so the page costs one round trip. Each part is the function of its own module, and <b>what two parts need is read once</b> and handed to both (16.10): the budgets
-/// (four reads of every counted row before), the accounts, the report currency, what counts toward the net worth. The parts that do not wait for each other run side by side, each on a connection of its own.
+/// The figures of the cards of the draft "Zahlen zuerst": the net worth with the end of the month before, twelve months of income and spending, what the month before had spent by the same day, the net worth over
+/// the months, the categories of this month, the active budgets, and what the lines of "Wichtig" take their words from.
+/// </summary>
+public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth, decimal? WorthBefore, IReadOnlyList<StartMonthPoint> Months, bool MonthsComplete, decimal SpendingBefore, DateOnly BeforeThrough,
+    IReadOnlyList<StartWorthPoint> WorthLine, IReadOnlyList<StartCategorySpend> Categories, IReadOnlyList<StartBudgetLine> Budgets, IReadOnlyList<ContractRow> Contracts, IReadOnlyList<PriceChangeRow> Changes,
+    IReadOnlyList<BudgetRow> AllBudgets);
+
+/// <summary>What the start page shows (ARCHITECTURE 16.4): <see cref="HasAccounts"/> false is the empty state; a tile with nothing to show is null, and <see cref="Failed"/> names a tile that could not be worked out (logged; the others are here). Every figure is the answer of the function that owns it, never a second sum.</summary>
+public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile? Wealth, AvailableTile? Available, MonthTile? ThisMonth, IReadOnlyList<BudgetTile> Budgets, IReadOnlyList<NextTile> Next, IReadOnlyList<string> Failed)
+{
+    public StartBoard? Board { get; init; }
+    /// <summary>The person's cards in order, and whether they changed them (<c>false</c>: the default).</summary>
+    public IReadOnlyList<StartWidget> Layout { get; init; } = StartLayout.Default();
+    public bool Custom { get; init; }
+    public FillNotice? Fill { get; init; }
+}
+
+/// <summary>
+/// Everything the start page shows, in few trips (ARCHITECTURE 16.4): what does not depend on anything else is read in one batch (<see cref="StartData"/>), then the rows the budgets count and the rates, and only a person with a depot, a
+/// loan that splits or an empty forecast input costs a trip more. <b>What two parts need is read once</b> and handed to both (16.10). Every figure is the function of its own module over those rows.
 /// <b>A part that fails does not take the page with it:</b> its tile is null, <see cref="StartAnswer.Failed"/> names it and the log has the kind of failure.
 /// </summary>
-public sealed class StartService(AccountStore accounts, ReportCurrency report, WealthService wealth, WealthSources wealthSources, ForecastService forecast, AnalysisService analysis, BudgetStore budgets, ExpectedStore expected,
-    BookingStore bookings, CategoryStore categories, ContractStore contracts, HintService hints, DepotService depots, TimeProvider time, ILogger<StartService> log)
+public sealed class StartService(DataSources data, BudgetStore budgets, ExpectedStore expected, ForecastService forecast, AnalysisStore analysis, HintService hints, TransferService transfers, DepotService depots,
+    WealthService wealth, TimeProvider time, ILogger<StartService> log)
 {
-    public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364;
+    public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364, ChartMonths = 12;
 
     public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        var all = await accounts.AllAsync(userId, ct);
-        if (all.Count == 0)
-        {
-            var list = await hints.AllAsync(userId, ct);
-            return new(false, new([], list.Items.Count, list.Incomplete), null, null, null, [], [], []);
-        }
-        var currency = await report.ResolveAsync(userId, null, ct);
-        var failed = new List<string>();
+        var thisMonth = new DateOnly(today.Year, today.Month, 1);
+        var from = thisMonth.AddMonths(1 - ChartMonths);
+        await using var sql = new SqlScope(data.Read);
+        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct);
+
+        var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
+        var stored = settings.GetValueOrDefault(StartLayout.Key);
+        var layout = StartLayout.Read(stored);
+        var fill = d.Fill.Items is [{ Count: > 0 } open] ? open : null;
+        var all = d.Accounts.Items;
+        if (all.Count == 0) return new StartAnswer(false, new([], 0, false), null, null, null, [], [], []) { Layout = layout, Custom = stored is not null, Fill = fill };
+
+        var failed = new List<string>(d.Broken);
         async Task<T?> Part<T>(string name, Func<Task<T>> run) where T : class?
         {
             try { return await run(); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                lock (failed) failed.Add(name);
+                failed.Add(name);
                 log.LogWarning("The part {Part} of the start page could not be worked out: {Kind}", name, e.GetType().Name);
                 return null;
             }
         }
 
-        // what several parts need, read side by side
-        var heldTask = all.Any(a => a.Kind == "depot") ? depots.ReadAsync(userId, ct) : Task.FromResult<DepotHoldings>(null!);
-        async Task<List<SourceValue>> SourcesAsync() => await wealthSources.TodayAsync(userId, ct, await heldTask);
-        var (snapshotTask, comingTask, sourcesTask, savingsTask) = (budgets.SnapshotAsync(userId, today, today.AddDays(NextDays), ct), bookings.ComingAsync(userId, [.. all.Select(a => a.Id)], today, ct),
-            SourcesAsync(), categories.SavingsIdsAsync(userId, ct));
-        var snapshot = await Part("budgets", () => snapshotTask);
-        var rowsTask = snapshot is null ? Task.FromResult<ExpectedRows?>(null) : Part("expected", async () => await expected.RowsAsync(userId, today, today.AddDays(NextDays), null, ct, snapshot));
-        var sources = await Part("wealth", async () => (IReadOnlyList<SourceValue>)await sourcesTask);
-        var savings = await Part("month", async () => (await savingsTask).ToArray());
-        var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
-        var coming = await Part("expected", () => comingTask);
-        var expectedRows = await rowsTask;
+        var currency = settings.TryGetValue(RateSettings.ReportCurrency, out var json) && JsonSerializer.Deserialize<string>(json) is { Length: 3 } own ? own : ReportCurrency.Derived(all, d.Latest.Items);
 
-        // one forecast serves the hint (the next 90 days) and the tile (to the end of the month, which lies inside them)
-        var forecastTask = snapshot is null || coming is null ? Task.FromResult<ForecastAnswer?>(null)
-            : Part("forecast", () => forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
-        var hintsTask = Part("hints", () => hints.AllAsync(userId, ct, new(forecastTask, budgetRows ?? [], currency, all, sources ?? [], savings ?? [])));
-        var wealthTask = sources is null ? Task.FromResult<WealthTile?>(null) : Part("wealth", async () => await WealthTileAsync(userId, today, currency, sources, await heldTask, ct));
-        var monthTask = savings is null ? Task.FromResult<MonthTile?>(null) : Part("month", async () =>
+        // the second trip: the rows the budgets count and the rates of every currency that is held or was spent
+        var second = sql.Batch();
+        var asked = BudgetStore.AddSnapshotLedger(second, userId, d.Basics, today, today.AddDays(NextDays));
+        var foreign = d.Latest.Items.Select(b => b.Currency).Concat(all.Select(a => a.Currency)).Concat(d.Cells.Items.Select(c => c.Currency)).Concat(d.Assets().Select(a => a.Fields.Currency))
+            .Concat(d.Loans.Raws.Items.Select(l => l.Fields.Currency)).Append(currency).Where(c => c != "EUR").Distinct().ToArray();
+        var fx = foreign.Length == 0 ? null : second.Add("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3",
+            r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), foreign, from.AddDays(-RateBook.LookbackDays), today);
+        var ledger = !d.Broken.Contains("budgets");
+        try { await second.RunAsync(ct); }
+        catch (PostgresException e)
         {
-            var month = await analysis.MonthFiguresAsync(userId, ct, currency, savings);
-            return month.Figures.Income.Amount != "0" || month.Figures.Spending.Amount != "0" || month.Previous is { } p && (p.Income.Amount != "0" || p.Spending.Amount != "0")
-                ? new MonthTile(month.Period, month.Figures, month.Previous, month.Change, month.Incomplete) : null;
-        });
-        var nextTask = expectedRows is null || coming is null ? Task.FromResult<List<NextTile>?>(null) : Part("next", () => NextAsync(userId, today, expectedRows, coming, ct));
-        await Task.WhenAll(forecastTask, hintsTask, wealthTask, monthTask, nextTask);
+            ledger = false;
+            failed.Add("budgets");
+            log.LogWarning("The part {Part} of the start page could not be read: {Code}", "budgets", e.SqlState);
+        }
+        var book = fx is null ? RateBook.Empty : new RateBook(fx.Items);
 
-        var f = await forecastTask;
-        var monthEnd = new DateOnly(today.Year, today.Month, 1).AddMonths(1).AddDays(-1);
+        var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct)) : null;
+        var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
+        var rows = snapshot is null ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, today), snapshot, null, today)));
+        var contractRows = await Part("contracts", () => Task.FromResult(d.Contracts.Rows())) ?? [];
+        var coming = d.Coming.Items;
+
+        var categories = d.Categories.Items.ToDictionary(c => c.Id);
+        var savings = Savings(d.Categories.Items);
+        var counted = all.Where(WealthSources.Counts).ToList();
+        var countedIds = counted.Select(a => a.Id).ToHashSet();
+        var latest = d.Latest.Items.Where(b => countedIds.Contains(b.AccountId)).ToList();
+
+        // what counts toward the net worth; only a person with a depot pays the trips of its positions
+        var depotAccounts = counted.Where(a => a.Kind == "depot").ToList();
+        DepotHoldings? held = null;
+        var sources = await Part("wealth", async () =>
+        {
+            IReadOnlyDictionary<Guid, List<SourceValue>> valued = new Dictionary<Guid, List<SourceValue>>();
+            var gaps = new List<SourceValue>();
+            if (depotAccounts.Count > 0)
+            {
+                held = await depots.ReadAsync(userId, ct);
+                valued = await depots.SourcesAsync(userId, depotAccounts, ct, held);
+                gaps = await depots.ReportGapsAsync(userId, depotAccounts, ct);
+            }
+            return (IReadOnlyList<SourceValue>)WealthSources.Compose(counted, latest, valued, d.Assets(), gaps, Debts(d, latest, today));
+        });
+
+        var read = new WealthService.WealthRead(all, latest, BalanceStore.Anchors(d.Booked.Items.Where(b => countedIds.Contains(b.AccountId))), [.. d.Sums.Items.Where(s => countedIds.Contains(s.AccountId))],
+            d.Assets(), d.Loans.Raws.Items, d.Loans.Figures.Items, d.Parts.Items, book);
+        var now = sources is null ? null : await Part("wealth", () => Task.FromResult(NetWorth.Today(sources, book, currency, today)));
+        var line = now is null ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, false, ct, sources, held, read));
+        var worth = now is { Parts.Count: > 0 } && now.Total.Complete ? PlanNum(now.Total.Amount) : (decimal?)null;
+        var worthLine = (line?.Points ?? []).Select(p => new StartWorthPoint(new(p.Day.Year, p.Day.Month, 1), p.Total is { } t ? PlanNum(t) : null)).ToList();
+        var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) : (decimal?)null;
+
+        WealthTile? wealthTile = null;
+        if (now is { Parts.Count: > 0 })
+        {
+            var days = await Part("wealth", async () => await wealth.HistoryAsync(userId, today.AddDays(-90), today, "day", currency, false, ct, sources, held, read));
+            var points = days?.Points ?? [];
+            var thirty = points.FirstOrDefault(p => p.Day == today.AddDays(-30))?.Total;
+            wealthTile = new(now, now.Total.Complete ? thirty : null, [.. points.Where((p, i) => p.Total is not null && (i % 3 == 0 || i == points.Count - 1)).Select(p => p.Total!)]);
+        }
+
+        // the sums of the months from the days: what a loan payment repays is not spending (15.12)
+        var principals = new List<(DateOnly Day, Guid? Category, string Currency, decimal Principal)>();
+        if (LoanSettings.On(settings) && LoanStore.SplitBookOf(d.Loans.Raws.Items, d.Loans.Figures.Items) is { Any: true } split)
+            principals = await Part("month", async () => await analysis.PrincipalsAsync(userId, from, today, [.. savings], split, ct)) ?? [];
+        Cell CellOf(string? key, AnalysisStore.DayCell c, decimal principal)
+        {
+            var saved = c.Category is { } id && savings.Contains(id);
+            return new(key, c.Currency, c.Currency == currency ? null : c.Day, saved ? 0 : c.Out + principal, saved ? c.Out : 0, c.In, c.N, principal);
+        }
+        var repaid = principals.GroupBy(p => (p.Day, p.Category, p.Currency)).ToDictionary(g => g.Key, g => g.Sum(p => p.Principal));
+        var days0 = d.Cells.Items;
+        List<Cell> Between(DateOnly a, DateOnly b) => [.. days0.Where(c => c.Day >= a && c.Day <= b).Select(c => CellOf(null, c, repaid.GetValueOrDefault((c.Day, c.Category, c.Currency))))];
+
+        var range = Periods.Resolve("month", null, today)!;
+        var month = d.Broken.Contains("month") ? null : await Part("month", () => Task.FromResult(Enumerable.Range(0, ChartMonths).Select(i =>
+        {
+            var start = from.AddMonths(i);
+            var end = start.AddMonths(1).AddDays(-1);
+            return (Start: start, Totals: AnalysisMath.Totals(Between(start, end < today ? end : today), book, currency, end < today ? end : today));
+        }).ToList()));
+        var current = d.Broken.Contains("month") ? null : await Part("month", () => Task.FromResult(AnalysisMath.Totals(Between(range.From, range.Through), book, currency, range.Through)));
+        var previous = d.Broken.Contains("month") ? null : await Part("month", () => Task.FromResult(AnalysisMath.Totals(Between(range.PreviousFrom!.Value, range.PreviousThrough!.Value), book, currency, range.PreviousThrough!.Value)));
+        MonthTile? monthTile = null;
+        if (current is not null && previous is not null)
+        {
+            var (a, b) = (AnalysisMath.Dto(current), AnalysisMath.Dto(previous));
+            if (a.Income.Amount != "0" || a.Spending.Amount != "0" || b.Income.Amount != "0" || b.Spending.Amount != "0")
+                monthTile = new(new(range.Kind, range.From, range.To, range.Through, range.Partial), a, b, AnalysisMath.Change(current, previous),
+                    new([.. current.Income.Missing.Keys.Concat(current.Spending.Missing.Keys).Distinct().Order(StringComparer.Ordinal)]));
+        }
+        var monthPoints = (month ?? []).Select(m => new StartMonthPoint(m.Start, m.Totals.Income.Amount, m.Totals.Spending.Amount)).ToList();
+        var complete = (month ?? []).All(m => m.Totals.Income.Complete && m.Totals.Spending.Complete);
+
+        // this month's spending by the category at the top of its tree
+        var spent = await Part("month", () => Task.FromResult(days0.Where(c => c.Day >= thisMonth && c.Day <= today && !(c.Category is { } id && savings.Contains(id)))
+            .GroupBy(c => c.Category is { } id ? Top(categories, id) : null)
+            .Select(g =>
+            {
+                var sum = new Sum(currency);
+                foreach (var c in g) sum.Add(book.Convert(-(c.Out + repaid.GetValueOrDefault((c.Day, c.Category, c.Currency))), c.Currency, currency, c.Day));
+                var category = g.Key is { } top ? categories.GetValueOrDefault(top) : null;
+                return new StartCategorySpend(category?.Id, category?.Name, category?.Icon, category?.Color ?? (category is null ? 9 : Colour(category.Id)), sum.Total().Amount);
+            })
+            .Where(x => x.Amount > 0).OrderByDescending(x => x.Amount).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList())) ?? [];
+
+        var signs = d.Signs.Items.ToDictionary(x => x.Id, x => x.Sign);
+        var budgetLines = BudgetOrder.ByUrgency((budgetRows ?? []).Where(x => x.IsActive)).Select(x =>
+        {
+            var sign = BudgetStore.SignOf(x.Scope, signs);
+            return new StartBudgetLine(x, sign.Icon, sign.Cat ?? Colour(x.Id));
+        }).ToList();
+
+        // one forecast serves the hint (the next 90 days) and the card (to the end of the month, which lies inside them)
+        var expectedRows = rows;
+        var f = snapshot is null || expectedRows is null ? null
+            : await Part("forecast", async () => await forecast.ForecastAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
+        var monthEnd = thisMonth.AddMonths(1).AddDays(-1);
         var available = f is null || f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.FirstOrDefault(p => p.Day == monthEnd)?.Plan, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
+
+        var usualFrom = thisMonth.AddMonths(-HintRules.UsualPeriods);
+        var spending = days0.Where(c => c.Day >= usualFrom)
+            .Select(c => CellOf((c.Category?.ToString("D") ?? "") + "|" + new DateOnly(c.Day.Year, c.Day.Month, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), c, 0)).ToList();
+        var pre = new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book);
+        var shown = await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre }));
+        // a part the hints are made of that could not be read makes the list an incomplete one
+        var partial = d.Broken.Overlaps(["budgets", "contracts", "answers", "banks", "data", "tax", "transfers", "wealth", "month"]);
+        var items = (shown?.Items ?? []).Take(ShownHints)
+            .Select(h => h.Args.TryGetValue("categoryId", out var id) && Guid.TryParse(id, out var gid) && categories.TryGetValue(gid, out var c) ? h with { Args = new Dictionary<string, string>(h.Args) { ["category"] = c.Name } } : h).ToList();
+
+        var next = expectedRows is null ? null : await Part("next", () => Task.FromResult(Next(today, expectedRows, coming, contractRows)));
         var budgetTiles = (budgetRows ?? []).Where(b => b.IsActive && b.State is "near" or "over").OrderBy(b => b.State == "over" ? 0 : 1).ThenByDescending(b => b.Percent).Take(ShownBudgets)
             .Select(b => new BudgetTile(b.Id, b.Name, b.State, b.Percent, b.Left, b.Currency)).ToList();
-        var shown = await hintsTask;
-        return new(true, new([.. (shown?.Items ?? []).Take(ShownHints)], shown?.Items.Count ?? 0, shown is null || shown.Incomplete), await wealthTask, available, await monthTask, budgetTiles, await nextTask ?? [], [.. failed.Distinct()]);
+
+        return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
+        {
+            Layout = layout, Custom = stored is not null, Fill = fill,
+            Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? []),
+        };
     }
 
-    /// <summary>The net worth today (from the sources the caller read) and its figure of 30 days ago with a sparkline of 90 days from the history, which holds today's figure itself as its last point.</summary>
-    private async Task<WealthTile?> WealthTileAsync(Guid userId, DateOnly today, string currency, IReadOnlyList<SourceValue> sources, DepotHoldings? held, CancellationToken ct)
+    private static decimal PlanNum(string text) => ImportNumber.Parse(text, ImportNumber.ThreeDigitTail.Decimal);
+
+    private static int Colour(Guid id) => (id.GetHashCode() & 0x7fffffff) % 10;
+
+    /// <summary>The tree <c>savings</c> (by key): set aside, not spent.</summary>
+    private static HashSet<Guid> Savings(IReadOnlyList<StartCategory> all)
     {
-        var now = await wealth.TodayAsync(userId, currency, ct, sources);
-        if (now.Parts.Count == 0) return null;
-        var points = (await wealth.HistoryAsync(userId, today.AddDays(-90), today, "day", currency, false, ct, sources, held)).Points;
-        var thirty = points.FirstOrDefault(p => p.Day == today.AddDays(-30))?.Total;
-        return new(now, now.Total.Complete ? thirty : null, [.. points.Where((p, i) => p.Total is not null && (i % 3 == 0 || i == points.Count - 1)).Select(p => p.Total!)]);
+        var tree = all.Where(c => c.Key == "savings").Select(c => c.Id).ToHashSet();
+        for (var grown = true; grown;)
+        {
+            grown = false;
+            foreach (var c in all) if (c.ParentId is { } p && tree.Contains(p) && tree.Add(c.Id)) grown = true;
+        }
+        return tree;
     }
 
-    /// <summary>The next five rows of what is coming (14.4), from the rows the forecast reads too: the future-dated bookings (a pending payment already happened: it is a latest booking), the contracts' payments (the late ones first) and the rest of each budget, a year ahead.</summary>
-    private async Task<List<NextTile>> NextAsync(Guid userId, DateOnly today, ExpectedRows rows, List<BookingStore.Coming> coming, CancellationToken ct)
+    private static Guid? Top(IReadOnlyDictionary<Guid, StartCategory> all, Guid id)
+    {
+        if (!all.TryGetValue(id, out var c)) return null;
+        for (var i = 0; i < 20 && c.ParentId is { } p && all.TryGetValue(p, out var parent); i++) c = parent;
+        return c.Id;
+    }
+
+    /// <summary>The debt of each loan today, as <see cref="LoanStore"/> gives it: the linked account's balance, else the loan's timeline.</summary>
+    private static IEnumerable<(Guid Id, string Name, string Currency, bool InNetWorth, bool IsActive, Guid? AccountId, decimal? DebtValue)> Debts(StartData d, IReadOnlyList<Balance> latest, DateOnly today)
+    {
+        var figures = d.Loans.Figures.Items.ToLookup(x => x.LoanId, x => x.Figure);
+        foreach (var raw in d.Loans.Raws.Items)
+        {
+            var f = raw.Fields;
+            decimal? debt = null;
+            // the balance of an account that does not count is not among the latest ones read; the loan's own figures then say what is owed
+            if (f.AccountId is { } account && CurrentBalance.Choose(d.Latest.Items.Where(b => b.AccountId == account), f.Currency).PerCurrency.FirstOrDefault(b => b.Currency == f.Currency) is { } balance) debt = Math.Abs(balance.Amount);
+            else if (new LoanTimeline(figures[raw.Id], raw.Plan, Money.Digits(f.Currency)).At(today) is { } at) debt = at.Amount;
+            yield return (raw.Id, f.Name, f.Currency, f.InNetWorth, f.IsActive, f.AccountId, debt);
+        }
+    }
+
+    /// <summary>The next rows of what is coming (14.4), from the rows the forecast reads too: the future-dated bookings (a pending payment already happened: it is a latest booking), the contracts' payments (the late ones first) and the rest of each budget, a year ahead.</summary>
+    private static List<NextTile> Next(DateOnly today, ExpectedRows rows, List<BookingStore.Coming> coming, IReadOnlyList<ContractRow> contracts)
     {
         var last = today.AddDays(NextDays);
-        var cancelBy = (await contracts.ListAsync(userId, null, ct)).Where(c => c.CancelBy is { } d && HintRules.DeadlineSoon(d, today)).ToDictionary(c => c.Id, c => c.CancelBy);
+        var cancelBy = contracts.Where(c => c.CancelBy is { } by && HintRules.DeadlineSoon(by, today)).ToDictionary(c => c.Id, c => c.CancelBy);
         return [.. rows.Contracts.Concat(rows.Budgets).Where(r => r.Day <= last)
             .Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, Tile: new NextTile(r.Source, r.RefId, r.Day, MoneyJson.Text(r.Amount), r.Currency, r.Label, r.Late, r.Source == ExpectedGenerator.ContractSource ? cancelBy.GetValueOrDefault(r.RefId) : null)))
-            .Concat(coming.Where(c => !c.Pending && c.Day is { } d && d >= today && d <= last).Select(c => (Day: c.Day!.Value, Rank: ExpectedGenerator.Rank(ExpectedGenerator.PendingSource), Id: c.Id,
+            .Concat(coming.Where(c => !c.Pending && c.Day is { } day && day >= today && day <= last).Select(c => (Day: c.Day!.Value, Rank: ExpectedGenerator.Rank(ExpectedGenerator.PendingSource), Id: c.Id,
                 Tile: new NextTile(ExpectedGenerator.PendingSource, c.Id, c.Day!.Value, MoneyJson.Text(c.Amount), c.Currency, c.Label, false, null))))
             .OrderBy(r => r.Day).ThenBy(r => r.Rank).ThenBy(r => r.Id).Take(ShownNext).Select(r => r.Tile)];
     }

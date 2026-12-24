@@ -43,8 +43,12 @@ public sealed class BalanceStore(NpgsqlDataSource db)
     public async Task<List<Balance>> BookedAnchorsAsync(Guid userId, Guid[] accountIds, CancellationToken ct = default)
     {
         var all = await db.QueryAsync($"select {Columns} from balances where user_id = $1 and account_id = any($2) and type = any($3)", Read, ct, userId, accountIds, BookedTypes);
-        return [.. all.GroupBy(b => (b.AccountId, b.Currency, b.AsOf)).Select(g => CurrentBalance.Choose(g, g.Key.Currency).Headline!)];
+        return Anchors(all);
     }
+
+    /// <summary>One figure per account, currency and day of the booked figures a caller has read.</summary>
+    public static List<Balance> Anchors(IEnumerable<Balance> booked) =>
+        [.. booked.GroupBy(b => (b.AccountId, b.Currency, b.AsOf)).Select(g => CurrentBalance.Choose(g, g.Key.Currency).Headline!)];
 
     /// <summary>
     /// The booked balance of each (account, currency) at the end of <paramref name="day"/>, in one statement: what <see cref="BalanceWalk.At"/> gives from the figures of <see cref="BookedAnchorsAsync"/> and every booked row,

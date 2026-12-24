@@ -141,4 +141,7 @@ public partial class PageBudgetTests
         var (made, allowed) = (Counts().Match(start.Headers.GetValues("X-Base-Counts").Single()), Budget().Match(start.Headers.GetValues("X-Base-Budget").Single()));
         if (int.Parse(made.Groups[2].Value) > int.Parse(allowed.Groups[2].Value)) Over($"/ with several depots: {made.Groups[2]} trips to the database, budget {allowed.Groups[2]}");
     }
+
+    /// <summary>The trips to the database a page says it made (<c>X-Base-Counts</c>).</summary>
+    internal static int TripsOf(string counts) => int.Parse(Counts().Match(counts).Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
 }

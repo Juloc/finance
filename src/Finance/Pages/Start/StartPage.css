@@ -1,3 +1,34 @@
+/* Start (draft "Zahlen zuerst"): tokens only; the class names start with sp- (none of the base's), the old cards keep start- */
+.sp-card { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.sp-title { margin: 0; padding-inline-start: var(--s3); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
+.sp-change { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; white-space: nowrap; }
+.sp-change svg { width: 1em; height: 1em; }
+.sp-dearer { color: var(--warn); }
+.sp-flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin: 0; font-size: var(--text-s); color: var(--text-2); }
+.sp-flow-head b { font-size: var(--text-l); font-variant-numeric: tabular-nums; }
+.sp-flow-head .sp-plus { color: var(--ok); }
+.sp-flow-head .sp-minus { color: var(--danger); }
+.sp-gone { display: none; }
+/* the tiles: the name above the figure; on a phone the net worth has the row, income and spending stand side by side */
+.sp-page .sp-tiles > div > a > b { grid-row: 2; align-self: center; }
+.sp-page .sp-tiles > div > a > span:first-of-type { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); }
+.sp-page .sp-tiles > div > a > span + span { grid-column: 2 / 4; grid-row: 3; margin-top: 0; }
+.sp-page .sp-tiles > div > a > div > span:first-child { grid-row: 1 / 4; }
+@media (min-width: 900px) { .sp-page .sp-tiles > div { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 599px) {
+  .sp-page .sp-tiles > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sp-page .sp-tiles > div > a:first-child { grid-column: 1 / -1; }
+  .sp-page .sp-tiles > div > a:not(:first-child) { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); }
+  .sp-page .sp-tiles > div > a:not(:first-child) > :is(b, span) { grid-column: 1; }
+  .sp-page .sp-tiles > div > a:not(:first-child) > div > span:first-child { grid-column: 1; grid-row: 1; justify-self: start; }
+  .sp-page .sp-tiles > div > a:not(:first-child) > span:first-of-type { grid-row: 2; margin-top: var(--s2); }
+  .sp-page .sp-tiles > div > a:not(:first-child) > b { grid-row: 3; }
+  .sp-page .sp-tiles > div > a:not(:first-child) > span + span { grid-row: 4; }
+  /* the draft's phone leaves out what is left, the chart of the months and the categories (a page the person arranged shows what they chose) */
+  .sp-page.sp-draft .sp-tiles > div > a:nth-child(4) { display: none; }
+  .sp-page.sp-draft .sp-flow, .sp-page.sp-draft .sp-cats { display: none; }
+}
+/* the old cards */
 .start-hero { display: block; color: inherit; text-decoration: none; }
 .start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }
 .start-hero-line { margin: 0; color: var(--text-2); font-size: 13px; }
