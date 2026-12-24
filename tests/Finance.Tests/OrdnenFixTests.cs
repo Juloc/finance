@@ -211,4 +211,32 @@ public class OrdnenFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.True(html.Contains("1 Budgets") || html.Contains("1 budgets"), html);
     }
+
+    [Fact]
+    public async Task Kategorien_suggests_what_the_payee_had_before_and_one_press_sets_it_only_for_the_own_booking()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        await GetAsync(p, "/categories");                                                          // the first visit makes the default set
+        var food = await app.Db.ScalarAsync<Guid>("select id from categories where user_id = $1 and key = 'food'", None, p.Id);
+        var known = await p.BookingAsync(account, "2026-11-01", -5m, "HOFLADEN BEISPIEL");
+        await p.OkAsync(p.Put($"/api/bookings/{known}/category", new { categoryId = food }));
+        var open = await p.BookingAsync(account, "2026-11-20", -7m, "HOFLADEN BEISPIEL");
+        await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = $1", None, open);
+
+        var (status, html) = await GetAsync(p, "/categories");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"name=\"id\" value=\"{open}\"", html);
+        Assert.Contains($"name=\"category\" value=\"{food}\"", html);
+
+        // somebody else can neither set it nor use the category
+        var stranger = await PersonAsync();
+        await GetAsync(stranger, "/categories");
+        Assert.NotEqual(HttpStatusCode.SeeOther, (await PostAsync(stranger, "/categories", ("do", "assign"), ("id", open.ToString()), ("category", food.ToString()))).Status);
+        Assert.True(await app.Db.ScalarAsync<bool>("select category_id is null from bookings where id = $1", None, open));
+
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/categories", ("do", "assign"), ("id", open.ToString()), ("category", food.ToString()))).Status);
+        Assert.Equal(food, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, open));
+    }
 }

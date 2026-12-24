@@ -293,6 +293,10 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - A category the app guessed is not marked in the picker; the picker is only about choosing.
 - **Wish for the base** (the rule "Komponenten immer in base"): a part that Belege needs too, for its own categories. Until the base has it, Finanzen builds it in `lib.js` with a mark ("Stopgap until base: picker"), and replaces it when the part arrives.
 
+### Kategorien (`/categories`), as built (2026-12-24)
+
+The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with "Zusammenlegen". Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
+
 ### Kategorien (`#/categories`, Einstellungen › Ordnen)
 
 - **A page with its name and the back arrow**; no sum. A toolbar on top: search, and one chip "Archivierte zeigen".
@@ -435,6 +439,10 @@ For the base's chief chat, by the rule "Komponenten immer in base":
 - **First visit without anything counted:** `emptyState` "Hier erscheint dein Vermögen, sobald du Konten oder Werte hast", linking to Konten.
 
 **What the build decided for Vermögen (2026-11-30):** the page is built as above with these differences. The history is the stopgap line chart (`wealth-chart.js`, a gap ends the line, a quieter stretch is a back-cast, a ring marks the day an account joined); the loans show a chart of the remaining debt along the plan above the schedule by year (a folded card); the depot's floating "+ Geschäft" appears while a depot is open; the "Kurse" dialog lists the fixings and the state of the fetch; Start has the net-worth tile with its small line and Konten shows a group's sum in the report currency (marked "≈") only for a group with more than one currency.
+
+### Analyse › Auswertung (`/analysis`), as built (2026-12-24)
+
+The accepted draft replaces the text below where they differ. One card: the period with its arrows, what is left over (red when more went out), the sentence against the time before (a running period: the same days), Einnahmen, Ausgaben, "sonst im Schnitt", twelve months (income pale, spending in front, the part above the income red; a month opens it). "Wofür": a row per category with share and change that opens to merchants, subcategories and six months. "Größte Ausgaben", "Anders als sonst" (a change of at least 20 and a fifth) and the merchants, closed. Keys "Exportieren" (tax year file, everything) and "Zeitraum" (month, quarter, year, 12 months, salary cycle, own span, accounts).
 
 ### Analyse › Auswertung (`#/analysis`)
 

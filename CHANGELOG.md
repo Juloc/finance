@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Kategorien: the page as in the accepted draft. Kategorien, Händler and Regeln stand in one capsule; the groups are closed at first and show the amount of the month and their budget, every row has a menu; beside them the bookings without a category with a suggestion to tap, and two categories that mean the same; archived ones at the end.
+- Analyse: the page as in the accepted draft. The month with what is left over, the sentence against the month before (a running month against the same days), twelve months as a picture, "Wofür" with rows that open to merchants and six months, the largest expenses, what differs from usual; "Exportieren" and "Zeitraum" are keys, the accounts and an own span are in the Zeitraum dialog.
 - Budgets: a new page. On top what is left of all budgets, per day, one bar over all and the months of all budgets; one raised row per budget with the sign of its category, its last months with the line of the limit, what is left and per day. The search and the box "Stand" are gone.
 - One budget: a new page. What is left large with "am Tag noch möglich" and "bisher", the spending since the month began against an even course, the bookings it counts with their sum, the last months, where the money went and what counts.
 - Sparziele: a new page. On top what is saved, what a month needs and what you put aside; a card per goal that says whether it is on its way; under them what the savings accounts gained each month and the latest money that came in. Percents have the comma of the language.

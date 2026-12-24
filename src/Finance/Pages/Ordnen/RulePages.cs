@@ -78,6 +78,7 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
     public override void Define(PageBody page)
     {
         page.Title("rules.title").Back("/settings").Layout("narrow stack");
+        page.Add(new OrderCapsule("rules"));
         var names = _choices.Categories.ToDictionary(x => x.Id, x => x.Name);
         var own = _rules.Rules.Where(r => r.Origin == CategoryRule.Own).ToList();
         var learned = _rules.Rules.Where(r => r.Origin != CategoryRule.Own).ToList();

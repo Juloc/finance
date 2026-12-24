@@ -1,0 +1,58 @@
+/* Kategorien, as the accepted draft: what waits beside the list of groups, raised rows in a set-in tray. Tokens only. */
+.kg-grid { display: grid; gap: var(--s5); align-items: start; }
+@media (min-width: 1100px) { .kg-grid.kg-two { grid-template-columns: minmax(360px, 1fr) minmax(0, 1.9fr); } }
+.kg-col { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.kg-part { min-width: 0; container-type: inline-size; }
+.kg-h { margin: 0 0 var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
+.kg-tray { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: var(--set-in); }
+.kg-tray > li { min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--raised-small); }
+.kg-ask { display: flex; align-items: flex-start; gap: var(--s3); padding: 10px 14px 10px 12px; }
+.kg-group { display: flex; align-items: flex-start; }
+.kg-group > .kg-open { flex: 1 1 0; min-width: 0; }
+.kg-group > b-menu > .menu-wrap { flex: none; margin: 10px 6px 0 0; }
+.kg-open > summary { list-style: none; cursor: pointer; }
+.kg-open > summary::-webkit-details-marker, .kg-archive > summary::-webkit-details-marker { display: none; }
+.kg-line { display: flex; align-items: center; gap: var(--s3); min-height: 60px; padding: 9px 4px 9px 12px; min-width: 0; }
+.kg-line > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.kg-open[open] > summary > .icon { rotate: 180deg; }
+.kg-name { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
+.kg-name b, .kg-title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+.kg-name b > a { color: inherit; text-decoration: none; }
+.kg-name > span, .kg-name > .kg-wide, .kg-name > .kg-narrow { font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
+.kg-name > .kg-wide, .kg-budget { display: none; }
+@container (min-width: 620px) {
+  .kg-name > .kg-wide { display: block; }
+  .kg-name > .kg-narrow { display: none; }
+  .kg-budget { display: grid; gap: 4px; flex: 0 0 190px; font-size: var(--text-s); color: var(--text-2); }
+}
+.kg-budget small { font-size: var(--text-xs); }
+/* the figures end on one line and the budgets begin on one, however long a figure is */
+@container (min-width: 620px) { .kg-line > .kg-sum { min-width: 84px; text-align: end; } }
+.kg-bar { display: block; width: 100%; height: 7px; border-radius: 6px; background: var(--surface-2); box-shadow: var(--set-in); }
+.kg-bar rect { fill: var(--cat); }
+.kg-bar rect.kg-over { fill: var(--danger); }
+.kg-bad { color: var(--danger); font-weight: 600; }
+.kg-sum { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
+.kg-subs { display: grid; list-style: none; margin: 0; padding: 0 var(--s3) var(--s3) var(--s3); border-top: 1px solid var(--line); }
+.kg-subs > li { display: flex; align-items: center; gap: var(--s3); min-height: 56px; }
+.kg-subs > li + li { border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .kg-group .kg-subs { padding-inline-start: 56px; } }
+.kg-subs .menu-wrap { flex: none; }
+.kg-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.kg-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: inherit; text-decoration: none; }
+.kg-more > .icon { width: 16px; height: 16px; }
+.kg-twice-title { margin: 0; font-size: var(--text-m, 16px); }
+.kg-pair { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); justify-content: space-between; }
+.kg-one { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; }
+.kg-pair .kg-name { flex: 0 1 auto; }
+.kg-archive { padding: var(--s3) var(--s4); }
+.kg-archive > summary { display: flex; align-items: center; gap: var(--s3); cursor: pointer; list-style: none; min-height: 44px; }
+.kg-archive > summary > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.kg-archive[open] > summary > .icon { rotate: 90deg; }
+.kg-archive .kg-subs { padding-inline: 0; margin-top: var(--s2); }
+@media (max-width: 899px) { .kg-tray { padding: 0; background: none; box-shadow: none; gap: 8px; } }
+.kg-note { margin: 0; font-size: var(--text-s); color: var(--text-2); }
+/* a group without children has no arrow: the figures stay in one column with those that have */
+div.kg-line { padding-inline-end: calc(18px + var(--s3) + 4px); }
+.kg-pair { align-items: center; }
+.kg-pair > .icon { width: 18px; height: 18px; color: var(--text-2); }

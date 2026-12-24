@@ -93,7 +93,8 @@
 # Every other page (the walk of every page): the lists and forms, the pages of one entry, the confirm pages, the tax year, assets and depots, the bank forms, the legal texts
 /settings
 /settings/figures
-/analysis/choose/accounts
+/analysis/choose/period
+/analysis/choose/export
 /settings/banks/fints
 /settings/banks/profile
 /settings/banks/00000000-0000-7000-8000-000000000501/runs

@@ -299,6 +299,39 @@ from generate_series(1, 22) n, (select id from users order by created_at limit 1
 
 update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000413' where id = '00000000-0000-7000-8000-000000000601';
 update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000403' where id = '00000000-0000-7000-8000-000000000602';
+-- Analyse and Kategorien: more categories with subcategories, merchants, and a year of spending by category, so the picture, "Wofür", "Anders als sonst" and the groups have something to show
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, parent_id, created_at, updated_at)
+select ('00000000-0000-7000-8000-0000000004' || lpad(n::text, 2, '0'))::uuid, u.id, 'walk.c' || n, name, color, icon, n, false, parent::uuid, now(), now()
+from (values (4, 'Mobilität', 4, 'bus', null), (5, 'Versicherungen', 6, 'shield', null), (6, 'Abos', 7, 'play', null),
+             (7, 'Strom', null, null, '00000000-0000-7000-8000-000000000402'), (8, 'Internet', null, null, '00000000-0000-7000-8000-000000000402'), (9, 'Restaurants', null, null, '00000000-0000-7000-8000-000000000403')) v(n, name, color, icon, parent),
+     (select id from users order by created_at limit 1) u;
+insert into merchants (id, user_id, name, name_norm, color, icon, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000a1' || n)::uuid, u.id, name, lower(name), 0, 'tag', now(), now()
+from (values (1, 'Hausverwaltung Beispiel'), (2, 'Supermarkt Beispiel'), (3, 'Restaurant Beispiel'), (4, 'Verkehrsbetriebe'), (5, 'Versicherung Beispiel'), (6, 'Streaming Beispiel'), (7, 'Kino am Park')) v(n, name),
+     (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, merchant_id, first_seen_at, updated_at)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walka' || m || '-' || k, 'booked', least(current_date, (date_trunc('month', current_date) - make_interval(months => m))::date + d - 1),
+       case when k = 1 then amount when k = 2 then amount - (m * 23) % 90 when k = 4 and m = 1 then -96.00 when k = 4 then amount - (m * 11) % 30 when k = 6 and m = 5 then -1930.00 else amount end, 'EUR',
+       who, upper(who), what, cat::uuid, case when cat is null then null else 'manual' end, mid::uuid, now(), now()
+from generate_series(0, 11) m, (select id from users order by created_at limit 1) u,
+     (values (1, 1, -780.00, 'Hausverwaltung Beispiel', 'Miete', '00000000-0000-7000-8000-000000000402', '00000000-0000-7000-8000-000000000a11'),
+             (2, 10, -184.32, 'Supermarkt Beispiel', 'Wocheneinkauf', '00000000-0000-7000-8000-000000000401', '00000000-0000-7000-8000-000000000a12'),
+             (3, 8, -58.00, 'Verkehrsbetriebe', 'Monatskarte', '00000000-0000-7000-8000-000000000404', '00000000-0000-7000-8000-000000000a14'),
+             (4, 12, -49.10, 'Restaurant Beispiel', 'Abendessen', '00000000-0000-7000-8000-000000000409', '00000000-0000-7000-8000-000000000a13'),
+             (5, 3, -88.00, 'Versicherung Beispiel', 'Monatsbeitrag', '00000000-0000-7000-8000-000000000405', '00000000-0000-7000-8000-000000000a15'),
+             (6, 18, -24.00, 'Kino am Park', 'Karten', '00000000-0000-7000-8000-000000000403', '00000000-0000-7000-8000-000000000a17'),
+             (7, 5, -11.99, 'Streaming Beispiel', 'Monatsbeitrag', '00000000-0000-7000-8000-000000000406', '00000000-0000-7000-8000-000000000a16'),
+             (8, 2, 3150.00, 'Arbeitgeber Beispiel GmbH', 'Gehalt', null, null),
+             (9, 20, -96.40, 'Stadtwerke Musterstadt', 'Abschlag', '00000000-0000-7000-8000-000000000407', null)) v(k, d, amount, who, what, cat, mid);
+-- Kategorien: two bookings without a category whose payee has one elsewhere (the suggestion to tap), and two archived categories
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walkn' || n, 'booked', current_date - n, (array[-14.25, -36.00])[n], 'EUR',
+       (array['Supermarkt Beispiel', 'Verkehrsbetriebe'])[n], upper((array['Supermarkt Beispiel', 'Verkehrsbetriebe'])[n]), 'Einkauf', now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+insert into categories (id, user_id, key, name, sort, is_default, archived_at, created_at, updated_at)
+select gen_random_uuid(), u.id, 'walk.a' || n, (array['Büro', 'Haustier'])[n], 200 + n, false, now(), now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
 
 -- Budgets as the draft shows them: two more budgets (Mobilität, Abos), six closed months of spending on both (one month over the limit), and a category no budget counts yet ("Vorschlag")
 insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, is_active, created_at, updated_at)

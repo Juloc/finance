@@ -73,9 +73,9 @@ public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts
 public sealed record AnalysisName(Guid Id, string Name);
 
 /// <summary>What the page of Auswertung shows: the answer (null when the period cannot be made, say a pay cycle without an income contract), and the names of what the answer points at.</summary>
-public sealed record AnalysisView(AnalysisAnswer? Answer, string? Problem, IReadOnlyList<Category> Categories, IReadOnlyList<AnalysisName> Merchants, IReadOnlyList<AnalysisName> Accounts, string? CollectionName);
+public sealed record AnalysisView(AnalysisLookData? Look, string? Problem, IReadOnlyList<Category> Categories, IReadOnlyList<AnalysisName> Merchants, IReadOnlyList<AnalysisName> Accounts, string? CollectionName);
 
-/// <summary>The page Auswertung as one read: the analysis and the names it needs (categories, merchants, the person's accounts for the filter, the collection) in one call.</summary>
+/// <summary>The page Auswertung as one read: the figures and the names it needs (categories, merchants, the person's accounts for the filter, the collection) in one call.</summary>
 // stopgap (move to base 1.0): see ReadAnalysis
 [NoTool("feeds the page; the tool reads the analysis, the categories, the merchants and the accounts one by one")]
 public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore accounts, CollectionExists collections, CategoryStore categories, NpgsqlDataSource db, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisView>
@@ -85,12 +85,13 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
     protected override async ValueTask<Result<AnalysisView>> Run(Call<AnalysisAsk> c)
     {
         if (await AnalysisInput.OwnedAsync(c.In, c.UserId, accounts, collections, c.Ct) is { } stranger) return stranger;
-        var answer = await analysis.AnalyzeAsync(c.UserId, AnalysisInput.Query(c.In), c.Ct);
+        var all = await categories.ListAsync(c.UserId, c.Ct);
+        var look = await analysis.LookAsync(c.UserId, AnalysisInput.Query(c.In), all, c.Ct);
         var mine = (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name)).ToList();
-        var merchantIds = answer?.Merchants.Where(m => m.Id is not null).Select(m => m.Id!.Value).Distinct().ToArray() ?? [];
+        var merchantIds = look is null ? [] : look.Categories.SelectMany(x => x.Merchants).Select(m => m.Id).Concat(look.Merchants.Select(m => m.Id)).Concat(look.Changes.Select(m => m.Merchant)).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
         var merchants = merchantIds.Length == 0 ? [] : await db.QueryAsync("select id, name from merchants where user_id = $1 and id = any($2)", r => new AnalysisName(r.GetGuid(0), r.GetString(1)), c.Ct, c.UserId, merchantIds);
         var collection = c.In.Collection is { } id ? await db.ScalarAsync<string?>("select name from collections where user_id = $1 and id = $2", c.Ct, c.UserId, id) : null;
-        return new AnalysisView(answer, answer is null ? AnalysisInput.NoPayDay : null, await categories.ListAsync(c.UserId, c.Ct), merchants, mine, collection);
+        return new AnalysisView(look, look is null ? AnalysisInput.NoPayDay : null, all, merchants, mine, collection);
     }
 }
 

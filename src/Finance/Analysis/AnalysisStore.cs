@@ -7,15 +7,25 @@ namespace Finance.Analysis;
 /// <summary>What narrows an analysis: the accounts (none means all) and one collection. A refund never widens an account-filtered report (13.2).</summary>
 public sealed record AnalysisFilter(Guid[]? Accounts, Guid? CollectionId);
 
+/// <summary>What the page Auswertung is made of: one month of one category and merchant (and currency, and for a foreign one a day), with whether its days lie in the period or in the one it is compared with.</summary>
+public sealed record DetailRow(string Month, string? Category, string? Merchant, string Currency, DateOnly? RateDay, bool Now, bool Before, decimal Spend, decimal Saved, decimal Incoming, long N, DateOnly LastDay, decimal Debt = 0)
+{
+    public Cell Cell(string? key) => new(key, Currency, RateDay, Spend, Saved, Incoming, N, Debt);
+}
+
+/// <summary>One of the largest outgoing bookings of a period (its amount is the outgoing part that counts, negative).</summary>
+public sealed record LargeRow(Guid Id, DateOnly Day, string Counterparty, string Purpose, string? Merchant, decimal Amount, string Currency, Guid? Category);
+
 /// <summary>The one reader of <c>counted_rows</c> for the analysis (ARCHITECTURE 16.1): booked rows only, grouped by what the page asks, a foreign currency kept by day so each day converts at its own rate. Every statement names the owner (DATA-03).</summary>
 public sealed class AnalysisStore(NpgsqlDataSource db)
 {
-    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month";
+    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month", ByCategory = "category";
 
     private static string Key(string by) => by switch
     {
         ByBucketMonth => "to_char(date_trunc('month', day), 'YYYY-MM-DD')",
         ByBucketDay => "to_char(day, 'YYYY-MM-DD')",
+        ByCategory => "category_id::text",
         ByCategoryMonth => "coalesce(category_id::text, '') || '|' || to_char(date_trunc('month', day), 'YYYY-MM-DD')",      // the spending hint reads six closed months and this one in a single pass
         _ => throw new ArgumentOutOfRangeException(nameof(by)),
     };
@@ -104,6 +114,50 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
                 }
         return (buckets, categories, merchants);
     }
+
+    /// <summary>
+    /// Every figure of the page Auswertung from <b>one scan</b>: the booked rows from <paramref name="from"/> to <paramref name="to"/> by month, category and merchant, flagged for the period (<paramref name="now"/>) and the one before (<paramref name="before"/>, null for none).
+    /// With a <paramref name="split"/> the principal of loan payments leaves the spending, as everywhere (15.12).
+    /// </summary>
+    public async Task<List<DetailRow>> DetailAsync(Guid userId, DateOnly from, DateOnly to, (DateOnly From, DateOnly To) now, (DateOnly From, DateOnly To)? before, AnalysisFilter filter, string currency, Guid[] savings, CancellationToken ct, LoanSplitBook? split = null)
+    {
+        var (pf, pt) = before ?? (DateOnly.MinValue, DateOnly.MinValue);
+        var rows = await db.QueryAsync(
+            $"""
+             select to_char(date_trunc('month', day), 'YYYY-MM'), category_id::text, merchant_id::text, currency, case when currency = $6 then null else day end,
+                    day between $7 and $8, day between $9 and $10,
+                    coalesce(sum(amount) filter (where (amount < 0 or original_account_id is not null) and not coalesce(category_id = any($11), false)), 0),
+                    coalesce(sum(amount) filter (where (amount < 0 or original_account_id is not null) and coalesce(category_id = any($11), false)), 0),
+                    coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*), max(day)
+             from counted_rows where status = 'booked' and {Where}
+             group by 1, 2, 3, 4, 5, 6, 7
+             """, r => new DetailRow(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetFieldValue<DateOnly>(4),
+                r.GetBoolean(5), r.GetBoolean(6), r.GetDecimal(7), r.GetDecimal(8), r.GetDecimal(9), r.GetInt64(10), r.GetFieldValue<DateOnly>(11)),
+            ct, userId, from, to, filter.Accounts, filter.CollectionId, currency, now.From, now.To, pf, pt, savings);
+        if (split is not { Any: true }) return rows;
+        foreach (var p in await LoanPaymentsAsync(userId, ByBucketMonth, from, to, filter, currency, savings, split, ct))
+        {
+            if (split.Of(p.ContractId, p.Day, p.Amount) is not { } part || part.Principal <= 0) continue;
+            var i = rows.FindIndex(r => r.Month == p.Bucket![..7] && r.Category == p.Category && r.Merchant == p.Merchant && r.Currency == p.Currency && r.RateDay == p.RateDay
+                && r.Now == (p.Day >= now.From && p.Day <= now.To) && r.Before == (p.Day >= pf && p.Day <= pt));
+            if (i >= 0) rows[i] = rows[i] with { Spend = rows[i].Spend + part.Principal, Debt = rows[i].Debt + part.Principal };
+        }
+        return rows;
+    }
+
+    /// <summary>The five largest outgoing bookings of the period, savings left out, each with the outgoing part that counts.</summary>
+    public Task<List<LargeRow>> LargestAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, Guid[] savings, CancellationToken ct) =>
+        db.QueryAsync(
+            $"""
+             select b.id, b.day, b.counterparty, b.purpose, m.name, c.amount, c.currency, c.category_id
+             from (select booking_id, currency, sum(amount) as amount, (array_agg(category_id order by amount))[1] as category_id
+                   from counted_rows where status = 'booked' and amount < 0 and not coalesce(category_id = any($6), false) and {Where}
+                   group by booking_id, currency order by sum(amount), booking_id limit 5) c
+             join bookings b on b.id = c.booking_id and b.user_id = $1
+             left join merchants m on m.id = b.merchant_id and m.user_id = $1
+             order by c.amount, b.day
+             """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
+            ct, userId, from, to, filter.Accounts, filter.CollectionId, savings);
 
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>
     public Task<long> PendingAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, CancellationToken ct) =>

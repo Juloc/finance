@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Base.Data;
+using Finance.Analysis;
+using Finance.Categories;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -89,6 +92,42 @@ public class AnalysisApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0m, Num(empty.GetProperty("figures").GetProperty("spending")));
         var only = await p.OkAsync(p.Get($"/api/analysis?{Range}&accounts={account}"));
         Assert.Equal(312.5m, Num(only.GetProperty("figures").GetProperty("spending")));
+    }
+
+    [Fact]
+    public async Task The_page_works_out_the_same_figures_as_the_answer_of_the_tool()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, _, _, tree) = await FixtureAsync(split: true);
+        var (from, to) = (new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
+        var a = await p.OkAsync(p.Get("/api/analysis?period=custom&from=2026-11-01&to=2026-11-30&compare=1"));
+        var categories = await app.Services.GetRequiredService<CategoryStore>().ListAsync(p.Id, None);
+        var look = (await app.Services.GetRequiredService<AnalysisService>().LookAsync(p.Id, new AnalysisQuery("custom", null, from, to, null, null, true, null), categories, None))!;
+
+        // the period: income, spending with the refund taken off, and the month of the picture that is the period
+        Assert.Equal(Num(a.GetProperty("figures").GetProperty("income")), look.Figures.Income.Rounded);
+        Assert.Equal(Num(a.GetProperty("figures").GetProperty("spending")), look.Figures.Spending.Rounded);
+        Assert.Equal(100.5m, look.Figures.Spending.Rounded);                                       // 50 - 10 refund + 20.5 + 40 split
+        Assert.Equal(12, look.Months.Count);
+        Assert.Equal(look.Figures.Spending.Rounded, look.Months.Single(m => m.Month == from).Spending);
+        Assert.Equal(212m, look.Months.Single(m => m.Month == new DateOnly(2026, 10, 1)).Spending);
+
+        // the categories add up to the figure, each to its merchants and its last month
+        Assert.Equal(look.Figures.Spending.Rounded, look.Categories.Sum(c => c.Total));
+        foreach (var c in look.Categories)
+        {
+            Assert.Equal(c.Total, c.Merchants.Sum(m => m.Total));
+            Assert.Equal(c.Total, c.Months[^1]);
+        }
+        Assert.Equal(Num(Category(a.GetProperty("categories"), tree["food"]).GetProperty("total")), look.Categories.Single(c => c.Id == tree["food"]).Total);
+        Assert.Equal(50m, look.Largest[0].Amount * -1);                                            // the booking as it went out; the ignored row and the transfer are not in the list
+        Assert.All(look.Largest, l => Assert.InRange(-l.Amount, 0.01m, 50m));
+
+        // somebody else sees nothing of it
+        var stranger = await PersonAsync();
+        var theirs = (await app.Services.GetRequiredService<AnalysisService>().LookAsync(stranger.Id, new AnalysisQuery("custom", null, from, to, null, null, true, null), await app.Services.GetRequiredService<CategoryStore>().ListAsync(stranger.Id, None), None))!;
+        Assert.Equal(0m, theirs.Figures.Spending.Rounded);
+        Assert.Empty(theirs.Largest);
     }
 
     [Fact]
