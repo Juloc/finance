@@ -1,11 +1,11 @@
-# The tick on an account's card takes the account out of the sum (its card then says "not counted" instead of its balance less what is pending). It stays so after a reload; a second press puts it back.
+# The tick on an account's card takes the account out of the sum on top. It stays so after a reload; a second press puts it back.
 open /accounts
-expect text 2,431.18 €
+expect text 4,757.08 €
 press Girokonto counts in the sum
-expect no text 2,431.18 €
+expect text 2,325.90 €
 open /accounts
-expect no text 2,431.18 €
+expect text 2,325.90 €
 press Girokonto counts in the sum
-expect text 2,431.18 €
+expect text 4,757.08 €
 open /accounts
-expect text 2,431.18 €
+expect text 4,757.08 €
