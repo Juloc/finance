@@ -15,3 +15,8 @@ open /contracts?group=category
 expect text Haftpflicht Beispiel
 open /contracts/00000000-0000-7000-8000-000000000f04
 expect text 62.00
+open /contracts/new
+fill Name = Neu Ablauf Beispiel
+fill Amount = 12.50
+press Create
+expect text Neu Ablauf Beispiel

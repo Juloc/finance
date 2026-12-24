@@ -11,27 +11,53 @@ namespace Finance.Pages;
 /// <summary>The form of a contract (new or changed), in the three groups of PAGES.md: Allgemein, Laufzeit und Kündigung, and what the app found out about its payments (changed only).</summary>
 internal static class ContractForm
 {
-    private static readonly string[] Cycles = ["weekly", "monthly", "quarterly", "yearly"];
+    private static readonly string[] Cycles = ["monthly", "quarterly", "yearly", "weekly"];
 
-    public static IComponent[] Fields(FormState state, ContractRow? c, BookingChoices choices, DateOnly today)
+    /// <summary>The fields in two columns on a computer and one below the other on a phone, as the draft "Neuer Vertrag" (<c>ContractsPage.css</c>).</summary>
+    private sealed class Grid(params IComponent[] fields) : IComponent
     {
-        var accounts = new List<Choice> { new("", "contract.no_account") };
-        accounts.AddRange(choices.Accounts.Where(a => !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal)).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
+        public void Write(ref Html h)
+        {
+            h.Use(ContractWords.Css);
+            h.Open(Tag.Div); h.Class("vtf"u8);
+            foreach (var f in fields) f.Write(ref h);
+            h.Close(Tag.Div);
+        }
+    }
+
+    private sealed class Wide(IComponent field) : IComponent
+    {
+        public void Write(ref Html h) { h.Open(Tag.Div); h.Class("vtf-wide"u8); field.Write(ref h); h.Close(Tag.Div); }
+    }
+
+    private static bool Hidden(ChoiceName a) => (a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal);
+
+    /// <summary>The account a new contract starts with: the one that pays the most running contracts, else the first one.</summary>
+    public static Guid? UsualAccount(BookingChoices choices, IReadOnlyList<ContractRow> contracts)
+    {
+        var shown = choices.Accounts.Where(a => !Hidden(a)).Select(a => a.Id).ToList();
+        var busiest = contracts.Where(c => !c.Ended && c.AccountId is { } id && shown.Contains(id)).GroupBy(c => c.AccountId!.Value).OrderByDescending(g => g.Count()).FirstOrDefault();
+        return busiest?.Key ?? (shown.Count > 0 ? shown[0] : null);
+    }
+
+    public static IComponent[] Fields(FormState state, ContractRow? c, BookingChoices choices, DateOnly today, Guid? usual = null)
+    {
+        var accounts = new List<Choice>();
+        accounts.AddRange(choices.Accounts.Where(a => !Hidden(a)).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
+        accounts.Add(new("", "contract.no_account"));
         var byId = choices.Categories.ToDictionary(x => x.Id);
-        var categories = new List<Choice> { new("", "picker.none") };
+        var categories = new List<Choice> { new("", "contract.no_category") };
         categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
         // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
         string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
-        List<IComponent> more =
-        [
-            new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
+        var more = new Grid(
             new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
-            new FormControl("currency", "contract.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormControl("interval", "contract.every", state, ControlKind.Number, 2, (c?.Interval ?? 1).ToString(CultureInfo.InvariantCulture)).Range("1", "52"),
+            new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Placeholder("contract.match_text_as_name"),
+            new FormControl("currency", "contract.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormControl("endsOn", "contract.ends_on", state, ControlKind.Date, start: Day(c?.EndsOn)),
-            new FormSwitch("countsAsFixedCost", "contract.fixed", state, c?.CountsAsFixedCost ?? true, "contract.fixed_hint"),
             new FormControl("minTermEndsOn", "contract.min_term", state, ControlKind.Date, start: Day(c?.MinTermEndsOn)),
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
             new FormSelect("noticeUnit", "contract.notice_unit", state, [new Choice("days", "contract.unit.days"), new Choice("weeks", "contract.unit.weeks"), new Choice("months", "contract.unit.months")], c?.NoticeUnit ?? "months"),
@@ -42,17 +68,21 @@ internal static class ContractForm
             new FormControl("cancelConfirmedOn", "contract.confirmed_on", state, ControlKind.Date, start: Day(c?.CancelConfirmedOn)),
             new FormControl("customerNumber", "contract.customer", state, maxLength: 100, start: c?.CustomerNumber ?? ""),
             new FormControl("contact", "contract.contact", state, ControlKind.Multiline, 300, c?.Contact ?? ""),
-            new FormControl("note", "contract.note", state, ControlKind.Multiline, 2000, c?.Note ?? ""),
-        ];
-        List<IComponent> fields =
+            new FormSwitch("countsAsFixedCost", "contract.fixed", state, c?.CountsAsFixedCost ?? true),
+            new Wide(new FormControl("note", "contract.note", state, ControlKind.Multiline, 2000, c?.Note ?? "")));
+        var name = new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Placeholder("contract.name_example");
+        if (c is null) name.Autofocus();
+        return
         [
-            (c is null ? new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus() : new FormControl("name", "contract.name", state, maxLength: 100, start: c?.Name ?? "").Required()),
-            new FieldPair(new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal"), new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "cycle.unit." + x))], c?.Cycle ?? "monthly")),
-            new FieldPair(new FormControl("anchorOn", "contract.anchor", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required().Hint("contract.anchor_hint"), new FormSelect("accountId", "contract.account", state, [.. accounts], c?.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 }),
-            new FormSelect("categoryId", "contract.category", state, [.. categories], c?.CategoryId?.ToString() ?? "") { Search = true },
-            new FoldCard("form.more", [.. more]) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
+            new Grid(
+                new Wide(name),
+                new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal").Placeholder("contract.amount_example", ("sign", MoneyText.Sign(currency))),
+                new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "contract.rhythm." + x))], c?.Cycle ?? "monthly"),
+                new FormControl("anchorOn", "contract.next_payment", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required(),
+                new FormSelect("accountId", "contract.account", state, [.. accounts], (c is null ? usual : c.AccountId)?.ToString() ?? "") { Search = accounts.Count > 10 },
+                new Wide(new FormSelect("categoryId", "contract.category", state, [.. categories], c?.CategoryId?.ToString() ?? "") { Search = true })),
+            new FoldCard("form.more", more) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
         ];
-        return [.. fields];
     }
 
     /// <summary>What the form posted, as the request of the service. Text that is no number is a wrong field, never a missing one: <paramref name="wrongField"/> names the first one (a notice period or an interval that is no whole number, PW-11), and the page refuses before the service sees a default.</summary>
@@ -88,15 +118,18 @@ internal static class ContractForm
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
 [Page("/contracts/new", FinanzenHost.Perm.Write)]
-public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract create, TimeProvider time) : Page
+public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, TimeProvider time) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
+    private Guid? _usual;
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(choices, new ChoiceQuery());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
+        var all = await c.Run(contracts, new ContractsQuery());
+        _usual = ContractForm.UsualAccount(_choices, all.Ok ? all.Value.Page.All : []);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -112,8 +145,8 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
     {
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today)) { Id = id }], [],
-            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
+        page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today, _usual)) { Id = id }], [],
+            [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.create", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -243,7 +276,7 @@ public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choic
         var back = "/contracts/" + _row.Id;
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.Title("plan.contracts").AddDialog(new DialogCard("plan.contracts", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today)) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
