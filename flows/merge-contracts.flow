@@ -4,12 +4,14 @@ open /contracts/00000000-0000-7000-8000-000000000a31
 expect text No more payments for Zeitungsabo Beispiel
 expect no text Payment for Zeitungsabo Beispiel is missing
 press Runs elsewhere now
-fill The same contract = 00000000-0000-7000-8000-000000000601
+press Choose one
+press Streaming Beispiel*
 press Next
 expect text via
 press Cancel
 open /contracts/merge?survivor=00000000-0000-7000-8000-000000000a31
-fill The same contract = 00000000-0000-7000-8000-000000000601
+press Choose one
+press Streaming Beispiel*
 press Next
 expect text via
 press Merge
