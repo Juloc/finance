@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- One account: the sign on a white tile and a pencil beside the name open the form; what is noted says its sum in its title; no bar any more, the rest is in the dots (a phone's head, beside the way back on a computer); hiding or deleting is the red key at the end.
 - Konten: the cards as in the accepted draft (a pale tick where an account does not count, "TAN nötig" beside the figure on a phone, "Wert heute" on a depot); the bar on a computer has three keys, the account groups are behind "Bank oder Konto" and the menu of a phone.
 - The pages follow their drafts more closely: a real minus and a plus before what came in, "Heute, 14:05" for when a bank was read, a day without its year where it is near, squared signs on the page of an account and a bank with the purpose in the line, how many bookings "Alle" opens, a plain check in a tag, and one filled key on the smooth bar.
 - Prognose opens at once right after a large import; it could run out of time until the database had looked at the new rows.

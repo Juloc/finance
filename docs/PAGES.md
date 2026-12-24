@@ -38,17 +38,18 @@ Takes the place of the two sections below it (group cards, rows, folding), which
 - **"Verbindungen":** one row per bank with its state in a sign and words, and one key: fetch, sign in or connect. Banks whose accounts are kept by hand or from a file have the key to connect. Below the cards; from 2000 px on beside them, starting at the height of the first card.
 - **The bar:** "Alle abrufen", "Bank oder Konto", "Datei einlesen". The account groups are a row of "Bank oder Konto" and a line of the phone's menu.
 - **As many cards in a row** as leave no card alone in the last one (3, 4 or 5 from 1700 px).
-- **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" in the menu of the page opens the page that makes a group and lists the ones there are, to rename or delete.
+- **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" (the phone's menu, "Bank oder Konto") opens the page that makes a group and lists the ones there are, to rename or delete.
 - **Hidden accounts** are folded at the end, the accounts shared with the person stand in a card of their own; both count in nothing. More than fifty accounts come in pages with a plain link.
 
 ## One account (`/accounts/{id}/details`, decided 2026-12-22)
 
 The list of its bookings stays at `/accounts/{id}`, where every link to an account already leads; the gear of the card on Konten leads here.
 
-- **The card, large, at the left:** bank, name, what is available (a card's debt, a depot's value), the balance and what is noted, when the bank was read, the last digits. Under it two keys: "Abrufen" (or what the bank needs first: "Anmelden", "Neu verbinden"; an account without a bank: "Stand eintragen") and "Datei einlesen".
+- **The card, large, at the left:** bank, name, what is available (a card's debt, a depot's value), the balance and what is noted, when the bank was read, the last digits. The sign of the account on a white tile and a pencil beside the name open the form. Under the card two keys: "Abrufen" (or what the bank needs first: "Anmelden", "Neu verbinden"; an account without a bank: "Stand eintragen") and "Datei einlesen".
 - **Three parts:** Buchungen (the noted ones first, then the latest, a key to all), Details (name, IBAN as far as it is kept, kind and bank, group, "Zählt in der Summe mit"), Abruf (last fetch, by itself or not, until when the access holds, the last file, the way to the bank). A capsule switches between them (`?part=details`, `?part=fetch`); from 1700 px on all three are shown and every box starts on the line of the card.
 - **"Zählt in der Summe mit"** is the check mark of Konten and saves at once.
-- **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there.
+- **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there, red too.
+- **No bar:** "Buchung von Hand", "Konto bearbeiten", "Stand eintragen" and "Teilen" are in the dots (of the head on a phone, beside the way back on a computer).
 - **Not shown, because it is not kept:** the full IBAN, the BIC, the holder, a note.
 
 ## One bank (`/accounts/banks/{id}`, decided 2026-12-23)
