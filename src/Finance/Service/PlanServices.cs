@@ -13,8 +13,17 @@ namespace Finance.Services;
 // Planung (M5): budgets, contracts, the expected future and the forecast. Every read is one call on the request's connection and costs as few trips as the work allows (a trip is a batch); every write is
 // one call in one transaction. The stores underneath (Budgets/, Contracts/, Expected/, Forecast/) are logic: they take the call's connection or transaction and own no connection.
 
-public sealed record BudgetsQuery(DateOnly? At = null);
-public sealed record BudgetQuery(Guid Id, DateOnly? At = null);
+public sealed record BudgetsQuery(DateOnly? At = null)
+{
+    /// <summary>The page asks for the signs and the last periods too; a tool's answer has none of it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ForPage { get; init; }
+}
+public sealed record BudgetQuery(Guid Id, DateOnly? At = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ForPage { get; init; }
+}
 public sealed record BudgetRowsQuery(Guid Id, DateOnly? At = null, int? Limit = null, string? Cursor = null);
 public sealed record BudgetChange(Guid Id, BudgetRequest Fields);
 public sealed record ContractsQuery(string? State = null);
@@ -32,7 +41,7 @@ public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, Tool
 
     protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
-    protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+    protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct), c.In.ForPage);
 }
 
 /// <summary>One budget with its figures and the spends of its last periods. Two trips; another person's budget is "not found".</summary>
@@ -56,7 +65,7 @@ public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : S
     protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
     protected override async ValueTask<Result<BudgetDetail>> Run(Call<BudgetQuery> c) =>
-        await budgets.DetailAsync(c.Sql, c.UserId, c.In.Id, c.In.At, true, c.Ct) is { } detail ? detail : Error.NotFound();
+        await budgets.DetailAsync(c.Sql, c.UserId, c.In.Id, c.In.At, true, c.Ct, c.In.ForPage) is { } detail ? detail : Error.NotFound();
 }
 
 public sealed record BudgetScopeQuery(Guid Id, string Kind);

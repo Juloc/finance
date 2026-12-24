@@ -33,8 +33,7 @@ internal static class BudgetLine
 }
 
 /// <summary>
-/// Planung › Budgets (PAGES.md): grouped by period (a budget of another period is never added to this one), a total tile in a group of one currency with several budgets, and a tile each: the round mark, the name, the period, the meter of what is spent against what
-/// the period may spend (calm, warm from 80 %, strong from 100 %) and the words. A tile opens the budget on its own address.
+/// Planung › Budgets (PAGES.md, draft "Budgets A"): the figure of all budgets and their months on top, a raised row per budget with its last periods, the offers and what is shared (<see cref="BudgetsScreen"/>).
 /// </summary>
 // the budgets (2 trips, the shared ones with them) and the proposals (1 trip, only for a person who may write)
 [Page("/budgets", FinanzenHost.Perm.Read)]
@@ -43,14 +42,12 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
 {
     private BudgetsView _view = new([], []);
     private IReadOnlyList<BudgetOffer> _offers = [];
-    private string? _q;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
-        _q = c.Query("q") is { Length: > 0 } q ? q.Trim() : null;
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var r = await c.Run(read, new BudgetsQuery());
+        var r = await c.Run(read, new BudgetsQuery { ForPage = true });
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
         // the proposals are for a person who can make the budget; a reader never asks
@@ -81,94 +78,14 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         }
     }
 
-    /// <summary>Parts one under the other with the page's spaces.</summary>
-    private sealed class Column(params IComponent[] items) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Div); h.Class("stack"u8);
-            foreach (var i in items) i.Write(ref h);
-            h.Close(Tag.Div);
-        }
-    }
-
     public override void Define(PageBody page)
     {
-        page.Title("plan.budgets").WithoutHead().Add(new HiddenHeading("plan.budgets"));
+        page.Title("plan.budgets").HeadUnseen();
         page.Add(new PlanCapsule("budgets"));
-        page.Add(new Toolbar("budgets.search", "/budgets") { SearchValue = _q ?? "", SearchPlaceholderKey = "budgets.search" });
-        var items = _q is null ? _view.Items : [.. _view.Items.Where(b => b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase))];
-        List<IComponent> list = [];
-        if (items.Count == 0 && _view.Shared.Count == 0)
-            list.Add(_q is null ? new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new") : new EmptyState(Ic.Search, "budgets.none_here"));
-        else foreach (var group in items.GroupBy(b => b.Period).OrderBy(g => Array.IndexOf(BudgetCycle.Periods, g.Key))) list.Add(new BudgetGroup(group.Key, [.. group]));
-        if (_view.Shared.Count > 0) list.Add(new SharedBudgets(_view.Shared));
-        if (_write && _offers.Count > 0 && _q is null) list.Add(new FoldCard("budget.proposals", new BudgetOfferList(_offers)) { Open = true, SubKey = null, Lead = null });
-        // beside the list: how many budgets are tight or overdrawn (the sums stand in each group: periods are never added)
-        var over = _view.Items.Count(b => b.State == "over");
-        var near = _view.Items.Count(b => b.State == "near");
-        if (_view.Items.Count > 0)
-            page.Add(new PanelRow((2, new Column([.. list])), (1, new Card("budget.overview", new NumberStrip("budget.overview",
-                new NumberBox("chart", over, "budget.count_over"), new NumberBox("chart", near, "budget.count_near"), new NumberBox("chart", _view.Items.Count - over - near, "budget.count_ok"))))));
-        else foreach (var part in list) page.Add(part);
+        if (_view.Items.Count == 0 && _view.Shared.Count == 0) page.Add(new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new"));
+        if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Count > 0)) page.Add(new BudgetsScreen(_view, _offers, _write));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
-}
-
-/// <summary>What Budgets offers, as the contract proposals look: the round mark, the category, "etwa 420 € im Monat", and "Anlegen" or "Nein".</summary>
-internal sealed class BudgetOfferList(IReadOnlyList<BudgetOffer> items) : IComponent
-{
-    public void Write(ref Html h) => new RowList(items.Select(o => new ListRow(
-        new Piece((ref Html w) => PlanText.Mark(ref w, o.Name, o.CategoryId, "chart")), new Text(o.Name),
-        new Piece((ref Html w) => w.T("budget.proposal_line", "amount", PlanText.Whole(w, o.Amount, o.Currency))),
-        new Piece((ref Html w) =>
-        {
-            w.Open(Tag.Span); w.Class("row-end"u8);
-            PostButton.Write(ref w, "/budgets", "budget.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))]);
-            PostButton.Write(ref w, "/budgets", "budget.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("categoryId", o.CategoryId.ToString("D"))]);
-            w.Close(Tag.Span);
-        })))).Write(ref h);
-}
-
-/// <summary>One period's budgets: its name, the total line when there is more than one budget in one currency, and the rows.</summary>
-internal sealed class BudgetGroup(string period, IReadOnlyList<BudgetRow> items) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        List<IComponent> body = [];
-        if (items.Count > 1 && items.Select(b => b.Currency).Distinct().Count() == 1)
-            body.Add(new Piece((ref Html w) =>
-            {
-                var currency = items[0].Currency;
-                decimal Sum(Func<BudgetRow, string> f) => items.Sum(b => PlanText.Num(f(b)));
-                w.Open(Tag.P); w.Class("budget-total"u8);
-                w.T("budget.total", ("budgeted", PlanText.Money(w, Sum(b => b.Effective), currency)), ("spent", PlanText.Money(w, Sum(b => b.Spent), currency)), ("left", PlanText.Money(w, Sum(b => b.Left), currency)));
-                // a budget whose rate is missing, or that counted spending in another currency, makes the sum incomplete: said as the row says it
-                if (items.Any(b => b.State == "unknown" || b.OtherCurrencies.Count > 0)) { w.Text(" · "); w.T("budget.unknown"); }
-                w.Close(Tag.P);
-            }));
-        body.Add(new RowList(items.Select(b => new ListRow(
-            new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name), new Text(PlanText.Period(b.PeriodStart, b.PeriodEnd)),
-            b.State switch { "over" => [new Badge("budget.state_over", "danger")], "near" => [new Badge("budget.state_near", "warn")], _ => [] })
-        {
-            Href = "/budgets/" + b.Id.ToString("D"),
-            Extra = [new Piece((ref Html w) => BudgetLine.Meter(ref w, b)), new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("rm"u8); BudgetLine.Say(ref w, b); w.Close(Tag.Span); })],
-        })));
-        new FoldCard("budget.group." + period, [.. body]) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
-    }
-}
-
-/// <summary>"Geteilt mit mir": a full budget of somebody else with its figures (read only), a partial one with its name and period only.</summary>
-internal sealed class SharedBudgets(IReadOnlyList<SharedBudgetDto> items) : IComponent
-{
-    public void Write(ref Html h) => new FoldCard("accounts.shared", new RowList(items.Select(b => new ListRow(
-        new Piece((ref Html w) => PlanText.Mark(ref w, b.Name, b.Id, "chart")), new Text(b.Name),
-        new Piece((ref Html w) =>
-        {
-            w.T("accounts.shared_by", "name", b.Owner); w.Text(" · "); w.T("budget.period." + b.Period);
-            if (b.Visibility != "full") { w.Text(" · "); w.T("share.partial_plan"); }
-        }),
-        b.Visibility == "full" && b.Left is { } left && b.Currency is { } currency ? [new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(left), currency)))] : [])))) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }
 
 /// <summary>The form of a budget and its translation to and from the request of the service: the scope is not in it (each kind has a page of its own, so a form never carries hundreds of check boxes).</summary>

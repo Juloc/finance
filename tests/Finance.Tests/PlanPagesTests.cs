@@ -202,7 +202,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Wöchentlich", list);
         Assert.Contains("role=\"meter\"", list);
         Assert.Contains($"href=\"/budgets/{id}\"", list);
-        Assert.Contains("noch ", list);
+        Assert.Contains(" übrig", list);
         var detail = await GetAsync(p, $"/budgets/{id}");
         Assert.Equal(HttpStatusCode.OK, detail.Status);
         Assert.Contains("Essen Seite", detail.Html);

@@ -299,3 +299,25 @@ from generate_series(1, 22) n, (select id from users order by created_at limit 1
 
 update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000413' where id = '00000000-0000-7000-8000-000000000601';
 update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000403' where id = '00000000-0000-7000-8000-000000000602';
+
+-- Budgets as the draft shows them: two more budgets (Mobilität, Abos), six closed months of spending on both (one month over the limit) and on food (one over), and a category no budget counts yet ("Vorschlag")
+insert into budgets (id, user_id, name, amount, currency, period, carry, carry_start, is_active, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000a0' || n)::uuid, u.id, (array['Mobilität', 'Abos'])[n - 2], (array[120, 60])[n - 2], 'EUR', 'monthly', 'off', 'first', true, now(), now()
+from generate_series(3, 4) n, (select id from users order by created_at limit 1) u;
+insert into budget_categories (user_id, budget_id, category_id, include_children)
+select u.id, ('00000000-0000-7000-8000-000000000a0' || n)::uuid, ('00000000-0000-7000-8000-00000000041' || (n - 1))::uuid, true from generate_series(3, 4) n, (select id from users order by created_at limit 1) u;
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000419', u.id, 'walk.l9', 'Sonstiges', 1, 'tag', 20, false, now(), now() from (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000013' || lpad(row_number() over ()::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'lookm' || row_number() over (), 'booked',
+       (date_trunc('month', current_date) - make_interval(months => m))::date + d, x.amounts[m], 'EUR', x.who, upper(x.who), x.what, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, 'manual', now(), now()
+from (values
+  ('412', 11, 'Verkehrsbetriebe Beispiel', 'Monatskarte', array[-94.00, -94.00, -94.00, -138.00, -94.00, -94.00]),
+  ('413', 3, 'Cloud Speicher Beispiel', 'Abo', array[-57.00, -57.00, -57.00, -55.00, -53.00, -53.00]),
+  ('401', 14, 'Hofladen Beispiel', 'Gemüse', array[-262.00, -181.00, -194.00, -148.00, -210.00, -148.00]),
+  ('419', 6, 'Schreibwaren Beispiel', 'Einkauf', array[-92.00, -88.00, -95.00, -84.00, -97.00, -86.00])
+) as x(category, d, who, what, amounts), generate_series(1, 6) m, (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000014' || lpad(row_number() over ()::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'lookn' || row_number() over (), 'booked', date_trunc('month', current_date)::date,
+       x.amount, 'EUR', x.who, upper(x.who), x.what, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, 'manual', now(), now()
+from (values ('412', -36.00, 'Tankstelle Beispiel', 'Tanken'), ('413', -45.01, 'Zeitung Beispiel', 'Abo')) as x(category, amount, who, what), (select id from users order by created_at limit 1) u;
