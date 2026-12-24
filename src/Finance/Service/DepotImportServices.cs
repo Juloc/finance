@@ -63,6 +63,8 @@ public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending
 [Tool]
 public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, SecurityStore securities, DepotImportPending pending, TimeProvider time, ILogger<ReadDepotImport> log) : StoreRead<DepotImportRef, DepotImportView>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<DepotImportView>> Run(Call<DepotImportRef> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.AccountId, c.Ct) is not { Kind: "depot" } account || pending.Find(c.UserId, c.In.Id) is not { } waiting || waiting.AccountId != c.In.AccountId) return Error.NotFound();
@@ -76,7 +78,7 @@ public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, Sec
 [Tool]
 public sealed class ApplyDepotImport(DepotStore depot, SecurityStore securities, DepotImportPending pending, AppAuditStore audit, TimeProvider time, ILogger<ApplyDepotImport> log) : Service<DepotImportRef, DepotImported>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<DepotImported>> Run(Call<DepotImportRef> c)
     {

@@ -75,7 +75,7 @@ public sealed class ConvertCollections(RateStore rates, ReportCurrency report) :
 [Tool]
 public sealed class CreateCollection(TimeProvider time) : Service<CollectionInput, CollectionRow>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CollectionInput input) => input.Check(out _);
 
@@ -89,7 +89,7 @@ public sealed class CreateCollection(TimeProvider time) : Service<CollectionInpu
 [Tool]
 public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpdate, CollectionRow>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CollectionUpdate input) => input.Fields.Check(out _);
 
@@ -104,7 +104,7 @@ public sealed class UpdateCollection(TimeProvider time) : Service<CollectionUpda
 [Tool]
 public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -117,7 +117,7 @@ public sealed class DeleteCollection(TimeProvider time) : Service<ById, None>
 [Tool]
 public sealed class ChangeCollectionMembers(TimeProvider time) : Service<MembersChange, BulkOutcome>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(MembersChange input) => input.Check(out _);
 

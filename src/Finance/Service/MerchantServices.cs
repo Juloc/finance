@@ -37,7 +37,7 @@ public sealed record PictureFetched(string Version, string Host);
 [Tool(Main = true)]
 public sealed class ReadMerchants : Service<MerchantsQuery, MerchantsView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<MerchantsView>> Run(Call<MerchantsQuery> c) => await MerchantsRead.ListAsync(c.Sql, c.UserId, c.In, c.Ct);
 }
@@ -46,7 +46,7 @@ public sealed class ReadMerchants : Service<MerchantsQuery, MerchantsView>
 [Tool]
 public sealed class ReadMerchant : Service<ById, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<MerchantDetail>> Run(Call<ById> c) => await MerchantsRead.OneAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
@@ -73,7 +73,7 @@ public sealed class ReadCommonCounterparties : Service<None, List<Proposal>>
 [Tool]
 public sealed class CreateMerchant(MerchantStore merchants) : Service<MerchantInput, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(MerchantInput input) => input.Check(out _);
 
@@ -87,7 +87,7 @@ public sealed class CreateMerchant(MerchantStore merchants) : Service<MerchantIn
 [Tool]
 public sealed class UpdateMerchant(MerchantStore merchants) : Service<MerchantUpdate, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(MerchantUpdate input) => input.Fields.Check(out _);
 
@@ -101,7 +101,7 @@ public sealed class UpdateMerchant(MerchantStore merchants) : Service<MerchantUp
 [Tool]
 public sealed class DeleteMerchant(MerchantStore merchants) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -113,7 +113,7 @@ public sealed class DeleteMerchant(MerchantStore merchants) : Service<ById, None
 [Tool]
 public sealed class MergeMerchant(MerchantStore merchants) : Service<MerchantMerge, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override Error? Validate(MerchantMerge input) { var v = new Validator(); if (input.TargetId is null) v.Fail("targetId", Validator.Required); return v.Error; }
 
@@ -127,7 +127,7 @@ public sealed class MergeMerchant(MerchantStore merchants) : Service<MerchantMer
 [Tool]
 public sealed class AddMerchantSpelling(MerchantStore merchants) : Service<SpellingInput, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("text", input.Text, 200); return v.Error; }
 
@@ -141,7 +141,7 @@ public sealed class AddMerchantSpelling(MerchantStore merchants) : Service<Spell
 [Tool]
 public sealed class RemoveMerchantSpelling(MerchantStore merchants) : Service<SpellingInput, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(SpellingInput input) { var v = new Validator(); v.Text("spelling", input.Text, 200); return v.Error; }
 
@@ -156,7 +156,7 @@ public sealed class RemoveMerchantSpelling(MerchantStore merchants) : Service<Sp
 [Tool]
 public sealed class AnswerMerchantProposal(MerchantStore merchants) : Service<ProposalAnswer, MerchantDetail>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(ProposalAnswer input) { var v = new Validator(); v.Text("spelling", input.Spelling, 200); return v.Error; }
 
@@ -191,7 +191,7 @@ public sealed class SetMerchantPicture(TimeProvider time) : Service<PictureUploa
 [Tool]
 public sealed class RemoveMerchantPicture(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -208,7 +208,7 @@ public sealed class RemoveMerchantPicture(TimeProvider time) : Service<ById, Non
 [Tool]
 public sealed class FetchMerchantPicture(NpgsqlDataSource db, PictureFetcher fetcher, SettingsStore settings, TimeProvider time) : Service<PictureFetch, PictureFetched>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = true, ForeignText = true };
 
     protected override async ValueTask<Result<PictureFetched>> Run(Call<PictureFetch> c)
     {

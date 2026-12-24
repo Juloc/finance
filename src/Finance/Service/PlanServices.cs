@@ -28,7 +28,7 @@ public sealed record AheadQuery(DateOnly? From = null, Guid? AccountId = null, s
 [Tool(Main = true)]
 public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, ToolReach reach, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
@@ -51,7 +51,7 @@ public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service
 [Tool]
 public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetDetail>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
@@ -65,7 +65,7 @@ public sealed record BudgetScopeQuery(Guid Id, string Kind);
 [Tool]
 public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQuery, BudgetScopeChoices>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<BudgetScopeChoices>> Run(Call<BudgetScopeQuery> c) =>
         await budgets.ScopeChoicesAsync(c.Sql, c.UserId, c.In.Id, c.In.Kind, c.Ct) is { } choices ? choices : Error.NotFound();
@@ -75,7 +75,7 @@ public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQu
 [Tool]
 public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) : Service<BudgetRowsQuery, Page<BookingDto>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(BudgetRowsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
@@ -101,7 +101,7 @@ public sealed record BudgetProposalAnswer(Guid CategoryId);
 [Tool]
 public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetProposalAnswer, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<BudgetProposalAnswer> c)
     {
@@ -113,7 +113,7 @@ public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetP
 [Tool]
 public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetRequest, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BudgetRequest input)
     {
@@ -128,7 +128,7 @@ public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Servi
 [Tool]
 public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BudgetChange input)
     {
@@ -146,7 +146,7 @@ public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Servi
 [Tool]
 public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -196,7 +196,7 @@ public sealed class ReadBookingBudgets(BudgetStore budgets) : Service<ById, IRea
 [Tool(Main = true)]
 public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared, ToolReach reach) : Service<ContractsQuery, ContractsView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ContractsQuery input)
     {
@@ -212,7 +212,7 @@ public sealed class ReadContracts(ContractStore contracts, SharedPlanning shared
 [Tool]
 public sealed class ReadContract(ContractStore contracts) : Service<ById, ContractDetail>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<ContractDetail>> Run(Call<ById> c) => await contracts.DetailAsync(c.Sql, c.UserId, c.In.Id, c.Ct) is { } detail ? detail : Error.NotFound();
 }
@@ -220,7 +220,7 @@ public sealed class ReadContract(ContractStore contracts) : Service<ById, Contra
 [Tool]
 public sealed class CreateContract(ContractStore contracts, TimeProvider time) : Service<ContractRequest, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractRequest input)
     {
@@ -235,7 +235,7 @@ public sealed class CreateContract(ContractStore contracts, TimeProvider time) :
 [Tool]
 public sealed class UpdateContract(ContractStore contracts, TimeProvider time) : Service<ContractChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractChange input)
     {
@@ -253,7 +253,7 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
 [Tool]
 public sealed class DeleteContract(ContractStore contracts) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -266,7 +266,7 @@ public sealed class DeleteContract(ContractStore contracts) : Service<ById, None
 [Tool]
 public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRequest, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ProposalRequest input)
     {
@@ -282,7 +282,7 @@ public sealed class AcceptProposal(ContractStore contracts) : Service<ProposalRe
 [Tool]
 public sealed class DismissProposal(ContractStore contracts) : Service<ProposalRequest, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ProposalRequest input)
     {
@@ -301,7 +301,7 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
 [Tool]
 public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider time) : Service<ProposalEnded, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ProposalEnded input)
     {
@@ -319,7 +319,7 @@ public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider ti
 [Tool]
 public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAttach, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ProposalAttach input)
     {
@@ -337,7 +337,7 @@ public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAt
 [Tool]
 public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider time) : Service<ContractChangeFrom, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractChangeFrom input)
     {
@@ -359,7 +359,7 @@ public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider tim
 [Tool]
 public sealed class MergeContracts(ContractStore contracts) : Service<MergeRequest, MergePreview>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(MergeRequest input)
     {
@@ -377,7 +377,7 @@ public sealed class MergeContracts(ContractStore contracts) : Service<MergeReque
 [Tool]
 public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceChangeAnswer, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<PriceChangeAnswer> c)
     {
@@ -390,7 +390,7 @@ public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceC
 [Tool]
 public sealed class SetBookingContract(ContractStore contracts) : Service<BookingContractChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BookingContractChange input)
     {
@@ -414,7 +414,7 @@ public sealed class SetBookingContract(ContractStore contracts) : Service<Bookin
 [Tool]
 public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Service<AheadQuery, AheadPage>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     private static Error? Read(AheadQuery q, out string text, out Guid[]? categories)
     {
@@ -467,7 +467,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
 [Tool(Main = true)]
 public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : Service<ForecastAsk, ForecastView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ForecastAsk input) => input.Read(DateOnly.FromDateTime(time.GetLocalNow().DateTime), forecast.Cap, out _);
 
@@ -516,7 +516,7 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
 [Tool]
 public sealed class UndoContractChange(ContractStore contracts) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -529,7 +529,7 @@ public sealed class UndoContractChange(ContractStore contracts) : Service<ById, 
 [Tool]
 public sealed class ReadProposalPayments(ContractStore contracts) : Service<ProposalRequest, IReadOnlyList<ProposalPayment>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ProposalRequest input)
     {

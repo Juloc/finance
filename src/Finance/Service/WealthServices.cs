@@ -22,6 +22,8 @@ public sealed record RatesAnswer(DateOnly On, IReadOnlyList<RateAnswer> Items);
 [Tool(Main = true)]
 public sealed class ReadNetWorth(WealthService wealth) : StoreRead<CurrencyQuery, WealthToday>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(CurrencyQuery input) => WealthInput.Currency(input.Currency);
 
     protected override async ValueTask<Result<WealthToday>> Run(Call<CurrencyQuery> c) => await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct);
@@ -32,6 +34,8 @@ public sealed class ReadNetWorth(WealthService wealth) : StoreRead<CurrencyQuery
 [Tool]
 public sealed class ReadNetWorthHistory(WealthService wealth, TimeProvider time) : StoreRead<HistoryQuery, HistoryAnswer>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(HistoryQuery input) => WealthInput.History(input.From, input.To, input.Step, input.Currency, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 
     protected override async ValueTask<Result<HistoryAnswer>> Run(Call<HistoryQuery> c) =>

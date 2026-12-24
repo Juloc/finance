@@ -46,7 +46,7 @@ public sealed record FillUndone(long Count);
 [Tool]
 public sealed class DismissFill(TimeProvider time) : Service<FillRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(FillRef input) => input.Id is null ? Error.NotFound() : null;
 

@@ -40,7 +40,7 @@ public sealed record ReapplyInput(bool? DryRun);
 [Tool]
 public sealed class ReadRules : Service<None, RulesRead>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<RulesRead>> Run(Call<None> c) => await RulesLogic.ReadAsync(c.Sql, c.UserId, c.Ct);
 }
@@ -48,7 +48,7 @@ public sealed class ReadRules : Service<None, RulesRead>
 [Tool]
 public sealed class CreateRule(TimeProvider time, IbanToken tokens) : Service<RuleInput, RuleRecord>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(RuleInput input) => input.Check(create: true, preview: false, out _);
 
@@ -62,7 +62,7 @@ public sealed class CreateRule(TimeProvider time, IbanToken tokens) : Service<Ru
 [Tool]
 public sealed class UpdateRule(TimeProvider time, IbanToken tokens) : Service<RuleUpdate, RuleRecord>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(RuleUpdate input) => input.Fields.Check(create: false, preview: false, out _);
 
@@ -77,7 +77,7 @@ public sealed class UpdateRule(TimeProvider time, IbanToken tokens) : Service<Ru
 [Tool]
 public sealed class SetRuleEnabled(TimeProvider time) : Service<RuleEnabled, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<RuleEnabled> c) =>
         await RulesLogic.SetEnabledAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Enabled, c.Ct) ? new None() : Error.NotFound();
@@ -86,7 +86,7 @@ public sealed class SetRuleEnabled(TimeProvider time) : Service<RuleEnabled, Non
 [Tool]
 public sealed class DeleteRule : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await RulesLogic.DeleteAsync(c.Tx, c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
 }
@@ -94,7 +94,7 @@ public sealed class DeleteRule : Service<ById, None>
 [Tool]
 public sealed class MoveRule : Service<RuleMove, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(RuleMove input) { var v = new Validator(); v.OneOf("direction", input.Direction, ["up", "down"]); return v.Error; }
 
@@ -109,7 +109,7 @@ public sealed class MoveRule : Service<RuleMove, None>
 [Tool]
 public sealed class DeleteTransferMemory : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await RulesLogic.DeleteMemoryAsync(c.Tx, c.UserId, c.In.Id, c.Ct) ? new None() : Error.NotFound();
 }
@@ -119,7 +119,7 @@ public sealed class DeleteTransferMemory : Service<ById, None>
 [Tool]
 public sealed class PreviewRule(RuleStore rules) : Service<RuleInput, RulePreview>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(RuleInput input) => input.Check(create: true, preview: true, out _);
 
@@ -138,7 +138,7 @@ public sealed class PreviewRule(RuleStore rules) : Service<RuleInput, RulePrevie
 [Tool]
 public sealed class StartReapply(RuleStore rules, JobRegistry jobs) : Service<ReapplyInput, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override ValueTask<Result<Guid>> Run(Call<ReapplyInput> c)
     {

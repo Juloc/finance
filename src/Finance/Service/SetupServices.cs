@@ -52,7 +52,7 @@ public sealed class ReadSetup(BankConfig banks, RatesConfig rates, ILegalLinks l
 [Tool]
 public sealed class SaveSetupWay(TimeProvider time) : Service<string?, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(string? input)
     {

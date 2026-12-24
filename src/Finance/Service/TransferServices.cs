@@ -25,7 +25,7 @@ public sealed record DetectInput(bool? Apply);
 [Tool]
 public sealed class ReadTransferOffers(TimeProvider time) : Service<None, TransferOffers>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
         await TransfersLogic.OffersAsync(c.Sql, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
@@ -35,7 +35,7 @@ public sealed class ReadTransferOffers(TimeProvider time) : Service<None, Transf
 [Tool]
 public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(PairInput input) => input.Check();
 
@@ -50,7 +50,7 @@ public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
 [Tool]
 public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -63,7 +63,7 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 [Tool]
 public sealed class DismissTransferPair(TimeProvider time) : Service<PairInput, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(PairInput input) => input.Check();
 
@@ -79,7 +79,7 @@ public sealed class DismissTransferPair(TimeProvider time) : Service<PairInput, 
 [Tool]
 public sealed class DetectTransfers(TransferService transfers) : Service<DetectInput, DetectSummary>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<DetectSummary>> Run(Call<DetectInput> c)
     {
@@ -97,7 +97,7 @@ public sealed class DetectTransfers(TransferService transfers) : Service<DetectI
 [Tool]
 public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, TransferService transfers) : Service<TransferChange, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<TransferChange> c)
     {
@@ -118,7 +118,7 @@ public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, Transfe
 [Tool]
 public sealed class SetRefundOf(TimeProvider time) : Service<RefundChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<RefundChange> c)
     {
@@ -131,7 +131,7 @@ public sealed class SetRefundOf(TimeProvider time) : Service<RefundChange, None>
 [Tool]
 public sealed class ReadRefundCandidates : Service<ById, List<RefundCandidate>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<List<RefundCandidate>>> Run(Call<ById> c) => await RefundsLogic.CandidatesAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
@@ -140,7 +140,7 @@ public sealed class ReadRefundCandidates : Service<ById, List<RefundCandidate>>
 [Tool]
 public sealed class DismissRefundCandidate : Service<RefundChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(RefundChange input) { var v = new Validator(); if (input.OriginalId is null) v.Fail("originalId", Validator.Required); return v.Error; }
 

@@ -78,7 +78,7 @@ public sealed class ReadTaxSettings(TaxStore store, TimeProvider time) : StoreRe
 [Tool]
 public sealed class SetTaxSettings(TaxStore store, TimeProvider time) : Service<TaxSettingsChange, TaxSettingsView>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(TaxSettingsChange input) => input.Enabled is null && input.AutoSuggest is null ? TaxInput.Fields("enabled", Validator.Required) : null;
 
@@ -102,6 +102,8 @@ public sealed class ReadTaxCatalog : Service<TaxYearQuery, TaxCatalog>
 [Tool(Main = true)]
 public sealed class ReadTaxYear(TaxStore store, TaxService service) : StoreRead<TaxYearQuery, TaxOverview>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<TaxOverview>> Run(Call<TaxYearQuery> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
@@ -113,6 +115,8 @@ public sealed class ReadTaxYear(TaxStore store, TaxService service) : StoreRead<
 [Tool]
 public sealed class ReadTaxCandidates(TaxStore store, TaxService service) : StoreRead<TaxCandidatesQuery, Page<TaxCandidateDto>>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(TaxCandidatesQuery input)
     {
         if (TaxInput.Year(input.Year) is { } bad) return bad;
@@ -178,7 +182,7 @@ public sealed class ReadTaxView(TaxStore store, TaxService service, TimeProvider
 [Tool]
 public sealed class StartTaxCheck(TaxStore store, TaxService service, JobRegistry jobs) : Service<TaxYearQuery, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override Error? Validate(TaxYearQuery input) => TaxInput.Year(input.Year);
 
@@ -206,7 +210,7 @@ public sealed class StartTaxCheck(TaxStore store, TaxService service, JobRegistr
 [Tool]
 public sealed class ChangeTaxCandidate(TaxStore store, TaxService service) : Service<TaxChange, TaxChanged>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<TaxChanged>> Run(Call<TaxChange> c)
     {
@@ -227,7 +231,7 @@ public sealed class ChangeTaxCandidate(TaxStore store, TaxService service) : Ser
 [Tool]
 public sealed class AddTaxCandidate(TaxStore store, TaxService service) : Service<TaxAdd, TaxCandidateDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<TaxCandidateDto>> Run(Call<TaxAdd> c)
     {
@@ -247,7 +251,7 @@ public sealed class AddTaxCandidate(TaxStore store, TaxService service) : Servic
 [Tool]
 public sealed class BulkTaxCandidates(TaxStore store) : Service<TaxBulk, TaxBulkDone>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<TaxBulkDone>> Run(Call<TaxBulk> c)
     {
@@ -265,6 +269,8 @@ public sealed class BulkTaxCandidates(TaxStore store) : Service<TaxBulk, TaxBulk
 [Tool]
 public sealed class ReadTaxMappings(TaxStore store) : StoreRead<None, TaxMappings>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<TaxMappings>> Run(Call<None> c)
     {
         if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
@@ -276,7 +282,7 @@ public sealed class ReadTaxMappings(TaxStore store) : StoreRead<None, TaxMapping
 [Tool]
 public sealed class DeleteTaxMapping(TaxStore store) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -292,7 +298,7 @@ public sealed class DeleteTaxMapping(TaxStore store) : Service<ById, None>
 [Tool]
 public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimiter limiter, JobRegistry jobs, TimeProvider time) : Service<TaxExportAsk, TaxExported>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<TaxExported>> Run(Call<TaxExportAsk> c)
     {

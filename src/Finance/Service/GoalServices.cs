@@ -34,7 +34,7 @@ public sealed class ReadSavingsGoal(TimeProvider time) : Service<ById, GoalRow>
 [Tool]
 public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : Service<GoalAdd, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(GoalAdd input)
     {
@@ -57,7 +57,7 @@ public sealed class AddSavingsGoal(AppAuditStore audit, TimeProvider time) : Ser
 [Tool]
 public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : Service<GoalChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<GoalChange> c)
     {
@@ -76,7 +76,7 @@ public sealed class UpdateSavingsGoal(AppAuditStore audit, TimeProvider time) : 
 [Tool]
 public sealed class DeleteSavingsGoal(AppAuditStore audit) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -92,7 +92,7 @@ public sealed class DeleteSavingsGoal(AppAuditStore audit) : Service<ById, None>
 [Tool(Main = true)]
 public sealed class ReadSpendingSummary(TimeProvider time) : Service<SpendingQuery, SpendingSummary>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(SpendingQuery input) => SpendingSummaries.Check(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
 

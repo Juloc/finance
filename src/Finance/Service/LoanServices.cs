@@ -43,7 +43,7 @@ public sealed class ReadLoanSchedule(LoanStore loans) : StoreRead<ById, Schedule
 [Tool]
 public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<LoanRequest, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LoanRequest input)
     {
@@ -61,7 +61,7 @@ public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<Loa
 [Tool]
 public sealed class UpdateLoan(LoanStore loans) : Service<LoanChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LoanChange input)
     {
@@ -79,7 +79,7 @@ public sealed class UpdateLoan(LoanStore loans) : Service<LoanChange, None>
 [Tool]
 public sealed class DeleteLoan(LoanStore loans) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -92,7 +92,7 @@ public sealed class DeleteLoan(LoanStore loans) : Service<ById, None>
 [Tool]
 public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<FigureChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<FigureChange> c)
     {
@@ -109,7 +109,7 @@ public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<
 [Tool]
 public sealed class MakeLoanContract(LoanService loans) : Service<ById, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<ById> c) => await loans.MakeContractAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
 }

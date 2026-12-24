@@ -69,7 +69,7 @@ public sealed class ReadExportInfo : Service<None, ExportInfo>
 public sealed class StartExport(ExportWriter writer, ExportLimiter limiter, ExportLimits limits, Npgsql.NpgsqlDataSource db, AppAuditStore audit, JobRegistry jobs, TimeProvider time) : Service<None, Guid>
 {
     // an execute service: the job runs beside the request on connections of its own, and the file it writes is no row of the request's connection
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {

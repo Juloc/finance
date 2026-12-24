@@ -53,7 +53,7 @@ public sealed class SaveLegal(LegalStore store) : Service<LegalSave, None>
 {
     public const int MaxText = 20000;
 
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { GoesOut = true };
 
     private static string? Own(string kind, string lang, string? text)
     {
@@ -87,7 +87,7 @@ public sealed class SaveLegal(LegalStore store) : Service<LegalSave, None>
 [Tool]
 public sealed class ResetLegal(LegalStore store) : Service<LegalReset, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(LegalReset input)
     {

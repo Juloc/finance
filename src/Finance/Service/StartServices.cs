@@ -44,7 +44,7 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, None>
 {
     private static readonly string[] Actions = ["up", "down", "remove", "add", "set", "order", "reset"];
 
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(StartLayoutEdit input) => input.Do is { } what && Actions.Contains(what) ? null : StartLayout.Invalid("do");
 

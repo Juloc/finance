@@ -37,7 +37,7 @@ public sealed record ContractName(Guid Id, string Name);
 [Tool(Main = true)]
 public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolReach reach, TimeProvider time) : Service<BookingsQuery, BookingsView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
@@ -62,7 +62,7 @@ public sealed class ReadBookingFilter(TimeProvider time) : Service<BookingsQuery
 [Tool]
 public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Service<BookingRequest, BookingDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
 
@@ -78,7 +78,7 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
 [Tool]
 public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, BookingDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     /// <summary>A booking of 0 moves no money; the digits the booking's currency allows are checked where the row is read (<see cref="BookingsWrite.UpdateAsync"/>), as the currency is the booking's.</summary>
     protected override Error? Validate(BookingChange input)
@@ -100,7 +100,7 @@ public sealed class UpdateBooking(TimeProvider time) : Service<BookingChange, Bo
 [Tool]
 public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -120,7 +120,7 @@ public sealed class DeleteBooking(AppAuditStore audit, TimeProvider time) : Serv
 [Tool(Main = true)]
 public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     private const string Linked = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and ";
 
@@ -174,7 +174,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
 [Tool]
 public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LinesChange input) => Lines(input, out _);
 
@@ -203,7 +203,7 @@ public sealed class SetBookingLines(SharedWrites writes) : Service<LinesChange, 
 [Tool]
 public sealed class SetBookingNote(SharedWrites writes) : Service<NoteChange, BookingDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(NoteChange input) { var v = new Validator(); v.OptionalText("note", input.Note, BookingLimits.Note, multiline: true); return v.Error; }
 
@@ -220,7 +220,7 @@ public sealed class SetBookingNote(SharedWrites writes) : Service<NoteChange, Bo
 [Tool(Main = true)]
 public sealed class SetBookingCategory(SharedWrites writes) : Service<CategoryChange, CategorySet>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<CategorySet>> Run(Call<CategoryChange> c)
     {
@@ -264,7 +264,7 @@ internal static class BookingJournal
 [Tool]
 public sealed class SetBookingCollections(TimeProvider time) : Service<CollectionsChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CollectionsChange input)
     {
@@ -299,7 +299,7 @@ internal static class BulkIds
 [Tool]
 public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutcome>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(NoteBulk input)
     {
@@ -323,7 +323,7 @@ public sealed class NoteBookings(TimeProvider time) : Service<NoteBulk, BulkOutc
 [Tool]
 public sealed class DeleteBookings(AppAuditStore audit, TimeProvider time) : Service<IdsBulk, BulkOutcome>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override Error? Validate(IdsBulk input)
     {
@@ -346,7 +346,7 @@ public sealed class BulkOrder(TimeProvider time) : Service<BulkChange, BulkOutco
     public const int MaxBulk = BookingCategories.MaxBulk;
     public static readonly string[] Actions = ["category", "confirm_category", "ignore", "unignore", "collection_add", "collection_remove"];
 
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BulkChange input)
     {

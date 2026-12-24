@@ -57,6 +57,8 @@ internal static class AnalysisInput
 [Tool(Main = true)]
 public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisAnswer>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
 
     protected override async ValueTask<Result<AnalysisAnswer>> Run(Call<AnalysisAsk> c)

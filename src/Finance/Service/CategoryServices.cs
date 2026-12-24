@@ -39,7 +39,7 @@ public sealed class ReadCategories : Service<None, CategoriesRead>
 [Tool]
 public sealed class SeedCategories(TimeProvider time) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -51,7 +51,7 @@ public sealed class SeedCategories(TimeProvider time) : Service<None, None>
 [Tool]
 public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, Category>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CategoryInput input) => input.Check(out _);
 
@@ -67,7 +67,7 @@ public sealed class CreateCategory(TimeProvider time) : Service<CategoryInput, C
 [Tool]
 public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, Category>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CategoryUpdate input)
     {
@@ -86,7 +86,7 @@ public sealed class UpdateCategory(TimeProvider time) : Service<CategoryUpdate, 
 [Tool]
 public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -99,7 +99,7 @@ public sealed class DeleteCategory(TimeProvider time) : Service<ById, None>
 [Tool]
 public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override Error? Validate(CategoryMerge input)
     {
@@ -119,7 +119,7 @@ public sealed class MergeCategory(TimeProvider time) : Service<CategoryMerge, No
 [Tool]
 public sealed class MoveCategory : Service<CategoryMove, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(CategoryMove input) { var v = new Validator(); v.OneOf("direction", input.Direction, ["up", "down"]); return v.Error; }
 
@@ -169,7 +169,7 @@ public sealed class ReadCategoryTidy : Service<None, IReadOnlyList<TidyProposal>
 [Tool]
 public sealed class MergeCategories(TimeProvider time) : Service<CategoriesMerge, CategoriesMerged>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override Error? Validate(CategoriesMerge input)
     {

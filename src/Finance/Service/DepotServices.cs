@@ -33,6 +33,8 @@ public sealed record PricesAsked(int Asked);
 [Tool]
 public sealed class ReadDepots(DepotService depots) : StoreRead<DepotsQuery, List<DepotSummary>>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(DepotsQuery input) => TradeInput.Currency(input.Currency);
 
     protected override async ValueTask<Result<List<DepotSummary>>> Run(Call<DepotsQuery> c) => await depots.ListAsync(c.UserId, c.In.Currency, c.Ct);
@@ -43,6 +45,8 @@ public sealed class ReadDepots(DepotService depots) : StoreRead<DepotsQuery, Lis
 [Tool]
 public sealed class ReadDepot(DepotService depots) : StoreRead<DepotQuery, DepotView>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override Error? Validate(DepotQuery input) => TradeInput.Currency(input.Currency);
 
     protected override async ValueTask<Result<DepotView>> Run(Call<DepotQuery> c) => await depots.GetAsync(c.UserId, c.In.Id, c.In.On, c.In.Currency, c.Ct) is { } view ? view : Error.NotFound();
@@ -52,7 +56,7 @@ public sealed class ReadDepot(DepotService depots) : StoreRead<DepotQuery, Depot
 [Tool]
 public sealed class ReadTrades : Service<TradesQuery, Page<TradeDto>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<Page<TradeDto>>> Run(Call<TradesQuery> c)
     {
@@ -76,7 +80,7 @@ public sealed class ReadTrade : Service<TradeRef, TradeDto>
 [Tool]
 public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeAdd, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<TradeAdd> c)
     {
@@ -101,7 +105,7 @@ public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimePro
 [Tool]
 public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeUpdate, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<TradeUpdate> c)
     {
@@ -128,7 +132,7 @@ public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, Time
 [Tool]
 public sealed class DeleteTrade(DepotStore depot) : Service<TradeRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<TradeRef> c)
     {
@@ -144,6 +148,8 @@ public sealed class DeleteTrade(DepotStore depot) : Service<TradeRef, None>
 [Tool]
 public sealed class ReadProposals(DepotService depots, AccountStore accounts) : StoreRead<ById, Proposals>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<Proposals>> Run(Call<ById> c) =>
         await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is { Kind: "depot" } ? new Proposals(await depots.ProposalsAsync(c.UserId, c.In.Id, c.Ct)) : Error.NotFound();
 }
@@ -153,7 +159,7 @@ public sealed class ReadProposals(DepotService depots, AccountStore accounts) : 
 [Tool]
 public sealed class AcceptProposals(DepotService depots) : Service<ProposalsAccept, int>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<int>> Run(Call<ProposalsAccept> c)
     {
@@ -172,7 +178,7 @@ public sealed class AcceptProposals(DepotService depots) : Service<ProposalsAcce
 [Tool]
 public sealed class DismissProposals(DepotStore depot) : Service<ProposalsDismiss, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ProposalsDismiss> c)
     {
@@ -188,6 +194,8 @@ public sealed class DismissProposals(DepotStore depot) : Service<ProposalsDismis
 [Tool]
 public sealed class ReadPerformance(DepotService depots, AccountStore accounts, TimeProvider time) : StoreRead<PerformanceQuery, PerformanceDto>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<PerformanceDto>> Run(Call<PerformanceQuery> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is not { Kind: "depot" }) return Error.NotFound();
@@ -208,7 +216,7 @@ public sealed class ReadPerformance(DepotService depots, AccountStore accounts, 
 [Tool]
 public sealed class ReadSecurities : Service<None, List<SecurityDto>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<List<SecurityDto>>> Run(Call<None> c) =>
         (await SecurityStore.ListAsync(c.Sql, c.UserId, c.Ct)).Select(s => new SecurityDto(s.Id, s.Isin, s.Wkn, s.Name, s.PriceSymbol, s.PriceError)).ToList();
@@ -218,7 +226,7 @@ public sealed class ReadSecurities : Service<None, List<SecurityDto>>
 [Tool]
 public sealed class UpdateSecurity(SecurityStore securities) : Service<SecurityChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(SecurityChange input) => Read(input.Fields, out _, out _);
 
@@ -243,7 +251,7 @@ public sealed class UpdateSecurity(SecurityStore securities) : Service<SecurityC
 [Tool]
 public sealed class DeleteSecurity(SecurityStore securities) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -256,7 +264,7 @@ public sealed class DeleteSecurity(SecurityStore securities) : Service<ById, Non
 [Tool]
 public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time) : Service<PriceChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<PriceChange> c)
     {
@@ -282,7 +290,7 @@ public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time
 [Tool]
 public sealed class StartPriceRefresh(PriceService prices, JobRegistry jobs) : Service<None, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override ValueTask<Result<Guid>> Run(Call<None> c)
     {

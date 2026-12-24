@@ -21,6 +21,8 @@ public sealed record HintDismiss(string? Key);
 [Tool]
 public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPage>
 {
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
     protected override async ValueTask<Result<HintsPage>> Run(Call<HintsQuery> c)
     {
         var list = await hints.AllAsync(c.UserId, c.Ct);
@@ -36,7 +38,7 @@ public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPa
 [Tool]
 public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(HintDismiss input)
     {

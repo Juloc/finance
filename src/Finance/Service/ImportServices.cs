@@ -77,7 +77,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
 [Tool]
 public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportMapIn, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ImportMapIn input)
     {
@@ -102,7 +102,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zone
 [Tool]
 public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportApplyIn, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ImportApplyIn input)
     {
@@ -127,7 +127,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
 [Tool]
 public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceStore kept, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ById, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<ById> c)
     {
@@ -147,7 +147,7 @@ public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceSto
 [Tool]
 public sealed class ReadKeptFiles(Finance.Sources.SourceStore kept) : Service<None, IReadOnlyList<Finance.Sources.KeptFile>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Sources.KeptFile>>> Run(Call<None> c) => await kept.FilesAsync(c.UserId, c.Ct);
 }
@@ -156,7 +156,7 @@ public sealed class ReadKeptFiles(Finance.Sources.SourceStore kept) : Service<No
 [Tool]
 public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Service<ById, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override ValueTask<Result<Guid>> Run(Call<ById> c)
     {
@@ -170,7 +170,7 @@ public sealed class StartImportRollback(ImportFlow flow, JobRegistry jobs) : Ser
 [Tool]
 public sealed class ReadJob(JobRegistry jobs) : Service<ById, JobView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override ValueTask<Result<JobView>> Run(Call<ById> c) => ValueTask.FromResult<Result<JobView>>((jobs.FindLatestAbout(c.UserId, c.In.Id) ?? jobs.Find(c.UserId, c.In.Id)) is { } view ? view : Error.NotFound());
 }
@@ -181,7 +181,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
 
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<Page<ImportRun>>> Run(Call<ImportRunsQuery> c)
     {
@@ -207,7 +207,7 @@ public sealed class ReadImportRuns(TimeProvider time) : Service<ImportRunsQuery,
 [Tool]
 public sealed class ReadImportColumns(ImportPending pending) : Service<ById, ColumnsDto>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override ValueTask<Result<ColumnsDto>> Run(Call<ById> c) => ValueTask.FromResult<Result<ColumnsDto>>(pending.Find(c.UserId, c.In.Id) is { } waiting ? waiting.Columns : Error.NotFound());
 }
@@ -216,7 +216,7 @@ public sealed class ReadImportColumns(ImportPending pending) : Service<ById, Col
 [Tool]
 public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Service<None, IReadOnlyList<Finance.Banks.BankAccountOffer>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<IReadOnlyList<Finance.Banks.BankAccountOffer>>> Run(Call<None> c) => await banks.OffersAsync(c.UserId, c.Ct);
 }
@@ -225,7 +225,7 @@ public sealed class ReadImportBankAccounts(Finance.Banks.BankStore banks) : Serv
 [Tool]
 public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c) => await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
 }
@@ -234,7 +234,7 @@ public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 [Tool]
 public sealed class ReadImportRows(ImportFlow flow) : Service<ImportRowsQuery, Page<ImportRowDto>>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ImportRowsQuery input)
     {
@@ -254,7 +254,7 @@ public sealed record ImportPairsQuery(Guid Upload, int Skip, int Take, bool Deta
 [Tool]
 public sealed class ReadImportPairs(ImportFlow flow) : Service<ImportPairsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ImportPairsQuery input)
     {
@@ -274,7 +274,7 @@ public sealed record ImportRunRowsQuery(Guid Upload, Guid Run, int Skip, int Tak
 [Tool]
 public sealed class ReadImportRunRows(ImportFlow flow) : Service<ImportRunRowsQuery, ImportPairs>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(ImportRunRowsQuery input)
     {
@@ -295,7 +295,7 @@ public sealed record UploadRun(ImportRun Run, string Account);
 [Tool]
 public sealed class ReadUploadRuns : Service<ById, UploadRun[]>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<UploadRun[]>> Run(Call<ById> c)
     {
@@ -313,7 +313,7 @@ public sealed class ReadUploadRuns : Service<ById, UploadRun[]>
 [Tool]
 public sealed class ReadImportRun : Service<ById, ImportRun>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<ImportRun>> Run(Call<ById> c)
     {

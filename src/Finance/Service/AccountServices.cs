@@ -24,7 +24,7 @@ public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 [Tool(Main = true)]
 public sealed class ReadAccounts(ToolReach reach) : Service<AccountsQuery, AccountsView>
 {
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
@@ -50,7 +50,7 @@ public sealed class ReadAccountPlace(SettingRules rules) : Service<ById, Account
 [Tool]
 public sealed class CreateGroup : Service<GroupRequest, AccountGroup>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(GroupRequest input) => input.Check(out _);
 
@@ -64,7 +64,7 @@ public sealed class CreateGroup : Service<GroupRequest, AccountGroup>
 [Tool]
 public sealed class RenameGroup : Service<GroupRename, AccountGroup>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(GroupRename input) => new GroupRequest(input.Name).Check(out _);
 
@@ -79,7 +79,7 @@ public sealed class RenameGroup : Service<GroupRename, AccountGroup>
 [Tool]
 public sealed class DeleteGroup : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -91,7 +91,7 @@ public sealed class DeleteGroup : Service<ById, None>
 [Tool]
 public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanToken tokens) : Service<AccountRequest, AccountDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(AccountRequest input)
     {
@@ -115,7 +115,7 @@ public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanTo
 [Tool]
 public sealed class UpdateAccount(TimeProvider time, IbanToken tokens) : Service<AccountChange, AccountDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override Error? Validate(AccountChange input)
     {
@@ -152,7 +152,7 @@ public sealed class LookForAccountTransfers(TransferService transfers) : Service
 [Tool]
 public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive, AccountDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<AccountDto>> Run(Call<AccountActive> c) =>
         await AccountsWrite.SetActiveAsync(c.Tx, time, c.UserId, c.In.Id, c.In.Active, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
@@ -162,7 +162,7 @@ public sealed class SetAccountActive(TimeProvider time) : Service<AccountActive,
 [Tool]
 public sealed class SetAccountInSum(TimeProvider time) : Service<AccountInSum, AccountDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<AccountDto>> Run(Call<AccountInSum> c) =>
         await AccountsWrite.SetInSumAsync(c.Tx, time, c.UserId, c.In.Id, c.In.InSum, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
@@ -172,7 +172,7 @@ public sealed class SetAccountInSum(TimeProvider time) : Service<AccountInSum, A
 [Tool]
 public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -185,7 +185,7 @@ public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 [Tool]
 public sealed class AddBalance(TimeProvider time) : Service<BalanceEntry, BalanceDto>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BalanceEntry input) => Check(input.Balance, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _);
 

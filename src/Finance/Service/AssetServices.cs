@@ -33,7 +33,7 @@ public sealed class ReadAsset(AssetService assets) : StoreRead<ById, AssetRow>
 [Tool]
 public sealed class CreateAsset(AssetStore assets, TimeProvider time) : Service<AssetRequest, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(AssetRequest input)
     {
@@ -51,7 +51,7 @@ public sealed class CreateAsset(AssetStore assets, TimeProvider time) : Service<
 [Tool]
 public sealed class UpdateAsset(AssetStore assets) : Service<AssetChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(AssetChange input)
     {
@@ -69,7 +69,7 @@ public sealed class UpdateAsset(AssetStore assets) : Service<AssetChange, None>
 [Tool]
 public sealed class DeleteAsset(AssetStore assets) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -82,7 +82,7 @@ public sealed class DeleteAsset(AssetStore assets) : Service<ById, None>
 [Tool]
 public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Service<ValuationChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ValuationChange> c)
     {
@@ -97,7 +97,7 @@ public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Se
 [Tool]
 public sealed class DeleteAssetValuation(AssetStore assets) : Service<ValuationRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ValuationRef> c)
     {
@@ -110,7 +110,7 @@ public sealed class DeleteAssetValuation(AssetStore assets) : Service<ValuationR
 [Tool]
 public sealed class SetAssetDebts(AssetStore assets) : Service<DebtsChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(DebtsChange input)
     {
