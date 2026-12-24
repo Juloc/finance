@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: "n Buchungen kategorisiert" is one slim line; "Rückgängig" stands on the list it leads to.
 - Start: the page as in the accepted draft "Zahlen zuerst": net worth, income, spending and what is left; "Wichtig"; budgets and spending by category; twelve months of income and spending and of the net worth; "Beträge verbergen" (kept per device). A page you arranged stays as it is, with a key "Neue Startseite übernehmen" in "Anpassen"; the earlier cards can still be added. The page asks the database far less often.
 - The charts of Verträge, one contract, budgets, savings goals and one booking are the base's columns in one form, and the narrow bars of categories and a bank are the base's meter; the month window of the fixed costs goes a month back and forward.
 - A merge of contracts can be taken back ("Zurück", "Rückgängig" in the changes).

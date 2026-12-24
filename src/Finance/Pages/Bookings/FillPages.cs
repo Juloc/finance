@@ -16,15 +16,14 @@ internal sealed class FillNoticePart(FillNotice notice, bool write, string back)
     {
         var id = notice.RunId;
         var line = new Say(notice.Count == 1 ? "fill.notice_one" : "fill.notice", ("n", notice.Count.ToString(CultureInfo.InvariantCulture)));
-        // the text, then its buttons on a row of their own under it (a button inside the line of text read as broken on a phone)
-        List<IComponent> buttons = [new LinkButton("/bookings/filled/" + id, "fill.view", ButtonKind.Tonal) { IconName = Ic.List }];
-        if (write)
+        // one slim line: the sentence leads to the list (which has "Rückgängig"), the cross hides it
+        var say = new Piece((ref Html w) =>
         {
-            buttons.Add(new LinkButton("/bookings/filled/" + id + "/undo", "fill.undo", ButtonKind.Quiet) { IconName = Ic.Refresh });
-            buttons.Add(new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X });
-        }
+            w.Open(Tag.A); w.Class("fill-line"u8); w.Set(Attr.Href, "/bookings/filled/" + id); line.Write(ref w); Icon.WriteSmall(ref w, Ic.Right); w.Close(Tag.A);
+        });
+        var hide = write ? new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true } : null;
         h.Open(Tag.Div); h.Set(Attr.Id, "fill-notice");
-        new Notice("", line, new El(Tag.Div, buttons.ToArray()).Class("cluster")).Write(ref h);
+        Notice.State(NoticeKind.Ok, say, null, hide).Write(ref h);
         h.Close(Tag.Div);
     }
 }
@@ -34,9 +33,11 @@ internal sealed class FillNoticePart(FillNotice notice, bool write, string back)
 public sealed class FillListPage(ReadFillList read) : Page
 {
     private FillList _list = null!;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
+        _write = c.Allows(FinanzenHost.Perm.Write);
         var r = await c.Run(read, new FillRef(c.RouteGuid("id")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _list = r.Value;
@@ -56,6 +57,7 @@ public sealed class FillListPage(ReadFillList read) : Page
         ];
         if (_list.Rows.Count > 0) body.Add(new RowList(_list.Rows.Select(Row)));
         page.Add(new Card(null, [.. body]));
+        if (_write && _list.Open) page.Add(new ActionBar(null, null, new LinkButton("/bookings/filled/" + _list.RunId + "/undo", "fill.undo", ButtonKind.Tonal) { IconName = Ic.Refresh }));
     }
 
     private static IComponent Row(FillRow r)

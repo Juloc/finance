@@ -3062,7 +3062,6 @@ analysis.month11 = November
 analysis.month12 = Dezember
 fill.notice = {n} Buchungen kategorisiert
 fill.notice_one = 1 Buchung kategorisiert
-fill.view = Ansehen
 fill.undo = Rückgängig
 fill.dismiss = Ausblenden
 fill.undone = Die Kategorien sind zurückgenommen.
