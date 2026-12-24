@@ -102,7 +102,7 @@
 .bo-sign .avatar .icon { width: 28px; height: 28px; }
 .bo-who { display: grid; flex: 1; min-width: 0; }
 .bo-who > .muted { font-size: var(--text-s); }
-.bo-who h2 { margin: 0; font-size: 24px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bo-who h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 @media (max-width: 599px) { .bo-top { gap: var(--s3); } .bo-sign .avatar { width: 48px; height: 48px; } .bo-who h2 { font-size: 19px; } }
 .bo-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
 .bo-two > div { display: grid; gap: 1px; align-content: start; }
