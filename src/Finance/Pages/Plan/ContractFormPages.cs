@@ -309,7 +309,7 @@ public sealed class ContractDeletePage(ReadContract read, DeleteContract delete)
 /// category, with what happens in a sentence (a preview writes nothing), then the merge, which the message takes back.
 /// </summary>
 [Page("/contracts/merge", FinanzenHost.Perm.Write)]
-public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge) : Page
+public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge, TimeProvider time) : Page
 {
     private const string Action = "/contracts/merge";
     private ContractsView _view = new([], [], [], [], []);
@@ -423,7 +423,7 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
         var categories = _choices.Categories.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)).ToList();
         if (preview.CategoryId is null) categories.Insert(0, new("", "contract.no_category"));
         fields.Add(new FormSelect("categoryId", "booking.category", Form, [.. categories], preview.CategoryId?.ToString() ?? "") { Search = true });
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var sentence = new Piece((ref Html h) =>
         {
             var amount = PlanText.Money(h, PlanText.Num(preview.Amount), preview.Currency);
