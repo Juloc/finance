@@ -124,7 +124,7 @@ public static class ExportKinds
         new("tax_mappings", "tax_mappings", [U("id"), S("match_kind"), U("merchant_id", "merchants"), S("counterparty_norm"), U("category_id", "categories"), S("action"), S("tax_code"), N("eligible_percent"), T("created_at")], Id),
         new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
         // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
-        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), T("created_at"), T("updated_at")], Id),
+        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), S("icon"), T("created_at"), T("updated_at")], Id),
         // version 3: the course of each goal; it comes back with a goal that is new in the restore
         new("savings_goal_steps", "savings_goal_steps", [U("id"), U("goal_id", "savings_goals"), T("at"), N("saved")], Id, RidesWith: "goal_id"),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],

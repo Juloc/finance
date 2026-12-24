@@ -170,7 +170,7 @@ read_loan.id = The id of the loan (from read_loans).
 read_loan_schedule = Reads the repayment plan of a loan from its newest remaining debt: every payment with interest and principal, the payoff day and the sums per year.
 read_loan_schedule.id = The id of the loan.
 
-read_savings_goals = Lists the person's savings goals, newest first: id, name, target, saved (the figure the person typed; it is not linked to an account), currency, the due day if any, percent (saved / target, one digit, not capped) and per_month (what to put aside each month until the due day; absent without a future due day or when the goal is reached). Amounts are exact strings in the goal's currency. Use it to see what the person saves for.
+read_savings_goals = Lists the person's savings goals, newest first: id, name, target, saved (the figure the person typed; it is not linked to an account), currency, the due day if any, percent (saved / target, one digit, not capped) and per_month (what to put aside each month until the due day; absent without a future due day or when the goal is reached), icon (the sign of the goal; absent for the piggy bank). Amounts are exact strings in the goal's currency. Use it to see what the person saves for.
 
 add_savings_goal = Adds a savings goal. It never moves money: "saved" is only what the person says they have set aside. Returns the id of the new goal. A person has at most 200 goals.
 add_savings_goal.name = The name of the goal, 1 to 80 characters.
@@ -178,6 +178,7 @@ add_savings_goal.target = The amount to reach, greater than zero, a decimal such
 add_savings_goal.currency = The currency code such as EUR. Leave it out for EUR.
 add_savings_goal.saved = What is saved so far, zero or more. Leave it out for zero.
 add_savings_goal.due = The day the goal should be reached, written 2027-03-31. Leave it out for none.
+add_savings_goal.icon = The sign of the goal, one of the symbols a category may have, such as plane, bag, shield, car or home. Leave it out for the piggy bank.
 
 update_savings_goal = Changes a savings goal. Arguments you leave out stay as they are; the currency never changes. It never moves money.
 update_savings_goal.id = The id of the goal (from read_savings_goals).
@@ -186,6 +187,7 @@ update_savings_goal.target = The new target, greater than zero.
 update_savings_goal.saved = The new saved amount, zero or more.
 update_savings_goal.due = The new due day, written 2027-03-31.
 update_savings_goal.clearDue = true takes the due day away.
+update_savings_goal.icon = The new sign, one of the symbols a category may have. An empty text brings the piggy bank back.
 
 read_spending_summary = Sums what was spent or earned in a period, grouped by category, weekday or month. It counts only what the analysis counts: no transfers, no ignored bookings, no pending ones, and only the person's own accounts. Sums are signed (money out is negative; a refund counts against what was spent) and are kept per currency, never added across currencies; each group has key, label, sum, currency and count. The largest groups by absolute sum come first, at most 60 of each currency; "truncated" is true when more groups were left out, so never add the list up as the whole. Use it to answer "where does my money go".
 read_spending_summary.from = The first day, written 2026-01-31. Leave it out for 90 days before "to".

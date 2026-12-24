@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Sparziele: a sign for each goal, chosen in its form (migration 062; export and restore carry it); a reached goal keeps the colour of the goal; amounts in rows are half bold.
 - Budgets and one budget: the most important first (over the limit, nearly, then by how much is used); a proposal says "Neu erkannt" with small keys; "Limit vorschlagen" has the sparkle; what is over the limit sits on its column without a gap; amounts in rows are half bold.
 - Kategorien: "Beide behalten" beside "Zusammenlegen" keeps two categories apart, with "Zurück" in the message; the card names the main category; a phone says how many bookings and what is left of the budget; the keys are as small as in the draft.
 - The page of a bank shows what is noted in a block of its own above what was booked last, as the page of an account does; the gear on an account's card is white.

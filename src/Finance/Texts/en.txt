@@ -2529,6 +2529,7 @@ goal.name = Name
 goal.target = Target amount
 goal.currency = Currency
 goal.saved = Saved so far
+goal.symbol = Sign
 goal.saved_hint = You enter this amount yourself. No money is moved.
 goal.due_field = Due by (optional)
 goal.due = by {day}
