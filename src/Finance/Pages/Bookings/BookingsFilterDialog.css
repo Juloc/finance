@@ -25,7 +25,7 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
   .bf-long { display: none; }
   .bf-short { display: inline; }
   /* "Zurücksetzen" keeps its word on a phone */
-  dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold { width: auto; }
+  dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold { width: auto; padding-inline: var(--s3); gap: var(--s2); font-size: var(--text-m); }
 }
 .bf-hint { color: var(--text-2); font-size: 12.5px; }
 .bf-line > .capsule { margin: 0; }

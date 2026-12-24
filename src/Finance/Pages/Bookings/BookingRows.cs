@@ -44,7 +44,7 @@ public static class BookingRows
             // where the columns do not show (a phone), the category stands behind the purpose
             SubHiddenInColumns = static (ref Html h, BRow r) => SubCategory(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
-            Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
+            Lead = cards ? static (ref Html h, BRow r) => Lead(ref h, r.B, square: true) : static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
             Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,

@@ -101,7 +101,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var category = names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name ?? b.Names?.Category;
         var collections = string.Join(", ", names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name));
         h.Open(Tag.Div); h.Class("bp-facts"u8);
-        Fact(ref h, "booking.category", category ?? h.Plain("booking.none_f"), b.Names?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : "tag", b.Names?.CategoryColor ?? 3, editor ? Here + "/category" : null);
+        Fact(ref h, "booking.category", category ?? h.Plain("booking.none_f"), b.Names?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : "tag", b.Names?.CategoryColor ?? 0, editor ? Here + "/category" : null);
         if (account is not null) Fact(ref h, "booking.account", account, "bank", 0, "/accounts/" + b.AccountId, around?.Last4 is { Length: > 0 } last ? "…" + last : null);
         Fact(ref h, "booking.purpose_short", b.PurposeShown.Length > 0 ? b.PurposeShown : h.Plain("booking.none_m"), "file", 9, editor && !Guest ? Here + "/edit" : null);
         if (!Guest)
