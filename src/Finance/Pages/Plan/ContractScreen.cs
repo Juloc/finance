@@ -342,12 +342,13 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
                     {
                         w.Text(PlanText.Day(c.Day)); w.Text(" · ");
                         if (c.Kind == "attach") { if (c.AliasKey is { Length: > 0 } key) w.T("contract.change_attach", ("key", CounterpartyName.Display(key)), ("n", c.Payments.ToString(CultureInfo.InvariantCulture))); else w.T("contract.change_attach_same", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
-                                                else w.T("contract.change_change", "day", PlanText.Day(c.Day));
+                        else if (c.Kind == "merge") { if (c.Merged.Length > 0) w.T("contract.change_merge", "names", c.Merged); else w.T("contract.change_merge_found", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
+                        else w.T("contract.change_change", "day", PlanText.Day(c.Day));
                     }),
                     c.Undone ? new T("contract.undone") : null,
                     new Piece((ref Html w) =>
                     {
-                        w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency));
+                        if (c.Kind != "merge" || c.OldAmount != c.NewAmount) { w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency)); }
                         if (write && c.CanUndo) PostButton.Write(ref w, Here, "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
                     })))).Write(ref cw);
             if (detail.History.Count > 0)

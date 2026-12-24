@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace Finance.Contracts;
 
-// Merging contracts (ARCHITECTURE 14.2). Every statement names the person; a write takes the person's lock and then their accounts'.
+// Merging contracts and taking a merge back (ARCHITECTURE 14.2). Every statement names the person, both writes take the person's lock and then their accounts'.
 public sealed partial class ContractStore
 {
     /// <summary>One of the rows that become one: a contract, or a proposal (no <see cref="Id"/>; <see cref="Found"/> are its payments that are no payment of a merged contract yet).</summary>
@@ -17,7 +17,7 @@ public sealed partial class ContractStore
     /// <summary>
     /// Contracts (and proposals) that are one become one, whichever stays. Amount, rhythm, pay day, account, provider and the end come from the one with the newest payment; the providers of the others become aliases, so their
     /// next payments find it. Term, notice, customer number, contact and note are the survivor's, and what it has not got it takes from the others. All payments move to it as the person's own (<c>manual</c>).
-    /// With <paramref name="preview"/> nothing is written.
+    /// With <paramref name="preview"/> nothing is written. What was there is kept, so that <see cref="UndoChangeAsync"/> can bring it back.
     /// </summary>
     public async Task<Result<MergePreview>> MergeAsync(IWriteDb db, Guid userId, Guid survivorId, Guid[] absorbedIds, bool preview, CancellationToken ct = default,
         IReadOnlyList<ProposalRequest>? proposals = null, string? name = null, Guid? categoryId = null)
@@ -74,6 +74,7 @@ public sealed partial class ContractStore
         if (preview) return result;
 
         var (now, moved) = (time.GetUtcNow(), members.SelectMany(m => m.Found).ToArray());
+        var snapshot = (await db.QueryAsync(SnapshotSql, r => r.GetString(0), ct, userId, all, moved, survivorId))[0];
         var aliases = await db.QueryAsync("select provider_key from contract_aliases where user_id = $1 and contract_id = any($2)", r => r.GetString(0), ct, userId, all);
         await db.ExecAsync("update bookings set contract_id = $3, contract_source = 'manual' where user_id = $1 and (contract_id = any($2) or id = any($4))", ct, userId, all, survivorId, moved);
         try
@@ -99,7 +100,91 @@ public sealed partial class ContractStore
         var other = before ?? members.FirstOrDefault(m => m != newest && m.Fields.Amount != merged.Amount);
         if (other is not null && other.Fields.Amount != merged.Amount) await SetPriceAsync(db, userId, survivorId, other.Fields.Amount, merged.Amount, newest.FirstPaid ?? Today, ct);
         await RelinkAsync(db, userId, ct);
+        var id = Ids.New();
+        await db.ExecAsync("insert into contract_merges (id, user_id, contract_id, snapshot, created_at) values ($1, $2, $3, $4::text::jsonb, $5)", ct, id, userId, survivorId, snapshot, now);
         await audit.AddAsync(db, userId, "contract.merged", survivorId, new Dictionary<string, string> { ["absorbed"] = (members.Count - 1).ToString(), ["bookings"] = result.Bookings.ToString() }, ct);
-        return result;
+        return result with { MergeId = id };
+    }
+
+    /// <summary>The rows as they are before a merge; $1 person, $2 the contracts, $3 the payments of proposals, $4 the survivor.</summary>
+    private const string SnapshotSql =
+        """
+        select jsonb_build_object(
+          'contracts', (select jsonb_agg(to_jsonb(c)) from contracts c where c.user_id = $1 and c.id = any($2)),
+          'aliases', (select coalesce(jsonb_agg(to_jsonb(a)), '[]') from contract_aliases a where a.user_id = $1 and a.contract_id = any($2)),
+          'prices', (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from contract_price_changes p where p.user_id = $1 and p.contract_id = any($2)),
+          'changes', (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from contract_changes h where h.user_id = $1 and h.contract_id = any($2)),
+          'merges', (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from contract_merges m where m.user_id = $1 and m.contract_id = any($2) and m.contract_id <> $4),
+          'loans', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'contract_id', l.contract_id)), '[]') from loans l where l.user_id = $1 and l.contract_id = any($2)),
+          'bookings', (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'contract_id', b.contract_id, 'contract_source', b.contract_source)), '[]') from bookings b where b.user_id = $1 and (b.contract_id = any($2) or b.id = any($3)))
+        )::text
+        """;
+
+    // a contract of the snapshot; an account or a category that is gone since is left empty
+    private const string SnapshotContracts =
+        """
+        select (jsonb_populate_record(null::contracts, e || jsonb_build_object(
+          'account_id', (select a.id from accounts a where a.user_id = $1 and a.id = (e->>'account_id')::uuid),
+          'category_id', (select k.id from categories k where k.user_id = $1 and k.id = (e->>'category_id')::uuid)))).*
+        from jsonb_array_elements(($2::text::jsonb)->'contracts') e
+        """;
+
+    /// <summary>
+    /// Brings back what a merge took: the contracts with their aliases, prices and changes, the loan, and the link of every payment that still is as the merge left it. Only while nothing else changed the contract that
+    /// stayed (its fields, a change, a later merge, an answer to a price).
+    /// </summary>
+    private async Task<Result> UndoMergeAsync(IWriteDb db, Guid userId, Guid mergeId, CancellationToken ct)
+    {
+        var found = await db.QueryAsync("select contract_id, snapshot::text, undone_at is not null from contract_merges where user_id = $1 and id = $2 for update",
+            r => (Contract: r.GetGuid(0), Snapshot: r.GetString(1), Undone: r.GetBoolean(2)), ct, userId, mergeId);
+        if (found.Count == 0) return Error.NotFound();
+        var m = found[0];
+        if (m.Undone) return Error.Conflict("contract.undo_done", "This change is already taken back.");
+        var later = await db.QueryAsync(
+            """
+            select count(*) from contract_merges g join contracts k on k.user_id = g.user_id and k.id = g.contract_id
+            where g.user_id = $1 and g.id = $2 and (k.updated_at <> g.created_at
+              or exists (select 1 from contract_changes h where h.user_id = $1 and h.contract_id = g.contract_id and h.created_at > g.created_at)
+              or exists (select 1 from contract_merges n where n.user_id = $1 and n.contract_id = g.contract_id and n.created_at > g.created_at and n.undone_at is null)
+              or exists (select 1 from app_audit t where t.user_id = $1 and t.subject = g.contract_id and t.action in ('contract.price_confirmed', 'contract.price_ignored') and t.at > g.created_at))
+            """, r => r.GetInt64(0), ct, userId, mergeId);
+        if (later[0] > 0) return Error.Conflict("contract.undo_not_latest", "Only the newest change can be taken back.");
+
+        var (s, survivor, now) = (m.Snapshot, m.Contract, time.GetUtcNow());
+        var all = await db.QueryAsync("select (e->>'id')::uuid from jsonb_array_elements(($1::text::jsonb)->'contracts') e", r => r.GetGuid(0), ct, s);
+        var ids = all.ToArray();
+        await db.ExecAsync($"insert into contracts select r.* from ({SnapshotContracts}) r where r.user_id = $1 and r.id <> $3", ct, userId, s, survivor);
+        await db.ExecAsync(
+            $"""
+            update contracts c set (direction, name, provider_key, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, is_active, counts_as_fixed_cost, auto_detected, min_term_ends_on,
+                notice_value, notice_unit, auto_renews, cancel_state, cancel_sent_on, cancel_confirmed_on, customer_number, contact, note, match_text, renew_months, updated_at)
+              = (r.direction, r.name, r.provider_key, r.amount, r.currency, r.cycle, r.interval, r.anchor_on, r.ends_on, r.account_id, r.category_id, r.is_active, r.counts_as_fixed_cost, r.auto_detected, r.min_term_ends_on,
+                r.notice_value, r.notice_unit, r.auto_renews, r.cancel_state, r.cancel_sent_on, r.cancel_confirmed_on, r.customer_number, r.contact, r.note, r.match_text, r.renew_months, r.updated_at)
+            from ({SnapshotContracts}) r where c.user_id = $1 and c.id = $3 and r.id = c.id
+            """, ct, userId, s, survivor);
+        await db.ExecAsync(
+            """
+            update bookings b set contract_id = (e->>'contract_id')::uuid, contract_source = e->>'contract_source'
+            from jsonb_array_elements(($2::text::jsonb)->'bookings') e where b.user_id = $1 and b.id = (e->>'id')::uuid and b.contract_id = $3 and b.contract_source = 'manual'
+            """, ct, userId, s, survivor);
+        foreach (var table in new[] { "contract_aliases", "contract_price_changes", "contract_changes" })
+            await db.ExecAsync($"delete from {table} where user_id = $1 and contract_id = any($2)", ct, userId, ids);
+        await db.ExecAsync("insert into contract_aliases select r.* from jsonb_populate_recordset(null::contract_aliases, ($2::text::jsonb)->'aliases') r where r.user_id = $1", ct, userId, s);
+        await db.ExecAsync(
+            """
+            insert into contract_price_changes select (jsonb_populate_record(null::contract_price_changes, e || jsonb_build_object('evidence_id', (select b.id from bookings b where b.user_id = $1 and b.id = (e->>'evidence_id')::uuid)))).*
+            from jsonb_array_elements(($2::text::jsonb)->'prices') e where (e->>'user_id')::uuid = $1
+            """, ct, userId, s);
+        await db.ExecAsync("insert into contract_changes select r.* from jsonb_populate_recordset(null::contract_changes, ($2::text::jsonb)->'changes') r where r.user_id = $1", ct, userId, s);
+        await db.ExecAsync("insert into contract_merges select r.* from jsonb_populate_recordset(null::contract_merges, ($2::text::jsonb)->'merges') r where r.user_id = $1", ct, userId, s);
+        await db.ExecAsync(
+            """
+            update loans l set contract_id = (e->>'contract_id')::uuid, updated_at = $4
+            from jsonb_array_elements(($2::text::jsonb)->'loans') e where l.user_id = $1 and l.id = (e->>'id')::uuid and l.contract_id = $3
+            """, ct, userId, s, survivor, now);
+        await db.ExecAsync("update contract_merges set undone_at = $3 where user_id = $1 and id = $2", ct, userId, mergeId, now);
+        await RelinkAsync(db, userId, ct);
+        await audit.AddAsync(db, userId, "contract.merge_undone", survivor, new Dictionary<string, string> { ["restored"] = (ids.Length - 1).ToString() }, ct);
+        return Result.Success;
     }
 }

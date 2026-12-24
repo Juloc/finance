@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Data;
+using Base.Service;
 using Finance.Contracts;
 using Finance.Services;
 
@@ -125,5 +126,39 @@ public partial class ContractPlanTests
         var row = Assert.Single(view.Items);
         Assert.Equal((keep, "2.99", 6L), (row.Id, row.Amount, row.Payments));
         Assert.Empty(view.Proposals);
+    }
+
+    // ---- the way back --------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_merge_is_taken_back_with_both_contracts_their_payments_providers_and_hint()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, stranger) = (await PersonAsync(), await PersonAsync());
+        var (account, old, moved, _) = await MovedAsync(p);
+        await app.Db.ExecAsync("insert into contract_aliases (user_id, contract_id, provider_key, created_at) values ($1, $2, 'ZUSATZ BEISPIEL', now())", None, p.Id, moved);
+        await ReadTodayAsync(p, account);
+        async Task<string> StateAsync() => string.Join('|',
+            (await ViewAsync(p)).Items.OrderBy(c => c.Id).Select(c => $"{c.Id}:{c.Name}:{c.Amount}:{c.AnchorOn}:{c.MatchText}:{c.Payments}"))
+            + "|" + string.Join(',', (await ViewAsync(p)).Hints.Select(h => h.Key))
+            + "|" + string.Join(',', await app.Db.QueryAsync("select contract_id || ' ' || provider_key from contract_aliases where user_id = $1 order by 1", r => r.GetString(0), None, p.Id))
+            + "|" + string.Join(',', await app.Db.QueryAsync("select id || ' ' || coalesce(contract_id::text, '') || coalesce(contract_source, '') from bookings where user_id = $1 order by 1", r => r.GetString(0), None, p.Id));
+        var before = await StateAsync();
+
+        var done = await RunAsync<MergeContracts, MergeRequest, MergePreview>(p, new(old, [moved], false));
+        var merge = done.Value.MergeId!.Value;
+        Assert.NotEqual(before, await StateAsync());
+        var page = await PageAsync(p, $"/contracts/{old}");
+        Assert.Contains("Zusammengeführt mit Filmabo Beispiel", page);
+        Assert.Equal(ErrorKind.NotFound, (await RunAsync<UndoContractChange, ById, None>(stranger, new(merge))).Error!.Kind);
+
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{old}?undo=merge&id={merge}")).Status);
+        Assert.Equal(before, await StateAsync());
+        Assert.Equal("contract.undo_done", (await RunAsync<UndoContractChange, ById, None>(p, new(merge))).Error!.Code);
+
+        // something else happened to the contract since: the merge stays
+        var again = (await RunAsync<MergeContracts, MergeRequest, MergePreview>(p, new(old, [moved], false))).Value.MergeId!.Value;
+        Assert.True((await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(old, Today.AddDays(30)))).Ok);
+        Assert.Equal("contract.undo_not_latest", (await RunAsync<UndoContractChange, ById, None>(p, new(again))).Error!.Code);
     }
 }

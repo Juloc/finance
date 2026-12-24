@@ -142,7 +142,7 @@ public static class ExportKinds
 
     /// <summary>The codes <see cref="Excluded"/> gives and <c>notExported</c> of the manifest names; the page has a text for each (<c>export.not.&lt;code&gt;</c>).</summary>
     public const string Raw = "raw", IbanToken = "iban_token", Bank = "bank", Secret = "secret", Runs = "runs", ViewSetting = "view_setting", Shares = "shares", Account = "account", Derived = "derived",
-        Pointer = "pointer", Person = "person", Legal = "legal";
+        Pointer = "pointer", Person = "person", Legal = "legal", Undo = "undo";
 
     /// <summary>Columns of a table that is exported, left out with a reason. <c>ExportCoverageTests</c> fails for any column that is neither written nor named here.</summary>
     public static readonly IReadOnlyList<Left> Excluded =
@@ -161,7 +161,7 @@ public static class ExportKinds
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
         new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
-        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
+        new("contract_merges", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
     ];
 
     /// <summary>What the manifest's <c>notExported</c> lists: the distinct codes with what they cover, so a person can read what is not in the file.</summary>

@@ -564,7 +564,7 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
     }
 }
 
-/// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed.</summary>
+/// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed; of a merge the merged contracts come back.</summary>
 [Tool]
 public sealed class UndoContractChange(ContractStore contracts) : Service<ById, None>
 {

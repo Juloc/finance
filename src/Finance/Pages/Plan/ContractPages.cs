@@ -114,8 +114,14 @@ internal static class ContractUndo
     /// <summary>What a contract was before "Beendet" ended it on its last payment.</summary>
     public static string Stop(ContractRow before) => "undo=end&r=1&id=" + before.Id.ToString("D") + "&e=" + Day(before.EndsOn);
 
-    public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update, UndoPriceAnswer? unprice = null)
+    public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update, UndoPriceAnswer? unprice = null, UndoContractChange? unmerge = null)
     {
+        if (what == "merge" && unmerge is not null && Guid.TryParse(c.Query("id"), out var merge))
+        {
+            var done = await c.Run(unmerge, new ById(merge));
+            if (done.Ok) return PageResult.Redirect(back, "contracts.undone");
+            return done.Error!.Code is "contract.undo_not_latest" or "contract.undo_done" ? PageResult.Redirect(back, "err." + done.Error!.Code) : PageResult.Fail(done.Error!);
+        }
         if (what == "price" && unprice is not null && Guid.TryParse(c.Query("id"), out var change))
         {
             var done = await c.Run(unprice, new ById(change));

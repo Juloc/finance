@@ -179,7 +179,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var here = "/contracts/" + id;
-        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update, unprice);
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update, unprice, undo);
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var row = current.Value.Contract;
@@ -306,7 +306,7 @@ public sealed class ContractDeletePage(ReadContract read, DeleteContract delete)
 
 /// <summary>
 /// Contracts that are one become one. First the contract that stays (when the address names none), then what is the same: other contracts of its currency and direction, ended ones too, and what was newly found. Then the name and the
-/// category, with what happens in a sentence (a preview writes nothing), then the merge.
+/// category, with what happens in a sentence (a preview writes nothing), then the merge, which the message takes back.
 /// </summary>
 [Page("/contracts/merge", FinanzenHost.Perm.Write)]
 public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge) : Page
@@ -344,7 +344,7 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
             final ? name : null, final && Guid.TryParse(form.Get("categoryId"), out var category) ? category : null));
         if (!done.Ok) return PageResult.From(done.Error!);
         var here = "/contracts/" + survivor.ToString("D");
-        if (final) return PageResult.Redirect(here, "contract.merged");
+        if (final) return PageResult.Redirect(here, "contract.merged", action: ContractUndo.Action(here, "undo=merge&id=" + done.Value.MergeId?.ToString("D")));
         _preview = done.Value;
         var categories = await c.Run(choices, new ChoiceQuery());
         if (categories.Ok) _choices = categories.Value;
