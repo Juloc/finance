@@ -9,20 +9,40 @@ namespace Finance.Pages;
 /// </summary>
 internal static class BankLook
 {
-    // the first line that fits wins: the part of the name as banks and people write it, the class, the short name on the plate (null: as it was given), the bank's public website (null: no picture).
-    // The website is the only thing the app ever asks for a bank's picture (BankPictures): a constant here, never a host from a bank's data, an account or a form
-    private static readonly (string Part, string Key, string? Sign, string? Host)[] Known =
+    // the first line that fits wins: the part of the name as banks and people write it, the class, the short name on the plate (null: as it was given)
+    private static readonly (string Part, string Key, string? Sign)[] Known =
     [
-        ("sparkasse", "sparkasse", "Sparkasse", "sparkasse.de"), ("deutsche kreditbank", "dkb", "DKB", "dkb.de"), ("dkb", "dkb", "DKB", "dkb.de"), ("ing-diba", "ing", "ING", "ing.de"), ("ing diba", "ing", "ING", "ing.de"), ("n26", "n26", "N26", "n26.com"), ("trade republic", "trade", "TRADE REPUBLIC", "traderepublic.com"),
-        ("volksbank", "vr", null, "vr.de"), ("raiffeisen", "vr", null, "vr.de"), ("vr bank", "vr", null, "vr.de"), ("vr-bank", "vr", null, "vr.de"), ("comdirect", "comdirect", "comdirect", "comdirect.de"), ("commerzbank", "commerzbank", "Commerzbank", "commerzbank.de"), ("postbank", "postbank", "Postbank", "postbank.de"),
-        ("deutsche bank", "deutsche", "Deutsche Bank", "deutsche-bank.de"), ("hypovereinsbank", "hvb", "HypoVereinsbank", "hypovereinsbank.de"), ("santander", "santander", "Santander", "santander.de"), ("paypal", "paypal", "PayPal", "paypal.com"), ("revolut", "revolut", "Revolut", "revolut.com"), ("consorsbank", "consors", "Consorsbank", "consorsbank.de"),
-        ("targobank", "targo", "TARGOBANK", "targobank.de"), ("american express", "amex", "AMEX", "americanexpress.com"), ("klarna", "klarna", "Klarna", "klarna.com"), ("c24", "c24", "C24", "c24.de"), ("wise", "wise", "Wise", "wise.com"), ("scalable", "scalable", "Scalable", "scalable.capital"),
+        ("sparkasse", "sparkasse", "Sparkasse"), ("deutsche kreditbank", "dkb", "DKB"), ("dkb", "dkb", "DKB"), ("ing-diba", "ing", "ING"), ("ing diba", "ing", "ING"), ("n26", "n26", "N26"),
+        ("trade republic", "trade", "TRADE REPUBLIC"), ("volksbank", "vr", null), ("raiffeisen", "vr", null), ("vr bank", "vr", null), ("vr-bank", "vr", null), ("comdirect", "comdirect", "comdirect"),
+        ("commerzbank", "commerzbank", "Commerzbank"), ("postbank", "postbank", "Postbank"), ("deutsche bank", "deutsche", "Deutsche Bank"), ("hypovereinsbank", "hvb", "HypoVereinsbank"), ("santander", "santander", "Santander"), ("paypal", "paypal", "PayPal"),
+        ("revolut", "revolut", "Revolut"), ("consorsbank", "consors", "Consorsbank"), ("targobank", "targo", "TARGOBANK"), ("american express", "amex", "AMEX"), ("klarna", "klarna", "Klarna"), ("c24", "c24", "C24"),
+        ("wise", "wise", "Wise"), ("scalable", "scalable", "Scalable"),
     ];
 
-    private static (string Part, string Key, string? Sign, string? Host)? Find(string name)
+    // where the app icon of a bank's website lies: constants, the only addresses the app ever asks for a bank's picture (BankPictures), never one from a bank's data, an account or a form.
+    // A bank whose icon is only its name in small letters (DKB, C24, Amex, Consorsbank) or that offers none has no line: its sign says more. An address that is gone brings no picture, and the sign stays
+    private static readonly Dictionary<string, string> Icons = new(StringComparer.Ordinal)
+    {
+        ["sparkasse"] = "https://www.sparkasse.de/apple-touch-icon.png",
+        ["ing"] = "https://cdn.ing.de/ing-cms-ui/157.0.2/assets/favicons/apple-touch-icon.png",
+        ["n26"] = "https://n26.com/_build/logo-256x256.png",
+        ["commerzbank"] = "https://www.commerzbank.de/ms/media/favicons/apple-touch-icon-152x152_A.png",
+        ["postbank"] = "https://www.postbank.de/etc/designs/pb-eccs-pb/icons/pb-favicon-192x192.png",
+        ["deutsche"] = "https://www.deutsche-bank.de/etc/designs/db-eccs-pws-pwcc/assets/db-favicon-192x192.png",
+        ["hvb"] = "https://www.hypovereinsbank.de/etc/designs/hypovereinsbank/img/favicon/apple-touch-icon.png",
+        ["santander"] = "https://www.santander.com/apple-touch-icon.png",
+        ["paypal"] = "https://www.paypalobjects.com/webstatic/icon/pp258.png",
+        ["revolut"] = "https://assets.revolut.com/assets/favicons/apple-touch-icon.png",
+        ["targo"] = "https://www.targobank.de/apple-touch-icon.png",
+        ["klarna"] = "https://owp.klarna.com/public/klarna/appIcon.png",
+        ["wise"] = "https://wise.com/public-resources/assets/icons/wise-personal/android_chrome_192x192.png",
+        ["scalable"] = "https://de.scalable.capital/apple-icon.png",
+    };
+
+    private static (string Part, string Key, string? Sign)? Find(string name)
     {
         var n = name.Trim();
-        if (n.Equals("ING", StringComparison.OrdinalIgnoreCase) || n.StartsWith("ING ", StringComparison.OrdinalIgnoreCase)) return ("ing", "ing", "ING", "ing.de");
+        if (n.Equals("ING", StringComparison.OrdinalIgnoreCase) || n.StartsWith("ING ", StringComparison.OrdinalIgnoreCase)) return ("ing", "ing", "ING");
         foreach (var k in Known)
         {
             var at = n.IndexOf(k.Part, StringComparison.OrdinalIgnoreCase);
@@ -36,11 +56,11 @@ internal static class BankLook
     public static string Class(string institution, string kind = "") =>
         Find(institution) is { } k ? "bank-" + k.Key : "cat-" + Tone(institution.Trim().Length > 0 ? institution : kind).ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The bank's key when the app knows it and knows its website, else null: what its picture is kept under.</summary>
-    public static string? PictureKey(string institution) => Find(institution) is { Host: not null } k ? k.Key : null;
+    /// <summary>The bank's key when the app knows where its picture lies, else null: what the picture is kept under.</summary>
+    public static string? PictureKey(string institution) => Find(institution) is { } k && Icons.ContainsKey(k.Key) ? k.Key : null;
 
-    /// <summary>The website of a key of the table, else null.</summary>
-    public static string? Host(string key) => Known.FirstOrDefault(k => k.Key == key).Host;
+    /// <summary>Where the picture of a key of the table lies.</summary>
+    public static Uri Icon(string key) => new(Icons[key]);
 
     /// <summary>What stands on the plate.</summary>
     public static string Sign(string institution) => Find(institution) is { Sign: { } sign } ? sign : institution;

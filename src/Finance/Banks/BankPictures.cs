@@ -8,13 +8,13 @@ using Npgsql;
 namespace Finance.Banks;
 
 /// <summary>
-/// The pictures of the banks (ARCHITECTURE 13.7): the website's own app icon, fetched while the app runs and kept in <c>bank_pictures</c>, one row per bank for the whole installation. Only the websites of
+/// The pictures of the banks (ARCHITECTURE 13.7): the website's own app icon, fetched while the app runs and kept in <c>bank_pictures</c>, one row per bank for the whole installation. Only the addresses of
 /// <see cref="BankLook"/>'s table are ever asked, through <see cref="PictureFetcher"/> with its guards; the setting <see cref="MerchantSettings.LogoFetch"/> switches the asking off.
 /// Which banks have a picture is held in memory (key and version, loaded at the start and after the job), so no page asks the database for it.
 /// </summary>
 public sealed class BankPictures(NpgsqlDataSource db, PictureFetcher fetcher, SettingsStore settings, TimeProvider time, ILogger<BankPictures> log)
 {
-    public const int PerRun = 6;
+    public const int PerRun = 8;
     public static readonly TimeSpan RetryAfter = TimeSpan.FromDays(30);
 
     /// <summary>The fetcher counts fetches and slots per caller; the job is one caller of its own, nobody's person.</summary>
@@ -50,7 +50,7 @@ public sealed class BankPictures(NpgsqlDataSource db, PictureFetcher fetcher, Se
         (byte[] Bytes, PictureFacts Facts, string Host)? found = null;
         try
         {
-            var result = await fetcher.FetchAsync(Caller, BankLook.Host(key), ct);
+            var result = await fetcher.FetchFixedAsync(Caller, BankLook.Icon(key), ct);
             // the fetcher is busy with a person's own fetch: not a try of this bank, the next run asks
             if (!result.Ok && result.Error!.Kind == ErrorKind.TooMany) return;
             if (result.Ok) found = result.Value;

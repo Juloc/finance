@@ -91,9 +91,14 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
     }
 
     /// <summary>Fetches a logo for the website <paramref name="typed"/>: the bytes, what they are, and the host they came from; or the code of why not.</summary>
-    public async Task<Result<(byte[] Bytes, PictureFacts Facts, string Host)>> FetchAsync(Guid userId, string? typed, CancellationToken ct)
+    public async Task<Result<(byte[] Bytes, PictureFacts Facts, string Host)>> FetchAsync(Guid userId, string? typed, CancellationToken ct) =>
+        Host(typed) is { } host ? await FetchAsync(userId, host, [.. Paths.Select(p => new Uri($"https://{host}{p}"))], ct) : Error.Invalid("picture.domain_invalid", "That is not a website address.");
+
+    /// <summary>Fetches the picture at one address of the app's own (a constant of the code, never something typed or read), under the same rules and limits.</summary>
+    public Task<Result<(byte[] Bytes, PictureFacts Facts, string Host)>> FetchFixedAsync(Guid caller, Uri address, CancellationToken ct) => FetchAsync(caller, address.IdnHost, [address], ct);
+
+    private async Task<Result<(byte[] Bytes, PictureFacts Facts, string Host)>> FetchAsync(Guid userId, string host, IReadOnlyList<Uri> addresses, CancellationToken ct)
     {
-        if (Host(typed) is not { } host) return Error.Invalid("picture.domain_invalid", "That is not a website address.");
         if (!Allow(userId)) return Error.TooMany(60);
         // fair: one person holds at most one of the slots, so a person with many requests cannot keep every other person out
         lock (_running) if (!_running.Add(userId)) return Error.TooMany(10);
@@ -108,9 +113,9 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, overall.Token);
             string? best = null;
             var unreachable = 0;
-            foreach (var path in Paths)
+            foreach (var address in addresses)
             {
-                var (found, refusal) = await TryAsync(new Uri($"https://{host}{path}"), linked.Token);
+                var (found, refusal) = await TryAsync(address, linked.Token);
                 if (found is { } ok) return (ok.Bytes, ok.Facts, host);
                 if (refusal == "picture.address_refused") return Error.Invalid(refusal, "That website is not on a public address.");
                 if (refusal == "picture.unreachable") unreachable++;
@@ -118,7 +123,7 @@ public sealed class PictureFetcher(PublicHttp http, TimeProvider time, ILogger<P
                 if (linked.IsCancellationRequested) break;
             }
             ct.ThrowIfCancellationRequested();
-            var code = best ?? (unreachable == Paths.Length || overall.IsCancellationRequested ? "picture.unreachable" : "picture.not_found");
+            var code = best ?? (unreachable == addresses.Count || overall.IsCancellationRequested ? "picture.unreachable" : "picture.not_found");
             return Error.Invalid(code, "No usable picture was found there.");
         }
         finally

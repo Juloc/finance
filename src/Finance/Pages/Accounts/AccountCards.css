@@ -26,7 +26,8 @@
 /* with the bank's own picture: before the sign on the large plate, alone and centred on the small one (the name stays for a screen reader) */
 .ak-plate.pic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding-left: 8px; }
 .ak-plate.small.pic { padding: 0 8px; }
-.ak-plate > img { flex: none; width: 24px; height: 24px; border-radius: 7px; object-fit: contain; }
+.ak-plate > img { flex: none; width: 26px; height: 26px; border-radius: 7px; object-fit: contain; }
+.ak-plate.small > img { width: 28px; height: 28px; }
 .ak-plate > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ak-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-width: 0; }

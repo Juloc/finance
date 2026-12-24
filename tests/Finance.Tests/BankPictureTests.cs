@@ -39,11 +39,11 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task Only_the_websites_of_the_table_are_asked_never_a_name_that_holds_a_host()
     {
         FinanceApp.SkipIfMissing();
-        await CleanAsync("Nordbank evil.example", "https://evil.example/logo.png", "Sparkasse evil.example", "DKB");
+        await CleanAsync("Nordbank evil.example", "https://evil.example/logo.png", "Sparkasse evil.example", "N26", "DKB");
 
         await At(TimeProvider.System).FetchDueAsync(None);
 
-        Assert.Equal(["dkb.de", "sparkasse.de"], AskedHosts);
+        Assert.Equal(["n26.com", "www.sparkasse.de"], AskedHosts);                                 // DKB has no picture of its own: its sign stays
         Assert.Equal(2, await RowsAsync("bytes is null"));
     }
 
@@ -51,7 +51,7 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task With_the_logo_fetch_switched_off_nothing_is_asked()
     {
         FinanceApp.SkipIfMissing();
-        await CleanAsync("DKB");
+        await CleanAsync("N26");
         Assert.Equal(HttpStatusCode.NoContent, (await app.Anna.Put("/api/instance-settings/merchants.logo_fetch", new { value = false })).Status);
         try
         {
@@ -64,17 +64,17 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_failed_try_is_not_repeated_within_30_days_and_a_run_takes_at_most_six_banks()
+    public async Task A_failed_try_is_not_repeated_within_30_days_and_a_run_takes_at_most_eight_banks()
     {
         FinanceApp.SkipIfMissing();
-        await CleanAsync("Sparkasse", "DKB", "ING", "N26", "Trade Republic", "Volksbank Muster", "comdirect", "Commerzbank");
+        await CleanAsync("Sparkasse", "ING", "N26", "Commerzbank", "Postbank", "Deutsche Bank", "Santander", "PayPal", "Revolut", "Klarna");
         var time = new StepTime(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
         var pictures = At(time);
 
         await pictures.FetchDueAsync(None);
         Assert.Equal(BankPictures.PerRun, AskedHosts.Count());
         await pictures.FetchDueAsync(None);
-        Assert.Equal(8, AskedHosts.Count());                                                     // the two that were left
+        Assert.Equal(10, AskedHosts.Count());                                                    // the two that were left
         app.Logos.Reset();
 
         time.Advance(TimeSpan.FromDays(29));
@@ -89,35 +89,35 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_picture_is_served_with_the_guard_and_the_headers_and_shown_on_the_plate()
     {
         FinanceApp.SkipIfMissing();
-        await CleanAsync("DKB");
+        await CleanAsync("N26");
         var png = Images.RealPng(180);
 
         var without = await (await app.Anna.RawGetAsync("/accounts", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("ak-plate", without);
         Assert.DoesNotContain("/api/banks/pictures/", without);
-        Assert.Equal(HttpStatusCode.NotFound, (await app.Anna.RawGetAsync("/api/banks/pictures/dkb", withCookie: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Anna.RawGetAsync("/api/banks/pictures/n26", withCookie: true)).StatusCode);
 
-        app.Logos.Image("https://dkb.de/apple-touch-icon.png", png);
+        app.Logos.Image("https://n26.com/_build/logo-256x256.png", png);
         await Pictures.FetchDueAsync(None);
 
         var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png).AsSpan(0, 4));
-        Assert.Equal($"/api/banks/pictures/dkb?v={version}", Pictures.AddressOf("DKB"));
-        var picture = await app.Anna.RawGetAsync($"/api/banks/pictures/dkb?v={version}", withCookie: true);
+        Assert.Equal($"/api/banks/pictures/n26?v={version}", Pictures.AddressOf("N26"));
+        var picture = await app.Anna.RawGetAsync($"/api/banks/pictures/n26?v={version}", withCookie: true);
         Assert.Equal(HttpStatusCode.OK, picture.StatusCode);
         Assert.Equal(png, await picture.Content.ReadAsByteArrayAsync(None));
         Assert.Equal("image/png", picture.Content.Headers.ContentType!.MediaType);
         Assert.Equal("nosniff", picture.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("default-src 'none'; sandbox", picture.Headers.GetValues("Content-Security-Policy").Single());
         Assert.True(picture.Headers.CacheControl!.Private);
-        var again = Person.Request(HttpMethod.Get, "/api/banks/pictures/dkb", null, app.Anna.Cookie);
+        var again = Person.Request(HttpMethod.Get, "/api/banks/pictures/n26", null, app.Anna.Cookie);
         again.Headers.IfNoneMatch.Add(picture.Headers.ETag!);
         Assert.Equal(HttpStatusCode.NotModified, (await app.Anna.SendRawAsync(again)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Anna.RawGetAsync("/api/banks/pictures/dkb", withCookie: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Anna.RawGetAsync("/api/banks/pictures/n26", withCookie: false)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await app.Anna.RawGetAsync("/api/banks/pictures/nordbank", withCookie: true)).StatusCode);
 
         var with = await (await app.Anna.RawGetAsync("/accounts", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Contains($"src=\"/api/banks/pictures/dkb?v={version}\"", with);
-        Assert.Contains("<span class=\"sr-only\">DKB</span>", with);                              // the small plate of "Verbindungen"
+        Assert.Contains($"src=\"/api/banks/pictures/n26?v={version}\"", with);
+        Assert.Contains("<span class=\"sr-only\">N26</span>", with);                              // the small plate of "Verbindungen"
     }
 }

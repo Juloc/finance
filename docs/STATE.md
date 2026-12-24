@@ -4,7 +4,7 @@ Every session updates this page at the end of its work: what was built, what was
 
 ## Where it stands (2026-12-24, branch `feat/bank-logos`, pull request against `dev`)
 
-- **Built:** the plate of a known bank shows the bank's own picture, fetched by the runner from the websites in `BankLook` and kept in `bank_pictures` (migration 058, ARCHITECTURE 13.7). No logo is in the repository.
+- **Built:** the plate of a known bank shows the bank's own picture, fetched by the runner from the fixed addresses in `BankLook` and kept in `bank_pictures` (migration 058, ARCHITECTURE 13.7). No logo is in the repository.
 - **Tested:** build here; the tests run on GitHub with the pull request (`BankPictureTests`).
 - **Not checked:** no real website was ever asked (which banks give a usable icon at the fixed paths is unknown, and whether each website in the table is the right one); the plate with a picture was not looked at in a browser (375 px, wide, dark, the filter tile).
 
