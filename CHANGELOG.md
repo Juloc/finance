@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Analyse: the page as in the accepted draft. The month with what is left over, the sentence against the month before (a running month against the same days), twelve months as a picture, "Wofür" with rows that open to merchants and six months, the largest expenses, what differs from usual; "Exportieren" and "Zeitraum" are keys, the accounts and an own span are in the Zeitraum dialog.
 - Konten: with more than eight accounts a very wide screen shows five or six flat cards beside each other; the check mark of a card is dark on its white disk whatever colour the person chose.
 - Konten: every card and every bank has the colour of its bank, the same on all its accounts, and a sign with its short name; "Verbindungen" are raised rows; the bar has three keys with their words ("Alle abrufen", "Bank oder Konto", "Datei einlesen"); a currency with nothing in it is left out of the sum.
 - One account and one bank: the parts are raised rows in a tray, the shares have the colour of the bank, the way back to Konten stands above the card on a computer. The filter of Buchungen shows the sign of the bank beside every account.

@@ -47,7 +47,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
         page.Add(new AnalysisCapsule("analysis"));
         var choose = "?q=" + Uri.EscapeDataString(_address.Segment());
         var keys = new List<IComponent>();
-        if (_write) keys.Add(new LinkButton("/analysis/choose/export" + choose, "analysis.export", ButtonKind.Primary) { IconName = Ic.Down, Dialog = true });
+        if (_write) keys.Add(new LinkButton("/analysis/choose/export" + choose, "analysis.export", ButtonKind.Primary) { IconName = "download", Dialog = true });
         keys.Add(new LinkButton("/analysis/choose/period" + choose, "analysis.period_label", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true });
         page.Add(new ActionBar(null, null, [.. keys]));
         if (_view.Look is not { } look)
@@ -119,7 +119,7 @@ internal sealed class AnalysisWords(bool german, AnalysisLookData look, Analysis
         return c?.Color ?? (c is { ParentId: { } p } ? CategoryOf(p)?.Color : null) ?? 0;
     }
 
-    public static string Month(in Html h, int month) => h.Plain("period.m" + month.ToString(CultureInfo.InvariantCulture));
+    public static string Month(in Html h, int month) => h.Plain("analysis.month" + month.ToString(CultureInfo.InvariantCulture));
 
     public static string Short(in Html h, int month) => h.Plain("analysis.mon" + month.ToString(CultureInfo.InvariantCulture));
 
@@ -139,7 +139,7 @@ internal sealed class AnalysisWords(bool german, AnalysisLookData look, Analysis
         else
         {
             h.Class(diff > 0 ? "an-bad" : "an-good");
-            Icon.Write(ref h, diff > 0 ? Ic.Up : Ic.Down);
+            Icon.Write(ref h, diff > 0 ? "arrow-up" : "arrow-down");
             h.T(diff > 0 ? "analysis.more" : "analysis.less", "amount", Whole(Math.Abs(diff)));
         }
         h.Close(Tag.Span);
@@ -243,7 +243,7 @@ internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view
                 if (kind == "month") h.T("analysis.upto_day", "day", before.Through.Day.ToString(CultureInfo.InvariantCulture)); else h.T("analysis.upto_same");
             }
         }
-        h.Text(".");
+        if (!(look.Period.Partial && look.Period.Kind == "month" && look.Previous is not null && h.Texts.Language == "de")) h.Text(".");      // "bis zum 24." has its dot already
         h.Close(Tag.P);
     }
 
@@ -630,8 +630,8 @@ public sealed class AnalysisExportPage(TimeProvider time) : Page
         var year = _year.ToString(CultureInfo.InvariantCulture);
         page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back,
             [new Muted("analysis.export_hint"), new Card(null, new RowList([
-                new ListRow(new Avatar("") { IconName = Ic.Down }, new Piece((ref Html w) => w.T("analysis.export_tax", "year", year)), new T("analysis.export_tax_sub")) { Href = "/tax/" + year + "/export" },
-                new ListRow(new Avatar("") { IconName = Ic.Down }, new T("analysis.export_all"), new T("analysis.export_all_sub")) { Href = "/settings/data" },
+                new ListRow(new Avatar("") { IconName = "download" }, new Piece((ref Html w) => w.T("analysis.export_tax", "year", year)), new T("analysis.export_tax_sub")) { Href = "/tax/" + year + "/export" },
+                new ListRow(new Avatar("") { IconName = "download" }, new T("analysis.export_all"), new T("analysis.export_all_sub")) { Href = "/settings/data" },
             ])) { Flush = true }],
             [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
