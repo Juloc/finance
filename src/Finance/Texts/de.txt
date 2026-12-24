@@ -1627,7 +1627,7 @@ budget.tag_over = {n} drüber
 budget.tag_near = {n} knapp
 budget.tag_ok = {n} gut
 budget.each = Je Budget
-budget.columns = {from} bis {to}, Strich = Limit
+budget.columns = {from} bis {to}
 budget.history_all = Alle Budgets, Monat für Monat
 budget.history_none = In diesen Monaten ist noch nichts ausgegeben.
 budget.legend_limit = Limit
