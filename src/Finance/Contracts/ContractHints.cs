@@ -5,7 +5,7 @@ namespace Finance.Contracts;
 
 /// <summary>
 /// The hints about contracts (ARCHITECTURE 14.12, 16.4), pure: a deadline to cancel by, a payment that is missing, a price that changed, a contract that was found. <b>The key names the reason</b>: the day of the deadline, the
-/// newest payment that was missed, the price change (one row per new amount), the size of the proposal. So an answered hint stays away while its reason is the same, and the next term, the next missed payment or another amount is a new hint.
+/// newest payment that was missed (payments that stopped: the first day of the gap), the price change (one row per new amount), the size of the proposal. So an answered hint stays away while its reason is the same, and the next term, the next missed payment or another amount is a new hint.
 /// </summary>
 public static class ContractHints
 {
@@ -18,7 +18,10 @@ public static class ContractHints
             if (c.Ended) continue;
             if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
                 yield return new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))), $"/contracts/{c.Id}");
-            if (c.MissingLast is { } missed)
+            // payments that stopped are one reason for the whole gap, named by its first day; a late payment is named by the newest day missed
+            if (c.StoppedSince is { } since)
+                yield return new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.stopped", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
+            else if (c.MissingLast is { } missed)
                 yield return new($"contract:{c.Id:N}:{missed:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
         }
         foreach (var p in changes)

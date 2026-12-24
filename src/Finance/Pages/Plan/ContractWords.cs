@@ -27,6 +27,9 @@ internal static class ContractWords
     /// <summary>"Okt. 2026".</summary>
     public static string MonthYear(in Html h, DateOnly day) => BudgetPieces.ShortMonth(h, day) + " " + day.Year.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>"September", with the year when it is another one.</summary>
+    public static string Month(in Html h, DateOnly day, DateOnly today) => BudgetPieces.Month(h, day) + (day.Year == today.Year ? "" : " " + day.Year.ToString(CultureInfo.InvariantCulture));
+
     public static string Money(in Html h, decimal amount, string currency) => PlanText.Money(h, amount, currency);
 
     /// <summary>"+3.150,00 €": money that comes in.</summary>

@@ -113,4 +113,29 @@ public static class ContractSchedule
         var met = Meet(due, payments, window);
         return [.. due.Where(d => !met.ContainsKey(d))];
     }
+
+    /// <summary>
+    /// The due days that have passed with no payment since the newest one, oldest first: what a contract whose payments stopped is behind by. Unlike <see cref="Unmet"/> it counts from the payments, not from the day the
+    /// contract was made or a number of days back. A <paramref name="stored"/> anchor after the newest payment was set by the person: nothing before it is expected. As there, a day counts only once the account has been read past it.
+    /// </summary>
+    public static List<DateOnly> Gap(DateOnly anchor, DateOnly stored, string cycle, int interval, DateOnly? endsOn, IReadOnlyCollection<Payment> payments, DateOnly today, DateOnly readTo)
+    {
+        if (payments.Count == 0) return [];
+        var window = Window(cycle, interval);
+        var newest = payments.Max(p => p.Day);
+        var (from, to) = (stored > newest ? stored : newest.AddDays(-window), today.AddDays(-window - 1));
+        if (readTo.AddDays(-window) < to) to = readTo.AddDays(-window);
+        if (endsOn is { } end && end < to) to = end;
+        var due = ContractCycle.Between(anchor, cycle, interval, from, to).Select(o => o.Day).ToList();
+        if (due.Count == 0) return [];
+        var met = Meet(due, payments, window);
+        return [.. due.Where(d => !met.ContainsKey(d))];
+    }
+
+    /// <summary>A due day of a half-yearly or rarer contract that nothing came for is enough after this many days: the next one is half a year away.</summary>
+    public const int RareGraceDays = 60;
+
+    /// <summary>Whether a <see cref="Gap"/> says the payments stopped, not that one is late: two due days in a row; for two payments a year or fewer, one more than <see cref="RareGraceDays"/> days ago.</summary>
+    public static bool Stopped(string cycle, int interval, IReadOnlyList<DateOnly> gap, DateOnly today) =>
+        gap.Count >= 2 || gap.Count == 1 && ContractCycle.PeriodsPerYear(cycle, interval) <= 2 && today.DayNumber - gap[0].DayNumber > RareGraceDays;
 }

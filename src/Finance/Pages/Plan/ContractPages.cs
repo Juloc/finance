@@ -68,6 +68,15 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
                 var done = await c.Run(cancel, new ContractCancel(id));
                 return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(before.Value.Contract))) : PageResult.Fail(done.Error!);
             }
+            // payments that stopped: the contract ends on the day of the last one, not today
+            case "stop" when id != Guid.Empty:
+            {
+                var before = await c.Run(one, new ById(id));
+                if (!before.Ok) return PageResult.Fail(before.Error!);
+                var row = before.Value.Contract;
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
+                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
+            }
             case "end" when id != Guid.Empty:
             {
                 var before = await c.Run(one, new ById(id));
@@ -102,6 +111,9 @@ internal static class ContractUndo
     /// <summary>What a contract was before it was noted as cancelled.</summary>
     public static string Cancel(ContractRow before) => "undo=cancel&id=" + before.Id.ToString("D") + "&s=" + before.CancelState + "&e=" + Day(before.EndsOn) + "&cc=" + Day(before.CancelConfirmedOn);
 
+    /// <summary>What a contract was before "Beendet" ended it on its last payment.</summary>
+    public static string Stop(ContractRow before) => "undo=end&r=1&id=" + before.Id.ToString("D") + "&e=" + Day(before.EndsOn);
+
     public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update)
     {
         if (what == "answer")
@@ -118,6 +130,7 @@ internal static class ContractUndo
         var current = await c.Run(one, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var request = ContractForm.Of(current.Value.Contract, what == "end" || current.Value.Contract.IsActive);
+        if (what == "end" && c.Query("r") == "1") request = request with { EndsOn = PlanText.ReadDay(c.Query("e")) };
         if (what == "cancel")
             request = request with { CancelState = c.Query("s") ?? "none", EndsOn = PlanText.ReadDay(c.Query("e")), CancelConfirmedOn = PlanText.ReadDay(c.Query("cc")) };
         var saved = await c.Run(update, new ContractChange(id, request));

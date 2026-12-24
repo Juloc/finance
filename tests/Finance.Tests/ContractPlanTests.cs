@@ -90,29 +90,6 @@ public partial class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceAp
     }
 
     [Fact]
-    public async Task A_payment_that_is_missed_again_shows_although_the_one_before_was_answered()
-    {
-        FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
-        var contract = await ContractAsync(p, "Strom Beispiel", 50m, Today.AddDays(-84), "weekly", 4);
-        await OldAsync(contract);
-        var account = await p.AccountAsync();
-        await p.BookingAsync(account, Today.AddDays(-84).ToString("yyyy-MM-dd"), -50m, "Strom Beispiel");      // paid once
-        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -3m, "Bäckerei Beispiel");                 // and the account is read up to today
-        var row = Assert.Single((await ViewAsync(p)).Items);
-        Assert.NotNull(row.MissingSince);
-        Assert.True(row.MissingLast > row.MissingSince);
-
-        // what was answered some weeks ago named the payment that was the newest then
-        Assert.True((await AnswerAsync(p, $"contract:{contract:N}:{row.MissingSince:yyyy-MM-dd}:missing")).Ok);
-        var key = $"contract:{contract:N}:{row.MissingLast:yyyy-MM-dd}:missing";
-        Assert.Contains((await ViewAsync(p)).Hints, h => h.Key == key);
-
-        Assert.True((await AnswerAsync(p, key)).Ok);
-        Assert.DoesNotContain((await ViewAsync(p)).Hints, h => h.Key.EndsWith(":missing", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task A_price_change_that_was_answered_asks_nowhere_and_another_amount_asks_again()
     {
         FinanceApp.SkipIfMissing();

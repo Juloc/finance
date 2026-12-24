@@ -58,4 +58,88 @@ public partial class ContractPlanTests
         var dearer = await p.BookingAsync(account, row.NextDay!.Value.AddMonths(-1).ToString("yyyy-MM-dd"), -46m, "Strom Beispiel");
         Assert.Equal(contract, await app.Db.ScalarAsync<Guid?>("select contract_id from bookings where id = $1", None, dearer));
     }
+
+    // ---- payments that stopped ---------------------------------------------------------------------------------------
+
+    [Theory]
+    // one missed day is late, two in a row stopped
+    [InlineData("monthly", 1, "2026-05-03", "2026-06-20", 1, false)]
+    [InlineData("monthly", 1, "2026-04-03", "2026-06-20", 2, true)]
+    // the second day is not past its window yet
+    [InlineData("monthly", 1, "2026-04-03", "2026-06-10", 1, false)]
+    // half a year and rarer: one, after 60 days
+    [InlineData("yearly", 1, "2025-04-03", "2026-06-03", 1, false)]
+    [InlineData("yearly", 1, "2025-04-03", "2026-06-05", 1, true)]
+    [InlineData("monthly", 6, "2025-10-03", "2026-06-05", 1, true)]
+    [InlineData("quarterly", 1, "2026-01-03", "2026-06-20", 1, false)]
+    public void Two_missed_days_in_a_row_are_payments_that_stopped(string cycle, int interval, string paid, string today, int missed, bool stopped)
+    {
+        var anchor = D(paid);
+        var gap = ContractSchedule.Gap(anchor, anchor, cycle, interval, null, [new(Guid.NewGuid(), anchor)], D(today), D(today));
+        Assert.Equal((missed, stopped), (gap.Count, ContractSchedule.Stopped(cycle, interval, gap, D(today))));
+    }
+
+    [Fact]
+    public void A_gap_ends_where_the_account_was_read_at_a_new_payment_and_before_a_day_the_person_set()
+    {
+        var paid = new Payment[] { new(Guid.NewGuid(), D("2026-01-03")) };
+        List<DateOnly> Gap(Payment[] payments, string stored, string readTo) => ContractSchedule.Gap(D(stored), D(stored), "monthly", 1, null, payments, D("2026-06-20"), D(readTo));
+        Assert.Equal([D("2026-02-03"), D("2026-03-03")], Gap(paid, "2026-01-03", "2026-03-15"));
+        Assert.Empty(Gap([.. paid, new(Guid.NewGuid(), D("2026-06-04"))], "2026-01-03", "2026-06-20"));
+        Assert.Equal([D("2026-06-03")], Gap(paid, "2026-06-03", "2026-06-20"));
+        Assert.Empty(Gap([], "2026-01-03", "2026-06-20"));
+    }
+
+    /// <summary>A contract paid on a day of each of the given months before this one, on an account that is read up to today.</summary>
+    private async Task<Guid> PaidAsync(Person p, Guid account, string name, decimal amount, params int[] monthsAgo)
+    {
+        var contract = await ContractAsync(p, name, amount, MonthsAgo(monthsAgo.Max(), 1), account: account);
+        foreach (var ago in monthsAgo) await p.DoneAsync(p.Put($"/api/bookings/{await p.BookingAsync(account, MonthsAgo(ago, 1).ToString("yyyy-MM-dd"), -amount, name)}/contract", new { contractId = contract }));
+        return contract;
+    }
+
+    private Task ReadTodayAsync(Person p, Guid account) => p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -3m, "Bäckerei Beispiel");
+
+    [Fact]
+    public async Task A_stopped_payment_names_the_first_missed_day_and_Beendet_ends_on_the_last_payment_and_can_be_taken_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await PaidAsync(p, account, "Verein Beispiel", 12m, 6, 5, 4);
+        await ReadTodayAsync(p, account);
+
+        var view = await ViewAsync(p);
+        var row = Assert.Single(view.Items);
+        Assert.Equal(MonthsAgo(3, 1), row.StoppedSince);
+        var hint = Assert.Single(view.Hints);
+        Assert.Equal(("hint.contract.stopped", $"contract:{contract:N}:{MonthsAgo(3, 1):yyyy-MM-dd}:missing"), (hint.Code, hint.Key));
+        var page = await PageAsync(p, "/contracts");
+        Assert.Contains("Keine Zahlung mehr für Verein Beispiel", page);
+        Assert.Contains("nichts mehr, sonst 12,00", page);
+
+        // "Kommt noch": the answer holds for the whole gap
+        Assert.True((await AnswerAsync(p, hint.Key)).Ok);
+        Assert.Empty((await ViewAsync(p)).Hints);
+        Assert.True((await UndoAsync(p, hint.Key)).Ok);
+
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, "/contracts", ("do", "stop"), ("id", contract.ToString()))).Status);
+        var ended = Assert.Single((await ViewAsync(p)).Items);
+        Assert.Equal((true, MonthsAgo(4, 1)), (ended.Ended, ended.EndsOn!.Value));
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts?undo=end&r=1&id={contract}&e=")).Status);
+        var back = Assert.Single((await ViewAsync(p)).Items);
+        Assert.Equal((false, (DateOnly?)null), (back.Ended, back.EndsOn));
+
+        // a payment comes again
+        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -12m, "Verein Beispiel");
+        Assert.Null(Assert.Single((await ViewAsync(p)).Items).StoppedSince);
+    }
+
+    private static async Task<(System.Net.HttpStatusCode Status, string Html)> PostAsync(Person p, string url, params (string, string)[] fields)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None));
+    }
 }
