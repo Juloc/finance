@@ -3,6 +3,7 @@ using Base.Ui;
 using Finance.Contracts;
 using Finance.Hints;
 using Finance.Services;
+using Hint = Finance.Hints.Hint;
 
 namespace Finance.Pages;
 
