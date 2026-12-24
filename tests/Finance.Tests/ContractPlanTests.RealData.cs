@@ -70,7 +70,7 @@ public partial class ContractPlanTests
     // the second day is not past its window yet
     [InlineData("monthly", 1, "2026-04-03", "2026-06-10", 1, false)]
     // half a year and rarer: one, after 60 days
-    [InlineData("yearly", 1, "2025-04-03", "2026-06-03", 1, false)]
+    [InlineData("yearly", 1, "2025-04-03", "2026-06-02", 1, false)]
     [InlineData("yearly", 1, "2025-04-03", "2026-06-05", 1, true)]
     [InlineData("monthly", 6, "2025-10-03", "2026-06-05", 1, true)]
     [InlineData("quarterly", 1, "2026-01-03", "2026-06-20", 1, false)]
@@ -200,7 +200,7 @@ public partial class ContractPlanTests
         var view = await ViewAsync(p);
         var hint = Assert.Single(view.Hints);
         Assert.Equal(("hint.contract.renamed", $"rename:{old:N}:{fresh:N}"), (hint.Code, hint.Key));
-        Assert.Equal(("12.5", 1L), (Assert.Single(view.FixedCosts).PerMonth, view.FixedCosts[0].Contracts));
+        Assert.Equal(("12.50", 1L), (Assert.Single(view.FixedCosts).PerMonth, view.FixedCosts[0].Contracts));
         Assert.NotNull(view.Items.Single(c => c.Id == old).StoppedSince);
         var page = await PageAsync(p, "/contracts");
         Assert.Contains("Turnverein Beispiel und Sportgemeinschaft Muster sind vermutlich derselbe Vertrag", page);

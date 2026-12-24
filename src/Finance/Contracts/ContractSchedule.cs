@@ -50,7 +50,7 @@ public static class ContractSchedule
         return days.All(d => Off(anchor, d) == 0 || Weekend(d.AddDays(-Off(anchor, d)), d)) ? anchor : usual;
     }
 
-    /// <summary>For a rhythm of whole months: the day of the month the payments are nearest to in sum (the middle one), in the months the rhythm is due in.</summary>
+    /// <summary>For a rhythm of whole months: the day of the month the payments are nearest to, all together (the middle one), in the months the rhythm is due in.</summary>
     private static DateOnly UsualDate(DateOnly anchor, int months, List<DateOnly> days, int needed)
     {
         var start = anchor.Year * 12 + anchor.Month - 1;
