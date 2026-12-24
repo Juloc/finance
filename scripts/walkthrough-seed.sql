@@ -273,6 +273,32 @@ update accounts a set institution = c.institution from bank_accounts b join bank
 update accounts set institution = 'DKB' where institution = 'Probebank';
 update accounts set institution = 'ING' where institution = 'Beispielbank';
 update accounts set institution = 'Trade Republic' where kind = 'depot';
+
+-- Buchungen and the page of one booking as the drafts show them: bookings of today and the days before on several accounts, a year of shopping at one place, and categories for the contracts to come. Days are counted from today.
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-00000000041' || n)::uuid, u.id, 'walk.l' || n, (array['Einkommen', 'Mobilität', 'Abos'])[n], (array[6, 4, 2])[n], (array['coins', 'car', 'tag'])[n], 10 + n, false, now(), now()
+from generate_series(1, 3) n, (select id from users order by created_at limit 1) u;
+
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, note, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000011' || lpad(row_number() over ()::text, 2, '0'))::uuid, u.id, ('00000000-0000-7000-8000-000000000' || x.account)::uuid, 'look' || row_number() over (), 'booked', current_date - x.ago,
+       x.amount, 'EUR', x.who, upper(x.who), x.what, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, 'manual', '', now(), now()
+from (values
+  ('201', 0, -48.37, 'Markthalle', 'Wocheneinkauf', '401'), ('203', 0, -6.80, 'Bäckerei Beispiel', 'Brot', '401'),
+  ('203', 1, -24.00, 'Kino am Park', '2 Karten', '403'),
+  ('203', 4, -11.99, 'Streaming Beispiel', 'Monatsabo', '413'), ('201', 4, 4.25, 'Erstattung Markthalle', 'Pfand', '401'), ('201', 4, -24.90, 'Buchhandlung am Eck', 'Geschenke', '403'),
+  ('201', 7, 3150.00, 'Arbeitgeber Beispiel GmbH', 'Gehalt', '411'), ('201', 12, -58.00, 'Verkehrsbetriebe Beispiel', 'Monatskarte', '412'),
+  ('201', 12, -71.80, 'Markthalle', 'Wocheneinkauf', '401'), ('201', 19, -64.15, 'Markthalle', 'Wocheneinkauf', '401'), ('201', 23, -780.00, 'Hausverwaltung Beispiel', 'Miete', '402'),
+  ('201', 26, -58.90, 'Markthalle', 'Wocheneinkauf', '401'), ('201', 33, -81.20, 'Markthalle', 'Wocheneinkauf', '401')
+) as x(account, ago, amount, who, what, category), (select id from users order by created_at limit 1) u;
+
+-- the same shop week by week for a year (the monthly columns of its page)
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-0000000012' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'lookw' || n, 'booked', current_date - 33 - n * 14, -(40 + (n * 37) % 55) - 0.15, 'EUR', 'Markthalle', 'MARKTHALLE',
+       'Wocheneinkauf', '00000000-0000-7000-8000-000000000401', 'manual', now(), now()
+from generate_series(1, 22) n, (select id from users order by created_at limit 1) u;
+
+update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000413' where id = '00000000-0000-7000-8000-000000000601';
+update contracts set account_id = '00000000-0000-7000-8000-000000000201', category_id = '00000000-0000-7000-8000-000000000403' where id = '00000000-0000-7000-8000-000000000602';
 -- Analyse and Kategorien: more categories with subcategories, merchants, and a year of spending by category, so the picture, "Wofür", "Anders als sonst" and the groups have something to show
 insert into categories (id, user_id, key, name, color, icon, sort, is_default, parent_id, created_at, updated_at)
 select ('00000000-0000-7000-8000-0000000004' || lpad(n::text, 2, '0'))::uuid, u.id, 'walk.c' || n, name, color, icon, n, false, parent::uuid, now(), now()

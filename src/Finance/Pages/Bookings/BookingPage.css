@@ -1,0 +1,60 @@
+/* The page of one booking as the accepted draft draws it: a large head with six facts and the note, the figures of the place under it; beside it the budget, the latest bookings there and the origin. Tokens only. */
+.bp { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.bp-col { display: contents; }
+.bp-head { order: 1; }
+.bp-main > .bp-tray { order: 2; }
+.bp-side > .bp-title:first-child, .bp-side > .bp-budget, .bp-side > .bp-per-day { order: 3; }
+.bp-main > .bp-title, .bp-there { order: 4; }
+.bp-side > * { order: 5; }
+@media (min-width: 1100px) {
+  .bp { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+  .bp-col { display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+  .bp-main { gap: var(--s4); }
+  .bp-main > .bp-title { margin-bottom: calc(var(--s2) - var(--s4)); }
+}
+.bp-side > .bp-title:not(:first-child) { margin-top: var(--s3); }
+.bp-title { margin: 0; padding-inline: var(--s4); font-size: var(--text-s); }
+.bp-head, .bp-there { display: grid; gap: var(--s4); margin: 0; min-width: 0; }
+.bp-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+.bp-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
+.bp-sign .avatar .icon { width: 28px; height: 28px; }
+.bp-who { display: grid; flex: 1; min-width: 180px; }
+.bp-who h2 { margin: 0; font-size: 24px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bp-extra { color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
+.bp-amount { text-align: end; }
+.bp-amount .money { font-size: clamp(30px, 3vw, 42px); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.bp-facts { display: grid; gap: var(--s2) var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+@media (max-width: 599px) { .bp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); } .bp-fact { gap: var(--s2); } .bp-value { font-size: var(--text-s); } }
+.bp-fact { display: flex; align-items: center; gap: var(--s3); min-height: 52px; min-width: 0; color: inherit; text-decoration: none; }
+.bp-fact .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
+.bp-words { display: grid; min-width: 0; }
+.bp-value { font-weight: 600; overflow-wrap: anywhere; }
+.bp-numbered { display: flex; gap: .3em; white-space: nowrap; }
+.bp-numbered > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 399px) { .bp-fact .avatar { width: 32px; height: 32px; } .bp-numbered { font-size: 13px; } }
+.bp-note { display: grid; gap: var(--s1); margin: 0; }
+.bp-note textarea { field-sizing: content; }
+.bp-note .bp-save { justify-self: end; }
+@media (scripting: enabled) { .bp-note .bp-save { display: none; } }
+.bp-note-read { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.bp-budget { display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; padding-inline: var(--s2); }
+.bp-budget .meter-row { flex: 1; min-width: 0; }
+.bp-mark .avatar { width: 38px; height: 38px; border-radius: 12px; }
+.bp-per-day { margin: 0; padding-inline: var(--s2); }
+.bp-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.bp-figures > div { display: grid; gap: 2px; }
+.bp-figures b { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bp-span { margin: 0; text-align: center; font-size: var(--text-s); }
+/* the figures and the columns are one card: the chart draws no card of its own in it */
+.bp-there .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; }
+.bp-there .ch-legend { display: none; }
+@media (min-width: 2000px) { .bp-there .ch-plot { --ch-h: 360px; } }
+/* raised rows in a set-in tray; a phone shows the rows alone */
+.bp-tray > .list { display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+.bp-tray .list > li { border-radius: 18px; background: var(--surface); box-shadow: var(--sh); overflow: hidden; }
+.bp-tray .list > li + li { border: 0; }
+.bp-tray .list > li > .row { min-height: 56px; margin: 0; padding: 8px 16px 8px 12px; }
+.bp-tray .avatar { border-radius: 12px; }
+@media (max-width: 1999px), (max-height: 1199px) { .bp-latest .list > li:nth-child(n + 5) { display: none; } }
+.bp-more { margin: 0; padding-inline: var(--s2); }
+@media (max-width: 899px) { .bp-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }

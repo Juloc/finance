@@ -98,7 +98,24 @@ public sealed record DayBalance(DateOnly Day, decimal? Amount, bool Complete);
 /// </summary>
 public sealed record BookingsView(
     IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode, BookingsAccount? Account = null, BookingsNames? Named = null,
-    IReadOnlyList<Finance.Expected.ExpectedItem>? Plan = null, IReadOnlyList<DayBalance>? ExpectedEnds = null);
+    IReadOnlyList<Finance.Expected.ExpectedItem>? Plan = null, IReadOnlyList<DayBalance>? ExpectedEnds = null)
+{
+    /// <summary>The names, colour and symbol the rows of <see cref="Plan"/> are drawn with (category and account): for a page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PlanLook? Look { get; init; }
+}
+
+public sealed record CategoryLook(string Name, int? Color, string? Icon);
+public sealed record PlanLook(IReadOnlyDictionary<Guid, CategoryLook> Categories, IReadOnlyDictionary<Guid, string> Accounts)
+{
+    /// <summary>The names of an expected payment as the names of a booking's row.</summary>
+    public BookingNames Names(Guid? accountId, Guid? categoryId)
+    {
+        var category = categoryId is { } c ? Categories.GetValueOrDefault(c) : null;
+        var account = accountId is { } a ? Accounts.GetValueOrDefault(a) : null;
+        return new BookingNames(account, category?.Name, category?.Color, category?.Icon, null, null, null, null, null, false);
+    }
+}
 
 /// <summary>The account the list is of (its page names it, offers its actions): its name, whether it is shown, whether it is made by hand. Read in the list's own first trip.</summary>
 public sealed record BookingsAccount(string Name, bool Active, bool Manual, bool Bank = false, bool Depot = false);

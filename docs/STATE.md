@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.54)
+
+- **Built and compared with the accepted drafts by picture (375, 1440, 2560 px, light):** Buchungen (a card per day, planned days flat above the line "Geplant") and one booking (large head, six facts, note on the page, budget, months and latest bookings); the whole overview of a merchant or contract is `/bookings/{id}/overview`.
+- **Differs from the drafts:** "Heute" carries no date (a label of the base); no receipt card, because no receipts are connected.
+- **Not checked:** the note saving itself in a real browser, a real phone, dark.
+
 ## Where it stands (2026-12-24, branch `feat/bank-logos`, pull request against `dev`)
 
 - **Built:** the plate of a known bank shows the bank's own picture, fetched by the runner from the fixed addresses in `BankLook` and kept in `bank_pictures` (migration 058, ARCHITECTURE 13.7). No logo is in the repository.

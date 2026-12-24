@@ -100,6 +100,10 @@ public static class BookingsRead
         // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
         var contracts = ahead is null ? null : ExpectedStore.AddContracts(batch, userId, today);
         var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
+        // an expected payment names its category and account like a booked one, so their names travel with the first trip
+        var lookCategories = ahead is null ? null : batch.Add("select c.id, c.name, coalesce(c.color, p.color), coalesce(c.icon, p.icon) from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id where c.user_id = $1",
+            r => (Id: r.GetGuid(0), Look: new CategoryLook(r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3))), userId);
+        var lookAccounts = ahead is null ? null : batch.Add("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId);
         await batch.RunAsync(ct);
 
         // an account, category, merchant, collection or contract that is not the person's own is "not found", never an empty list (DATA-03)
@@ -190,7 +194,8 @@ public static class BookingsRead
         coming.Reverse();
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
-        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds);
+        var look = lookCategories is null ? null : new PlanLook(lookCategories.Items.ToDictionary(x => x.Id, x => x.Look), lookAccounts!.Items.ToDictionary(x => x.Id, x => x.Name));
+        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look };
     }
 
     /// <summary>

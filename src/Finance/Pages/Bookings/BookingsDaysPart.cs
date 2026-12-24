@@ -32,6 +32,6 @@ public sealed class BookingsDaysPart(ReadBookings read, TimeProvider time) : Par
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href("/bookings", _query, after: o, account: true), BookingsAddress.Href("/bookings/days", _query, after: o, account: true)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href("/bookings", _query, before: n, account: true), BookingsAddress.Href("/bookings/days", _query, before: n, account: true)) : (DayMore?)null;
         // the rows that come in place get the same check boxes as the page's, joined to its form through form= (a guest has none)
-        return BookingRows.List(rows, _today, "bk", older, newer, true, _view.SharedMode is null ? BookingRows.Selection("/bookings") : null, null);
+        return BookingRows.List(rows, _today, "bk", older, newer, true, _view.SharedMode is null ? BookingRows.Selection("/bookings") : null, null, cards: true);
     }
 }

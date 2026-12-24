@@ -50,7 +50,7 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
             await p.BookingAsync(giro, "2026-10-05", -7m, "Baeckerei Eins"),
             await p.BookingAsync(giro, "2026-10-06", -8m, "Stadtbibliothek"),
         };
-        var (status, html, _) = await GetAsync(p, $"/bookings/{same[0]}");
+        var (status, html, _) = await GetAsync(p, $"/bookings/{same[0]}/overview");
         Assert.Equal(HttpStatusCode.OK, status);
         var listed = Listed(html);
         Assert.True(listed.SetEquals(same), "the overview holds exactly the bookings of the provider");
@@ -60,7 +60,7 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("126,00", html);
         Assert.Contains("overview", html);
         // a booking without a twin is alone in its overview
-        var (_, alone, _) = await GetAsync(p, $"/bookings/{others[0]}");
+        var (_, alone, _) = await GetAsync(p, $"/bookings/{others[0]}/overview");
         Assert.True(Listed(alone).SetEquals([others[0]]));
     }
 
@@ -76,7 +76,7 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
         var contract = (await p.OkAsync(p.Post("/api/contracts", new { name = "Streamingdienst", amount = 9.99m, currency = "EUR", cycle = "monthly", anchorOn = "2026-09-09" }))).GetProperty("id").GetGuid();
         await p.DoneAsync(p.Put($"/api/bookings/{a}/contract", new { contractId = contract }));
         await p.DoneAsync(p.Put($"/api/bookings/{b}/contract", new { contractId = contract }));
-        var (_, html, _) = await GetAsync(p, $"/bookings/{a}");
+        var (_, html, _) = await GetAsync(p, $"/bookings/{a}/overview");
         var listed = Listed(html);
         Assert.True(listed.SetEquals([a, b]), "a booking of a contract shows the contract's bookings, whatever their text");
         Assert.DoesNotContain(other, listed);
@@ -139,7 +139,10 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (status, html, _) = await GetAsync(p, $"/bookings/{id}");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains($"href=\"/bookings/{id}/edit\"", html);        // the clear button
-        Assert.DoesNotContain("name=\"note\"", html);                  // the overview does not edit
+        Assert.Contains("name=\"note\"", html);                        // the note is written on the page
+        var noted = await PostAsync(p, $"/bookings/{id}", ("note", "Auf der Seite"));
+        Assert.Equal(HttpStatusCode.SeeOther, noted.Status);
+        Assert.Equal("Auf der Seite", await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, id));
         var (editStatus, form, _) = await GetAsync(p, $"/bookings/{id}/edit");
         Assert.Equal(HttpStatusCode.OK, editStatus);
         Assert.Contains("name=\"note\"", form);
@@ -174,7 +177,8 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.DoesNotContain(w.PrivateBooking.ToString(), html);
             Assert.DoesNotContain(w.Contracted.ToString(), html);
             Assert.DoesNotContain("/contracts/", html);
-            Assert.DoesNotContain("overview-months", html);
+            Assert.DoesNotContain("booking-months", html);
+            Assert.DoesNotContain("/overview", html);
             // an address that names the owner's account or contract is not found for the guest, never an empty overview
             Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(guest, $"/overview?accountId={w.Private}")).Status);
             Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(guest, $"/overview?contractId={w.Contract}")).Status);

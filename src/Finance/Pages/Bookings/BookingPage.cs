@@ -9,50 +9,45 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// One booking, first as an overview (<c>/bookings/{id}</c>, the owner's wish of 2026-12-15: a tap on an amount shows, it does not edit): its facts read only (the amount, who, the day, the account, the category, the contract) with a clear
-/// "Bearbeiten" that opens the form (<see cref="BookingEditPage"/>), and below it the overview of all bookings of the same provider, or of its contract when it belongs to one (<see cref="AmountOverview"/>). A person who has a share of the
-/// account sees the facts the share allows and no overview: the overview reads the person's own rows, and the owner's other bookings, merchants and contracts are not theirs to see.
+/// One booking (<c>/bookings/{id}</c>, a tap on an amount shows, it does not edit), as the accepted draft has it: a large head with the facts and the note (written on the page and saved), what the person spends with the same
+/// provider or contract (figures and the months), and beside it the budget it counts toward, the latest bookings there and where the row came from. The whole overview of those bookings is a page of its own
+/// (<see cref="BookingOverviewPage"/>). Editing and the rest are keys of the bar and of its "⋮". A person who has a share of the account sees the facts the share allows and nothing that reads the owner's other rows.
 /// </summary>
-// the booking (1 trip), its choices (1) and the overview (2: who is "the same", then the rows and sums) with the shell
+// the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the names 1, the account and the balance 1, the budget 4) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
-[Budget(Calls = 4, Trips = 5)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, TimeProvider time) : Page
+[Budget(Calls = 4, Trips = 10)]
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, TimeProvider time) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
     private OverviewView? _overview;
-    private bool _write, _all;
+    private BookingAround? _around;
+    private bool _write;
     private DateOnly _today;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        _all = c.QueryFlag("all") == true;
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(read, new ById(id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
         var named = await c.Run(choices, new ChoiceQuery(id));
         if (named.Ok) _names = named.Value;
-        if (_view.Shared is null && await c.Run(overview, new OverviewQuery(new BookingsQuery(), id, c.Query("after"), _all)) is { Ok: true } seen) _overview = seen.Value;
+        if (_view.Shared is not null) return;
+        var b = _view.Booking;
+        if (await c.Run(overview, new OverviewQuery(new BookingsQuery(), id)) is { Ok: true } seen) _overview = seen.Value;
+        if (await c.Run(around, new BookingAroundQuery(id, b.AccountId, b.Day, b.Currency, b.Status == "booked")) is { Ok: true } near) _around = near.Value;
     }
 
-    /// <summary>"Herkunft": one line a source: how it came (an import's file, a bank read, by hand, read again), when, the Finanzen version that wrote it, and the state (new, completed, confirmed, edited with the names of the fields).</summary>
-    private static ListRow Origin(OriginLine o)
+    /// <summary>The note written on the page.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var title = new Piece((ref Html h) =>
-        {
-            h.T("origin.kind." + o.Kind, "name", o.Label);
-            h.Text(" "); h.At(o.At);
-        });
-        var sub = new Piece((ref Html h) =>
-        {
-            if (o.Version.Length > 0) { h.T("origin.version", "version", o.Version); h.Text(" · "); }
-            if (o.Effect == "edited" && o.Fields.Length > 0) h.T("origin.edited_fields", "fields", string.Join(", ", o.Fields));
-            else h.T("origin.effect." + o.Effect);
-        });
-        return new ListRow(null, title, sub, []) { Href = o.ImportRunId is not null ? "/settings/import" : null };
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var version = DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : (DateTimeOffset?)null;
+        var saved = await c.Run(setNote, new NoteChange(id, form.Get("note"), version));
+        return saved.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : saved.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(saved.Error!);
     }
 
     public override void Define(PageBody page)
@@ -61,38 +56,11 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         var b = item.Booking;
         var guest = item.Shared is not null;
         var editor = !guest ? _write : item.Shared == "editor";
-        var account = (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name;
-        var category = _names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name;
-        List<ValueLine> facts = [];
-        void Fact(string key, IComponent value) => facts.Add(new ValueLine(new T(key), value));
-        if (category is not null) Fact("booking.category", new Text(category));
-        if (account is not null) Fact("booking.account", new Text(account));
-        if (b.PurposeShown.Length > 0) Fact("booking.purpose", new Text(b.PurposeShown));
-        if (item.Contract is { } contract) Fact("booking.contract_label", new El(Tag.A, new Text(contract.Name)).Set(Attr.Href, "/contracts/" + contract.Id));
-        var collections = _names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name).ToList();
-        if (collections.Count > 0) Fact("booking.collections", new Text(string.Join(", ", collections)));
-        if (b.Note.Length > 0) Fact("booking.note", new Text(b.Note));
-
-        List<IComponent> head = [new RowList(new ListRow(
-            new Piece((ref Html h) => BookingRows.Lead(ref h, b)),
-            new Piece((ref Html h) => BookingEditPage.Facts.Name(ref h, b)),
-            new Piece((ref Html h) => BookingEditPage.Facts.Sub(ref h, b, account)),
-            [new Piece((ref Html h) => BookingEditPage.Facts.Amount(ref h, b, b.Value, item.Split))]))];
-        if (facts.Count > 0) head.Add(new ValuesBox([.. facts]));
-        List<IComponent> main = [new Card(null, [.. head])];
-        if (b.Status == "pending" && b.EndedAt is not null) main.Add(new Notice("warn", new T("booking.gone_hint")));
-        if (item.Origins is { Count: > 0 } origins) main.Add(new Card("booking.origin", new RowList([.. origins.Select(Origin)])));
+        var here = "/bookings/" + b.Id;
 
         page.Title("booking.title").Back("/bookings").HeadUnseen();
-        if (_overview is { } seen)
-        {
-            IComponent title = seen.ByContract ? new Say("overview.of_contract", ("name", seen.ContractName ?? "")) : new Say("overview.of_provider", ("name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose));
-            page.Add(new MainSide([.. main], [new El(Tag.H2, title).Class("ct"), new AmountOverview(seen, "/bookings/" + b.Id, [], _all, _today, true) { Narrow = true }]));
-        }
-        else foreach (var part in main) page.Add(part);
-
+        page.Add(new BookingScreen(item, _names, _overview, _around, _today, editor));
         if (!editor) return;
-        var here = "/bookings/" + b.Id;
         List<IComponent> actions = [new LinkButton(here + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/split", "booking.split_label", ButtonKind.Outline) { IconName = Ic.Scissors, Dialog = true }];
         if (!guest)
@@ -103,10 +71,48 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
             if (b.Status != "pending" || item.Contract is not null || b.ContractSource is not null)
                 actions.Add(new LinkButton(here + "/contract", "booking.contract_label", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true, InMenu = true });
             if (b.Value > 0 || b.RefundOfId is not null) actions.Add(new LinkButton(here + "/refund", "booking.refund_label", ButtonKind.Outline) { IconName = Ic.Refresh, Dialog = true, InMenu = true });
+            if (_overview is not null) actions.Add(new LinkButton(here + "/overview", "overview.title", ButtonKind.Outline) { IconName = Ic.List, InMenu = true });
             if (b.IsManual || (b.Status == "pending" && b.EndedAt is not null)) actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         }
         else actions.Add(new LinkButton(here + "/category", "booking.category", ButtonKind.Outline) { IconName = Ic.Bookmark, Dialog = true });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
+    }
+}
+
+/// <summary>Every booking of the provider or contract of one booking with its figures, chart, comparison and shares (<see cref="AmountOverview"/>).</summary>
+// the booking (1 trip) and the overview (2) with the shell
+[Page("/bookings/{id:guid}/overview", FinanzenHost.Perm.Read)]
+[Budget(Calls = 2, Trips = 3)]
+public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview, TimeProvider time) : Page
+{
+    private BookingDto _booking = null!;
+    private OverviewView? _overview;
+    private bool _all;
+    private DateOnly _today;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _all = c.QueryFlag("all") == true;
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var result = await c.Run(read, new ById(id));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _booking = result.Value.Booking;
+        // the set is read from the person's own rows: a booking of a shared account has no overview
+        if (result.Value.Shared is not null) { c.Redirect("/bookings/" + id); return; }
+        var seen = await c.Run(overview, new OverviewQuery(new BookingsQuery(), id, c.Query("after"), _all));
+        if (!seen.Ok) { c.Fail(seen.Error!); return; }
+        _overview = seen.Value;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var b = _booking;
+        var seen = _overview!;
+        IComponent title = seen.ByContract ? new Say("overview.of_contract", ("name", seen.ContractName ?? "")) : new Say("overview.of_provider", ("name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose));
+        page.Title("overview.title").Back("/bookings/" + b.Id);
+        page.Add(new El(Tag.H2, title).Class("ct"));
+        page.Add(new AmountOverview(seen, "/bookings/" + b.Id + "/overview", [], _all, _today, true));
     }
 }
 
