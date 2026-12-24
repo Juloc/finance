@@ -79,7 +79,7 @@ public sealed class ForecastPage(ReadForecastSheet read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("plan.forecast").WithoutHead().Add(new HiddenHeading("plan.forecast")).Add(new PlanCapsule("forecast"));
+        page.Title("plan.forecast").HeadUnseen().Add(new PlanCapsule("forecast"));
         var a = _sheet.Address;
         if (_sheet.Empty && a.Accounts is null)
         {

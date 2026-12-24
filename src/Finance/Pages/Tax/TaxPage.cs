@@ -77,7 +77,7 @@ public sealed class TaxPage(ReadTaxView read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("tax.title").WithoutHead().Add(new HiddenHeading("tax.title"));
+        page.Title("tax.title").HeadUnseen();
         page.Add(new AnalysisCapsule("tax"));
         if (!_view.Settings.Enabled)
         {
