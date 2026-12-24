@@ -54,8 +54,9 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("class=\"capsule", html);
         Assert.Contains("href=\"/budgets\"", html);
         Assert.Contains("href=\"/forecast\"", html);
-        Assert.Contains("class=\"trio", html);                                // the number strip of the base: the fixed costs per month and per year
-        Assert.Contains("beendet", html);                                   // the mark of the one that is ended
+        Assert.Contains(">Fixkosten<", html);                                // the fixed costs: the average, this month and the next, twelve columns
+        Assert.Contains("class=\"vt-col", html);
+        Assert.Contains("class=\"vt-ended\"", html);                          // the ended one is folded
         Assert.DoesNotContain("Streaming Seite", (await GetAsync(stranger, "/contracts")).Html);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/contracts/{id}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/contracts/{id}/delete")).Status);
@@ -72,43 +73,76 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         await ContractAsync(p, "Laufend Seite", 10m, Ahead(3));
         await ContractAsync(p, "Vorbei Seite", 777m, Ago(40), new { name = "Vorbei Seite", amount = 777m, currency = "EUR", cycle = "monthly", anchorOn = Ago(40), isActive = false });
         var all = (await GetAsync(p, "/contracts")).Html;
-        var fold = all.IndexOf("fold-card", StringComparison.Ordinal);
+        var fold = all.IndexOf("class=\"vt-ended\"", StringComparison.Ordinal);
         Assert.True(fold > 0);
         Assert.True(all.IndexOf("Laufend Seite", StringComparison.Ordinal) is > 0 and var running && running < fold);       // the running one is in the list above the fold
-        Assert.True(all.IndexOf("Vorbei Seite", StringComparison.Ordinal) > fold);                                          // the ended one only inside it
-        Assert.Contains("Beendet (1)", all);
-        Assert.DoesNotMatch(@"<details[^>]*fold-card[^>]*\bopen\b", all[fold..]);
-        var numbers = all[all.IndexOf(">Fixkosten<", StringComparison.Ordinal)..];                                           // the fixed costs stand in the last column
-        Assert.DoesNotContain("777,00", numbers);                                                                           // the numbers strip does not count it (with the comma: a random name may hold 777)
+        Assert.True(all.LastIndexOf("Vorbei Seite", StringComparison.Ordinal) > fold);                                      // the ended one only inside it
+        Assert.Matches(@"<span class=""vt-count"">1</span></summary>", all);
+        Assert.DoesNotMatch(@"<details class=""vt-ended""[^>]*\bopen\b", all);
+        var numbers = all[all.IndexOf("class=\"vt-box\"", StringComparison.Ordinal)..all.IndexOf("class=\"vt-main\"", StringComparison.Ordinal)];          // the fixed costs stand in the side column
+        Assert.DoesNotContain("777,00", numbers);                                                                           // the figures do not count it
         Assert.Contains("120,00", numbers);                                                                                  // 10 a month, 120 a year: the running one only
         var ended = (await GetAsync(p, "/contracts?state=ended")).Html;
         Assert.Contains("Vorbei Seite", ended);
         Assert.DoesNotContain("Laufend Seite", ended);
-        Assert.DoesNotContain("Beendet (", ended);
     }
 
     [Fact]
-    public async Task A_proposal_is_made_a_contract_with_one_click_and_a_no_is_remembered()
+    public async Task A_found_contract_is_a_hint_with_two_answers_and_a_no_can_be_taken_back()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var account = await p.AccountAsync("Vorschlag Seite");
         foreach (var d in new[] { 95, 65, 34, 4 }) await p.BookingAsync(account, Ago(d), -9.99m, "Musik Dienst Seite GmbH");
-        foreach (var d in new[] { 90, 60, 30, 1 }) await p.BookingAsync(account, Ago(d), -12m, "Zeitung Seite GmbH");
         var (_, html) = await GetAsync(p, "/contracts");
         Assert.Contains("Musik Dienst Seite", html);
-        Assert.Contains("contract.proposal_yes".Length > 0 ? "Anlegen" : "", html);
-        var form = Regex.Matches(html, @"<form[^>]*action=""/contracts""[^>]*>(.*?)</form>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).First(f => f.Contains("value=\"accept\"") && Regex.IsMatch(f, "musik", RegexOptions.IgnoreCase));
-        string Field(string name) => Regex.Match(form, $"name=\"{name}\" value=\"([^\"]*)\"").Groups[1].Value;
-        var made = await PostAsync(p, "/contracts", ("do", "accept"), ("providerKey", Field("providerKey")), ("currency", Field("currency")), ("direction", Field("direction")), ("cycle", Field("cycle")), ("interval", Field("interval")), ("amount", Field("amount")));
-        Assert.Equal(HttpStatusCode.SeeOther, made.Status);
-        Assert.Equal("/contracts", made.Location?.Split('?')[0]);      // it stays in the list: the next proposal is right there (DECISIONS)
-        var (_, after) = await GetAsync(p, "/contracts");
-        Assert.DoesNotContain("Musik Dienst Seite GmbH</span>", after.Split("Zeitung")[0]);       // it is a contract now, no more a proposal
-        var dismissed = await PostAsync(p, "/contracts", ("do", "dismiss"), ("providerKey", Regex.Match(after, "name=\"providerKey\" value=\"([^\"]*)\"").Groups[1].Value), ("currency", "EUR"));
-        Assert.Equal(HttpStatusCode.SeeOther, dismissed.Status);
-        Assert.DoesNotContain("name=\"providerKey\"", (await GetAsync(p, "/contracts")).Html);
+        Assert.Contains("href=\"/contracts/proposal/view?", html);                   // "Anlegen" opens the dialog of the proposal
+        var key = WebUtility.HtmlDecode(Regex.Match(html, "name=\"key\" value=\"(proposal:[^\"]*)\"").Groups[1].Value);
+        var no = await PostAsync(p, "/contracts", ("do", "answer"), ("key", key));
+        Assert.Equal(HttpStatusCode.SeeOther, no.Status);
+        Assert.DoesNotContain("Musik Dienst Seite", (await GetAsync(p, "/contracts")).Html);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/contracts?undo=answer&h=" + Token(key))).Status);
+        Assert.Contains("Musik Dienst Seite", (await GetAsync(p, "/contracts")).Html);
     }
+
+    [Fact]
+    public async Task A_deadline_is_answered_as_cancelled_and_taken_back_and_a_stranger_cannot_answer_or_cancel_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var stranger = await PersonAsync();
+        var id = await ContractAsync(p, "Frist Seite", 20m, null, new { name = "Frist Seite", amount = 20m, currency = "EUR", cycle = "monthly", anchorOn = Ahead(5), minTermEndsOn = Ahead(40), noticeValue = 1, noticeUnit = "months", autoRenews = true });
+        var (_, html) = await GetAsync(p, "/contracts");
+        Assert.Contains("Frist Seite kündigen?", html);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, "/contracts", ("do", "cancel"), ("id", id.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/contracts/{id}/cancel")).Status);
+        Assert.DoesNotContain("Frist Seite", (await GetAsync(stranger, "/contracts")).Html);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/contracts", ("do", "cancel"), ("id", id.ToString()))).Status);
+        Assert.DoesNotContain("Frist Seite kündigen?", (await GetAsync(p, "/contracts")).Html);
+        Assert.Contains("Gekündigt", (await GetAsync(p, $"/contracts/{id}")).Html);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts?undo=cancel&id={id}&s=none&e=&cc=")).Status);
+        Assert.Contains("Frist Seite kündigen?", (await GetAsync(p, "/contracts")).Html);
+    }
+
+    [Fact]
+    public async Task The_contracts_are_ordered_and_filtered_by_the_address_and_a_month_lists_its_payments()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await ContractAsync(p, "Ordnung Monat Seite", 10m, Ahead(3));
+        await ContractAsync(p, "Ordnung Jahr Seite", 200m, Ahead(3), new { name = "Ordnung Jahr Seite", amount = 200m, currency = "EUR", cycle = "yearly", anchorOn = Ahead(3) });
+        var (status, html) = await GetAsync(p, "/contracts?group=amount&cycles=yearly%3A1&cycles=monthly%3A1");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(html.IndexOf("Ordnung Jahr Seite", html.IndexOf("class=\"vt-list\"", StringComparison.Ordinal), StringComparison.Ordinal) < html.LastIndexOf("Ordnung Monat Seite", StringComparison.Ordinal));
+        var only = (await GetAsync(p, "/contracts?cycles=yearly%3A1")).Html;
+        Assert.Contains("class=\"chip on\"", only);
+        var month = Today.AddDays(3).ToString("yyyy-MM");
+        var dialog = await GetAsync(p, "/contracts/month?m=" + month);
+        Assert.Equal(HttpStatusCode.OK, dialog.Status);
+        Assert.Contains("Ordnung Jahr Seite", dialog.Html);
+    }
+
+    private static string Token(string key) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16];
 
     [Fact]
     public async Task A_contract_page_changes_the_contract_ends_it_takes_it_up_again_and_asks_before_it_deletes()
@@ -128,11 +162,11 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         var (_, changed) = await GetAsync(p, $"/contracts/{id}");
         Assert.Contains("Fitness Neu Seite", changed);
-        Assert.Contains("Zu kündigen bis", changed);                         // computed from the term and the notice
+        Assert.Contains("Wenn du bis", changed);                             // computed from the term and the notice
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}", ("do", "end"))).Status);
-        Assert.Contains("beendet", (await GetAsync(p, "/contracts")).Html);
+        Assert.Contains("class=\"vt-ended\"", (await GetAsync(p, "/contracts")).Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}", ("do", "reactivate"))).Status);
-        Assert.DoesNotContain("beendet", (await GetAsync(p, "/contracts")).Html);
+        Assert.DoesNotContain("class=\"vt-ended\"", (await GetAsync(p, "/contracts")).Html);
         var ask = await GetAsync(p, $"/contracts/{id}/delete");
         Assert.Equal(HttpStatusCode.OK, ask.Status);
         Assert.Contains("Fitness Neu Seite", ask.Html);

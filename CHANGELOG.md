@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Verträge: the page as in the accepted draft. At the right the fixed costs: the average month, this month with what is open, the next one, twelve months as columns (a tap lists that month's payments) and the categories. At the left "Braucht dich" with two plain answers for each hint and a way back, then search, order and filters, the contracts in groups with their average, the income and the ended ones folded. A phone shows the fixed costs first and filters in a sheet.
+- One contract: a new page. A large head with what it costs, the next payment and by when to cancel; the cancellation with "Kündigung vermerken"; the price with its course; the payments of the year; what was entered.
 - Tools for the AI: each says whether it gives something to the outside (fetching a logo and the legal texts do, so they wait for your yes to exactly these values) and whether its answer holds text from banks, files or other people.
 - Kategorien: the page as in the accepted draft. Kategorien, Händler and Regeln stand in one capsule; the groups are closed at first and show the amount of the month and their budget, every row has a menu; beside them the bookings without a category with a suggestion to tap, and two categories that mean the same; archived ones at the end.
 - Analyse: the page as in the accepted draft. The month with what is left over, the sentence against the month before (a running month against the same days), twelve months as a picture, "Wofür" with rows that open to merchants and six months, the largest expenses, what differs from usual; "Exportieren" and "Zeitraum" are keys, the accounts and an own span are in the Zeitraum dialog.
