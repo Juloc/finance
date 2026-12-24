@@ -23,7 +23,7 @@ public static class FilterWords
     /// <summary>"Dez. 2026", "Okt. – Dez. 2026", "3. Nov. – 5. Dez. 2026", or the one end that is set.</summary>
     public static string Span(in Html h, DateOnly? from, DateOnly? to, DateOnly today)
     {
-        if (from is null && to is null) return h.Plain("filter.all");
+        if (from is null && to is null) return h.Plain("filter.everything");
         if (to == today && from == today.AddDays(-6)) return h.Plain("filter.last7");
         if (to == today && from == today.AddDays(-29)) return h.Plain("filter.last30");
         if (from is not { } a) return h.Plain("filter.until").Replace("{day}", ForecastText.Day(h, to!.Value, true), StringComparison.Ordinal);
@@ -65,6 +65,9 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         _at = At(c.Query("at"));
         _part = c.Query("part") is "time" or "accounts" or "categories" or "amount" ? c.Query("part")! : "";
         var q = BookingsAddress.Read(c, OnAccount ? Guid.Parse(_at["/accounts/".Length..]) : null) with { After = null, Before = null };
+        // a day field that still holds what it was filled with is not a choice
+        if (c.Query("from0") is { Length: > 0 } filled && filled == c.Query("from")) q = q with { From = null };
+        if (c.Query("to0") is { Length: > 0 } shown && shown == c.Query("to")) q = q with { To = null };
         // the fields say an amount as a person writes it ("12,50"), the address as it stores it ("12.50"): both are read here
         var (min, max) = (FormAmount.Read(c.Query("min"), "EUR", out var badMin), FormAmount.Read(c.Query("max"), "EUR", out var badMax));
         var errors = new Dictionary<string, string>();
@@ -91,7 +94,22 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         page.Title("filter.title").AddDialog(new DialogCard("filter.title", BookingsAddress.Href(_at, _q, account: !OnAccount),
             [new Piece(Sum), new Form(Here, new Piece(Body)) { Id = FormId, Get = true, Layout = "bf" }],
             [new LinkButton(To(new BookingsQuery(OnAccount ? _q.AccountId : null, _q.Q), _part), "filter.reset", ButtonKind.Quiet) { IconName = Ic.Undo }],
-            [new Piece((ref Html h) => new Button(_view.Count == 0 ? "filter.show_none" : "filter.show", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check, Words = [("n", Number(h, _view.Count))] }.Write(ref h))], 'l'));
+            [new Piece(ShowKey)], 'l'));
+    }
+
+    /// <summary>The key of the foot: "608 Buchungen zeigen", on a phone "608 zeigen" (both are written, the stylesheet shows one).</summary>
+    private void ShowKey(ref Html h)
+    {
+        h.Open(Tag.Button); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.FormId, FormId);
+        Icon.WriteSmall(ref h, Ic.Check);
+        if (_view.Count == 0) { h.Open(Tag.Span); h.T("filter.show_none"); h.Close(Tag.Span); }
+        else
+        {
+            var n = Number(h, _view.Count);
+            h.Open(Tag.Span); h.Class("bf-long"u8); h.T(_view.Count == 1 ? "filter.show_count.one" : "filter.show_count.other", "n", n); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("bf-short"u8); h.T("filter.show", "n", n); h.Close(Tag.Span);
+        }
+        h.Close(Tag.Button);
     }
 
     private static string Number(in Html h, long n) => PlanText.Number(h.Texts.Language == "de", n, "#,##0");
@@ -103,7 +121,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         if (_view.Sums is { Count: > 0 } sums)
         {
             h.T("filter.sum");
-            for (var i = 0; i < sums.Count && i < 2; i++) { h.Text(i == 0 ? " " : " · "); h.Text(ForecastText.Figure(h, sums[i].Sum, sums[i].Currency)); }
+            for (var i = 0; i < sums.Count && i < 2; i++) { h.Text(i == 0 ? " " : " · "); if (sums[i].Sum > 0) h.Text("+"); h.Text(ForecastText.Figure(h, sums[i].Sum, sums[i].Currency)); }
         }
         h.Close(Tag.P);
     }
@@ -119,8 +137,10 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         new Chips("filter.quick",
             new Chip(To(_q with { Uncategorised = !_q.Uncategorised, CategoryIds = null }, _part), "filter.uncategorised", _q.Uncategorised, IconName: Ic.Help),
             new Chip(To(_q with { Min = Big ? null : 100, Max = null }, _part), "filter.big", Big, IconName: "trend-up"),
+            new Chip(To(_q with { WithContract = !_q.WithContract }, _part), "filter.contracts", _q.WithContract, IconName: Ic.Clock),
+            new Chip(To(_q with { NoTransfers = !_q.NoTransfers, Transfers = false }, _part), "filter.no_transfers", _q.NoTransfers, IconName: Sym.Arrows),
             new Chip(To(_q with { Unconfirmed = !_q.Unconfirmed }, _part), "filter.review", _q.Unconfirmed, IconName: Sym.Tag),
-            new Chip(To(_q with { Transfers = !_q.Transfers }, _part), "filter.transfers", _q.Transfers, IconName: Sym.Arrows),
+            new Chip(To(_q with { Transfers = !_q.Transfers, NoTransfers = false }, _part), "filter.transfers", _q.Transfers, IconName: Sym.Arrows),
             new Chip(To(_q with { NoFuture = !_q.NoFuture }, _part), "filter.no_future", _q.NoFuture, IconName: Ic.Clock)).Write(ref h);
         h.Close(Tag.Div);
 
@@ -144,15 +164,16 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
 
     private void Row(ref Html h, string part, string key, string icon, int colour, string value, bool set, WriteTo panel)
     {
-        h.Open(Tag.Details); h.Class("bf-row"u8); h.Set(Attr.NameOf, "part"); h.Set(Attr.Data("part"), part); if (_part == part) h.Flag(Attr.Of("open"));
+        h.Open(Tag.Details); h.Class("bf-row"u8); h.Set(Attr.NameOf, "part"); h.Set(Attr.Data("part"), part); // the period stands open when nothing else is named, as in the draft
+        if (_part == part || _part.Length == 0 && part == "time") h.Flag(Attr.Of("open"));
         h.Open(Tag.Summary);
-        new Avatar { IconName = icon, Cat = colour, Size = AvatarSize.Small }.Write(ref h);
+        new Avatar { IconName = icon, Cat = colour, Square = true }.Write(ref h);
         h.Open(Tag.Span); h.T(key); h.Close(Tag.Span);
         Open(ref h, Tag.B, set ? "bf-set" : "bf-any", "is-" + part); h.Text(value); h.Close(Tag.B);
         Icon.WriteSmall(ref h, Ic.Down);
         h.Close(Tag.Summary);
         h.Open(Tag.Div); h.Class("bf-panel"u8);
-        h.Open(Tag.H2); h.T(key); h.Close(Tag.H2);
+        h.Open(Tag.H2); h.Class("ct"u8); h.T(key); h.Close(Tag.H2);
         panel(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Details);
@@ -163,7 +184,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         var first = new DateOnly(_today.Year, _today.Month, 1);
         (string Key, DateOnly? From, DateOnly? To)[] quick =
         [
-            ("filter.all", null, null), ("filter.last7", _today.AddDays(-6), _today), ("filter.last30", _today.AddDays(-29), _today), ("filter.this_month", first, FilterWords.Last(first)),
+            ("filter.everything", null, null), ("filter.last7", _today.AddDays(-6), _today), ("filter.last30", _today.AddDays(-29), _today), ("filter.this_month", first, FilterWords.Last(first)),
             ("filter.last_month", first.AddMonths(-1), first.AddDays(-1)), ("filter.this_year", new(_today.Year, 1, 1), new(_today.Year, 12, 31)),
         ];
         Open(ref h, Tag.Div, "bf-line", "spans");
@@ -185,16 +206,24 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
             h.Open(Tag.Svg); h.Set(Attr.Width, "28"); h.Set(Attr.Height, height.ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
             h.Open(Tag.Rect); h.Set(Attr.Width, "28"); h.Set(Attr.Height, "100%"); h.Set(Attr.Of("rx"), Math.Min(8, height / 2).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Rect);
             h.Close(Tag.Svg);
-            h.Open(Tag.Span); h.T("fmt.month." + month.Month); h.Close(Tag.Span);
+            h.Open(Tag.Span); var word = h.Plain("fmt.month." + month.Month).TrimEnd('.'); h.Text(word.Length > 3 ? word[..3] : word); h.Close(Tag.Span);
             if (month.Month == 1 || month == _view.Months[0].First) { h.Open(Tag.Small); h.Number(month.Year); h.Close(Tag.Small); }
             h.Close(Tag.A);
         }
         h.Close(Tag.Div);
         h.Open(Tag.P); h.Class("bf-hint"u8); h.T(single is null ? "filter.months_hint" : "filter.months_second"); h.Close(Tag.P);
         Open(ref h, Tag.Div, "bf-pair", "days");
-        new FormControl("from", "filtersheet.from", _state, ControlKind.Date, start: _q.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Placeholder("filter.any_amount").Write(ref h);
-        new FormControl("to", "filtersheet.to", _state, ControlKind.Date, start: _q.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Placeholder("filter.any_amount").Write(ref h);
+        // an end that is not chosen shows the span there is, from the oldest booking to today; what it showed travels beside it, so an untouched field chooses nothing
+        Day(ref h, "from", "filtersheet.from", _q.From, _view.Oldest);
+        Day(ref h, "to", "filtersheet.to", _q.To, _today);
         h.Close(Tag.Div);
+    }
+
+    private void Day(ref Html h, string name, string key, DateOnly? chosen, DateOnly? shown)
+    {
+        var value = (chosen ?? shown)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+        new FormControl(name, key, _state, ControlKind.Date, start: value).Placeholder("filter.any_amount").Write(ref h);
+        if (chosen is null && value.Length > 0) new HiddenField(name + "0", value).Write(ref h);
     }
 
     private void Accounts(ref Html h)
@@ -239,7 +268,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     private void Amount(ref Html h)
     {
         Open(ref h, Tag.Div, "bf-line", "direction");
-        new Capsule("filter.direction", new NavLink(To(_q with { Direction = null }, "amount"), "filter.all", _q.Direction is null), new NavLink(To(_q with { Direction = "out" }, "amount"), "filter.out", _q.Direction == "out"),
+        new Capsule("filter.direction", new NavLink(To(_q with { Direction = null }, "amount"), "filter.everything", _q.Direction is null), new NavLink(To(_q with { Direction = "out" }, "amount"), "filter.out", _q.Direction == "out"),
             new NavLink(To(_q with { Direction = "in" }, "amount"), "filter.in", _q.Direction == "in")).Write(ref h);
         h.Close(Tag.Div);
         Open(ref h, Tag.Div, "bf-line", "sizes");

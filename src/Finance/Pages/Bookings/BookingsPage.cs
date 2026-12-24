@@ -195,6 +195,8 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         if (_query.NoFuture && !_query.Counted) Chip("filter.no_future", "noFuture");
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");
+        if (_query.WithContract) Chip("filter.contracts", "withContract");
+        if (_query.NoTransfers) Chip("filter.no_transfers", "noTransfers");
         var keep = BookingsAddress.Pairs(_query).Where(p => p.Name != "q" && !(_account && p.Name == "accountId")).ToList();
         // the key that opens the filter is the page's own, not a filter of the base's bar: the frame would move that into the top bar of a phone, and the draft has it beside the search
         var filter = BookingsAddress.Href("/bookings/filter", _query, account: true, also: ("at", _path));

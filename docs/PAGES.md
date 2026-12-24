@@ -64,15 +64,15 @@ Reached from "Verbindungen" on Konten, from the page of an account and from the 
 
 ## The filter of Buchungen (`/bookings/filter`, decided 2026-12-23)
 
-- **A dialog over the list** (with script), a page with the same card (without). Its head says the sum of what is shown (without transfers, unless only they are asked), its foot "Zurücksetzen" (the words searched stay) and "258 zeigen" with the number the list then has, the noted and the coming bookings among them.
-- **Quick choices:** Ohne Kategorie · Über 100 € · Kategorie prüfen · Nur Umbuchungen · Zukunft ausblenden.
-- **Rows with a sign:** Zeitraum, Konten, Kategorien, Betrag, each with its present value at the right. A row opens in place; from 860 px its choice stands beside the rows, and one always does. One row is open at a time.
-- **Zeitraum:** quick spans, the last 13 months as columns (what went out, or what came in when only that is asked; under the other choices), "Von" and "Bis". One tap is that month, a tap on another one makes a span of the two, the same month again is every day. On a phone the columns are swiped, the newest at the right.
+- **A dialog over the list** (with script), a page with the same card (without). Its head says the sum of what is shown (without transfers, unless only they are asked), its foot "Zurücksetzen" (the words searched stay) and "258 Buchungen zeigen" (on a phone "258 zeigen") with the number the list then has, the noted and the coming bookings among them.
+- **Quick choices:** Ohne Kategorie · Über 100 € · Verträge · Ohne Umbuchungen · Kategorie prüfen · Nur Umbuchungen · Zukunft ausblenden (the draft's "Ohne Beleg" and "Mit Beleg" wait for Belege).
+- **Rows with a sign:** Zeitraum, Konten, Kategorien, Betrag, each with its present value at the right. Zeitraum is open at the start. A row opens in place; from 860 px its choice stands beside the rows, and one always does. One row is open at a time.
+- **Zeitraum:** quick spans, the last 13 months as columns (what went out, or what came in when only that is asked; under the other choices), "Von" and "Bis", filled with the oldest booking and today while nothing is chosen (a field left like that chooses nothing). One tap is that month, a tap on another one makes a span of the two, the same month again is every day. On a phone the columns are swiped, the newest at the right.
 - **Konten, Kategorien:** tiles to tap, several at once, each with the number of bookings it would show under the other choices. A main category has those of the ones under it. On the list of one account the row Konten is left out.
-- **Betrag:** Alle, Ausgänge, Eingänge; four spans; "von" and "bis". An amount is meant without its sign.
-- **The state is the address:** every choice is a link to the dialog with that choice made; the fields belong to a form that only asks; the key leads to the list with the names `BookingsAddress` reads (`min` and `max` are the two new ones). `BookingsFilterDialog.js` fetches the same addresses and puts the pieces in place, one after the other.
+- **Betrag:** Alles, Ausgänge, Eingänge; four spans; "von" and "bis". An amount is meant without its sign.
+- **The state is the address:** every choice is a link to the dialog with that choice made; the fields belong to a form that only asks; the key leads to the list with the names `BookingsAddress` reads (`min`, `max`, `withContract` and `noTransfers` are the new ones). `BookingsFilterDialog.js` fetches the same addresses and puts the pieces in place, one after the other.
 - What has no choice here (a merchant, a collection, a contract, "wie in der Auswertung") travels along and is taken off with its chip over the list.
-- On a phone the key "Filter" stands in the top bar or its "⋮".
+- "Filter" is a key beside the search, on a phone a round one.
 
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 

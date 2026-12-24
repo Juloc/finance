@@ -37,9 +37,9 @@ public static class BookingLimits
     public const int Counterparty = 200, Purpose = 500, Note = 2000;
 }
 
-/// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts; <c>NotSavings</c>: with <c>Counted</c>, not the rows of the category tree <c>savings</c>, which a spending figure leaves out): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract, the bookings named (a budget's counted ones).</summary>
+/// <summary>What narrows the timeline (<c>Counted</c>: only what the analysis counts, read through <c>counted_rows</c> so a refund sits under its original's category; <c>Uncategorised</c>: no category; <c>AccountIds</c>: several accounts; <c>NotSavings</c>: with <c>Counted</c>, not the rows of the category tree <c>savings</c>, which a spending figure leaves out): words in the counterparty or purpose, the direction of the money ("in" or "out"), a period of days (both ends included), categories (with their subcategories), a merchant, only the categories nobody has confirmed, only transfers, the payments of a contract or of any contract, no transfers, the bookings named (a budget's counted ones).</summary>
 public sealed record BookingFilter(string? Text = null, string? Direction = null, DateOnly? From = null, DateOnly? To = null,
-    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false, string[]? Counterparties = null, decimal? Min = null, decimal? Max = null)
+    Guid[]? CategoryIds = null, Guid? MerchantId = null, bool Unconfirmed = false, bool OnlyTransfers = false, Guid? CollectionId = null, Guid? ContractId = null, Guid[]? Ids = null, string? Part = null, DateOnly? Today = null, bool Counted = false, bool Uncategorised = false, Guid[]? AccountIds = null, bool NotSavings = false, string[]? Counterparties = null, decimal? Min = null, decimal? Max = null, bool WithContract = false, bool NoTransfers = false)
 {
     public static readonly string[] Directions = ["in", "out"];
 }
@@ -106,7 +106,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
 
     /// <summary>
     /// What narrows a list of bookings, in one place for the timeline and for the rows that are still to come: <c>$1</c> person, <c>$2</c> account, <c>$6</c> to <c>$16</c> the filter,
-    /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$24</c> and <c>$25</c> the amount from and to without its sign, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on; a pending row that ended is never still to come).
+    /// <c>$19</c> to <c>$22</c> counted, uncategorised, several accounts and not the savings tree, <c>$24</c> and <c>$25</c> the amount from and to without its sign, <c>$26</c> only payments of a contract and <c>$27</c> no transfers, <c>$17</c> and <c>$18</c> the part of time (<c>past</c> is everything but the future below, <c>ahead</c> is the pending rows and those dated after today, from today on; a pending row that ended is never still to come).
     /// </summary>
     internal const string Conditions =
         """
@@ -123,6 +123,8 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
                and (not $13 or is_transfer)
                and ($14::uuid is null or id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $14))
                and ($15::uuid is null or contract_id = $15)
+               and (not $26 or contract_id is not null)
+               and (not $27 or not is_transfer)
                and ($16::uuid[] is null or id = any($16))
                and ($23::text[] is null or counterparty = any($23))
                and ($17::text is null or ($17 = 'past' and (day is null or day < $18 or (day = $18 and status = 'booked') or (day >= $18 and ended_at is not null)))
@@ -138,7 +140,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
         """;
 
     internal static object?[] Arguments(Guid userId, Guid? accountId, Guid? afterId, DateOnly? afterDay, int limit, BookingFilter f) =>
-        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings, f.Counterparties, f.Min, f.Max];
+        [userId, accountId, afterId, afterDay, limit, f.Text, f.Direction, f.From, f.To, f.CategoryIds, f.MerchantId, f.Unconfirmed, f.OnlyTransfers, f.CollectionId, f.ContractId, f.Ids, f.Part, f.Today, f.Counted, f.Uncategorised, f.AccountIds, f.NotSavings, f.Counterparties, f.Min, f.Max, f.WithContract, f.NoTransfers];
 
     /// <summary>Most real rows of the future one answer holds.</summary>
     public const int AheadLimit = 2000;

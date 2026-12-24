@@ -111,7 +111,7 @@ public static class BookingsRead
         var sharedAccount2 = shared ? mode!.Items.Select(x => ((string Mode, string Name)?)x).FirstOrDefault() : null;
         var sharedMode = sharedAccount2?.Mode;
         if (q.AccountId is not null && own!.Items.Count == 0 && sharedMode is null) return Error.NotFound();
-        if (sharedMode is not null && (q.CategoryIds is not null || q.MerchantId is not null || q.CollectionId is not null || q.ContractId is not null || q.AccountIds is not null || q.Unconfirmed || q.Transfers || q.Counted || q.Uncategorised || q.NotSavings)) return Error.NotFound();
+        if (sharedMode is not null && (q.CategoryIds is not null || q.MerchantId is not null || q.CollectionId is not null || q.ContractId is not null || q.AccountIds is not null || q.Unconfirmed || q.Transfers || q.Counted || q.Uncategorised || q.NotSavings || q.WithContract || q.NoTransfers)) return Error.NotFound();
         if (categories is not null && categories.Items.Count != q.CategoryIds!.Distinct().Count()) return Error.NotFound();
         if (accountsOwned is not null && accountsOwned.Items[0] != q.AccountIds!.Distinct().Count()) return Error.NotFound();
         if (merchant?.Items.Count == 0 || collection?.Items.Count == 0 || contract?.Items.Count == 0) return Error.NotFound();
@@ -149,7 +149,7 @@ public static class BookingsRead
         {
             var snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked!, today, ct);
             var expectedRows = expected.Compose(contracts!, snapshot, null, today);
-            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId, q.AccountIds, q.Uncategorised, q.Min, q.Max);
+            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId, q.AccountIds, q.Uncategorised, q.Min, q.Max, q.WithContract);
             var keeps = ExpectedStore.Keeps(aheadFilter, expectedRows.Scopes, q.CategoryIds is { } categoryIds ? ExpectedStore.WithChildren(categoryIds, snapshot.Tree) : null);
             var horizon = today.AddDays(364);
             // a late payment stands on today (it is still to come, the forecast counts it today too); nothing before the day filter's start or after its end
@@ -164,7 +164,7 @@ public static class BookingsRead
             plan = [.. kept.Where(x => x.Item is not null).Select(x => x.Item!)];
             shown = [.. kept.Where(x => x.Booking is not null).Select(x => x.Booking!)];
             // the balance expected at the end of each future day: today's balance and every row (real or expected, in this currency) up to the day; only when nothing narrows the list but the account
-            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings && q.Min is null && q.Max is null;
+            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings && q.Min is null && q.Max is null && !q.WithContract && !q.NoTransfers;
             var start = dayEnds.FirstOrDefault(e => e.Day == today);
             if (plain && start?.Amount is { } balance)
             {
