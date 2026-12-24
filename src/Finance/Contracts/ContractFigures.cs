@@ -22,11 +22,11 @@ public static class ContractFigures
         return steps;
     }
 
-    /// <summary>The average month by main category and currency, the dearest first: the running expense contracts that count as fixed costs.</summary>
+    /// <summary>The average month by main category and currency, the dearest first: the running expense contracts that count as fixed costs, without those whose payments stopped.</summary>
     public static List<CategoryShare> Shares(IEnumerable<ContractRow> contracts, IReadOnlyDictionary<Guid, ContractCategory> categories)
     {
         Guid? Main(Guid? id) => id is { } own && categories.TryGetValue(own, out var c) ? c.Parent is { } up && categories.ContainsKey(up) ? up : own : null;
-        return [.. contracts.Where(c => !c.Ended && c.Direction == "expense" && c.CountsAsFixedCost)
+        return [.. contracts.Where(c => !c.Ended && c.Direction == "expense" && c.CountsAsFixedCost && c.StoppedSince is null)
             .GroupBy(c => (Category: Main(c.CategoryId), c.Currency))
             .Select(g => new CategoryShare(g.Key.Category, g.Key.Currency, Math.Round(g.Sum(c => Yearly(c)) / 12m, Money.Digits(g.Key.Currency), MidpointRounding.AwayFromZero)))
             .OrderBy(s => s.Currency, StringComparer.Ordinal).ThenByDescending(s => s.PerMonth).ThenBy(s => s.Category)];

@@ -18,6 +18,9 @@ public sealed record ContractGroup(string Key, string? Name, IReadOnlyList<Guid>
 public static class ContractGroups
 {
     public const string Due = "due", Category = "category", Account = "account", Cycle = "cycle", Amount = "amount", Year = "year", None = "none";
+
+    /// <summary>The key of the group, last in every grouping but <see cref="Due"/>, of the contracts whose payments stopped; by due day they have no payment ahead (<see cref="None"/>). They are in no sum.</summary>
+    public const string Stopped = "stopped";
     public static readonly string[] Kinds = [Due, Category, Account, Cycle, Amount, Year];
 
     /// <summary>The limits of the bands: a value belongs to the band whose upper limit it does not reach (50 is in "50-100").</summary>
@@ -52,7 +55,7 @@ public static class ContractGroups
     public static List<ContractGroup> Of(string kind, IReadOnlyList<(ContractRow Row, ContractFields Fields)> items, Names names, DateOnly today)
     {
         decimal PerYear(ContractFields f) => f.Amount * ContractCycle.PeriodsPerYear(f.Cycle, f.Interval);
-        string Key((ContractRow Row, ContractFields Fields) c) => kind switch
+        string Key((ContractRow Row, ContractFields Fields) c) => c.Row.StoppedSince is not null && kind != Due ? Stopped : kind switch
         {
             Due => DueKey(c.Row.NextDay, today),
             Category => c.Fields.CategoryId is { } id ? MainOf(id, names).ToString("D") : None,
@@ -64,7 +67,7 @@ public static class ContractGroups
         string? Name(string key) => !Guid.TryParse(key, out var id) ? null : kind == Category ? names.Categories.GetValueOrDefault(id).Name : names.Accounts.GetValueOrDefault(id);
         // the dear ones first where the size is what is asked; otherwise the order of the list
         var ordered = kind switch { Amount => items.OrderByDescending(c => c.Fields.Amount), Year => items.OrderByDescending(c => PerYear(c.Fields)), _ => items.OrderBy(_ => 0) };
-        var groups = ordered.GroupBy(Key).Select(g => (Group: new ContractGroup(g.Key, Name(g.Key), [.. g.Select(c => c.Row.Id)], Sums([.. g.Select(c => c.Fields)], PerYear)), First: g.First().Fields));
+        var groups = ordered.GroupBy(Key).Select(g => (Group: new ContractGroup(g.Key, Name(g.Key), [.. g.Select(c => c.Row.Id)], Sums([.. g.Where(c => c.Row.StoppedSince is null).Select(c => c.Fields)], PerYear)), First: g.First().Fields));
         return [.. (kind switch
         {
             Due => groups.OrderBy(g => Array.IndexOf(DueKeys, g.Group.Key)),
@@ -72,7 +75,7 @@ public static class ContractGroups
             Amount => groups.OrderByDescending(g => g.First.Amount),
             Year => groups.OrderByDescending(g => PerYear(g.First)),
             _ => groups.OrderBy(g => g.Group.Key == None).ThenBy(g => g.Group.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Group.Key, StringComparer.Ordinal),
-        }).Select(g => g.Group)];
+        }).Select(g => g.Group).OrderBy(g => g.Key == Stopped)];
     }
 
     private static List<ContractGroupSum> Sums(IReadOnlyList<ContractFields> items, Func<ContractFields, decimal> perYear) =>

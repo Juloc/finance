@@ -146,7 +146,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private static Guid? Id(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetGuid(i);
 
     /// <summary><see cref="PaidFrom"/>: the account of the newest linked booking, null when none was ever linked.</summary>
-    private sealed record Raw(Guid Id, ContractFields Fields, DateTimeOffset CreatedAt, long Payments, DateOnly? LastPaid, Guid? MerchantId, Guid? PaidFrom, DateOnly[] Recent)
+    internal sealed record Raw(Guid Id, ContractFields Fields, DateTimeOffset CreatedAt, long Payments, DateOnly? LastPaid, Guid? MerchantId, Guid? PaidFrom, DateOnly[] Recent)
     {
         public DateOnly DueAnchor => ContractSchedule.DueAnchor(Fields.AnchorOn, Fields.Cycle, Fields.Interval, Recent);
     }
@@ -171,8 +171,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         from accounts a where a.user_id = $1
         """;
 
-    private (Guid Account, DateOnly? Day) ReadReadTo(NpgsqlDataReader r) =>
-        (r.GetGuid(0), r.IsDBNull(1) ? Day(r, 2) : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(r.Time(1), time.LocalTimeZone).DateTime));
+    private static (Guid Account, DateOnly? Day) ReadToRow(NpgsqlDataReader r, TimeZoneInfo zone) =>
+        (r.GetGuid(0), r.IsDBNull(1) ? Day(r, 2) : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(r.Time(1), zone).DateTime));
+
+    private (Guid Account, DateOnly? Day) ReadReadTo(NpgsqlDataReader r) => ReadToRow(r, time.LocalTimeZone);
 
     private static Dictionary<Guid, DateOnly> ReadTo(IEnumerable<(Guid Account, DateOnly? Day)> rows) => rows.Where(r => r.Day is not null).ToDictionary(r => r.Account, r => r.Day!.Value);
 
@@ -198,6 +200,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var paid = payments.Concat(raw.Recent.Where(d => payments.All(p => p.Day != d)).Select(d => new Payment(Guid.NewGuid(), d))).ToList();
         var gap = watched ? ContractSchedule.Gap(anchor, f.AnchorOn, f.Cycle, f.Interval, f.EndsOn, paid, today, read!.Value) : [];
         DateOnly? stopped = ContractSchedule.Stopped(f.Cycle, f.Interval, gap, today) ? gap[0] : null;
+        if (stopped is not null) next = null;
         return new(raw.Id, f.Direction, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost, f.AutoDetected, f.MinTermEndsOn,
             f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, next,
             MoneyJson.Text(ContractCycle.PerMonth(f.Amount, f.Cycle, f.Interval, digits)), MoneyJson.Text(ContractCycle.PerYear(f.Amount, f.Cycle, f.Interval, digits)),
@@ -210,8 +213,53 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
 
     private static (Guid Contract, Payment Payment) ReadPayment(NpgsqlDataReader r) => (r.GetGuid(0), new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2)));
 
-    private static List<ContractRow> Filtered(IEnumerable<Raw> raws, DateOnly today, Dictionary<Guid, List<Payment>> payments, Dictionary<Guid, DateOnly> readTo, string? state) =>
-        [.. OfState(raws.Select(r => Derive(r, today, payments.GetValueOrDefault(r.Id) ?? [], readTo)), state).OrderBy(c => c.Ended).ThenBy(c => c.NextDay ?? DateOnly.MaxValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.Id)];
+    private static List<ContractRow> Filtered(IEnumerable<ContractRow> rows, string? state) =>
+        [.. OfState(rows, state).OrderBy(c => c.Ended).ThenBy(c => c.NextDay ?? DateOnly.MaxValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.Id)];
+
+    /// <summary>All contracts of one person as they stand today, read by statements of a batch of the caller's: what each was paid and how far its account is read. Verträge, the future and the forecast ask it.</summary>
+    public sealed class Standing
+    {
+        private readonly SqlBatch.Rows<Raw> _raws;
+        private readonly SqlBatch.Rows<(Guid Contract, Payment Payment)> _payments;
+        private readonly SqlBatch.Rows<(Guid Account, DateOnly? Day)> _read;
+        private readonly DateOnly _today;
+        private List<ContractRow>? _rows;
+
+        internal Standing(SqlBatch batch, Guid userId, DateOnly today, TimeZoneInfo zone)
+        {
+            _today = today;
+            _raws = batch.Add($"select {Columns} from contracts c where c.user_id = $1", ReadRaw, userId);
+            _payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
+            _read = batch.Add(ReadToSql, r => ReadToRow(r, zone), userId, today);
+        }
+
+        internal IReadOnlyList<Raw> Raws => _raws.Items;
+        public Dictionary<Guid, DateOnly> ReadTo() => ContractStore.ReadTo(_read.Items);
+        public Dictionary<Guid, List<Payment>> Payments() => ByContract(_payments.Items);
+
+        /// <summary>Every contract with what is derived from it (call after the batch ran).</summary>
+        public List<ContractRow> Rows()
+        {
+            if (_rows is not null) return _rows;
+            var (payments, readTo) = (Payments(), ReadTo());
+            return _rows = [.. _raws.Items.Select(r => Derive(r, _today, payments.GetValueOrDefault(r.Id) ?? [], readTo))];
+        }
+
+        private bool Counted(ContractFields f, DateOnly endedSince) => f.IsActive && f.CountsAsFixedCost && (f.EndsOn is not { } end || end >= endedSince);
+
+        /// <summary>The contracts the future expects something of: active, counting as fixed costs, not over before <paramref name="endedSince"/>, and their payments not stopped.</summary>
+        public List<ExpectedContract> Expected(DateOnly endedSince)
+        {
+            var (payments, stopped) = (Payments(), Rows().Where(r => r.StoppedSince is not null).Select(r => r.Id).ToHashSet());
+            return [.. _raws.Items.Where(r => Counted(r.Fields, endedSince) && !stopped.Contains(r.Id)).Select(r => new ExpectedContract(r.Id, r.Fields.Name, r.Fields.Direction, r.Fields.Amount, r.Fields.Currency,
+                r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, DateOnly.FromDateTime(r.CreatedAt.UtcDateTime), payments.GetValueOrDefault(r.Id) ?? []))];
+        }
+
+        /// <summary>The contracts whose payments are no everyday spending: the expected ones and those that stopped.</summary>
+        public HashSet<Guid> Explained(DateOnly endedSince) => [.. _raws.Items.Where(r => Counted(r.Fields, endedSince)).Select(r => r.Id)];
+    }
+
+    public static Standing AddStanding(SqlBatch batch, Guid userId, DateOnly today, TimeZoneInfo zone) => new(batch, userId, today, zone);
 
     private static IEnumerable<ContractRow> OfState(IEnumerable<ContractRow> rows, string? state) => rows.Where(c => state switch
         {
@@ -226,13 +274,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     /// <summary>The contracts of the person, newest rhythm first by next day (a short list the page keeps whole, so it is not paged). <paramref name="state"/>: <c>active</c> (expenses that run), <c>ended</c>, <c>income</c>, <c>cancelled</c> (runs until its last day); none: all.</summary>
     public async Task<List<ContractRow>> ListAsync(SqlScope sql, Guid userId, string? state, CancellationToken ct = default)
     {
-        var today = Today;
         var batch = sql.Batch();
-        var raws = batch.Add($"select {Columns} from contracts c where c.user_id = $1", ReadRaw, userId);
-        var payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
-        var read = batch.Add(ReadToSql, ReadReadTo, userId, today);
+        var standing = AddStanding(batch, userId, Today, time.LocalTimeZone);
         await batch.RunAsync(ct);
-        return Filtered(raws.Items, today, ByContract(payments.Items), ReadTo(read.Items), state);
+        return Filtered(standing.Rows(), state);
     }
 
     /// <summary><see cref="ListAsync(SqlScope, Guid, string?, CancellationToken)"/> for a part that has not moved yet (the start page, the hints): on a scope of its own.</summary>
@@ -280,12 +325,10 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     {
         var today = Today;
         var batch = sql.Batch();
-        var raws = batch.Add($"select {Columns} from contracts c where c.user_id = $1", ReadRaw, userId);
-        var payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
+        var standing = AddStanding(batch, userId, today, time.LocalTimeZone);
         var linked = batch.Add(LinkedSql, r => new LinkedPayment(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetBoolean(5)), userId, new DateOnly(today.Year, today.Month, 1));
         var found = AddDetection(batch, userId, today);
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
-        var read = batch.Add(ReadToSql, ReadReadTo, userId, today);
         var answers = HintStore.AddAnswers(batch, userId, today);
         var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_contracts"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         var categories = batch.Add("select id, name, parent_id, color, icon from categories where user_id = $1",
@@ -297,19 +340,19 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             r => (Id: r.GetGuid(0), Move: new ContractPriceMove(r.GetDecimal(1), r.GetDecimal(2), r.GetFieldValue<DateOnly>(3))), userId);
         await batch.RunAsync(ct);
 
-        var all = Filtered(raws.Items, today, ByContract(payments.Items), ReadTo(read.Items), null);
+        var all = Filtered(standing.Rows(), null);
         var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Account.Name));
         var items = Narrowed(all, filter, names);
-        var fields = raws.Items.ToDictionary(r => r.Id, r => r.Fields);
+        var fields = standing.Raws.ToDictionary(r => r.Id, r => r.Fields);
         // without a state the list shows the ended ones apart, below the running ones: they are in no group
         var grouped = filter.Group is null ? [] : ContractGroups.Of(filter.Group, [.. items.Where(c => filter.State == "ended" || !c.Ended).Select(c => (c, fields[c.Id]))], names, today);
 
-        var summary = FixedCosts(raws.Items.Select(r => r.Fields), today).Select(s => new ContractSum(s.Currency, MoneyJson.Text(s.PerMonth), MoneyJson.Text(s.PerYear), s.Contracts)).ToList();
-        var met = ByContract(payments.Items);
-        var running = raws.Items.Where(r => r.Fields is { IsActive: true, CountsAsFixedCost: true } f && (f.EndsOn is not { } end || end >= today)).Select(r => new ExpectedContract(r.Id, r.Fields.Name, r.Fields.Direction, r.Fields.Amount,
-            r.Fields.Currency, r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, DateOnly.FromDateTime(r.CreatedAt.UtcDateTime), met.GetValueOrDefault(r.Id) ?? []));
+        // a contract whose payments stopped is in no figure until one comes again
+        var stopped = all.Where(c => c.StoppedSince is not null).Select(c => c.Id).ToHashSet();
+        var summary = FixedCosts(standing.Raws.Where(r => !stopped.Contains(r.Id)).Select(r => r.Fields), today).Select(s => new ContractSum(s.Currency, MoneyJson.Text(s.PerMonth), MoneyJson.Text(s.PerYear), s.Contracts)).ToList();
+        var running = standing.Expected(today);
 
-        var proposals = found.Proposals(today, ReadTo(read.Items)).Select(p => (Dto: Present(p.Proposal), p.Answer)).ToList();
+        var proposals = found.Proposals(today, standing.ReadTo()).Select(p => (Dto: Present(p.Proposal), p.Answer)).ToList();
         var hints = answers.Apply(ContractHints.Of(all, changes.Items, today))
             .Concat(proposals.Select(p => ContractHints.Of(p.Dto) with { Answer = p.Answer?.Answer, AnsweredAt = p.Answer?.At })).ToList();
         var answered = hints.Where(h => h.Answer is not null).ToDictionary(h => h.Key, h => h.Answer);

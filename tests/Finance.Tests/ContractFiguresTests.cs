@@ -22,7 +22,7 @@ public class ContractFiguresTests
         var (living, rent, fun) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var categories = new Dictionary<Guid, ContractCategory> { [living] = new("Wohnen", null, 1, null), [rent] = new("Miete", living, 1, null), [fun] = new("Freizeit", null, 2, null) };
         var shares = ContractFigures.Shares(
-            [Row("12", "monthly", rent), Row("120", "yearly", living), Row("30", "monthly", fun), Row("99", "monthly", fun, ended: true), Row("99", "monthly", fun, fix: false), Row("99", "monthly", fun, direction: "income")], categories);
+            [Row("12", "monthly", rent), Row("120", "yearly", living), Row("30", "monthly", fun), Row("99", "monthly", fun, ended: true), Row("99", "monthly", fun, fix: false), Row("99", "monthly", fun, direction: "income"), Row("99", "monthly", fun) with { StoppedSince = D("2026-03-01") }], categories);
         Assert.Equal([new CategoryShare(fun, "EUR", 30m), new CategoryShare(living, "EUR", 22m)], shares);
     }
 

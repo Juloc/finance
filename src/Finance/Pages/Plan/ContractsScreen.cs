@@ -250,13 +250,16 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         Filters(ref h);
         var ended = view.Items.Where(c => c.Ended).OrderByDescending(c => c.EndsOn).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var running = view.Items.Where(c => !c.Ended).ToList();
-        var income = running.Where(c => c.Direction == "income").ToList();
-        var out_ = running.Where(c => c.Direction != "income").ToList();
-        if (out_.Count + income.Count > 0)
+        // payments stopped: a group of its own at the end of the running ones, in no sum; by due day those with no payment ahead stand there too
+        var quiet = running.Where(c => c.StoppedSince is not null || c.NextDay is null && query.Group is null or ContractGroups.Due).OrderBy(c => c.StoppedSince ?? DateOnly.MaxValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var income = running.Where(c => c.Direction == "income" && !quiet.Contains(c)).ToList();
+        var out_ = running.Where(c => c.Direction != "income" && !quiet.Contains(c)).ToList();
+        if (running.Count > 0)
         {
             ColumnHead(ref h);
             foreach (var g in Groups(h, out_)) Group(ref h, g.Title, g.Right, g.Items);
             if (income.Count > 0) Group(ref h, h.Plain("contracts.income"), IncomeSum(h, income), income);
+            if (quiet.Count > 0) Group(ref h, h.Plain("contracts.group.due.none"), null, quiet);
         }
         if (ended.Count > 0)
         {
@@ -300,7 +303,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         foreach (var g in groups)
         {
             var title = g.Name ?? Name(h, kind, g.Key);
-            result.Add(new(title, kind == ContractGroups.Due && g.Key == ContractGroups.None ? null : Average(h, g.Items), g.Items));
+            result.Add(new(title, Average(h, g.Items), g.Items));
         }
         return result;
     }
@@ -369,7 +372,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         var category = c.CategoryId is { } k && Categories.TryGetValue(k, out var cat) ? cat.Name : null;
         var rhythm = ContractWords.Rhythm(h, c.Cycle, c.Interval);
         var ends = c.EndsOn is { } e && (c.Ended || c.Cancelled) ? e : (DateOnly?)null;
-        var endsText = ends is { } end ? h.Plain(c.Ended ? "contracts.ended_on" : "contracts.ends_on").Replace("{day}", ContractWords.Short(h, end, today), StringComparison.Ordinal)
+        var endsText = c.StoppedSince is { } since ? h.Plain("contracts.since_nothing").Replace("{month}", ContractWords.Month(h, since, today), StringComparison.Ordinal)
+            : ends is { } end ? h.Plain(c.Ended ? "contracts.ended_on" : "contracts.ends_on").Replace("{day}", ContractWords.Short(h, end, today), StringComparison.Ordinal)
             : c.Ended ? h.Plain("contract.ended") : null;
         var next = c.Ended ? (DateOnly?)null : c.NextDay;
         var by = c.Ended ? null : c.CancelBy;
@@ -403,7 +407,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         else if (by is { } day) { h.Open(Tag.Span); if (soon) h.Class("vt-warn"u8); h.Text(ContractWords.Short(h, day, today)); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-far");
-        if (!c.Ended && view.Page.Moves.TryGetValue(c.Id, out var move))
+        if (!c.Ended && c.StoppedSince is null && view.Page.Moves.TryGetValue(c.Id, out var move))
         {
             var diff = move.New - move.Old;
             h.Text((diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), c.Currency));
@@ -411,7 +415,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-mid vt-right");
-        if (!income && !c.Ended)
+        if (!income && !c.Ended && c.StoppedSince is null)
         {
             if (!c.Cancelled) h.Text(ContractWords.Money(h, PlanText.Num(c.PerYear), c.Currency));
             else if (Left(c) is > 0 and var left) h.T("contracts.left", "amount", ContractWords.Money(h, left, c.Currency));

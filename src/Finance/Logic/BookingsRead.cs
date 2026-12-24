@@ -98,7 +98,7 @@ public static class BookingsRead
                  {Joined} order by p.day asc, p.id asc
                  """, ReadRow, BookingStore.Arguments(userId, q.AccountId, null, null, AheadRead, filter with { Part = "ahead", Today = today })) : null;
         // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
-        var contracts = ahead is null ? null : ExpectedStore.AddContracts(batch, userId, today);
+        var contracts = ahead is null ? null : expected.AddContracts(batch, userId, today);
         var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
         // an expected payment names its category and account like a booked one, so their names travel with the first trip
         var lookCategories = ahead is null ? null : batch.Add("select c.id, c.name, coalesce(c.color, p.color), coalesce(c.icon, p.icon) from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id where c.user_id = $1",

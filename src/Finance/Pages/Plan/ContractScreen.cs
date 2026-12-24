@@ -71,7 +71,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         }
         else
         {
-            if (_row.NextDay is { } next) Figure(ref h, h.Plain("contract.next_payment"), ContractWords.Short(h, next, today), InDays(h, next.DayNumber - today.DayNumber));
+            if (_row.StoppedSince is { } since) Figure(ref h, h.Plain("contracts.group.due.none"), ContractWords.Month(h, since, today), "");
+            else if (_row.NextDay is { } next) Figure(ref h, h.Plain("contract.next_payment"), ContractWords.Short(h, next, today), InDays(h, next.DayNumber - today.DayNumber));
             else if (_row.EndsOn is { } last) Figure(ref h, h.Plain("contracts.ends_head"), ContractWords.Short(h, last, today), InDays(h, last.DayNumber - today.DayNumber));
             if (_row.CancelBy is { } by)
             {

@@ -135,6 +135,38 @@ public partial class ContractPlanTests
         Assert.Null(Assert.Single((await ViewAsync(p)).Items).StoppedSince);
     }
 
+    [Fact]
+    public async Task A_stopped_contract_is_in_no_figure_stays_in_the_list_and_counts_again_with_a_payment()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var stopped = await PaidAsync(p, account, "Verein Beispiel", 12m, 6, 5, 4);
+        var running = await PaidAsync(p, account, "Miete Beispiel", 700m, 3, 2, 1);
+        await p.BookingAsync(account, First.ToString("yyyy-MM-dd"), -700m, "Miete Beispiel");
+
+        var view = await ViewAsync(p, new(Group: "due"));
+        var costs = Assert.Single(view.FixedCosts);
+        Assert.Equal(("700", 1L), (costs.PerMonth, costs.Contracts));
+        Assert.Equal("700", Assert.Single(view.Summary).PerMonth);
+        Assert.All(costs.Ahead, m => Assert.Equal(running, Assert.Single(m.Items).Contract));
+        Assert.Equal((stopped, "none"), (view.Groups[^1].Ids.Single(), view.Groups[^1].Key));
+        Assert.Empty(view.Groups[^1].Sums);
+        Assert.Null(view.Items.Single(c => c.Id == stopped).NextDay);
+        foreach (var kind in new[] { "category", "account", "amount" })
+            Assert.Equal((ContractGroups.Stopped, stopped), (await ViewAsync(p, new(Group: kind))).Groups is [.., var last] ? (last.Key, last.Ids.Single()) : default);
+        var refs = (await p.OkAsync(p.Get("/api/bookings/ahead"))).GetProperty("items").EnumerateArray().Select(r => r.GetProperty("refId").GetGuid()).Distinct();
+        Assert.Equal([running], refs);
+        var forecast = await p.RawGetAsync("/forecast", withCookie: true);
+        Assert.DoesNotContain("Verein Beispiel", await forecast.Content.ReadAsStringAsync(None));
+        var page = await PageAsync(p, "/contracts");
+        Assert.Contains("Keine Zahlung mehr", page);
+        Assert.Contains("nichts mehr", page);
+
+        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -12m, "Verein Beispiel");
+        Assert.Equal(2L, Assert.Single((await ViewAsync(p)).FixedCosts).Contracts);
+    }
+
     private static async Task<(System.Net.HttpStatusCode Status, string Html)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);

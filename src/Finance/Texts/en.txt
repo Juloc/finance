@@ -3300,6 +3300,7 @@ contracts.needs_all = Show all
 contracts.needs_less = Show less
 contracts.hint.cancel_q = Cancel {name}?
 contracts.hint.missing_t = Payment for {name} is missing
+contracts.since_nothing = Nothing since {month}
 contracts.hint.stopped_t = No more payments for {name}
 contracts.hint.stopped_sub = Nothing since {month}, usually {amount} {cycle}
 contracts.hint.dearer = {name} got more expensive
