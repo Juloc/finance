@@ -174,7 +174,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         page.Add(new ContractScreen(_detail, _choices, _loan, _write, today));
         if (!_write) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton(here + "/change", "contract.change_from", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true },
+            new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true },
             new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Outline) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true },
             new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }];
         if (_detail.MergeWith.Count > 0) actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Outline) { IconName = Ic.List, InMenu = true });

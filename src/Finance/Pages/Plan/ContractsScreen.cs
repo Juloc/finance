@@ -23,6 +23,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     public void Write(ref Html h)
     {
         h.Use("p/BudgetPages.css");      // the heights of the columns
+        h.Use("c/FilterBar.css");      // the white keys of a filter row
         h.Use(ContractWords.Css);
         h.Use("p/ContractsPage.js");
         h.Use("c/DialogHost.js");
@@ -198,7 +199,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             h.Set(Attr.Data("name"), label); h.Set(Attr.Data("value"), ContractWords.Money(h, amount, currency));
             h.Set(Attr.AriaLabel, label + ": " + ContractWords.Money(h, amount, currency));
             h.Open(Tag.Span); h.Open(Tag.I); h.Class(BudgetPieces.Height(amount, top)); h.Close(Tag.I); h.Close(Tag.Span);
-            h.Open(Tag.Small); h.Text(BudgetPieces.ShortMonth(h, m.Month).TrimEnd('.')); h.Close(Tag.Small);
+            var month = BudgetPieces.Month(h, m.Month);
+            h.Open(Tag.Small); h.Text(month.Length > 3 ? month[..3] : month); h.Close(Tag.Small);
             h.Close(Tag.A);
         }
         if (top > 0 && average > 0) { h.Open(Tag.Div); h.Class("vt-scale"u8); h.Open(Tag.Span); h.Class(BudgetPieces.Bottom(average, top)); h.Close(Tag.Span); h.Close(Tag.Div); }
@@ -383,7 +385,6 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             var first = true;
             PlanText.Dot(ref h, ref first); h.Text(rhythm);
             if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(account.Name); if (account.Institution.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(account.Institution); } }
-            if (c.MissingSince is not null) { PlanText.Dot(ref h, ref first); h.T("contract.missing"); }
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); h.Class("vt-wide"u8);
@@ -443,7 +444,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         for (var i = 0; i < cycles.Length; i++) cycles[i] = new Choice(ContractGroups.CycleKey(kinds[i].Cycle, kinds[i].Interval), "", Text: ContractWords.Capital(ContractWords.Rhythm(h, kinds[i].Cycle, kinds[i].Interval)));
         string[] Chosen(string? v) => v?.Split(',') ?? [];
 
-        h.Open(Tag.Form); h.Class("vt-head"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
+        h.Open(Tag.Form); h.Class("vt-head"u8); h.Class("fb-form"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
         h.Set(Attr.Role, "search"); h.AttrT(Attr.AriaLabel, "contracts.filter");
         if (allNeeds) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "needs"); h.Set(Attr.Value, "all"); }
         h.Open(Tag.Div); h.Class("search"u8); h.Class("vt-search"u8);
@@ -499,6 +500,6 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
 
     private static void Several(ref Html h, string name, string labelKey, Choice[] choices, string[] chosen)
     {
-        if (choices.Length > 0) new FormSelect(name, labelKey, FormState.Empty, choices) { Dropdown = true, Multiple = true, Chosen = chosen, LabelInside = true, Search = choices.Length >= 8 }.Write(ref h);
+        if (choices.Length > 0) new FormSelect(name, labelKey, FormState.Empty, choices) { Dropdown = true, Multiple = true, Chosen = chosen, LabelInside = true, HideLabel = true, Search = choices.Length >= 8 }.Write(ref h);
     }
 }

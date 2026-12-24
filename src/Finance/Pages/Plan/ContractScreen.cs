@@ -40,6 +40,10 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Close(Tag.Div);
     }
 
+    /// <summary>"um einen Monat", "um 2 Jahre": how long one more term is.</summary>
+    private string Period(in Html h) =>
+        h.Plain("contracts.period." + _row.Cycle + (_row.Interval == 1 ? "_one" : "")).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     private void Head(ref Html h)
     {
         var category = choices.Categories.FirstOrDefault(x => x.Id == _row.CategoryId)?.Name;
@@ -123,7 +127,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             if (_row.AutoRenews)
             {
                 h.Text(" ");
-                h.T("contracts.cancel.else", ("period", h.Plain("contracts.period." + _row.Cycle).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), ("amount", ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency)));
+                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency)));
             }
         }
         else h.T("contracts.cancel.no_term");
@@ -258,8 +262,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         Fact(ref h, "contracts.fact.since", ContractWords.Long(h, firstPaid is { } f && f < _row.AnchorOn ? f : _row.AnchorOn));
         if (_row.EndsOn is { } ends) Fact(ref h, "contract.ends_on", ContractWords.Long(h, ends));
         if (_row.MinTermEndsOn is { } term) Fact(ref h, "contract.min_term", ContractWords.Long(h, term));
-        if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain("contract.unit." + (_row.NoticeUnit ?? "months")));
-        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", h.Plain("contracts.period." + _row.Cycle).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain((n == 1 ? "contracts.unit_one." : "contract.unit.") + (_row.NoticeUnit ?? "months")));
+        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", Period(h));
         Fact(ref h, "contracts.fact.cancel", h.Plain("contract.state." + _row.CancelState));
         if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
         if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));
