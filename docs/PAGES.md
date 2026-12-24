@@ -57,8 +57,8 @@ The list of its bookings stays at `/accounts/{id}`, where every link to an accou
 Reached from "Verbindungen" on Konten, from the page of an account and from the bank's name on Bankverbindungen. The question before removing, the TAN, the renewal and the sign-in stay at their addresses under `/settings/banks`.
 
 - **The card**, of the size and at the place of an account's card: the bank, how the last fetch went, "Kontostand zusammen" with the sum, what is available and noted, a bar with the share of each account. All amounts are balances, so the accounts add up to the card; a depot stands with its value. Another currency stands beside it and is never added; then there are no shares. Whole percent, together 100; a debt has none.
-- **One key** under it: "Jetzt abrufen", or what has to be done first ("Anmelden", "Neu verbinden", "Konten wählen").
-- **Konten:** balance, share, what is noted, the gear to the account's page. **Zugang:** over what, valid until, bookings since, renew, and "Von selbst abrufen" (the person's setting for all banks, saved at once). **"Verbindung löschen"** red and apart.
+- **One key** under it (on a phone inside the card): "Jetzt abrufen", or what has to be done first ("Anmelden", "Neu verbinden", "Konten wählen").
+- **Konten:** balance, share, what is noted, the gear to the account's page. **Zuletzt gebucht** (from 1000 px on): one list, noted and booked, a noted row says so. **Zugang:** over what, valid until, bookings since, "Von selbst abrufen" (the person's setting for all banks, saved at once) and renew, in one list. **"Verbindung löschen"** red and apart.
 - **Zuletzt gebucht** and **Verlauf, 14 Tage** beside them; at 1000 to 1699 px under each other with six bookings, on a phone only Verlauf, with a line per day. `?runs=errors` shows only what went wrong.
 - **One fetch** (`/accounts/banks/{id}/runs/{run}`) opens over the page: time, how it was started, how long, what was new per account with the bookings, and after an error what happened and what to do. What the bank wrote itself is foreign text and is written escaped.
 

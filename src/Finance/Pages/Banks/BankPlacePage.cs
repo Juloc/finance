@@ -58,18 +58,20 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             PlaceBack.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("ak-bank"u8); h.Class(BankLook.Class(p.Bank.Institution));
             h.Open(Tag.Div); h.Class("ak-side"u8);
-            new BankCard(p.Bank, p._accounts, p.Pictures).Write(ref h);
-            if (p._write) { h.Open(Tag.Div); h.Class("ak-tools"u8); PlaceKeys.Fetch(p.Bank, h.Context.Now, p.Here, "place.fetch_now").Write(ref h); h.Close(Tag.Div); }
+            // the key that fetches stands in the card on a phone and under it on a computer
+            var key = p._write ? PlaceKeys.Fetch(p.Bank, h.Context.Now, p.Here, "place.fetch_now") : null;
+            new BankCard(p.Bank, p._accounts, p.Pictures) { Key = key }.Write(ref h);
+            if (key is not null) { h.Open(Tag.Div); h.Class("ak-tools"u8); h.Class("ak-out"u8); key.Write(ref h); h.Close(Tag.Div); }
             h.Close(Tag.Div);
             new PlacePart("place.accounts", null, p.Accounts()) { Name = "accounts" }.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-wide"u8);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-latest"u8);
-            new PlaceBookings(p._view.Bookings, "/bookings?accountIds=" + string.Join(',', p._view.Accounts.Select(a => a.Id)), true).Write(ref h);
+            new PlaceBookings(p._view.Bookings, null, true) { OneList = true }.Write(ref h);
             h.Close(Tag.Div);
             p.Runs().Write(ref h);
             h.Close(Tag.Div);
             p.Access().Write(ref h);
-            if (p._write) { h.Open(Tag.Div); h.Class("ak-end"u8); new LinkButton(BankLinks.Remove(p.Bank.Id), "place.remove_bank", ButtonKind.Danger) { IconName = Ic.Trash, Dialog = true }.Write(ref h); h.Close(Tag.Div); }
+            if (p._write) { h.Open(Tag.Div); h.Class("ak-end"u8); new LinkButton(BankLinks.Remove(p.Bank.Id), "place.remove_bank", ButtonKind.Confirm) { IconName = Ic.Trash, Dialog = true }.Write(ref h); h.Close(Tag.Div); }
             h.Close(Tag.Div);
         }
     }
@@ -121,21 +123,31 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
                 var own = Format.DayNumber(run.StartedAt, h.Context.Zone);
                 if (own != day) { day = own; h.Open(Tag.Li); h.Class("ak-day"u8); Day(ref h, run.StartedAt); h.Close(Tag.Li); }
                 var bad = RunWords.Bad(run);
-                new ListRow(new Lead(bad ? Ic.Alert : Ic.CheckCircle, bad ? "d" : "c"), new Piece((ref Html w) =>
+                new ListRow(new Lead(bad ? Ic.Alert : Ic.CheckCircle, bad ? "cat-1 cat-soft" : "cat-2 cat-soft"), new Piece((ref Html w) =>
                 {
                     // the name is the link and covers the row; with script its dialog opens over the page
                     w.Use("c/DialogHost.js"); w.Open(Tag.A); w.Class("ak-over"u8); w.Set(Attr.Href, here + "/runs/" + run.Id.ToString()); w.Flag(Attr.DataDialog); RunWords.Result(ref w, r); w.Close(Tag.A);
                 }), new Piece((ref Html w) =>
                 {
                     w.Open(Tag.Span); w.Class("ak-at"u8); Day(ref w, run.StartedAt); w.Text(", "); w.Close(Tag.Span);
-                    w.Clock(run.StartedAt); w.Text(" · "); w.T("banks.run.trigger." + run.Trigger);
+                    Span<char> clock = stackalloc char[Format.BufferSize];
+                    w.T("place.run.time", "time", new string(clock[..Format.Clock(clock, run.StartedAt, w.Context.Zone)])); w.Text(" · "); w.T("banks.run.trigger." + run.Trigger);
                 }), new Piece((ref Html w) => Icon.WriteSmall(ref w, Ic.Right))).Write(ref h);
             }
             h.Close(Tag.Ul);
         }
 
-        /// <summary>The day in words: today, yesterday, else the weekday and the date.</summary>
-        private static void Day(ref Html h, DateTimeOffset at) { if (Format.DayDiff(at, h.Context.Now, h.Context.Zone) >= -1) h.DayName(at); else h.ShortDate(at); }
+        /// <summary>The day in words: today, yesterday, else the short weekday and the date with its month in full ("So., 20. Dezember").</summary>
+        private static void Day(ref Html h, DateTimeOffset at)
+        {
+            if (Format.DayDiff(at, h.Context.Now, h.Context.Zone) >= -1) { h.DayName(at); return; }
+            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, h.Context.Zone).DateTime);
+            Span<char> b = stackalloc char[Format.BufferSize];
+            var shortDate = new string(b[..Format.ShortDate(b, at, h.Context.Now, h.Context.Zone, h.Texts.Format)]);
+            var full = Days.Long(h, day);
+            if (day.Year == TimeZoneInfo.ConvertTime(h.Context.Now, h.Context.Zone).Year) full = full[..full.LastIndexOf(' ')];
+            h.Text(shortDate[..(shortDate.IndexOf(' ') + 1)] + full);
+        }
     }
 
     /// <summary>The access: over what the bank is read, until when it may be, since when there are bookings, whether it is read by itself, and the key that renews it.</summary>
@@ -150,9 +162,8 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         if (_write)
         {
             var tan = Bank.State == "tan_needed";
+            facts.Add(new PlaceFact(new Form(Here, new FormSwitch(BankSettings.AutoSync, "place.auto_fetch", Form, _view.AutoSync, tan ? "place.auto_waits" : Apart ? "place.auto_apart" : "place.auto_hint")) { Id = "auto", Autosave = true }));
             facts.Add(new PlaceFact("place.renew_title", new T("place.renew_sub"), new LinkButton(Bank.Provider == "fints" ? BankLinks.Relogin(Bank.Id) : BankLinks.Renew(Bank.Id), "place.renew", ButtonKind.Neutral) { IconName = Ic.Key }) { NameFirst = true });
-            return new PlacePart("place.access", null, new Card(null, new FactRows(facts)) { Flush = true },
-                new Card(null, new Form(Here, new FormSwitch(BankSettings.AutoSync, "place.auto_fetch", Form, _view.AutoSync, tan ? "place.auto_waits" : Apart ? "place.auto_apart" : "place.auto_hint")) { Id = "auto", Autosave = true })) { Name = "access" };
         }
         return new PlacePart("place.access", null, new Card(null, new FactRows(facts)) { Flush = true }) { Name = "access" };
     }
@@ -161,6 +172,9 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
 /// <summary>The card of a bank, of the size and at the place of the card of an account: the bank, how the last fetch went, the balances together, what is available and noted, and a bar with the share of each account.</summary>
 internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> accounts, BankPictures pictures) : IComponent
 {
+    /// <summary>The key of the bank, inside the card where the screen is narrow.</summary>
+    public IComponent? Key { get; init; }
+
     public void Write(ref Html h)
     {
         var sums = Standing.Sum(accounts.SelectMany(a => a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : a.Standings));
@@ -174,6 +188,7 @@ internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> ac
         else h.Plural("accounts.count", accounts.Count);
         foreach (var more in sums.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Booked, more.Currency)); }    // another currency stands beside it, never added
         h.Close(Tag.Span);
+        if (Key is not null) { h.Open(Tag.Div); h.Class("ak-in"u8); Key.Write(ref h); h.Close(Tag.Div); }
         if (accounts.Count > 1 && BankShares.Of(accounts) is { } shares)
         {
             h.Open(Tag.Div); h.Class("ak-shares"u8);
