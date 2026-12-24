@@ -181,7 +181,7 @@ public class ContractTests
         var found = Assert.Single(Find(Payments("Versicherung Beispiel", 120m, Today.AddDays(-760), 365, 365)));
 
         Assert.Equal(("yearly", 1, 3), (found.Cycle, found.Interval, found.Payments));
-        Assert.Empty(Find(Payments("Versicherung Beispiel", 120m, Today.AddDays(-700), 300, 370)));
+        Assert.Empty(Find(Payments("Versicherung Beispiel", 120m, Today.AddDays(-750), 330, 385)));
         Assert.Empty(Find(Payments("Zeitung Beispiel", 12m, Today.AddDays(-900), 30, 30, 30)));      // the long look back is for the year alone
     }
 
@@ -191,7 +191,8 @@ public class ContractTests
         var found = Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-90), 28, 29, 27)));
 
         Assert.Equal(("weekly", 4, Today.AddDays(22)), (found.Cycle, found.Interval, found.NextDay));
-        Assert.Equal(("monthly", 1), Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-60), 28, 28))) is var two ? (two.Cycle, two.Interval) : default);
+        var twoGaps = Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-60), 28, 28)));
+        Assert.Equal(("monthly", 1), (twoGaps.Cycle, twoGaps.Interval));
         Assert.Equal("monthly", Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-90), 28, 31, 28))).Cycle);
     }
 
@@ -254,7 +255,7 @@ public class ContractTests
 
         var pay = Assert.Single(Find(rows));
 
-        Assert.Equal((D(2026, 11, 25), D(2026, 11, 28), D(2026, 12, 28)), (pay.LastDay, pay.AnchorOn, pay.NextDay));
+        Assert.Equal((D(2026, 11, 25), (DateOnly?)D(2026, 11, 28), D(2026, 12, 28)), (pay.LastDay, pay.AnchorOn, pay.NextDay));
     }
 
     [Fact]
