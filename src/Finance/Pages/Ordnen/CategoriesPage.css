@@ -26,6 +26,8 @@
   .kg-budget { display: grid; gap: 4px; flex: 0 0 190px; font-size: var(--text-s); color: var(--text-2); }
 }
 .kg-budget small { font-size: var(--text-xs); }
+/* the figures end on one line and the budgets begin on one, however long a figure is */
+@container (min-width: 620px) { .kg-line > .kg-sum { min-width: 84px; text-align: end; } }
 .kg-bar { display: block; width: 100%; height: 7px; border-radius: 6px; background: var(--surface-2); box-shadow: var(--set-in); }
 .kg-bar rect { fill: var(--cat); }
 .kg-bar rect.kg-over { fill: var(--danger); }
@@ -40,7 +42,7 @@
 .kg-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: inherit; text-decoration: none; }
 .kg-more > .icon { width: 16px; height: 16px; }
 .kg-twice-title { margin: 0; font-size: var(--text-m, 16px); }
-.kg-pair { display: flex; gap: var(--s2); justify-content: space-between; }
+.kg-pair { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); justify-content: space-between; }
 .kg-one { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; }
 .kg-pair .kg-name { flex: 0 1 auto; }
 .kg-archive { padding: var(--s3) var(--s4); }
