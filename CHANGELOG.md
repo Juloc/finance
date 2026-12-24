@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Analyse and Prognose as in their accepted drafts: the twelve months and the six months of a category are the base's columns (the same chart as on the start page); "Anders als sonst" names a merchant only when the bookings say it for certain; the shown period can be exported as a CSV file; Prognose says under each kind how many payments, the salary's day or the sum a month, shows the word and the rule of the signs, and has the draft's signs.
 - Start: the page as in the accepted draft "Zahlen zuerst": net worth, income, spending and what is left; "Wichtig"; budgets and spending by category; twelve months of income and spending and of the net worth; "Beträge verbergen" (kept per device). A page you arranged stays as it is, with a key "Neue Startseite übernehmen" in "Anpassen"; the earlier cards can still be added. The page asks the database far less often.
 - The charts of Verträge, one contract, budgets, savings goals and one booking are the base's columns in one form, and the narrow bars of categories and a bank are the base's meter; the month window of the fixed costs goes a month back and forward.
 - A merge of contracts can be taken back ("Zurück", "Rückgängig" in the changes).
