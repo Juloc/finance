@@ -127,7 +127,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, "Stufen 2", null, null, null, null));
         await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 100.00m, null, null));
         Assert.Equal([100m], await StepsAsync(p, id));
-        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 250m, null, null), Via.Token);
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 250m, null, null));
         Assert.Equal([100m, 250m], await StepsAsync(p, id));
         var view = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value;
         Assert.Equal(150m, Assert.Single(view.Courses[id].Moves).Amount);
