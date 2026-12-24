@@ -1,0 +1,317 @@
+using System.Globalization;
+using Base.Ui;
+using Finance.Bookings;
+using Finance.Contracts;
+using Finance.Hints;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// One contract as the accepted draft "Vertrag A" draws it: the large head (what it costs, the next payment, by when to cancel), then what happens when it is cancelled and the price with its course, the payments of this year,
+/// and what was entered. Every figure is a figure of the services; what there is no data for is left out or said to be empty.
+/// </summary>
+internal sealed class ContractScreen(ContractDetail detail, BookingChoices choices, Finance.Loans.LoanRow? loan, bool write, DateOnly today) : IComponent
+{
+    public const int PaymentsOfYearShown = 8;
+
+    private readonly ContractRow _row = detail.Contract;
+
+    private string Here => "/contracts/" + _row.Id.ToString("D");
+
+    private Dictionary<Guid, ContractCategory> Categories => choices.Categories.ToDictionary(c => c.Id, c => new ContractCategory(c.Name, c.ParentId, c.Color, c.Icon));
+
+    public void Write(ref Html h)
+    {
+        h.Use("p/BudgetPages.css");      // the heights of the columns
+        h.Use(ContractWords.Css);
+        h.Open(Tag.Div); h.Class("vc"u8);
+        Head(ref h);
+        h.Open(Tag.Div); h.Class("vc-cols"u8);
+        h.Open(Tag.Div); h.Class("vc-col"u8);
+        if (_row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
+        Cancel(ref h);
+        Price(ref h);
+        Changes(ref h);
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("vc-col"u8); Payments(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("vc-col"u8); Facts(ref h); h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    private void Head(ref Html h)
+    {
+        var category = choices.Categories.FirstOrDefault(x => x.Id == _row.CategoryId)?.Name;
+        var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name;
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-head"u8);
+        h.Open(Tag.Div); h.Class("vc-who"u8);
+        ContractWords.Sign(ref h, _row, Categories);
+        h.Open(Tag.Div);
+        h.Open(Tag.H2); h.Text(_row.Name); h.Close(Tag.H2);
+        h.Open(Tag.Span); h.Class("vt-rm"u8);
+        var first = true;
+        if (category is not null) { PlanText.Dot(ref h, ref first); h.Text(category); }
+        PlanText.Dot(ref h, ref first); h.Text(ContractWords.Rhythm(h, _row.Cycle, _row.Interval));
+        if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(account); }
+        h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+
+        var costs = _row.Direction == "income" ? ContractWords.Plus(h, PlanText.Num(_row.Amount), _row.Currency) : ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency);
+        Figure(ref h, h.Plain(_row.Direction == "income" ? "contracts.brings" : "contracts.costs"), costs,
+            h.Plain("contracts.group.a_year").Replace("{amount}", ContractWords.Money(h, PlanText.Num(_row.PerYear), _row.Currency), StringComparison.Ordinal));
+        if (_row.Ended)
+        {
+            if (_row.EndsOn is { } ended) Figure(ref h, h.Plain("contracts.state.ended"), ContractWords.Short(h, ended, today), "");
+        }
+        else
+        {
+            if (_row.NextDay is { } next) Figure(ref h, h.Plain("contract.next_payment"), ContractWords.Short(h, next, today), InDays(h, next.DayNumber - today.DayNumber));
+            else if (_row.EndsOn is { } last) Figure(ref h, h.Plain("contracts.ends_head"), ContractWords.Short(h, last, today), InDays(h, last.DayNumber - today.DayNumber));
+            if (_row.CancelBy is { } by)
+            {
+                var days = by.DayNumber - today.DayNumber;
+                h.Open(Tag.Div); h.Class("vc-z"u8);
+                h.Open(Tag.Span); h.T("contract.cancel_until"); h.Close(Tag.Span);
+                h.Open(Tag.B); h.Text(ContractWords.Short(h, by, today)); h.Close(Tag.B);
+                if (HintRules.DeadlineSoon(by, today)) BudgetPieces.Tag(ref h, "warn", Days(h, days));
+                else { h.Open(Tag.Span); h.Text(InDays(h, days)); h.Close(Tag.Span); }
+                h.Close(Tag.Div);
+            }
+        }
+        h.Close(Tag.Section);
+    }
+
+    private static string InDays(in Html h, int days) =>
+        days == 0 ? h.Plain("contracts.today") : days == 1 ? h.Plain("contracts.tomorrow") : h.Plain("contracts.in_days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    private static string Days(in Html h, int days) => h.Plain(days == 1 ? "contracts.days_one" : "contracts.days_many").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    private static void Figure(ref Html h, string word, string value, string under)
+    {
+        h.Open(Tag.Div); h.Class("vc-z"u8);
+        h.Open(Tag.Span); h.Text(word); h.Close(Tag.Span);
+        h.Open(Tag.B); h.Text(value); h.Close(Tag.B);
+        h.Open(Tag.Span); h.Text(under); h.Close(Tag.Span);
+        h.Close(Tag.Div);
+    }
+
+    private static void Title(ref Html h, string title, string? right = null)
+    {
+        h.Open(Tag.H2); h.Class("vc-title"u8);
+        h.Open(Tag.Span); h.Text(title); h.Close(Tag.Span);
+        if (right is not null) { h.Open(Tag.B); h.Text(right); h.Close(Tag.B); }
+        h.Close(Tag.H2);
+    }
+
+    private void Cancel(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        Title(ref h, h.Plain("contracts.cancel_card"));
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-cancel"u8);
+        h.Open(Tag.P);
+        if (_row.Ended) h.T("contract.ended_hint");
+        else if (_row.Cancelled)
+        {
+            if (_row.EndsOn is { } ends) h.T("contracts.cancel.done", "day", ContractWords.Long(h, ends));
+            else h.T("contracts.cancel.done_open");
+        }
+        else if (_row.CancelBy is { } by && detail.SuggestedEnd is { } end)
+        {
+            h.T("contracts.cancel.by", ("day", ContractWords.Long(h, by)), ("end", ContractWords.Long(h, end)));
+            if (_row.AutoRenews)
+            {
+                h.Text(" ");
+                h.T("contracts.cancel.else", ("period", h.Plain("contracts.period." + _row.Cycle).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), ("amount", ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency)));
+            }
+        }
+        else h.T("contracts.cancel.no_term");
+        h.Close(Tag.P);
+        if (write && !_row.Ended && !_row.Cancelled && _row.CancelBy is not null)
+        {
+            h.Use("c/DialogHost.js");
+            h.Open(Tag.Div);
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("primary"u8); h.Set(Attr.Href, Here + "/cancel"); h.Flag(Attr.DataDialog); Icon.WriteSmall(ref h, Ic.Send); h.T("contracts.cancel.note"); h.Close(Tag.A);
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+    }
+
+    private void Price(ref Html h)
+    {
+        var steps = ContractFigures.Steps(detail.Course.Where(p => p.Day is not null).Select(p => (p.Day!.Value, p.Amount)));
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        Title(ref h, h.Plain("contracts.price_card"));
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-price"u8);
+        if (detail.PriceChange is { } change)
+        {
+            h.Open(Tag.P);
+            h.T("contract.price_change", ("from", ContractWords.Money(h, PlanText.Num(change.OldAmount), change.Currency)), ("to", ContractWords.Money(h, PlanText.Num(change.NewAmount), change.Currency)), ("change", PlanText.PriceChange(h, change.Percent)));
+            h.Close(Tag.P);
+            if (write) new HintAnswerKeys(new HintKey("contracts.hint.right", Ic.Check, Here, [("do", "price_confirm"), ("change", change.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, Here, [("do", "price_ignore"), ("change", change.Id.ToString("D"))])).Write(ref h);
+        }
+        if (steps.Count == 0) new Muted("contract.no_payments").Write(ref h);
+        else
+        {
+            Course(ref h);
+            h.Open(Tag.Div); h.Class("vc-two"u8);
+            var now = steps[^1];
+            h.Open(Tag.Div);
+            h.Open(Tag.B); h.Text(ContractWords.Money(h, now.Amount, _row.Currency)); h.Close(Tag.B);
+            h.Open(Tag.Span);
+            h.T("contracts.since", "day", ContractWords.MonthYear(h, now.From));
+            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
+            h.Close(Tag.Span);
+            h.Close(Tag.Div);
+            if (steps.Count > 1)
+            {
+                var before = steps[^2];
+                h.Open(Tag.Div);
+                h.Open(Tag.B); h.Text(ContractWords.Money(h, before.Amount, _row.Currency)); h.Close(Tag.B);
+                h.Open(Tag.Span); h.T("contracts.from_to", ("from", ContractWords.MonthYear(h, before.From)), ("to", ContractWords.MonthYear(h, before.To))); h.Close(Tag.Span);
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+    }
+
+    private void Course(ref Html h)
+    {
+        var bars = detail.Course.Where(p => p.Day is not null).Select(p => (Day: p.Day!.Value, Amount: Math.Abs(p.Amount))).ToList();
+        var top = (decimal)ChartMath.TopWithRoom((double)bars.Max(b => b.Amount), true);
+        h.Open(Tag.Div); h.Class("vc-chart"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, h.Plain("contract.spark_label"));
+        h.Open(Tag.Div); h.Class("vc-y"u8); h.Set(Attr.AriaHidden, "true");
+        foreach (var quarter in new[] { 1, 2, 3 }) { h.Open(Tag.Span); h.Class("b-" + (quarter * 25).ToString(CultureInfo.InvariantCulture)); h.Text(PlanText.Number(h.Texts.Language == "de", top * quarter / 4, "#,##0")); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("vc-plot"u8);
+        foreach (var bar in bars) { h.Open(Tag.Span); h.Open(Tag.I); h.Class("cat-" + ContractWords.Colour(_row, Categories).ToString(CultureInfo.InvariantCulture)); h.Class(BudgetPieces.Height(bar.Amount, top)); h.Close(Tag.I); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("vc-x"u8); h.Set(Attr.AriaHidden, "true");
+        var shown = Math.Min(4, bars.Count);
+        for (var i = 0; i < shown; i++)
+        {
+            var at = shown == 1 ? 0 : (int)Math.Round((double)i * (bars.Count - 1) / (shown - 1), MidpointRounding.AwayFromZero);
+            h.Open(Tag.Span); h.Text(ContractWords.MonthYear(h, bars[at].Day)); h.Close(Tag.Span);
+        }
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    private void Payments(ref Html h)
+    {
+        var year = detail.ThisYear.Where(p => p.Day is not null).ToList();
+        var shown = year.Count > 0 ? year.Take(PaymentsOfYearShown).ToList() : detail.Payments.Take(PaymentsOfYearShown).ToList();
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        if (year.Count > 0)
+        {
+            var sum = year.Where(p => p.Status == "booked" && p.Currency == _row.Currency).Sum(p => p.Amount);
+            Title(ref h, h.Plain("contracts.payments_year").Replace("{year}", today.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), (sum > 0 ? "+" : sum < 0 ? "-" : "") + ContractWords.Money(h, Math.Abs(sum), _row.Currency));
+        }
+        else Title(ref h, h.Plain("contract.payments"));
+        if (shown.Count == 0) { h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); new Muted("contract.no_payments").Write(ref h); h.Close(Tag.Section); h.Close(Tag.Div); return; }
+        h.Open(Tag.Ul); h.Class("vt-tray"u8); h.Class("vc-payments"u8);
+        foreach (var p in shown)
+        {
+            h.Open(Tag.Li);
+            h.Open(Tag.A); h.Class("vt-row"u8); h.Class("vc-pay"u8); h.SetUrl(Attr.Href, "/bookings/", p.Id);
+            ContractWords.Sign(ref h, _row, Categories);
+            h.Open(Tag.Span); h.Class("vt-g"u8);
+            h.Open(Tag.Span); h.Class("vt-rn"u8);
+            if (p.Day is { } d) h.Text(d.Year == today.Year ? d.Day.ToString(CultureInfo.InvariantCulture) + ". " + BudgetPieces.Month(h, d) : ContractWords.Long(h, d)); else h.T("bookings.no_day");
+            h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("vt-rm"u8);
+            var purpose = CounterpartyName.Display(p.Purpose);
+            var first = true;
+            if (purpose.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(purpose.Length > 40 ? purpose[..40] + "…" : purpose); }
+            if (p.Account.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(p.Account); }
+            if (p.Status == "pending") { PlanText.Dot(ref h, ref first); h.T("booking.pending"); }
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("vt-num"u8); MoneyText.Write(ref h, p.Amount, p.Currency, plusSign: true); h.Close(Tag.Span);
+            h.Close(Tag.A);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+        if (_row.Payments > 0)
+        {
+            h.Open(Tag.P); h.Class("vc-all"u8);
+            h.Open(Tag.A); h.SetUrl(Attr.Href, "/overview?contractId=", _row.Id);
+            h.T(_row.Payments == 1 ? "contracts.all_one" : "contracts.all_many", "n", _row.Payments.ToString(CultureInfo.InvariantCulture));
+            Icon.WriteSmall(ref h, Ic.Right);
+            h.Close(Tag.A);
+            h.Close(Tag.P);
+        }
+        h.Close(Tag.Div);
+    }
+
+    private void Facts(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        Title(ref h, h.Plain("contract.details"));
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8);
+        h.Open(Tag.Dl); h.Class("vc-facts"u8);
+        var firstPaid = detail.Course.FirstOrDefault()?.Day;
+        Fact(ref h, "contracts.fact.since", ContractWords.Long(h, firstPaid is { } f && f < _row.AnchorOn ? f : _row.AnchorOn));
+        if (_row.EndsOn is { } ends) Fact(ref h, "contract.ends_on", ContractWords.Long(h, ends));
+        if (_row.MinTermEndsOn is { } term) Fact(ref h, "contract.min_term", ContractWords.Long(h, term));
+        if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain("contract.unit." + (_row.NoticeUnit ?? "months")));
+        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", h.Plain("contracts.period." + _row.Cycle).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        Fact(ref h, "contracts.fact.cancel", h.Plain("contract.state." + _row.CancelState));
+        if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
+        if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));
+        Fact(ref h, "contract.account", choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name);
+        Fact(ref h, "contract.customer", _row.CustomerNumber);
+        Fact(ref h, "contract.contact", _row.Contact);
+        Fact(ref h, "contracts.fact.text", _row.MatchText);
+        Fact(ref h, "contracts.fact.fixed", h.Plain(_row.CountsAsFixedCost ? "contract.yes" : "contract.no_word"));
+        Fact(ref h, "contract.note", _row.Note);
+        h.Close(Tag.Dl);
+        if (loan is not null)
+        {
+            var cur = loan.Currency;
+            var text = loan.Debt is { } debt
+                ? loan.PayoffOn is { } off ? new Say("contract.loan_line_end", ("amount", PlanText.Money(h, PlanText.Num(debt.Amount), cur)), ("day", PlanText.Day(off))) : new Say("contract.loan_line", ("amount", PlanText.Money(h, PlanText.Num(debt.Amount), cur)))
+                : new Say("contract.loan_line_none");
+            h.Open(Tag.P); new Link("/wealth/loans/" + loan.Id.ToString("D"), text).Write(ref h); h.Close(Tag.P);
+        }
+        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+    }
+
+    private static void Fact(ref Html h, string key, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        h.Open(Tag.Dt); h.T(key); h.Close(Tag.Dt);
+        h.Open(Tag.Dd); h.Text(value); h.Close(Tag.Dd);
+    }
+
+    /// <summary>What "Gehört zu" and "Geändert ab" did (the newest one that is not undone has "Rückgängig"), then the other confirmed changes of price.</summary>
+    private void Changes(ref Html h)
+    {
+        if (detail.History.Count == 0 && detail.Changes.Count == 0) return;
+        new FoldCard("contract.history", new Piece((ref Html cw) =>
+        {
+            if (detail.Changes.Count > 0)
+                new RowList(detail.Changes.Select(c => new ListRow(null,
+                    new Piece((ref Html w) =>
+                    {
+                        w.Text(PlanText.Day(c.Day)); w.Text(" · ");
+                        if (c.Kind == "attach") { if (c.AliasKey is { Length: > 0 } key) w.T("contract.change_attach", ("key", CounterpartyName.Display(key)), ("n", c.Payments.ToString(CultureInfo.InvariantCulture))); else w.T("contract.change_attach_same", "n", c.Payments.ToString(CultureInfo.InvariantCulture)); }
+                        else w.T("contract.change_change", "day", PlanText.Day(c.Day));
+                    }),
+                    c.Undone ? new T("contract.undone") : null,
+                    new Piece((ref Html w) =>
+                    {
+                        w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency));
+                        if (write && c.CanUndo) PostButton.Write(ref w, Here, "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
+                    })))).Write(ref cw);
+            if (detail.History.Count > 0)
+                new RowList(detail.History.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
+                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent))))))).Write(ref cw);
+        })) { Open = false }.Write(ref h);
+    }
+}

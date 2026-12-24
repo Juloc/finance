@@ -3,36 +3,39 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Finance.Contracts;
+using Finance.Expected;
 using Finance.Services;
 using Finance.Shares;
 
 namespace Finance.Pages;
 
 /// <summary>
-/// Planung › Verträge (PAGES.md): payments that come back. The fixed costs per currency on top, what detection proposes ("Anlegen" or "Nein"), the price changes waiting for an answer, and the list of contracts as rows with the marks that matter
-/// (notice deadline, a payment that is missing, cancelled, not a fixed cost, ended). The filters and the grouping are in the address (<see cref="ContractsAddress"/>), so a reload and a link show the same list; a group stands with its name and its sum. One call, one trip; the proposals are computed from the
-/// last 450 days of bookings in the same trip, never stored.
+/// Planung › Verträge (PAGES.md, the accepted draft "Verträge A"): what needs the person, the list of contracts in the order he picks and the fixed costs month by month. The filters, the order and "all hints" are in the address
+/// (<see cref="ContractsAddress"/>). One call, one trip; the proposals are computed from the last 450 days of bookings in the same trip, never stored. A hint's answers post here; each that can be taken back offers "Zurück".
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, TimeProvider time) : Page
+public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, CancelContract cancel, UpdateContract update, TimeProvider time) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private ContractsQuery _query = new();
-    private DateOnly _today;
+    private bool _allNeeds;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _query = ContractsAddress.Read(c);
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _allNeeds = ContractsAddress.AllNeeds(c);
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var result = await c.Run(read, _query);
+        var result = await c.Run(read, _query with { Group = _query.Group ?? ContractGroups.Due });
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        var here = ContractsAddress.Href(ContractsAddress.Read(c), ContractsAddress.AllNeeds(c));
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, read, one, unanswer, update);
+        Guid.TryParse(form.Get("id"), out var id);
         switch (form.Get("do"))
         {
             case "accept" when PlanText.TryNum(form.Get("amount"), out var amount):
@@ -45,10 +48,32 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
                 var done = await c.Run(dismiss, new ProposalRequest(form.Get("providerKey"), form.Get("currency"), null, null, null, PlanText.TryNum(form.Get("amount"), out var size) ? size : null));
                 return done.Ok ? PageResult.Redirect("/contracts", "contract.proposal_dismissed") : PageResult.Fail(done.Error!);
             }
-            case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("id"), out var id):
+            case "price_confirm" or "price_ignore" when id != Guid.Empty:
             {
                 var done = await c.Run(resolve, new PriceChangeAnswer(id, form.Get("do") == "price_confirm"));
-                return done.Ok ? PageResult.Redirect("/contracts", form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);
+            }
+            case "answer":
+            {
+                var key = form.Get("key");
+                var done = await c.Run(answer, new HintAnswer(key, "ignored"));
+                if (!done.Ok) return PageResult.Fail(done.Error!);
+                return PageResult.Redirect(here, Finance.Contracts.ContractHints.Proposal(key) is not null ? "contract.proposal_dismissed" : "contracts.answered",
+                    action: ContractUndo.Action(here, "undo=answer&h=" + ContractsScreen.Token(key)));
+            }
+            case "cancel" when id != Guid.Empty:
+            {
+                var before = await c.Run(one, new ById(id));
+                if (!before.Ok) return PageResult.Fail(before.Error!);
+                var done = await c.Run(cancel, new ContractCancel(id));
+                return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(before.Value.Contract))) : PageResult.Fail(done.Error!);
+            }
+            case "end" when id != Guid.Empty:
+            {
+                var before = await c.Run(one, new ById(id));
+                if (!before.Ok) return PageResult.Fail(before.Error!);
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(before.Value.Contract, false)));
+                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, "undo=end&id=" + id.ToString("D"))) : PageResult.From(done.Error!);
             }
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
@@ -57,173 +82,151 @@ public sealed class ContractsPage(ReadContracts read, AcceptProposal accept, Dis
 
     public override void Define(PageBody page)
     {
-        page.Title("plan.contracts").WithoutHead().Add(new HiddenHeading("plan.contracts"));
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        page.Title("plan.contracts").HeadUnseen();
         page.Add(new PlanCapsule("contracts"));
-        page.Add(new Toolbar("contracts.search", "/contracts") { SearchValue = _query.Q ?? "", SearchPlaceholderKey = "contracts.search", Keep = [.. ContractsAddress.Pairs(_query).Where(x => x.Name != "q")] });
-        Chip State(string state) => new(ContractsAddress.Href(_query with { State = _query.State == state ? null : state }), "contracts.state." + state, _query.State == state);
-        page.Add(new Chips("contracts.filter", State("active"), State("ended"), State("income")));
-        // without a state the running contracts are the list (by their next payment) and the ended ones sit in a closed fold below it; "Beendet" shows only them, as a plain list
-        IReadOnlyList<ContractRow> items = [.. (_query.State is null ? _view.Items.Where(c => !c.Ended) : _view.Items).OrderBy(c => c.NextDay ?? DateOnly.MaxValue)];
-        var ended = _query.State is null ? [.. _view.Items.Where(c => c.Ended)] : (IReadOnlyList<ContractRow>)[];
-        // what needs the person: the proposals, the price changes and the deadlines of the next 60 days
-        List<IComponent> needs = [];
-        if (_write && _view.Proposals.Count > 0) needs.Add(new FoldCard("contract.proposals", new ProposalList(_view.Proposals)) { Open = true, SubKey = null, Lead = null });
-        if (_write && _view.PriceChanges.Count > 0) needs.Add(new FoldCard("contract.price_changes", new PriceChangeList(_view.PriceChanges)) { Open = true });
-        var due = _view.Items.Where(c => !c.Ended && c.CancelBy is { } by && by.DayNumber - _today.DayNumber <= 60).OrderBy(c => c.CancelBy).ToList();
-        if (due.Count > 0) needs.Add(new ContractList(due, _today, "contract.deadlines"));
-        List<IComponent> list = [];
-        if (items.Count == 0 && ended.Count == 0 && _view.Shared.Count == 0)
-            list.Add((_query with { Group = null }) == new ContractsQuery() ? new EmptyState(Ic.Clock, "contracts.empty.title", "contracts.empty.text", _write ? "/contracts/new" : null, "contract.new") : new EmptyState(Ic.Search, "contracts.none_here"));
-        else
-        {
-            if (_view.Groups.Count > 0) list.AddRange(_view.Groups.Select(Group)); else list.Add(new ContractList(items, _today));
-            if (ended.Count > 0)
-                list.Add(new Piece((ref Html w) =>
-                {
-                    var title = w.Plain("contracts.ended_fold").Replace("{n}", ended.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-                    new FoldCard("contracts.ended_fold", new ContractList(ended, _today)) { TitleText = title, Open = false }.Write(ref w);
-                }));
-        }
-        if (_view.Shared.Count > 0) list.Add(new SharedContracts(_view.Shared));
-        List<(int, IComponent)> panels = [];
-        if (needs.Count > 0) panels.Add((1, new Column([.. needs])));
-        panels.Add((needs.Count > 0 && _view.Summary.Count > 0 ? 1 : 2, new Column([.. list])));
-        if (_view.Summary.Count > 0) panels.Add((1, new Card("contract.numbers", new Piece((ref Html w) => Strip(w).Write(ref w)))));
-        page.Add(new PanelRow([.. panels]));
+        page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today));
         if (_write)
-            page.Add(new ActionBar(null, null, [.. _view.Items.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.List } } : [], new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus }]));
+            page.Add(new ActionBar(null, null, [new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus },
+                .. _view.Page.All.Count > 1 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Tonal) { IconName = Ic.Link } } : []]));
+    }
+}
+
+/// <summary>"Zurück" of an answer: the message after the answer carries a key that posts the way back. Only dates and ids travel in the address, never a name; a hint is named by the hash of its key.</summary>
+internal static class ContractUndo
+{
+    public static HintAction Action(string here, string undo) => new(here + (here.Contains('?') ? "&" : "?") + undo, "contracts.back", Post: true);
+
+    private static string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>What a contract was before it was noted as cancelled.</summary>
+    public static string Cancel(ContractRow before) => "undo=cancel&id=" + before.Id.ToString("D") + "&s=" + before.CancelState + "&e=" + Day(before.EndsOn) + "&cc=" + Day(before.CancelConfirmedOn);
+
+    public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update)
+    {
+        if (what == "answer")
+        {
+            var view = await c.Run(read, new ContractsQuery());
+            if (!view.Ok) return PageResult.Fail(view.Error!);
+            var token = c.Query("h");
+            var hint = view.Value.Answered.FirstOrDefault(x => ContractsScreen.Token(x.Key) == token);
+            if (hint is null) return PageResult.Redirect(back, "contracts.undone_gone");
+            var done = await c.Run(unanswer, new HintDismiss(hint.Key));
+            return done.Ok ? PageResult.Redirect(back, "contracts.undone") : PageResult.Fail(done.Error!);
+        }
+        if (!Guid.TryParse(c.Query("id"), out var id) || what is not ("cancel" or "end")) return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        var current = await c.Run(one, new ById(id));
+        if (!current.Ok) return PageResult.Fail(current.Error!);
+        var request = ContractForm.Of(current.Value.Contract, what == "end" || current.Value.Contract.IsActive);
+        if (what == "cancel")
+            request = request with { CancelState = c.Query("s") ?? "none", EndsOn = PlanText.ReadDay(c.Query("e")), CancelConfirmedOn = PlanText.ReadDay(c.Query("cc")) };
+        var saved = await c.Run(update, new ContractChange(id, request));
+        return saved.Ok ? PageResult.Redirect(back, "contracts.undone") : PageResult.From(saved.Error!);
+    }
+}
+
+/// <summary>"Kündigung vermerken": the last day is proposed and can be changed; then the contract runs until it. A dialog over the contract.</summary>
+[Page("/contracts/{id:guid}/cancel", FinanzenHost.Perm.Write)]
+public sealed class ContractCancelPage(ReadContract read, ReadContracts all, UndoHint unanswer, CancelContract cancel, UpdateContract update) : Page
+{
+    private ContractDetail _detail = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _detail = r.Value;
     }
 
-    /// <summary>One group of the list: its name (a band, a rhythm, a category or an account) and what its payments out and in come to.</summary>
-    private IComponent Group(ContractGroup g)
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var rows = _view.Items.ToDictionary(c => c.Id);
-        return new Piece((ref Html h) =>
-        {
-            var title = g.Name ?? GroupName(h, _query.Group!, g.Key);
-            var sums = new List<string>();
-            foreach (var s in g.Sums) sums.Add(PlanText.Money(h, PlanText.Signed(s.Direction, _query.Group == ContractGroups.Due ? s.Amount : _query.Group == ContractGroups.Year ? s.PerYear : s.PerMonth), s.Currency));
-            var text = string.Join(" · ", sums);
-            new FoldCard("contracts.group", new ContractList([.. g.Ids.Select(id => rows[id])], _today))
-                { TitleText = title, SubText = _query.Group == ContractGroups.Due ? text : h.Plain(_query.Group == ContractGroups.Year ? "contracts.group.a_year" : "contracts.group.a_month").Replace("{amount}", text, StringComparison.Ordinal), Open = true }.Write(ref h);
-        });
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var here = "/contracts/" + id;
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, all, read, unanswer, update);
+        var text = form.Get("endsOn");
+        var day = text.Length > 0 ? PlanText.ReadDay(text) : null;
+        if (text.Length > 0 && day is null) return PageResult.From(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["endsOn"] = Validator.NotValid } });
+        var before = await c.Run(read, new ById(id));
+        if (!before.Ok) return PageResult.Fail(before.Error!);
+        var done = await c.Run(cancel, new ContractCancel(id, day));
+        return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here + "/cancel", ContractUndo.Cancel(before.Value.Contract))) : PageResult.From(done.Error!);
     }
 
-    private static string GroupName(in Html h, string kind, string key)
+    public override void Define(PageBody page)
     {
-        if (key == ContractGroups.None) return h.Plain("contracts.group." + kind + ".none");
-        switch (kind)
+        const string id = "dialog-form";
+        var row = _detail.Contract;
+        var back = "/contracts/" + row.Id;
+        page.Title("contracts.cancel.note").AddDialog(new DialogCard("contracts.cancel.note", back,
+            [new Notice("", new T("contracts.cancel.text")), new Form(back + "/cancel", new FormControl("endsOn", "contract.ends_on", Form, ControlKind.Date, start: _detail.SuggestedEnd?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "")) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+    }
+}
+
+/// <summary>The payments of one month of the fixed costs, as a dialog over Verträge: a tap on a column of the twelve months.</summary>
+[Page("/contracts/month", FinanzenHost.Perm.Read)]
+public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : Page
+{
+    private ContractsView _view = new([], [], [], [], []);
+    private FixedCostMonth _month = null!;
+    private string _currency = "EUR";
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ContractsQuery());
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _view = r.Value;
+        var costs = _view.FixedCosts.FirstOrDefault(f => f.Currency == c.Query("c")) ?? _view.FixedCosts.FirstOrDefault();
+        var month = costs?.Ahead.Prepend(costs.ThisMonth).FirstOrDefault(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture) == c.Query("m"));
+        if (month is null) { c.Fail(Error.NotFound()); return; }
+        _month = month;
+        _currency = costs!.Currency;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var rows = _view.Page.All.ToDictionary(x => x.Id);
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var current = _month.Month.Year == today.Year && _month.Month.Month == today.Month;
+        var body = new Piece((ref Html h) =>
         {
-            case ContractGroups.Due: return h.Plain("contracts.group.due." + key);
-            case ContractGroups.Cycle: { var p = key.Split(':'); return PlanText.CycleWords(h, p[0], int.Parse(p[1], CultureInfo.InvariantCulture)); }
-            default:
+            h.Use(ContractWords.Css);
+            h.Open(Tag.P); h.Class("vt-sum"u8);
+            h.Open(Tag.Span); h.T(_month.Items.Count == 1 ? "contracts.month.one" : "contracts.month.many", "n", _month.Items.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span);
+            h.Open(Tag.B); h.Text(ContractWords.Money(h, PlanText.Num(_month.Amount), _currency)); h.Close(Tag.B);
+            h.Close(Tag.P);
+            h.Open(Tag.Ul); h.Class("vt-tray"u8);
+            foreach (var item in _month.Items)
             {
-                // "0-10" is "unter 10", "250-" is "ab 250"
-                var (from, to) = (key[..key.IndexOf('-')], key[(key.IndexOf('-') + 1)..]);
-                return from == "0" ? h.Plain("contracts.group.below").Replace("{to}", to, StringComparison.Ordinal)
-                    : to.Length == 0 ? h.Plain("contracts.group.from").Replace("{from}", from, StringComparison.Ordinal)
-                    : h.Plain("contracts.group.between").Replace("{from}", from, StringComparison.Ordinal).Replace("{to}", to, StringComparison.Ordinal);
+                if (!rows.TryGetValue(item.Contract, out var row)) continue;
+                h.Open(Tag.Li);
+                h.Open(Tag.A); h.Class("vt-row"u8); h.Class("vc-pay"u8); h.SetUrl(Attr.Href, "/contracts/", row.Id);
+                ContractWords.Sign(ref h, row, _view.Page.Categories);
+                h.Open(Tag.Span); h.Class("vt-g"u8);
+                h.Open(Tag.Span); h.Class("vt-rn"u8); h.Text(row.Name); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("vt-rm"u8); h.Text(BudgetPieces.Day(h, item.Day));
+                if (current) { h.Text(" · "); h.T(item.Paid ? "contracts.month.paid" : "contracts.month.open"); }
+                if (row.Cycle != "monthly" || row.Interval > 1) h.Text(" · " + ContractWords.Rhythm(h, row.Cycle, row.Interval));
+                h.Close(Tag.Span);
+                h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); h.Text(ContractWords.Money(h, item.Amount, _currency)); h.Close(Tag.B); h.Close(Tag.Span);
+                h.Close(Tag.A);
+                h.Close(Tag.Li);
             }
-        }
-    }
-
-    /// <summary>Parts one under the other with the page's spaces.</summary>
-    private sealed class Column(params IComponent[] items) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Div); h.Class("stack"u8);
-            foreach (var i in items) i.Write(ref h);
-            h.Close(Tag.Div);
-        }
-    }
-
-    private NumberStrip Strip(in Html h)
-    {
-        // the fixed costs per currency, never added across currencies (a missing rate is no 1:1); two currencies fit the four boxes of the strip
-        var boxes = new List<NumberBox>();
-        foreach (var s in _view.Summary.Take(2))
-        {
-            boxes.Add(new NumberBox("clock", PlanText.Money(h, PlanText.Num(s.PerMonth), s.Currency), "contract.per_month"));
-            boxes.Add(new NumberBox("clock", PlanText.Money(h, PlanText.Num(s.PerYear), s.Currency), "contract.per_year"));
-        }
-        return new NumberStrip("contract.numbers", [.. boxes]);
+            h.Close(Tag.Ul);
+        });
+        var title = "booking.month." + _month.Month.Month.ToString(CultureInfo.InvariantCulture);
+        page.Title(title).AddDialog(new DialogCard(title, "/contracts", [body], [], [new LinkButton("/contracts", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
     }
 }
 
-/// <summary>The contracts as rows of one card: the round mark, the name, the rhythm and the next payment with the marks that need a look, and the amount of one payment (a payment that comes in with a plus).</summary>
-internal sealed class ContractList(IReadOnlyList<ContractRow> items, DateOnly today, string? titleKey = null) : IComponent
+/// <summary>The fields that name a proposal in a request: the list posts them, the dialogs and the proposal's own page carry them in the address.</summary>
+internal static class ProposalList
 {
-    public void Write(ref Html h)
-    {
-        if (items.Count == 0) return;
-        new Card(titleKey, new RowList(items.Select(Row))) { Flush = titleKey is null }.Write(ref h);
-    }
-
-    private ListRow Row(ContractRow c) => new(
-        new Piece((ref Html h) => PlanText.Mark(ref h, c.Name, c.Id, "clock")), new Text(c.Name),
-        new Piece((ref Html h) =>
-        {
-            var first = true;
-            PlanText.Dot(ref h, ref first); PlanText.Cycle(ref h, c.Cycle, c.Interval);
-            if (c.NextDay is { } next) { PlanText.Dot(ref h, ref first); h.T("contract.next", "day", PlanText.Day(next)); }
-            if (c.CancelBy is { } by && by.DayNumber - today.DayNumber <= 60) { PlanText.Dot(ref h, ref first); h.T("contract.cancel_by", "day", PlanText.Day(by)); }
-            if (c.MissingSince is not null) { PlanText.Dot(ref h, ref first); h.T("contract.missing"); }
-            if (c.CancelState == "confirmed") { PlanText.Dot(ref h, ref first); h.T("contract.cancelled"); }
-            if (!c.CountsAsFixedCost) { PlanText.Dot(ref h, ref first); h.T("contract.not_fixed"); }
-            if (c.Ended) { PlanText.Dot(ref h, ref first); h.T("contract.ended"); }
-        }),
-        [new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Signed(c.Direction, c.Amount), c.Currency, plusSign: true))]) { Href = "/contracts/" + c.Id.ToString("D") };      // "Ist ein Kredit" sits on the contract's page: a menu inside the row's link would be split by the browser
-}
-
-/// <summary>What detection found: a tile each with the name, the rhythm, the amount, the number of payments and a word for how sure it is (never a percentage), and "Anlegen" or "Nein".</summary>
-internal sealed class ProposalList(IReadOnlyList<ProposalDto> items) : IComponent
-{
-    /// <summary>The fields that name a proposal in a request (the list posts them, the dialogs and the proposal's own page carry them in the address).</summary>
     internal static (string, string)[] Fields(ProposalDto p) =>
         [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
 
     internal static string Query(ProposalDto p) => string.Join('&', Fields(p).Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
-
-    public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
-        // the name is the link to the proposal's page: the whole row cannot be one, it holds forms and a menu (a link around them splits the menu in the browser)
-        new Piece((ref Html w) => PlanText.Mark(ref w, p.Name, Guid.Empty, "clock")), new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, "/contracts/proposal/view?" + Query(p)); w.Text(p.Name); w.Close(Tag.A); }),
-        new Piece((ref Html w) => { PlanText.Cycle(ref w, p.Cycle, p.Interval); w.Text(" · "); w.Plural("contract.proposal_payments", p.Payments); w.Text(" · "); w.T(p.Sure ? "contract.sure" : "contract.likely"); }),
-        new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true)),
-        new Piece((ref Html w) =>
-        {
-            var fields = Fields(p);
-            w.Open(Tag.Span); w.Class("row-end"u8);
-            PostButton.Write(ref w, "/contracts", "contract.proposal_yes", ButtonKind.Tonal, null, false, [("do", "accept"), .. fields]);
-            PostButton.Write(ref w, "/contracts", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
-            // the less common answers sit behind the row's "⋮" at every width: four buttons would not fit a phone
-            var query = Query(p);
-            new Menu("contract.proposal_more",
-                MenuItem.Link("contract.proposal_ended", "/contracts/proposal?do=ended&" + query, Ic.Pause, dialog: true),
-                MenuItem.Link("contract.proposal_same", "/contracts/proposal?do=same&" + query, Ic.List, dialog: true)).Write(ref w);
-            w.Close(Tag.Span);
-        })))).Write(ref h);
-}
-
-/// <summary>"Streaming Beispiel: 9,99 € → 11,99 € (+20 %)" with "Übernehmen" and "Ignorieren".</summary>
-internal sealed class PriceChangeList(IReadOnlyList<PriceChangeRow> items) : IComponent
-{
-    /// <summary>The fields that name a proposal in a request (the list posts them, the dialogs and the proposal's own page carry them in the address).</summary>
-    internal static (string, string)[] Fields(ProposalDto p) =>
-        [("providerKey", p.ProviderKey), ("currency", p.Currency), ("direction", p.Direction), ("cycle", p.Cycle), ("interval", p.Interval.ToString(CultureInfo.InvariantCulture)), ("amount", p.Amount)];
-
-    internal static string Query(ProposalDto p) => string.Join('&', Fields(p).Select(f => Uri.EscapeDataString(f.Item1) + "=" + Uri.EscapeDataString(f.Item2)));
-
-    public void Write(ref Html h) => new RowList(items.Select(p => new ListRow(
-        new Piece((ref Html w) => PlanText.Mark(ref w, p.ContractName, p.ContractId, "clock")), new Link("/contracts/" + p.ContractId.ToString("D"), new Text(p.ContractName)),
-        new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent)))),
-        new Piece((ref Html w) =>
-        {
-            w.Open(Tag.Span); w.Class("row-end"u8);
-            PostButton.Write(ref w, "/contracts", "contract.price_yes", ButtonKind.Tonal, null, false, [("do", "price_confirm"), ("id", p.Id.ToString())]);
-            PostButton.Write(ref w, "/contracts", "contract.price_no", ButtonKind.Quiet, null, false, [("do", "price_ignore"), ("id", p.Id.ToString())]);
-            w.Close(Tag.Span);
-        })))).Write(ref h);
 }
 
 /// <summary>"Geteilt mit mir": a full contract of somebody else as a row (read only), a partial one with its name and the words that say why there is no figure.</summary>
