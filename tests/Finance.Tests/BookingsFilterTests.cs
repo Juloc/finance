@@ -72,7 +72,7 @@ public class BookingsFilterTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.Equal((query, await ListedAsync(p, query)), (query, Count(await FilterAsync(p, "?" + query[1..]))));
         Assert.Equal(4, Count(await FilterAsync(p, "?min=30")));           // the amount is meant without its sign, and the end of a span belongs to it
         Assert.Equal(2, Count(await FilterAsync(p, "?max=30")));
-        Assert.Equal("Summe -500 €", Sum(await FilterAsync(p, "?transfers=1")));
+        Assert.Equal("Summe −500 €", Sum(await FilterAsync(p, "?transfers=1")));
         Assert.Equal(0, Count(await FilterAsync(p, "?q=gibtesnicht")));
     }
 
