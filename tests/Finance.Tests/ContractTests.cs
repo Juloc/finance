@@ -393,6 +393,9 @@ public class ContractTests
         Assert.NotNull(PriceChanges.Find(10m, [(Guid.NewGuid(), Today, -9.5m)], Today));                 // a price that falls counts too
         Assert.Null(PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-181), -20m)], Today));       // outside the window
         Assert.Null(PriceChanges.Find(10m, [], Today));
+        // a price the person set from a day: what was paid before says nothing about it
+        Assert.Null(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-5), -9.99m)], Today, Today.AddDays(-4)));
+        Assert.NotNull(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-4), -9.99m)], Today, Today.AddDays(-4)));
         // the newest decides: an old high payment does not
         Assert.Null(PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-30), -20m), (Guid.NewGuid(), Today.AddDays(-1), -10m)], Today));
     }

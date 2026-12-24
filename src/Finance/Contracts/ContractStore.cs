@@ -374,6 +374,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         try
         {
             await LockAllAsync(db, userId, ct);
+            var before = await db.QueryAsync("select amount, currency from contracts where user_id = $1 and id = $2 for update", r => (Amount: r.GetDecimal(0), Currency: r.GetString(1)), ct, userId, id);
             var changed = await db.ExecAsync(
                 """
                 update contracts set direction = $3, name = $4, amount = $6, currency = $7, cycle = $8, interval = $9, anchor_on = $10, ends_on = $11, account_id = $12, category_id = $13,
@@ -384,6 +385,8 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
                 """, ct, userId, id, f.Direction, f.Name, Counterparty.ProviderKey(f.MatchText), f.Amount, f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost,
                 f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, time.GetUtcNow(), f.MatchText);
             if (changed == 0) return Error.NotFound();
+            // an amount set in the form holds from today, like "Geändert ab" (an amount in another currency is not a change of the price)
+            if (before is [var old] && old.Currency == f.Currency && old.Amount != f.Amount) await SetPriceAsync(db, userId, id, old.Amount, f.Amount, Today, ct);
             // a person's manual and none are never touched; the rest is judged again against the contract as it is now
             await RelinkAsync(db, userId, ct);
             return Result.Success;
@@ -689,12 +692,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             var accountChanged = accountId is { } acc && acc != now.Account;
             if (!priceChanged && !accountChanged) return false;
             await db.ExecAsync("update contracts set amount = $3, account_id = $4, updated_at = $5 where user_id = $1 and id = $2", ct, userId, id, newAmount, accountChanged ? accountId : now.Account, time.GetUtcNow());
-            if (priceChanged)
-                await db.ExecAsync(
-                    """
-                    insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, status, created_at) values ($1, $2, $3, $4, $5, $6, $7, 'confirmed', $8)
-                    on conflict (contract_id, new_amount) do update set old_amount = excluded.old_amount, percent = excluded.percent, detected_on = excluded.detected_on, evidence_id = null, status = 'confirmed'
-                    """, ct, Ids.New(), userId, id, now.Amount, newAmount, now.Amount > 0 ? Math.Round((newAmount - now.Amount) / now.Amount * 100m, 2, MidpointRounding.AwayFromZero) : 0m, from, time.GetUtcNow());
+            if (priceChanged) await SetPriceAsync(db, userId, id, now.Amount, newAmount, from, ct);
             if (log)
                 await db.ExecAsync(
                     """
@@ -705,6 +703,20 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             return true;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>
+    /// A price the person set (the form, "Geändert ab", "Gehört zu"): kept as a confirmed change of that day, so a payment before the day is no sign of another price (14.2),
+    /// and a change that waits for an answer from such a payment is gone.
+    /// </summary>
+    private async Task SetPriceAsync(IWriteDb db, Guid userId, Guid id, decimal old, decimal amount, DateOnly from, CancellationToken ct)
+    {
+        await db.ExecAsync("delete from contract_price_changes where user_id = $1 and contract_id = $2 and status = 'pending' and detected_on < $3", ct, userId, id, from);
+        await db.ExecAsync(
+            """
+            insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, status, created_at) values ($1, $2, $3, $4, $5, $6, $7, 'confirmed', $8)
+            on conflict (contract_id, new_amount) do update set old_amount = excluded.old_amount, percent = excluded.percent, detected_on = excluded.detected_on, evidence_id = null, status = 'confirmed'
+            """, ct, Ids.New(), userId, id, old, amount, old > 0 ? Math.Round((amount - old) / old * 100m, 2, MidpointRounding.AwayFromZero) : 0m, from, time.GetUtcNow());
     }
 
     /// <summary>
@@ -802,9 +814,20 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             {
                 // under the person's lock and with the amount as it is now: a price the person confirmed or a contract they changed meanwhile is not judged by the amount read before
                 await PersonLock.TakeAsync(conn, tx, userId, ct);
-                await using var find = conn.Cmd(tx, "select amount from contracts where user_id = $1 and id = $2 and is_active", userId, id);
-                if (await find.ExecuteScalarAsync(ct) is not decimal amount) return;
-                var change = PriceChanges.Find(amount, [.. linked[id]], today);
+                // with the amount, the day from which the person set it: payments before are no sign of another price
+                decimal amount;
+                DateOnly? since;
+                await using (var find = conn.Cmd(tx,
+                    """
+                    select c.amount, (select max(p.detected_on) from contract_price_changes p where p.user_id = c.user_id and p.contract_id = c.id and p.status = 'confirmed' and p.new_amount = c.amount)
+                    from contracts c where c.user_id = $1 and c.id = $2 and c.is_active
+                    """, userId, id))
+                await using (var row = await find.ExecuteReaderAsync(ct))
+                {
+                    if (!await row.ReadAsync(ct)) return;
+                    (amount, since) = (row.GetDecimal(0), Day(row, 1));
+                }
+                var change = PriceChanges.Find(amount, [.. linked[id]], today, since);
                 await conn.ExecAsync(tx, "delete from contract_price_changes where user_id = $1 and contract_id = $2 and status = 'pending' and new_amount is distinct from $3", ct, userId, id, change?.NewAmount);
                 if (change is null) return;
                 // a pending proposal for the same amount is refreshed (the payments since may have moved its evidence); a confirmed one that comes back is pending again; an ignored one stays ignored

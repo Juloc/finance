@@ -326,6 +326,33 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         _ = old;
     }
 
+    [Fact]
+    public async Task A_price_the_person_set_is_not_reported_back_from_the_payments_before_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var store = app.Services.GetRequiredService<ContractStore>();
+        var form = await MakeAsync(p, Contract());
+        var fromADay = await MakeAsync(p, Contract("Zeitung Beispiel", 20m));
+        await p.BookingAsync(account, Ago(10), -11.99m, "Streaming Beispiel");
+        await p.BookingAsync(account, Ago(10), -20m, "Zeitung Beispiel");
+        async Task<int> WaitingAsync() => (await p.OkAsync(p.Get("/api/contracts/price-changes"))).GetProperty("items").GetArrayLength();
+        await store.DetectPriceChangesAsync();
+        Assert.Equal(1, await WaitingAsync());                                                    // 9.99 became 11.99
+
+        // the person says 12.99 in the form, and for the paper 25 from three days ago: neither is answered with the price paid before
+        await p.OkAsync(p.Put($"/api/contracts/{form}", new { name = "Streaming Beispiel GmbH", amount = 12.99m, currency = "EUR", cycle = "monthly", anchorOn = Ago(10) }));
+        Assert.Equal(0, await WaitingAsync());                                                    // at once, not only after the job
+        await app.Db.InTransactionAsync(async (conn, tx) =>
+        {
+            var done = await app.Services.GetRequiredService<ContractStore>().ChangeAsync(new Finance.Logic.ConnDb(conn, tx), p.Id, fromADay, 25m, null, Today.AddDays(-3));
+            Assert.True(done.Ok, done.Error?.Code);
+        }, None);
+        await store.DetectPriceChangesAsync();
+        Assert.Equal(0, await WaitingAsync());
+    }
+
     // ---- the sums
 
     [Fact]

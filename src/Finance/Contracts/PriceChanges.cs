@@ -10,11 +10,12 @@ public static class PriceChanges
 
     /// <summary>
     /// Among the booked payments of the last 180 days linked to the contract, the newest one's amount (the magnitude, to the cent) against the contract's: a
-    /// difference of 5 % or more is a change. Null when they agree, or when there is no payment in the window.
+    /// difference of 5 % or more is a change. Null when they agree, or when there is no payment in the window. <paramref name="since"/> is the day from which a price the
+    /// person set holds: a payment before it says nothing about that price.
     /// </summary>
-    public static PriceChange? Find(decimal contractAmount, IReadOnlyCollection<(Guid Id, DateOnly Day, decimal Amount)> booked, DateOnly today)
+    public static PriceChange? Find(decimal contractAmount, IReadOnlyCollection<(Guid Id, DateOnly Day, decimal Amount)> booked, DateOnly today, DateOnly? since = null)
     {
-        var newest = booked.Where(b => b.Day >= today.AddDays(-LookbackDays) && b.Day <= today).OrderByDescending(b => b.Day).ThenByDescending(b => b.Id).Cast<(Guid Id, DateOnly Day, decimal Amount)?>().FirstOrDefault();
+        var newest = booked.Where(b => b.Day >= today.AddDays(-LookbackDays) && b.Day <= today && !(b.Day < since)).OrderByDescending(b => b.Day).ThenByDescending(b => b.Id).Cast<(Guid Id, DateOnly Day, decimal Amount)?>().FirstOrDefault();
         if (newest is not { } latest || contractAmount <= 0) return null;
         var amount = Math.Abs(latest.Amount);
         var percent = (amount - contractAmount) / contractAmount * 100m;
