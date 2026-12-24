@@ -20,7 +20,7 @@
 .sp-flow-head .sp-minus { color: var(--danger); }
 .sp-gone { display: none; }
 /* the tiles: the name above the figure; on a phone the net worth has the row, income and spending stand side by side */
-.sp-page .sp-tiles > div > a > b { grid-row: 2; align-self: center; }
+.sp-page .sp-tiles > div > a > b { grid-row: 2; align-self: center; font-weight: 700; }
 .sp-page .sp-tiles > div > a > span:first-of-type { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); }
 .sp-page .sp-tiles > div > a > span + span { grid-column: 2 / 4; grid-row: 3; margin-top: 0; }
 .sp-page .sp-tiles > div > a > div > span:first-child { grid-row: 1 / 4; }

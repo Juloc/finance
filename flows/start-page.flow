@@ -1,0 +1,10 @@
+# The start page hides its amounts at a press and shows them again; "Customize" opens (made-up data).
+open /
+expect text Important
+expect text Net worth, 12 months
+press Hide amounts
+expect text ••••
+press Show amounts
+expect no text ••••
+press Customize
+expect text widgets

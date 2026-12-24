@@ -287,13 +287,14 @@ internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title
             h.Close(Tag.P);
             var top = amounts.Hidden ? Math.Max(1, months.Max(m => Math.Max(m.Income, m.Spending))) : 0;
             double Value(decimal v) => amounts.Hidden ? (double)Math.Round(v / top * 100, 0) : (double)v;
-            var points = months.Select(m => new Base.Ui.ChartPoint("", [Value(m.Income), Value(m.Spending)])).ToArray();
+            // one column a month: what was spent of the income, what is left of it on top; a month that spent more than came in shows the rest in red
+            var points = months.Select(m => new Base.Ui.ChartPoint("", [Value(Math.Min(m.Spending, m.Income)), Value(Math.Max(0, m.Income - m.Spending)), Value(Math.Max(0, m.Spending - m.Income))])).ToArray();
             for (var i = 0; i < points.Length; i++) points[i] = new(BudgetPieces.ShortMonth(h, months[i].Month), points[i].Values);
             var german = h.Texts.Language == "de";
             var hidden = amounts.Hidden;
-            new Chart("start-flow", [ChartSeries.Keyed("start.t.income", -1, "ok"), ChartSeries.Keyed("start.t.spending") with { Cat = 5 }], points)
+            new Chart("start-flow", [ChartSeries.Keyed("start.t.spending") with { Cat = 5 }, ChartSeries.Keyed("start.t.left", -1, "ok"), ChartSeries.Keyed("start.flow_more", -1, "danger")], points)
             {
-                Kind = ChartKind.Bars, Form = PartForm.B, Height = 190, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
+                Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 190, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref h);
         }
         StartFrame.More(ref h, "/analysis", "start.analysis");
@@ -314,14 +315,17 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
         else
         {
             var top = amounts.Hidden ? Math.Max(1, known.Max(p => p.Total!.Value)) : 0;
-            var points = new Base.Ui.ChartPoint[known.Count];
+            // from the first month that is known: a later one that is not stays a gap, and a plate has no gaps, so the course is a line then
+            var from = board.WorthLine.SkipWhile(p => p.Total is null).ToList();
+            var gaps = from.Any(p => p.Total is null);
+            var points = new Base.Ui.ChartPoint[from.Count];
             for (var i = 0; i < points.Length; i++)
-                points[i] = new(BudgetPieces.ShortMonth(h, known[i].Month), [Math.Max(0, amounts.Hidden ? (double)Math.Round(known[i].Total!.Value / top * 100, 0) : (double)known[i].Total!.Value)]);
+                points[i] = new(BudgetPieces.ShortMonth(h, from[i].Month), [from[i].Total is { } total ? Math.Max(0, amounts.Hidden ? (double)Math.Round(total / top * 100, 0) : (double)total) : double.NaN]);
             var german = h.Texts.Language == "de";
             var hidden = amounts.Hidden;
             new Chart("start-worth", [ChartSeries.Keyed("nav.wealth") with { Cat = 6 }], points)
             {
-                Kind = ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
+                Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref h);
         }
         StartFrame.More(ref h, "/wealth", "nav.wealth");

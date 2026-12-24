@@ -3461,6 +3461,7 @@ start.tiles = Die vier Zahlen des Monats
 start.t.income = Einnahmen
 start.t.spending = Ausgaben
 start.t.left = Übrig
+start.flow_more = Mehr ausgegeben
 start.t.in_month = im {month}
 start.t.today = heute
 start.t.incomplete = unvollständig

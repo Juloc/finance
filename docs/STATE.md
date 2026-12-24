@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.64)
+
+- **Built:** the start page as its accepted draft: four figures of the month, "Wichtig" from the hints there are, budgets, spending by category, income and spending month by month, the net worth of twelve months, "Beträge verbergen" (kept per device, the server writes dots). A person who had changed the page keeps it and may take the new one over in "Anpassen". One batch reads what the shown cards need: 8 trips to the database instead of 47 in the walk's data (`Start/StartData.cs`).
+- **Differs from the draft:** one column a month in a groove, what was spent below, what is left on top; no "Ungewöhnliche Ausgabe"; spending is compared with the same days of the month before; a gap in the net worth makes its course a line.
+- **Not checked:** real data, a real phone, the trips of a page that still has the old cards.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.63)
 
 - **Built:** every chart of Verträge, one contract, Budgets, one budget, Sparziele and one booking is the base's chart in form B (columns in grooves); the app draws no columns of its own there. The dashed line (average, limit) is named above the chart. The payments of a month open from the figures of this and the next month, and the window goes back and forward through the twelve.

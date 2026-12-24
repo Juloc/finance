@@ -3461,6 +3461,7 @@ start.tiles = The four figures of the month
 start.t.income = Income
 start.t.spending = Spending
 start.t.left = Left over
+start.flow_more = More spent
 start.t.in_month = in {month}
 start.t.today = today
 start.t.incomplete = incomplete
