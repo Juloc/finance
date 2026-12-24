@@ -97,7 +97,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
             : goals.Select(g => new ChartSeries(g.Name) { Cat = Cat(g) }).ToList();
         new Chart(id, series, points)
         {
-            Kind = ChartKind.BarsStacked, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
+            Kind = ChartKind.BarsStacked, Form = PartForm.A, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
             Format = v => double.IsNaN(v) || double.IsNegative(v) ? "–" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }

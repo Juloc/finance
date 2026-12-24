@@ -1,5 +1,5 @@
 /* Budgets and one budget as the accepted drafts "Budgets A" and "Budget A" draw them. Tokens only. */
-.bg { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.bg { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: var(--s2); }
 .bg-col { display: grid; gap: var(--s5); align-content: start; min-width: 0; }
 .bg-block { display: grid; gap: var(--s2); min-width: 0; }
 .bg-block > .card { margin: 0; min-width: 0; }
@@ -20,6 +20,8 @@
 .bg-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
 .bg-big b { font-size: clamp(30px, 3vw, 42px); line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bg-big a { color: inherit; text-decoration: none; }
+.bg-big > span { font-size: var(--text-s); }
+.bg-big > span:not(.bg-red) { color: var(--text-2); }
 .bg-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 
 /* raised rows in a set-in tray; a phone shows the rows alone */
@@ -32,7 +34,7 @@
 @media (max-width: 899px) { .bg-tray > ul, .bg-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
 
 /* one budget's row */
-.bg-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; grid-template-areas: "i t r" ". b b" ". m m"; gap: 6px var(--s3); align-items: center; padding: 12px 16px 12px 12px; color: inherit; text-decoration: none; }
+.bg-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; grid-template-areas: "i t r" ". b b" ". m m"; gap: 6px var(--s3); align-items: center; padding: 8px 16px 8px 12px; color: inherit; text-decoration: none; }
 .bg-row > .avatar { grid-area: i; width: 38px; height: 38px; }
 .bg-name { grid-area: t; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; }
 .bg-who { font-weight: 600; overflow-wrap: anywhere; }
@@ -41,7 +43,7 @@
 .bg-rest b { font-size: 17px; }
 .bg-rest span { color: var(--text-2); font-size: var(--text-xs); }
 .bg-bar { grid-area: b; min-width: 0; display: block; }
-.bg-offer { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 4px var(--s3); align-items: center; padding: 10px 16px 10px 12px; }
+.bg-offer { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 4px var(--s3); align-items: center; padding: 8px 16px 8px 12px; }
 .bg-offer > .avatar { width: 38px; height: 38px; }
 .bg-offer > .bg-name { grid-area: auto; display: grid; }
 .bg-offer > .bg-rest { grid-area: auto; }
@@ -85,7 +87,7 @@
 .bg-legend { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); font-size: var(--text-s); }
 .bg-legend span { display: inline-flex; align-items: center; gap: var(--s2); padding: 4px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--sh); font-weight: 600; }
 @media (max-width: 599px) { .bg-legend { gap: var(--s2); } .bg-legend span { gap: 6px; padding-inline: 9px; } }
-.bg-legend i { width: 12px; height: 12px; border-radius: 4px; }
+.bg-legend i { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 30%, transparent); }
 .bg-k-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
 .bg-k-out { background: var(--cat-5); }
 .bg-k-over { background: var(--danger); }
@@ -99,7 +101,9 @@
 .bo-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
 .bo-sign .avatar .icon { width: 28px; height: 28px; }
 .bo-who { display: grid; flex: 1; min-width: 0; }
-.bo-who h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bo-who > .muted { font-size: var(--text-s); }
+.bo-who h2 { margin: 0; font-size: 24px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+@media (max-width: 599px) { .bo-top { gap: var(--s3); } .bo-sign .avatar { width: 48px; height: 48px; } .bo-who h2 { font-size: 19px; } }
 .bo-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
 .bo-two > div { display: grid; gap: 1px; align-content: start; }
 .bo-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -114,7 +118,7 @@
 .bo-where li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 3px 0; }
 .bo-where i { width: 12px; height: 12px; border-radius: 4px; background: var(--cat); }
 .bo-where b { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.bo-facts { display: grid; gap: var(--s3); margin: 0; }
+.bo-facts { display: grid; gap: var(--s2); margin: 0; }
 .bo-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
 .bo-facts dt { color: var(--text-2); }
 .bo-facts dd { margin: 0; min-width: 0; text-align: end; font-weight: 600; overflow-wrap: anywhere; }

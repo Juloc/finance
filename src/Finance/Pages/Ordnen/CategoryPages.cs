@@ -186,7 +186,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
                     var name_ = suggested.Name;
                     new Form("/categories", new HiddenField("do", "assign"), new HiddenField("id", b.Id.ToString("D")), new HiddenField("category", suggested.Id.ToString("D")), new Piece((ref Html w) =>
                     {
-                        w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
+                        w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Class("kg-suggest"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
                     })) { Layout = "" }.Write(ref h);
                 }
                 new LinkButton("/bookings/" + b.Id.ToString("D") + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null, Mini = true }.Write(ref h);

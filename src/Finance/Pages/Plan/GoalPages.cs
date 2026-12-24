@@ -55,7 +55,8 @@ public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
 /// <summary>The form of a goal and its reading. The currency is chosen once: a goal keeps the one it was made in.</summary>
 internal static class GoalForm
 {
-    public static readonly string[] Symbols = [.. Finance.Categories.CategoryDefaults.Symbols.Order(StringComparer.Ordinal)];
+    // the piggy bank is what "none" shows, so it is not offered a second time
+    public static readonly string[] Symbols = [.. Finance.Categories.CategoryDefaults.Symbols.Where(s => s != "piggy").Order(StringComparer.Ordinal)];
 
     public static IComponent[] Fields(FormState state, GoalRow? g)
     {
