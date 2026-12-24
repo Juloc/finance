@@ -68,7 +68,11 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
 
     private bool Shows(string key) => Read(key) is not null;
 
-    private sealed record Say(string Icon, int Colour, string Title, Draw Sub, HintKey Yes, HintKey No, string Href);
+    private sealed record Say(string Icon, int Colour, string Title, Draw Sub, HintKey Yes, HintKey No, string Href)
+    {
+        /// <summary>The other name, of the question whether two contracts are one.</summary>
+        public string Old { get; init; } = "";
+    }
 
     private delegate void Draw(ref Html h);
 
@@ -85,6 +89,10 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
                 new HintKey("contract.proposal_yes", Ic.Plus, Href: view_), new HintKey("contracts.hint.no_contract", Ic.X, here, [("do", "answer"), ("key", key)]), view_);
         }
         var parts = key.Split(':');
+        if (parts is ["rename", var from_, var into] && Guid.TryParse(from_, out var oldId) && Guid.TryParse(into, out var newId) && _rows.TryGetValue(oldId, out var older) && _rows.TryGetValue(newId, out var newer))
+            return new("link", 4, newer.Name, (ref Html w) => w.T("contracts.hint.renamed_sub"),
+                new HintKey("contracts.hint.merge", Ic.Check, Href: "/contracts/merge?survivor=" + newer.Id.ToString("D") + "&absorbed=" + older.Id.ToString("D")),
+                new HintKey("contracts.hint.two", Ic.X, here, [("do", "answer"), ("key", key)]), "/contracts/" + newer.Id.ToString("D")) { Old = older.Name };
         if (parts is ["price", var change] && Guid.TryParse(change, out var changeId) && view.PriceChanges.FirstOrDefault(x => x.Id == changeId) is { } price)
         {
             var (from, to) = (PlanText.Num(price.OldAmount), PlanText.Num(price.NewAmount));
@@ -132,7 +140,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Open(Tag.A); h.Class("vt-what"u8); h.Set(Attr.Href, say.Href);
         new Avatar(say.Title) { IconName = say.Icon, Cat = say.Colour }.Write(ref h);
         h.Open(Tag.Span); h.Class("vt-g"u8);
-        h.Open(Tag.Span); h.Class("vt-rn"u8); if (title is null) h.Text(say.Title); else h.T(title, "name", say.Title); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("vt-rn"u8); if (hint.Code == "hint.contract.renamed") h.T("contracts.hint.renamed_t", ("old", say.Old), ("new", say.Title)); else if (title is null) h.Text(say.Title); else h.T(title, "name", say.Title); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); say.Sub(ref h); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.A);

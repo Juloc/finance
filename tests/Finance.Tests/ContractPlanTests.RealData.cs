@@ -167,6 +167,54 @@ public partial class ContractPlanTests
         Assert.Equal(2L, Assert.Single((await ViewAsync(p)).FixedCosts).Contracts);
     }
 
+    // ---- the same contract under a new name ----------------------------------------------------------------------------
+
+    [Theory]
+    // one month after the old one ended, four percent dearer, two days later: the same
+    [InlineData("monthly", "12", "2026-04-01", "2026-05-03", "12.50", true)]
+    [InlineData("monthly", "12", "2026-04-01", "2026-05-03", "12.70", false)]     // more than 5 %
+    [InlineData("monthly", "12", "2026-04-01", "2026-05-07", "12", false)]        // six days apart
+    [InlineData("monthly", "12", "2026-04-01", "2026-06-01", "12", false)]        // a month is between them
+    [InlineData("monthly", "12", "2026-04-01", "2026-04-02", "12", false)]        // two that run side by side
+    public void A_contract_that_goes_on_under_another_name_is_found(string cycle, string amount, string lastOld, string firstNew, string newAmount, bool pair)
+    {
+        var account = Guid.NewGuid();
+        ContractRow Row(string name, string size, DateOnly first, DateOnly last) =>
+            new(Guid.NewGuid(), "expense", name, size, "EUR", cycle, 1, first, null, null, null, true, true, false, null, null, null, false, "none", null, null, "", "", "", null, "0", "0", null, null, 1, last, null, false, "")
+            { DueAnchor = first, FirstPaid = first, UsualAccount = account };
+        var found = ContractRenames.Pairs([Row("Alt", amount, D("2026-01-01"), D(lastOld)), Row("Neu", newAmount, D(firstNew), D(firstNew))]);
+        Assert.Equal(pair ? ["Alt Neu"] : [], found.Select(f => f.Old.Name + " " + f.New.Name));
+    }
+
+    [Fact]
+    public async Task The_question_of_two_names_counts_the_newer_one_only_and_Sind_zwei_can_be_taken_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var old = await PaidAsync(p, account, "Turnverein Beispiel", 12m, 3, 2, 1);
+        var fresh = await PaidAsync(p, account, "Sportgemeinschaft Muster", 12.50m, 0);
+
+        var view = await ViewAsync(p);
+        var hint = Assert.Single(view.Hints);
+        Assert.Equal(("hint.contract.renamed", $"rename:{old:N}:{fresh:N}"), (hint.Code, hint.Key));
+        Assert.Equal(("12.5", 1L), (Assert.Single(view.FixedCosts).PerMonth, view.FixedCosts[0].Contracts));
+        Assert.NotNull(view.Items.Single(c => c.Id == old).StoppedSince);
+        var page = await PageAsync(p, "/contracts");
+        Assert.Contains("Turnverein Beispiel und Sportgemeinschaft Muster sind vermutlich derselbe Vertrag", page);
+        Assert.Contains($"/contracts/merge?survivor={fresh}&amp;absorbed={old}", page);
+        var merge = await PageAsync(p, $"/contracts/merge?survivor={fresh}&absorbed={old}");
+        Assert.Matches($"<input[^>]*(checked[^>]*{old}|{old}[^>]*checked)", merge);
+        Assert.Equal(2, (await ViewAsync(p)).Items.Count);                                                         // nothing was merged by looking
+
+        Assert.True((await AnswerAsync(p, hint.Key, "ignored")).Ok);
+        view = await ViewAsync(p);
+        Assert.Empty(view.Hints);
+        Assert.Equal(2L, Assert.Single(view.FixedCosts).Contracts);
+        Assert.True((await UndoAsync(p, hint.Key)).Ok);
+        Assert.Equal(hint.Key, Assert.Single((await ViewAsync(p)).Hints).Key);
+    }
+
     private static async Task<(System.Net.HttpStatusCode Status, string Html)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);

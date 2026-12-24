@@ -28,7 +28,7 @@
 .vt-what :is(.vt-rn, .vt-rm) { overflow-wrap: anywhere; }
 .vt-warn { color: var(--warn); font-weight: 650; }
 .vt-in { color: var(--ok); }
-@container vtli (min-width: 600px) { .vt-hint { grid-template-columns: minmax(0, 1fr) 296px; } }
+@container vtli (min-width: 600px) { .vt-hint { grid-template-columns: minmax(0, 1fr) 320px; } }
 
 /* search, order, filters */
 .vt-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "q f" "s s"; align-items: center; gap: var(--s3); margin: 0; }

@@ -262,6 +262,7 @@ public sealed class ContractMergePage(ReadContracts read, MergeContracts merge) 
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
         _survivor = c.QueryGuid("survivor") ?? Guid.Empty;
+        if (c.QueryGuid("absorbed") is { } other) _absorbed = [other];
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
