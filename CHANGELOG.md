@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Kategorien opens again when a budget is over.
 - Buchungen: a bank's transaction code such as "PMNT" is no longer shown as the purpose. On a very wide screen name and purpose stand together. On a phone the bar shows the name of the page on Konten, Prognose, Start, Steuern and Vermögen too.
 - Tools for the AI: each says whether it gives something to the outside (fetching a logo and the legal texts do, so they wait for your yes to exactly these values) and whether its answer holds text from banks, files or other people.
 - Kategorien: the page as in the accepted draft. Kategorien, Händler and Regeln stand in one capsule; the groups are closed at first and show the amount of the month and their budget, every row has a menu; beside them the bookings without a category with a suggestion to tap, and two categories that mean the same; archived ones at the end.

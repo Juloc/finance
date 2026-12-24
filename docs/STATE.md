@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.58)
+
+- **Fixed:** Kategorien with a budget that is over (its text had gone with the old Budgets page); a test now looks for every text a page asks for by name.
+- **Built:** base 2.0.1-dev.89; a bare bank code such as `PMNT` is no purpose; Buchungen share a very wide row evenly; the bar of a phone names every main page.
+- **Looked at with the new base (375 and 1440 px):** Konten, Buchungen, Analyse, Budgets, one budget, Prognose, Start, Bankverbindungen. **Not checked:** the other pages, a real phone.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.57)
 
 - **Built:** every tool says whether it gives something to the outside (`GoesOut`; true for `fetch_merchant_picture`, `save_legal` and `reset_legal`) and whether its answer holds text of others (`ForeignText`); `ToolOutsideTests` keeps the list complete.
