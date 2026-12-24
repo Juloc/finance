@@ -44,6 +44,7 @@
 /* the history: rows of 60 px with a square tile */
 .ak-bank .part-runs .row { min-height: 60px; }
 .ak-bank .part-runs .row .dot { width: 38px; height: 38px; border-radius: 12px; }
+.ak-bank .part-runs .row .dot .icon { width: 21px; height: 21px; }
 .ak-wide { display: contents; }
 
 @media (max-width: 999px) {
