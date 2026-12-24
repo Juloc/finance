@@ -174,7 +174,7 @@ internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view
         Big(ref h);
         Sentence(ref h);
         Figures(ref h);
-        new AnalysisPicture(look, a, today, words).Write(ref h);
+        new AnalysisMonths(look, a, today).Write(ref h);
         Notes(ref h);
         h.Close(Tag.Section);
     }
@@ -291,93 +291,24 @@ internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view
 }
 
 /// <summary>
-/// The twelve months: income as the pale column, spending in front of it, what went out beyond the income red. Each month is a link that opens it; a pointer (and with script a finger) shows its name and figures. Drawn by the server, so it
-/// stands without script.
+/// The twelve months (the chart of the start page). The base's chart has no link per column, so the ways to the months stand beside it as links, seen when the keyboard is on them; with script a press on a column follows its link
+/// (<c>AnalysisPage.js</c>). A month that has not begun has none.
 /// </summary>
-internal sealed class AnalysisPicture(AnalysisLookData look, AnalysisAddress a, DateOnly today, AnalysisWords words) : IComponent
+internal sealed class AnalysisMonths(AnalysisLookData look, AnalysisAddress a, DateOnly today) : IComponent
 {
-    private static readonly Attr Anchor = Attr.Of("text-anchor"), Baseline = Attr.Of("dominant-baseline");
-
     public void Write(ref Html h)
     {
-        var highest = look.Months.Max(m => Math.Max(m.Income, m.Spending));
-        var step = Step(highest / 4m);
-        var top = step * 4;
-        var german = h.Texts.Language == "de";
-        h.Open(Tag.Figure); h.Class("an-pic"u8);
-        h.Open(Tag.Div); h.Class("an-in"u8);
-        h.Open(Tag.Svg); h.Class("an-axis"u8); h.Set(Attr.AriaHidden, "true");
-        for (var i = 1; i <= 3; i++)
+        h.Open(Tag.Div); h.Class("an-flow"u8);
+        new MonthsChart("an-months", [.. look.Months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], look.Currency).Write(ref h);
+        h.Open(Tag.Nav); h.Class("an-jump"u8); h.AttrT(Attr.AriaLabel, "analysis.period.month");
+        foreach (var m in look.Months)
         {
-            h.Open(Tag.SvgText); h.Set(Attr.X, "100%"); h.Set(Attr.Y, Pct(100 - i * 25)); h.Set(Anchor, "end"); h.Set(Baseline, "middle");
-            h.Text(PlanText.Number(german, step * i, "#,##0")); h.Close(Tag.SvgText);
+            if (m.Month > today) continue;
+            h.Open(Tag.A); h.Set(Attr.Href, (a with { Period = "month", At = m.Month, From = null, To = null }).Href()); h.Set(Attr.Data("month"), look.Months.ToList().IndexOf(m).ToString(CultureInfo.InvariantCulture));
+            h.Text(AnalysisWords.Month(h, m.Month.Month) + " " + m.Month.Year.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.A);
         }
-        h.Close(Tag.Svg);
-        h.Open(Tag.Div); h.Class("an-plot"u8);
-        h.Open(Tag.Div); h.Class("an-months"u8);
-        for (var i = 0; i < look.Months.Count; i++) Month(ref h, look.Months[i], i, top);
+        h.Close(Tag.Nav);
         h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("an-x"u8); h.Set(Attr.AriaHidden, "true");
-        foreach (var m in look.Months) { h.Open(Tag.Span); if (Shown(m)) h.Class("an-on"u8); h.Text(AnalysisWords.Short(h, m.Month.Month)); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Close(Tag.Figure);
-        h.Open(Tag.Div); h.Class("an-legend"u8);
-        Key(ref h, "an-k-in", "analysis.income");
-        Key(ref h, "an-k-out", "analysis.spending");
-        Key(ref h, "an-k-over", "analysis.over_legend");
-        h.Close(Tag.Div);
-    }
-
-    private static void Key(ref Html h, string kind, string textKey)
-    {
-        h.Open(Tag.Span); h.Open(Tag.I); h.Class(kind); h.Close(Tag.I); h.T(textKey); h.Close(Tag.Span);
-    }
-
-    private bool Shown(LookMonth m) => m.Month <= look.Period.Through && m.Month.AddMonths(1) > look.Period.From;
-
-    private void Month(ref Html h, LookMonth m, int index, decimal top)
-    {
-        var name = AnalysisWords.Month(h, m.Month.Month) + " " + m.Month.Year.ToString(CultureInfo.InvariantCulture);
-        var income = h.Plain("analysis.income") + " " + words.Whole(m.Income);
-        var spending = h.Plain("analysis.spending") + " " + words.Whole(m.Spending);
-        var future = m.Month > today;
-        h.Open(future ? Tag.Span : Tag.A);
-        h.Class("an-month"u8);
-        if (index < 3) h.Class("an-first"u8); else if (index > 8) h.Class("an-last"u8);
-        if (!future) { h.Set(Attr.Href, (a with { Period = "month", At = m.Month, From = null, To = null }).Href()); h.Set(Attr.AriaLabel, name + ": " + income + ", " + spending); }
-        h.Open(Tag.Svg); h.Set(Attr.AriaHidden, "true");
-        Bar(ref h, "an-in-bar", 8, 84, m.Income, 0, top);
-        Bar(ref h, "an-out-bar", 24, 52, m.Spending, 0, top);
-        if (m.Spending > m.Income) Bar(ref h, "an-over-bar", 24, 52, m.Spending, m.Income, top);
-        h.Close(Tag.Svg);
-        h.Open(Tag.Span); h.Class("an-tip"u8); h.Set(Attr.AriaHidden, "true");
-        h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
-        h.Open(Tag.Span); h.Text(income); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Text(spending); h.Close(Tag.Span);
-        h.Close(Tag.Span);
-        h.Close(future ? Tag.Span : Tag.A);
-    }
-
-    /// <summary>A column from <paramref name="from"/> up to <paramref name="to"/> of the plot, as parts of its height.</summary>
-    private static void Bar(ref Html h, string kind, int x, int width, decimal to, decimal from, decimal top)
-    {
-        if (to <= from) return;
-        var high = (double)(to / top) * 100;
-        var low = (double)(from / top) * 100;
-        h.Open(Tag.Rect); h.Class(kind); h.Set(Attr.X, Pct(x)); h.Set(Attr.Y, Pct(100 - high)); h.Set(Attr.Width, Pct(width)); h.Set(Attr.Height, Pct(high - low)); h.Set(Attr.Rx, "5"); h.Close(Tag.Rect);
-    }
-
-    internal static string Pct(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
-
-    /// <summary>A round step (1, 2, 2,5 or 5 times a power of ten) at least as large as <paramref name="least"/>.</summary>
-    private static decimal Step(decimal least)
-    {
-        var scale = 1m;
-        while (scale * 10 <= least) scale *= 10;
-        foreach (var f in new[] { 1m, 2m, 2.5m, 5m }) if (scale * f >= least) return Math.Max(scale * f, 25m);
-        return Math.Max(scale * 10, 25m);
     }
 }
 
@@ -385,6 +316,8 @@ internal sealed class AnalysisPicture(AnalysisLookData look, AnalysisAddress a, 
 internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress address, AnalysisWords words) : IComponent
 {
     private const int MerchantRows = 8;
+
+    private static string Pct(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
 
     public void Write(ref Html h)
     {
@@ -465,7 +398,7 @@ internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress addres
             h.Open(Tag.Li); if (i == c.Months.Count - 1) h.Class("an-on"u8);
             h.Open(Tag.Em); h.Text(PlanText.Number(h.Texts.Language == "de", c.Months[i], "#,##0")); h.Close(Tag.Em);
             h.Open(Tag.Svg); h.Set(Attr.AriaHidden, "true");
-            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, AnalysisPicture.Pct(100 - high)); h.Set(Attr.Width, "100%"); h.Set(Attr.Height, AnalysisPicture.Pct(high)); h.Set(Attr.Rx, "5"); h.Close(Tag.Rect);
+            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, Pct(100 - high)); h.Set(Attr.Width, "100%"); h.Set(Attr.Height, Pct(high)); h.Set(Attr.Rx, "5"); h.Close(Tag.Rect);
             h.Close(Tag.Svg);
             h.Open(Tag.Small); h.Text(AnalysisWords.Short(h, month.Month)); h.Close(Tag.Small);
             h.Close(Tag.Li);

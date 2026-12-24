@@ -2991,7 +2991,6 @@ analysis.debt_paid = Debt paid down
 analysis.what = What for
 analysis.left = left over
 analysis.over = spent too much
-analysis.over_legend = Spent more than came in
 analysis.spent = Spent {amount}
 analysis.that_is = that is
 analysis.more = {amount} more

@@ -285,17 +285,7 @@ internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title
                 h.Open(Tag.Span); h.Class("sp-minus"u8); h.T("start.flow_over", ("month", StartFrame.Month(h, red.Month)), ("amount", amounts.Whole(h, red.Spending - red.Income, board.Currency))); h.Close(Tag.Span);
             }
             h.Close(Tag.P);
-            var top = amounts.Hidden ? Math.Max(1, months.Max(m => Math.Max(m.Income, m.Spending))) : 0;
-            double Value(decimal v) => amounts.Hidden ? (double)Math.Round(v / top * 100, 0) : (double)v;
-            // one column a month: what was spent of the income, what is left of it on top; a month that spent more than came in shows the rest in red
-            var points = months.Select(m => new Base.Ui.ChartPoint("", [Value(Math.Min(m.Spending, m.Income)), Value(Math.Max(0, m.Income - m.Spending)), Value(Math.Max(0, m.Spending - m.Income))])).ToArray();
-            for (var i = 0; i < points.Length; i++) points[i] = new(BudgetPieces.ShortMonth(h, months[i].Month), points[i].Values);
-            var german = h.Texts.Language == "de";
-            var hidden = amounts.Hidden;
-            new Chart("start-flow", [ChartSeries.Keyed("start.t.spending") with { Cat = 5 }, ChartSeries.Keyed("start.t.left", -1, "ok"), ChartSeries.Keyed("start.flow_more", -1, "danger")], points)
-            {
-                Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 190, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
-            }.Write(ref h);
+            new MonthsChart("start-flow", [.. months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], board.Currency, amounts).Write(ref h);
         }
         StartFrame.More(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Div);

@@ -2991,7 +2991,6 @@ analysis.debt_paid = Schulden abgebaut
 analysis.what = Wofür
 analysis.left = übrig
 analysis.over = mehr ausgegeben
-analysis.over_legend = Mehr ausgegeben als eingenommen
 analysis.spent = Ausgegeben {amount}
 analysis.that_is = das sind
 analysis.more = {amount} mehr
