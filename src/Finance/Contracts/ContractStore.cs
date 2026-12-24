@@ -10,6 +10,7 @@ using Finance.Services;
 using Finance.Shares;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using System.Text.Json.Serialization;
 
 namespace Finance.Contracts;
 
@@ -58,15 +59,41 @@ public sealed record ContractsView(IReadOnlyList<ContractRow> Items, IReadOnlyLi
 
     /// <summary>The hints the person answered whose reason still stands, the newest answer first: the ones that can be taken back.</summary>
     public IReadOnlyList<Hint> Answered { get; init; } = [];
+
+    /// <summary>What only the page of Verträge draws beside the list (every contract, the names of categories and accounts, the last price of each); not part of the answer of the tool.</summary>
+    [JsonIgnore] public ContractsPageData Page { get; init; } = ContractsPageData.Empty;
 }
 
-public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status);
+public sealed record ContractCategory(string Name, Guid? Parent, int? Color, string? Icon);
+public sealed record ContractAccount(string Name, string Institution);
+
+/// <summary>The newest confirmed change of price of a contract: what it was and what it is, and since when.</summary>
+public sealed record ContractPriceMove(decimal Old, decimal New, DateOnly Since);
+
+public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnlyDictionary<Guid, ContractCategory> Categories, IReadOnlyDictionary<Guid, ContractAccount> Accounts, IReadOnlyDictionary<Guid, ContractPriceMove> Moves)
+{
+    public static readonly ContractsPageData Empty = new([], new Dictionary<Guid, ContractCategory>(), new Dictionary<Guid, ContractAccount>(), new Dictionary<Guid, ContractPriceMove>());
+}
+
+public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status)
+{
+    /// <summary>The account's name and the bank's purpose text, for the row on the contract's page (only <see cref="ContractDetail.ThisYear"/> has them).</summary>
+    [JsonIgnore] public string Account { get; init; } = "";
+
+    [JsonIgnore] public string Purpose { get; init; } = "";
+}
 
 /// <summary>One contract with what its page shows besides it: its latest payments (at most <see cref="ContractStore.PaymentsShown"/>), the price change waiting for an answer, and the contracts it could be merged with.</summary>
 public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<ContractPayment> Payments, PriceChangeRow? PriceChange, IReadOnlyList<ContractName> MergeWith, IReadOnlyList<PriceChangeRow> History, IReadOnlyList<ContractChangeRow> Changes)
 {
     /// <summary>The last day "Ist gekündigt" proposes: the one the contract has already, else the end of the term that can still be left, else the day before the next payment. Null for a contract that has ended or is cancelled.</summary>
     public DateOnly? SuggestedEnd { get; init; }
+
+    /// <summary>The payments of this year, newest first, and the first day anything was paid; for the page, not part of the answer of the tool.</summary>
+    [JsonIgnore] public IReadOnlyList<ContractPayment> ThisYear { get; init; } = [];
+
+    /// <summary>The payments the price is drawn from, oldest first: up to <see cref="ContractStore.CourseShown"/> booked ones.</summary>
+    [JsonIgnore] public IReadOnlyList<ContractPayment> Course { get; init; } = [];
 }
 
 
@@ -77,9 +104,9 @@ public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<Contract
 /// </summary>
 public sealed class ContractStore(DataSources sources, AppAuditStore audit, TimeProvider time, ILogger<ContractStore> logger)
 {
-    public const int PaymentsShown = 12, MaxKey = 200;
+    public const int PaymentsShown = 12, CourseShown = 60, MaxKey = 200;
     public const int MaxContracts = 500;
-    public static readonly string[] Directions = ["expense", "income"], NoticeUnits = ["days", "weeks", "months"], CancelStates = ["none", "planned", "sent", "confirmed"], States = ["active", "ended", "income", "cancelled"];
+    public static readonly string[] Directions = ["expense", "income"], NoticeUnits = ["days", "weeks", "months"], CancelStates = ["none", "planned", "sent", "confirmed"], States = ["active", "ended", "income", "cancelled", "running"];
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
@@ -141,6 +168,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             "ended" => c.Ended,
             "income" => !c.Ended && c.Direction == "income",
             "cancelled" => c.Cancelled,
+            "running" => !c.Ended && !c.Cancelled,
             _ => true,
         });
 
@@ -207,14 +235,17 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
         var answers = HintStore.AddAnswers(batch, userId, today);
         var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_contracts"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
-        // the names of the groups and the tree of a category filter, only when they are asked for
-        var categories = filter.Group == ContractGroups.Category || filter.CategoryIds is { Length: > 0 }
-            ? batch.Add("select id, name, parent_id from categories where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1), Parent: Id(r, 2)), userId) : null;
-        var accounts = filter.Group == ContractGroups.Account ? batch.Add("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId) : null;
+        var categories = batch.Add("select id, name, parent_id, color, icon from categories where user_id = $1",
+            r => (Id: r.GetGuid(0), Category: new ContractCategory(r.GetString(1), Id(r, 2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4))), userId);
+        // accounts of one name carry their last digits, as in every picker
+        var accounts = batch.Add("select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, institution from accounts where user_id = $1",
+            r => (Id: r.GetGuid(0), Account: new ContractAccount(r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2))), userId);
+        var moves = batch.Add("select distinct on (contract_id) contract_id, old_amount, new_amount, detected_on from contract_price_changes where user_id = $1 and status = 'confirmed' order by contract_id, detected_on desc, id",
+            r => (Id: r.GetGuid(0), Move: new ContractPriceMove(r.GetDecimal(1), r.GetDecimal(2), r.GetFieldValue<DateOnly>(3))), userId);
         await batch.RunAsync(ct);
 
         var all = Filtered(raws.Items, today, ByContract(payments.Items), null);
-        var names = new ContractGroups.Names(categories?.Items.ToDictionary(c => c.Id, c => (c.Name, c.Parent)) ?? [], accounts?.Items.ToDictionary(a => a.Id, a => a.Name) ?? []);
+        var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Account.Name));
         var items = Narrowed(all, filter, names);
         var fields = raws.Items.ToDictionary(r => r.Id, r => r.Fields);
         // without a state the list shows the ended ones apart, below the running ones: they are in no group
@@ -234,6 +265,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             [.. changes.Items.Where(p => answered.GetValueOrDefault(ContractHints.PriceKey(p.Id)) is null or HintStore.Hidden)])
         {
             Groups = grouped,
+            Page = new(all, categories.Items.ToDictionary(c => c.Id, c => c.Category), accounts.Items.ToDictionary(a => a.Id, a => a.Account), moves.Items.ToDictionary(m => m.Id, m => m.Move)),
             FixedCosts = FixedCostPlan.Of(summary, running, linked.Items, today),
             Hints = [.. hints.Where(h => h.Answer is null).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)],
             Answered = [.. hints.Where(h => h.Answer is not null).OrderByDescending(h => h.AnsweredAt ?? DateTimeOffset.MinValue).ThenBy(h => h.Key, StringComparer.Ordinal)],
@@ -283,10 +315,17 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             from contract_changes ch join contracts c on c.user_id = ch.user_id and c.id = ch.contract_id
             where ch.user_id = $1 and ch.contract_id = $2 order by ch.created_at desc, ch.id desc limit 20
             """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetString(3), MoneyJson.Text(r.GetDecimal(4)), MoneyJson.Text(r.GetDecimal(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetInt32(7), r.GetBoolean(8)), userId, id);
+        var year = batch.Add(
+            """
+            select b.id, b.day, b.amount, b.currency, b.status, a.name, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            where b.user_id = $1 and b.contract_id = $2 and not b.is_ignored and b.day >= $3 and b.day <= $4 order by b.day desc, b.id desc limit 200
+            """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6) }, userId, id, new DateOnly(today.Year, 1, 1), today);
+        var course = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and status = 'booked' and day is not null order by day desc, id desc limit {CourseShown}",
+            r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         await batch.RunAsync(ct);
         var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
         return raw.Items.Count == 0 ? null : new(Derive(raw.Items[0], today, ByContract(payments.Items).GetValueOrDefault(id) ?? []), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { SuggestedEnd = SuggestedEnd(raw.Items[0], today, today) };
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { SuggestedEnd = SuggestedEnd(raw.Items[0], today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()] };
     }
 
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)

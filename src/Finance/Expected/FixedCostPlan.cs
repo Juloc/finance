@@ -1,9 +1,18 @@
 using Finance.Contracts;
 
+using System.Text.Json.Serialization;
+
 namespace Finance.Expected;
 
 /// <summary>The fixed costs of one month (its first day): what they come to, what of it is paid and what is still open. A month ahead has nothing paid.</summary>
-public sealed record FixedCostMonth(DateOnly Month, string Amount, string Paid, string Open);
+public sealed record FixedCostMonth(DateOnly Month, string Amount, string Paid, string Open)
+{
+    /// <summary>The payments of the month, by their day: what the page shows for a month that is tapped; not part of the answer of the tool.</summary>
+    [JsonIgnore] public IReadOnlyList<FixedCostItem> Items { get; init; } = [];
+}
+
+/// <summary>One payment of a month of the fixed costs: the contract, its day, the amount going out (positive), and whether it is paid.</summary>
+public sealed record FixedCostItem(Guid Contract, DateOnly Day, decimal Amount, bool Paid);
 
 /// <summary>The fixed costs of one currency: the average of a month and a year (as in the summary of the contracts), this month, and the twelve months after it (the first of them is next month).</summary>
 public sealed record FixedCosts(string Currency, string PerMonth, string PerYear, long Contracts, FixedCostMonth ThisMonth, IReadOnlyList<FixedCostMonth> Ahead);
@@ -38,7 +47,10 @@ public static class FixedCostPlan
                 var paid = -linked.Where(p => p.Booked && p.Day <= today).Sum(p => p.Amount);
                 // what is late from the month before is still to come: it belongs to this month
                 var open = -linked.Where(p => !p.Booked || p.Day > today).Sum(p => p.Amount) - expected.Where(e => e.Currency == currency && e.Day < to && (n == 0 || e.Day >= from)).Sum(e => e.Amount);
-                return new(from, MoneyJson.Text(paid + open), MoneyJson.Text(paid), MoneyJson.Text(open));
+                var items = linked.Select(p => new FixedCostItem(p.Contract, p.Day, -p.Amount, p.Booked && p.Day <= today))
+                    .Concat(expected.Where(e => e.Currency == currency && e.Day < to && (n == 0 || e.Day >= from)).Select(e => new FixedCostItem(e.RefId, e.Day, -e.Amount, false)))
+                    .OrderBy(i => i.Day).ThenBy(i => i.Contract);
+                return new(from, MoneyJson.Text(paid + open), MoneyJson.Text(paid), MoneyJson.Text(open)) { Items = [.. items] };
             }
             var sum = sums.FirstOrDefault(s => s.Currency == currency);
             return new FixedCosts(currency, sum?.PerMonth ?? "0", sum?.PerYear ?? "0", sum?.Contracts ?? 0, Month(0), [.. Enumerable.Range(1, Months).Select(Month)]);
