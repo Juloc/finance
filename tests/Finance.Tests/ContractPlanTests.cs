@@ -377,10 +377,10 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Giro Beispiel", page);
         Assert.Contains("Ohne Konto", page);
         page = await PageAsync(p, "/contracts?group=year&cycles=yearly");
-        Assert.Contains("Unter 100", page);
+        Assert.Contains("Teuerster im Jahr zuerst", page);
         Assert.DoesNotContain("Miete Beispiel", page);
-        // the chips keep what else is chosen, so the list a person made can be handed on
-        Assert.Contains("state=active&amp;cycles=yearly&amp;group=year", page);
+        // a chip takes its own filter off and keeps what else is chosen, so the list a person made can be handed on
+        Assert.Contains("href=\"/contracts?group=year\"", page);
         page = await PageAsync(p, "/contracts?group=color&accountIds=x&cycles=daily&state=gone");
         Assert.Contains("Miete Beispiel", page);
         Assert.Contains("Verein Beispiel", page);
@@ -414,7 +414,7 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(["EUR", "USD"], plan.Select(f => f.Currency));
         var eur = plan[0];
         // paid: the rent and the last payment of a contract that is over; open: the noted one with its own amount, and the gym
-        Assert.Equal(new FixedCostMonth(D("2026-06-01"), "796", "705", "91"), eur.ThisMonth);
+        Assert.Equal(new FixedCostMonth(D("2026-06-01"), "796", "705", "91"), eur.ThisMonth with { Items = [] });
         Assert.Equal(("800.00", "9600.00", 4L), (eur.PerMonth, eur.PerYear, eur.Contracts));
         Assert.Equal(FixedCostPlan.Months, eur.Ahead.Count);
         Assert.Equal((D("2026-07-01"), "790"), (eur.Ahead[0].Month, eur.Ahead[0].Amount));             // the cancelled gym once more
@@ -422,7 +422,7 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((D("2026-11-01"), "1000"), (eur.Ahead[4].Month, eur.Ahead[4].Amount));            // the yearly premium in its own month
         Assert.Equal(D("2027-06-01"), eur.Ahead[^1].Month);
         Assert.All(eur.Ahead, m => Assert.Equal(("0", m.Amount), (m.Paid, m.Open)));
-        Assert.Equal(new FixedCostMonth(D("2026-06-01"), "9", "0", "9"), plan[1].ThisMonth);
+        Assert.Equal(new FixedCostMonth(D("2026-06-01"), "9", "0", "9"), plan[1].ThisMonth with { Items = [] });
         Assert.Empty(FixedCostPlan.Of([], [], [], today));
     }
 

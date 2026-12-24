@@ -276,9 +276,10 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var url in new[] { "/", "/contracts" })
         {
             var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None));
-            Assert.Contains("20,8 % günstiger", page);
-            Assert.Contains("12,5 % teurer", page);
-            Assert.DoesNotContain("-20", page);
+            // the start page says the percent, Verträge the two prices under "wurde günstiger" / "wurde teurer" (the accepted draft)
+            if (url == "/") { Assert.Contains("20,8 % günstiger", page); Assert.Contains("12,5 % teurer", page); }
+            else { Assert.Contains("7,92 € statt 10,00 €", page); Assert.Contains("wurde günstiger", page); Assert.Contains("wurde teurer", page); }
+            Assert.DoesNotContain("-20,8", page);
         }
     }
 
