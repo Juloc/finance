@@ -36,7 +36,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static async Task<Guid> ContractAsync(Person p, string name, decimal amount = 9.99m, string? anchorOn = null, object? more = null) =>
         (await p.OkAsync(p.Post("/api/contracts", more ?? new { name, amount, currency = "EUR", cycle = "monthly", anchorOn = anchorOn ?? Ahead(2) }))).GetProperty("id").GetGuid();
 
-    [GeneratedRegex(@"day-expected")]
+    [GeneratedRegex(@"day-plan")]
     private static partial Regex Expected();
 
     [Fact]

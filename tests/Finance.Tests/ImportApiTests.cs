@@ -435,7 +435,8 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(named.Merchant, (await StateOfAsync(booking)).Merchant);
         // the booking page shows the file's day and purpose and the bank's original under them
         var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync("/bookings/" + booking, withCookie: true)).Content.ReadAsStringAsync(None));
-        Assert.Contains("Kauf · 02.10.2026", page);
+        Assert.Contains("2. Oktober 2026", page);
+        Assert.Contains(">Kauf<", page);
         Assert.Contains("Bank: Ihr Einkauf · 01.10.2026", page);
 
         // the rollback gives the booking back as it was
