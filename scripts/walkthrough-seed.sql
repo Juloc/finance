@@ -371,7 +371,7 @@ from generate_series(4, 6) n, (select id from users order by created_at limit 1)
 insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, is_active, counts_as_fixed_cost, auto_detected,
   min_term_ends_on, notice_value, notice_unit, auto_renews, cancel_state, cancel_confirmed_on, customer_number, contact, note, created_at, updated_at, match_text)
 select ('00000000-0000-7000-8000-000000000f0' || x.n)::uuid, u.id, 'expense', x.name, upper(x.name), x.amount, 'EUR', x.cycle, x.every, current_date + x.anchor, case when x.ends is not null then current_date + x.ends end,
-       ('00000000-0000-7000-8000-00000000020' || x.account)::uuid, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, x.active, true, false,
+       ('00000000-0000-7000-8000-000000000' || x.account)::uuid, ('00000000-0000-7000-8000-000000000' || x.category)::uuid, x.active, true, false,
        case when x.term is not null then current_date + x.term end, case when x.term is not null then 1 end, case when x.term is not null then 'months' end, x.term is not null,
        case when x.cancelled then 'confirmed' else 'none' end, case when x.cancelled then current_date - 5 end, '', '', '', now() - interval '1 year', now(), x.name
 from (values
