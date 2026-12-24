@@ -17,3 +17,7 @@
   .day-list.day-cards.day-dense .day-amount { width: 110px; }
   .day-list.day-cards.day-dense .day-head { padding-inline: var(--s3); }
 }
+/* the page opens scrolled to today, so on a phone the search stays under the bar while the days pass */
+@media (max-width: 899px) {
+  .page.search-stays .list-bar { position: sticky; top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); z-index: 15; padding-block: var(--s2); background: var(--bg); }
+}
