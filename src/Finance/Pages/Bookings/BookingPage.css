@@ -37,7 +37,7 @@
 .bp-figures b { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bp-figures .muted { font-size: var(--text-s); }
 /* the figures and the columns are one card: the chart draws no card of its own in it */
-.bp-there .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.bp-there .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 .bp-there .ch-legend { display: none; }
 /* raised rows in a set-in tray; a phone shows the rows alone */
 .bp-tray > .list { display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }

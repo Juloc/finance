@@ -25,7 +25,7 @@
 /* numbers are never cut: a long line of several goals goes on */
 .gz-moves .rm { white-space: normal; overflow: visible; }
 /* the base's chart stands on the card without a plate of its own */
-.gz-course .panel.chart, .gz-all .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.gz-course .panel.chart, .gz-all .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 .gz-course .ch-legend, .gz-course .ch-target { display: none; }
 /* a phone's short row: tighter, the figures and the bar start under the name */
 @media (max-width: 899px) {

@@ -106,7 +106,7 @@
 .vt-year { display: grid; gap: 6px; }
 .vt-says { margin: 0; font-size: var(--text-s); color: var(--text-2); }
 /* the base's chart stands on the card without a plate of its own; the average is named on its line */
-:is(.vt-year, .vc-price) .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+:is(.vt-year, .vc-price) .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 :is(.vt-year, .vc-price) .ch-legend { display: none; }
 .vt-cats { display: grid; gap: 6px; align-content: start; }
 .vt-cats h3 { margin: 0; font-size: var(--text-s); font-weight: 650; }

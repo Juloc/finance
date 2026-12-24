@@ -61,7 +61,7 @@
 }
 
 /* the base's chart of the periods stands on the card without a plate of its own */
-.bg-chart .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.bg-chart .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 
 /* one budget: head and course, bookings, the rest */
 .bo { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -80,7 +80,7 @@
 .bo-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bo-two span { font-size: var(--text-s); }
 /* the band's own legend: what was spent first */
-.bo-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.bo-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 .bo-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
 .bo-more { margin: 0; padding-inline: var(--s2); }
 .bo-sentence { margin-top: var(--s2); }
