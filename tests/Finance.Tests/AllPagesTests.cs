@@ -10,6 +10,8 @@ namespace Finance.Tests;
 /// </summary>
 public sealed partial class AllPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
+    private static CancellationToken None => CancellationToken.None;
+
     [GeneratedRegex(@"\{\{(.+?)\}\}")]
     private static partial Regex Asked();
 
