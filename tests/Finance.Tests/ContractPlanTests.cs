@@ -96,6 +96,9 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var contract = await ContractAsync(p, "Strom Beispiel", 50m, Today.AddDays(-84), "weekly", 4);
         await OldAsync(contract);
+        var account = await p.AccountAsync();
+        await p.BookingAsync(account, Today.AddDays(-84).ToString("yyyy-MM-dd"), -50m, "Strom Beispiel");      // paid once
+        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -3m, "Bäckerei Beispiel");                 // and the account is read up to today
         var row = Assert.Single((await ViewAsync(p)).Items);
         Assert.NotNull(row.MissingSince);
         Assert.True(row.MissingLast > row.MissingSince);

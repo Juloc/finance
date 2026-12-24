@@ -338,6 +338,19 @@ public class ContractTests
         Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, Today, [], Today));                            // made today: nothing was expected before
     }
 
+    [Fact]
+    public void A_day_counts_as_missed_only_when_the_account_has_been_read_past_it()
+    {
+        var (anchor, made) = (D(2026, 9, 15), D(2026, 8, 1));
+        var paid = new[] { new Payment(Guid.NewGuid(), D(2026, 9, 15)) };
+
+        // read up to 21 October: the 15th of October is not yet the window behind it
+        Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 10, 21)));
+        Assert.Equal(D(2026, 10, 15), ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 10, 22)));
+        // nothing read since the last payment: nothing is missing, however long ago that is
+        Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 9, 15)));
+    }
+
     // ---- the term
 
     [Fact]

@@ -318,3 +318,4 @@ A loan payment counts as its interest (spending, in the booking's category) and 
 - **2026-12-24 "Ist gekündigt" sets the last day and the state; the contract counts as a fixed cost until then.** Reason: it is paid until then.
 - **2026-12-24 The grouping and the filters of Verträge are in the address.** Reason: a list a person made can be opened again and handed on.
 - **2026-12-24 Export format version 3 (`hint_answers`).** What a person decided for good is their data; a hint hidden for 30 days stays a view setting. A new kind raises the version, as with version 2.
+- **2026-12-24 A payment is missing only when the account has been read past it.** The day is the last complete read of the bank, or the newest booked day of a file or manual account. Reason: an account nobody has imported for a while would report every contract as unpaid.

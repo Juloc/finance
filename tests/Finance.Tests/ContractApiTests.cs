@@ -352,6 +352,39 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- a payment that is missing
 
     [Fact]
+    public async Task No_payment_is_missing_on_an_account_that_has_not_been_read_since_it_was_due()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, Contract("Stand Beispiel", 20m, anchorOn: Ago(60)));
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);
+        await p.BookingAsync(account, Ago(60), -20m, "Stand Beispiel");
+
+        // the newest booking of this manual account is that payment: what came since is not known
+        Assert.False((await p.OkAsync(p.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+
+        await p.BookingAsync(account, Ago(0), -3m, "Bäckerei Beispiel");
+        Assert.True((await p.OkAsync(p.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
+    public async Task A_bank_account_counts_as_read_up_to_its_last_complete_read()
+    {
+        FinanceApp.SkipIfMissing();
+        var bank = await BankKit.LinkedAsync(app);
+        var contract = await MakeAsync(bank.Person, Contract(anchorOn: Ago(60)));
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, bank.Person.Id);
+        Rows(app, Tx("ER-1", Ago(60), -9.99m, "Streaming Beispiel"));
+        await SyncAsync(app, bank);
+        // the read of today saw no newer payment: the one a month ago is missing, although no newer booking is there
+        Assert.True((await bank.Person.OkAsync(bank.Person.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+
+        await app.Db.ExecAsync("update bank_accounts set last_complete_at = now() - interval '45 days' where user_id = $1", None, bank.Person.Id);
+        Assert.False((await bank.Person.OkAsync(bank.Person.Get($"/api/contracts/{contract}"))).TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
     public async Task A_contract_whose_payment_did_not_come_says_so_and_one_that_was_paid_does_not()
     {
         FinanceApp.SkipIfMissing();
@@ -361,6 +394,7 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var late = await MakeAsync(p, Contract("Fehlt Beispiel", 20m, anchorOn: Ago(60)));
         await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);   // they have been there for a while
         foreach (var ago in new[] { 60, 30, 0 }) await p.BookingAsync(account, Ago(ago), -10m, "Bezahlt Beispiel");
+        await p.BookingAsync(account, Ago(60), -20m, "Fehlt Beispiel");                                   // it was paid once, and never again
 
         var rows = (await p.OkAsync(p.Get("/api/contracts"))).GetProperty("items").EnumerateArray().ToDictionary(c => c.GetProperty("id").GetGuid());
 
