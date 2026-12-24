@@ -2,6 +2,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Balances;
 using Finance.Budgets;
+using Finance.Contracts;
 using Finance.Expected;
 using Finance.Goals;
 using Finance.Rates;
@@ -94,14 +95,14 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
         foreach (var m in plan.Moves.Where(m => m.Source == ExpectedGenerator.PendingSource).OrderBy(m => m.Day)) Add(ForecastPlay.Id(m), m.Label, Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day);
         var next = plan.Moves.Where(m => m.Source == ExpectedGenerator.ContractSource).GroupBy(m => m.RefId).ToDictionary(g => g.Key, g => g.OrderBy(m => m.Late).ThenBy(m => m.Day).First());
         foreach (var c in page.Contracts.OrderByDescending(c => c.Amount))
-            if (next.TryGetValue(c.Id, out var m)) Add(c.Id.ToString("D"), c.Name, c.Amount, c.Currency, c.Direction == "income", m.Day, i => i with { Cycle = c.Cycle, Interval = c.Interval, Late = m.Late && !m.InPlan });
-        foreach (var p in page.Plans.OrderByDescending(p => p.Plan.Amount)) Add(p.Plan.Id.ToString("D"), p.Plan.Name, p.Plan.Amount, p.Plan.Currency, false, today, i => i with { Left = p.Effective + i.Figure - i.Was - p.Spent });
+            if (next.TryGetValue(c.Id, out var m)) Add(c.Id.ToString("D"), c.Name, c.Amount, c.Currency, c.Direction == "income", m.Day, i => i with { Cycle = c.Cycle, Interval = c.Interval, Late = m.Late && !m.InPlan, PerMonth = ContractCycle.PerMonth(i.Figure, c.Cycle, c.Interval) });
+        foreach (var p in page.Plans.OrderByDescending(p => p.Plan.Amount)) Add(p.Plan.Id.ToString("D"), p.Plan.Name, p.Plan.Amount, p.Plan.Currency, false, today, i => i with { Left = p.Effective + i.Figure - i.Was - p.Spent, PerMonth = p.Plan.Cycle.PerMonth(i.Figure) });
         if (plan.Behaviour is { Any: true } b)
         {
-            if (b.SpendPerDay != 0) Add(ForecastPlay.Spend, "", decimal.Round(b.SpendPerDay * ForecastMath.BlockDays, 2), plan.Currency, false, today);
-            if (b.IncomePerDay != 0) Add(ForecastPlay.Income, "", decimal.Round(b.IncomePerDay * ForecastMath.BlockDays, 2), plan.Currency, true, today);
+            if (b.SpendPerDay != 0) Add(ForecastPlay.Spend, "", decimal.Round(b.SpendPerDay * ForecastMath.BlockDays, 2), plan.Currency, false, today, i => i with { PerMonth = i.Figure });
+            if (b.IncomePerDay != 0) Add(ForecastPlay.Income, "", decimal.Round(b.IncomePerDay * ForecastMath.BlockDays, 2), plan.Currency, true, today, i => i with { PerMonth = i.Figure });
         }
-        foreach (var (raw, perMonth) in goals) Add(raw.Id.ToString("D"), raw.Name, ForecastPlay.Figure(perMonth!) ?? 0, raw.Currency, false, today, i => i with { Until = raw.Due });
+        foreach (var (raw, perMonth) in goals) Add(raw.Id.ToString("D"), raw.Name, ForecastPlay.Figure(perMonth!) ?? 0, raw.Currency, false, today, i => i with { Until = raw.Due, PerMonth = i.Figure });
         foreach (var m in ForecastPlay.Extras(a, today, DateOnly.MaxValue, plan.Currency))
             items.Add(new(ForecastPlay.Id(m), m.Label, ForecastPlay.Counts(a with { Off = null }, m), Math.Abs(m.Amount), Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day));
         return items;

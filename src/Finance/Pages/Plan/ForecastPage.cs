@@ -27,13 +27,13 @@ internal static class ForecastText
 
     public static string Symbol(string kind) => kind switch
     {
-        ForecastPlay.Noted => Sym.Receipt, ForecastPlay.Salary => Sym.Briefcase, ForecastPlay.Contracts => Ic.Clock, ForecastPlay.Budgets => "gauge", ForecastPlay.Rest => Ic.Calculator, ForecastPlay.Saving => Sym.Safe,
+        ForecastPlay.Noted => Ic.Clock, ForecastPlay.Salary => Sym.Briefcase, ForecastPlay.Contracts => Ic.Repeat, ForecastPlay.Budgets => "gauge", ForecastPlay.Rest => Ic.Calculator, ForecastPlay.Saving => Sym.Piggy,
         ForecastPlay.Once => Ic.Calendar, _ => Sym.Tag,
     };
 
     public static int Colour(string kind) => kind switch
     {
-        ForecastPlay.Noted => 2, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, _ => 7,
+        ForecastPlay.Noted => 6, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, _ => 7,
     };
 }
 
@@ -110,7 +110,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         h.Open(Tag.Section); h.Class("fc-picture"u8); h.Set(Swap.PartAttr, "picture");
         h.Open(Tag.Div); h.Class("fc-head"u8);
         new OnlyWide(Spans("forecast.h")).Write(ref h);
-        new OnlyPhone(Spans("forecast.s")).Write(ref h);
+        h.Open(Tag.Div); h.Class("fc-spans"u8); new OnlyPhone(Spans("forecast.s")).Write(ref h); h.Close(Tag.Div);
         Figures(ref h);
         h.Close(Tag.Div);
         new ForecastChart(s).Write(ref h);
@@ -135,7 +135,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         if (s.Salary is not null || a.UntilSalary) links.Add(new(To(a with { UntilSalary = true }), words + "_salary", a.UntilSalary && a.From is null));
         var plain = !a.UntilSalary && a.To is null && a.From is null;
         foreach (var days in new[] { 90, 183, 365, 730 }) links.Add(new(To(a with { UntilSalary = false, Days = days }), words + days.ToString(CultureInfo.InvariantCulture), plain && a.Days == days));
-        links.Add(new(ForecastPage.Choose("span", a), words + "_own", !links.Exists(l => l.Current)));
+        links.Add(new(ForecastPage.Choose("span", a), words + "_own", !links.Exists(l => l.Current), Ic.Calendar));
         return new Capsule("forecast.horizon", [.. links]);
     }
 
@@ -221,19 +221,38 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
 
     private void Head(ref Html h, PlayGroup g, string name)
     {
-        new Avatar(name) { IconName = ForecastText.Symbol(g.Kind), Cat = ForecastText.Colour(g.Kind) }.Write(ref h);
+        new Avatar(name) { IconName = ForecastText.Symbol(g.Kind), Cat = ForecastText.Colour(g.Kind), Square = true }.Write(ref h);
         h.Open(Tag.Span); h.Class("fc-name"u8);
         h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
-        h.Open(Tag.Small);
-        var on = g.Items.Count(i => i.On);
-        if (g.Items.Count == 0) h.T("forecast.once_none");
-        else if (g.Kind == ForecastPlay.Saving && !g.On) h.T("forecast.saving_stays");
-        else if (g.Kind == ForecastPlay.Rest) h.T("forecast.rest_from");
-        else if (on == g.Items.Count) h.Plural("forecast.items", on);
-        else h.T("forecast.items_of", ("n", on.ToString(CultureInfo.InvariantCulture)), ("all", g.Items.Count.ToString(CultureInfo.InvariantCulture)));
-        h.Close(Tag.Small);
+        h.Open(Tag.Small); Second(ref h, g); h.Close(Tag.Small);
         h.Close(Tag.Span);
         h.Open(Tag.B); h.Class("fc-sum"u8); if (g.Whole != 0) h.Text(ForecastText.Signed(h, g.Whole, s.Currency)); h.Close(Tag.B);
+    }
+
+    /// <summary>
+    /// The line under the name of a kind: how many payments are noted, the day of a salary, else what the kind comes to in a month (with "2 von 3" in front when some are off). A phone has room for how many only, so both stand there and
+    /// the stylesheet shows one.
+    /// </summary>
+    private void Second(ref Html h, PlayGroup g)
+    {
+        var all = g.Items.Count;
+        var on = g.Items.Count(i => i.On);
+        var (n, of) = (on.ToString(CultureInfo.InvariantCulture), all.ToString(CultureInfo.InvariantCulture));
+        if (all == 0) h.T("forecast.once_none");
+        else if (g.Kind == ForecastPlay.Saving && !g.On) h.T("forecast.saving_stays");
+        else if (g.Kind == ForecastPlay.Noted) { if (on == all) h.Plural("forecast.pays", on); else h.T("forecast.pays_of", ("n", n), ("all", of)); }
+        else if (g.Day is { } day) h.T("forecast.monthly_on", "day", day.ToString(CultureInfo.InvariantCulture));
+        else if (g.Monthly is { } sum)
+        {
+            h.Open(Tag.Span); h.Class("fc-wide"u8);
+            if (on == all) h.T("forecast.per_month", "sum", PlanText.Whole(h, sum, s.Currency)); else h.T("forecast.per_month_of", ("n", n), ("all", of), ("sum", PlanText.Whole(h, sum, s.Currency)));
+            h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("fc-narrow"u8);
+            if (on == all) h.Plural("forecast.count." + g.Kind, on); else h.T("forecast.items_of", ("n", n), ("all", of));
+            h.Close(Tag.Span);
+        }
+        else if (on == all) h.Plural("forecast.items", on);
+        else h.T("forecast.items_of", ("n", n), ("all", of));
     }
 
     private void Item(ref Html h, PlayGroup g, PlayItem x)

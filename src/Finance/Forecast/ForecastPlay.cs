@@ -6,13 +6,16 @@ using Finance.Rates;
 namespace Finance.Forecast;
 
 /// <summary>One line of a kind: a contract, a budget, a goal, a noted booking, a habit or a one-off payment. <see cref="Figure"/> is what it counts with (without a sign, in its own currency), <see cref="Was"/> what it is without the change.</summary>
-public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, decimal Was, string Currency, bool Income, DateOnly Day, string? Cycle = null, int Interval = 1, bool Late = false, decimal? Left = null, decimal? Usual = null, DateOnly? Until = null)
+public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, decimal Was, string Currency, bool Income, DateOnly Day, string? Cycle = null, int Interval = 1, bool Late = false, decimal? Left = null, decimal? Usual = null, DateOnly? Until = null, decimal? PerMonth = null)
 {
     public bool Changed => Figure != Was;
 }
 
-/// <summary>One kind of money that is counted in: its lines and what they add up to from today to the end of the span (<see cref="Whole"/> in whole units, so that all kinds add up to the figure that is shown at the end).</summary>
-public sealed record PlayGroup(string Kind, bool On, decimal Sum, long Whole, IReadOnlyList<PlayItem> Items);
+/// <summary>
+/// One kind of money that is counted in: its lines and what they add up to from today to the end of the span (<see cref="Whole"/> in whole units, so that all kinds add up to the figure that is shown at the end). <see cref="Monthly"/> is what
+/// the lines that are on come to in a month, in the report currency (null for a kind that has no rhythm), and <see cref="Day"/> the day of the month when all of them are a monthly salary on the same day.
+/// </summary>
+public sealed record PlayGroup(string Kind, bool On, decimal Sum, long Whole, IReadOnlyList<PlayItem> Items, decimal? Monthly = null, int? Day = null);
 
 /// <summary>
 /// "Eingerechnet": what the forecast is made of, kind by kind, and what a person plays through (a kind or a line left out, another figure, a one-off payment). Pure: the moves come in, the moves that count and the sums go out. Nothing here is
@@ -94,8 +97,15 @@ public static class ForecastPlay
         var sums = Kinds.Select(k => moves.Where(m => Kind(m) == k && Counts(a, m)).Sum(m => InSpan(m, today, to, book, currency))).ToArray();
         static long Whole(decimal v) => (long)decimal.Round(v, 0, MidpointRounding.AwayFromZero);
         var whole = ForecastMath.WholeParts(sums, Whole(end) - Whole(start));
-        return [.. Kinds.Select((k, i) => new PlayGroup(k, k == Saving ? a.Saving : !a.IsOff(k), sums[i], whole[i], [.. items.Where(x => kindOf.GetValueOrDefault(x.Id) == k && touched.Contains((k, x.Id)))]))
-            .Where(g => g.Items.Count > 0 || g.Kind == Once)];
+        PlayGroup Group(string k, int i)
+        {
+            PlayItem[] mine = [.. items.Where(x => kindOf.GetValueOrDefault(x.Id) == k && touched.Contains((k, x.Id)))];
+            PlayItem[] on = [.. mine.Where(x => x.On && x.PerMonth is not null)];
+            decimal? monthly = on.Length == 0 ? null : Math.Abs(on.Sum(x => (x.Income ? 1 : -1) * (book.Convert(x.PerMonth!.Value, x.Currency, currency, today).Value?.Amount ?? 0)));
+            int? day = k == Salary && on.Length > 0 && on.All(x => x.Cycle == "monthly" && x.Interval == 1 && x.Day.Day == on[0].Day.Day) ? on[0].Day.Day : null;
+            return new(k, k == Saving ? a.Saving : !a.IsOff(k), sums[i], whole[i], mine, monthly, day);
+        }
+        return [.. Kinds.Select(Group).Where(g => g.Items.Count > 0 || g.Kind == Once)];
     }
 
     /// <summary>The address after the switches of the page were sent: <paramref name="shown"/> are the ids that had a switch, <paramref name="on"/> those that are on. What had no switch keeps what the address says of it.</summary>

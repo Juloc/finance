@@ -96,6 +96,7 @@ details[open] > .fc-row > .icon { rotate: 180deg; }
 .fc-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-name b, .fc-tip b { font-weight: 600; }
 .fc-name small { font-size: 13px; color: var(--text-2); }
+.fc-narrow { display: none; }
 .fc-sum { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fc-play details > ul { padding: 0 11px 8px 14px; }
 .fc-play details li { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); }
@@ -112,7 +113,10 @@ details[open] > .fc-row > .icon { rotate: 180deg; }
 @media (min-width: 2000px) { .forecast { grid-template-columns: minmax(0, 1fr) 560px; } }
 @media (max-width: 899px) {
   .forecast { gap: 14px; }
-  .fc-svg .fc-on-wide, .fc-many .fc-dot { display: none; }
+  .fc-svg .fc-on-wide, .fc-many .fc-dot, .fc-wide { display: none; }
+  .fc-narrow { display: inline; }
+  .fc-spans nav a:last-of-type { font-size: 0; }
+  .fc-spans nav a:last-of-type svg { width: 17px; height: 17px; }
   .fc-picture { padding: 12px 10px; gap: 8px; border-radius: 24px; }
   .fc-head { gap: 10px; }
   .fc-head > * { width: 100%; }

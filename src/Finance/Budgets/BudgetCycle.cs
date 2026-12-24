@@ -38,6 +38,9 @@ public readonly record struct BudgetCycle
         _ => new("month", 0, default, 0),
     };
 
+    /// <summary>What a figure of one window comes to in a month (a pay cycle is a month), rounded to two places.</summary>
+    public decimal PerMonth(decimal amount) => Math.Round(Kind switch { "quarter" => amount / 3m, "year" => amount / 12m, "days" => amount * 365.25m / 12m / Length, _ => amount }, 2, MidpointRounding.AwayFromZero);
+
     /// <summary>The window that holds <paramref name="day"/>.</summary>
     public BudgetPeriod Current(DateOnly day)
     {
