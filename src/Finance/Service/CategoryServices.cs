@@ -200,7 +200,7 @@ public sealed class KeepCategories(TimeProvider time) : Service<CategoriesKeep, 
 
     protected override async ValueTask<Result<CategoriesKept>> Run(Call<CategoriesKeep> c)
     {
-        var db = new TxDb(c.Tx);
+        var db = new Finance.Logic.TxDb(c.Tx);
         await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
         if ((await CategoriesLogic.TidyAsync(c.Tx, c.UserId, c.Ct)).FirstOrDefault(p => p.SourceId == c.In.SourceId) is not { } pair) return Error.NotFound();
         await db.ExecAsync("insert into hint_answers (user_id, key, answer, answered_at) values ($1, $2, $3, $4) on conflict (user_id, key) do update set answer = excluded.answer, answered_at = excluded.answered_at",
