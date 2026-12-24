@@ -2,6 +2,16 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.61)
+
+- **Matched to the accepted drafts and compared by picture (375 and 1440 px, light):** Konten, one account, one bank, Verträge, one contract, a new contract, Buchungen, one booking, the filter of Buchungen, Kategorien, Budgets, one budget, Sparziele. A form for something new opens as a window over its list.
+- **Contracts read real data better** (ARCHITECTURE 14.2): the due day follows the last payments, a contract whose payments stopped is in no figure, one that goes on under another name is asked about, an answer to a price can be taken back, a term renews by its own months (migration 061).
+- **New:** a sign for each savings goal (migration 062), "Beide behalten" for two categories, the filters "Verträge" and "Ohne Umbuchungen".
+- **Base 2.0.1-dev.97:** the database runs without JIT for the pages again, and no page waits for the service worker.
+- **Flows in a real browser (375 and 1440 px):** the contracts with filter and "Undo", a day pressed in the windows of a contract, a cancellation and a budget, a cancellation taken back, a changed booking, an account out of the sum.
+- **Differs from the drafts:** no full IBAN and so no key to copy it, no line about the debit of a credit card, no receipts, the dialog "Neue Buchung", Prognose, Analyse and the start page are as before.
+- **Not checked:** real data, a real phone, the tabs "Details" and "Abruf" of an account by picture, restore of a kept pair of categories.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.60)
 
 - **Built and compared with the accepted drafts by picture (375, 1440, 2560 px, light and dark):** Verträge (draft "A Reihen": what needs an answer, the list in groups with search and filters in the address, the fixed costs month by month) and one contract (cancelling with its last day, the price over time, the payments of the year).
