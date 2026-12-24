@@ -9,7 +9,7 @@ press *15 *20*
 expect text 15
 press Create
 open /contracts?q=Flow%20contract%20${run}
-press Flow contract ${run}
+press Flow contract ${run}*
 expect text 12.34
 expect text 15
 open /budgets

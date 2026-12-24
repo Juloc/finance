@@ -1,7 +1,10 @@
-# "Note cancellation" opens as a window over the contract, a day is pressed in its calendar, and the contract says that it is cancelled (made-up data).
+# "Note cancellation" opens as a window over the contract, a day is pressed in its calendar, the contract says when it ends, and the answer is taken back (made-up data).
 open /contracts/00000000-0000-7000-8000-000000000602
 press Note cancellation
 press * 20*
 press *28 *20*
 press Save
 expect text Cancellation noted.
+expect text Cancelled. It ends on 28
+press Undo
+expect text If you cancel by
