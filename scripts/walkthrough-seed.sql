@@ -297,3 +297,11 @@ from generate_series(0, 11) m, (select id from users order by created_at limit 1
              (7, 5, -11.99, 'Streaming Beispiel', 'Monatsbeitrag', '00000000-0000-7000-8000-000000000406', '00000000-0000-7000-8000-000000000a16'),
              (8, 2, 3150.00, 'Arbeitgeber Beispiel GmbH', 'Gehalt', null, null),
              (9, 20, -96.40, 'Stadtwerke Musterstadt', 'Abschlag', '00000000-0000-7000-8000-000000000407', null)) v(k, d, amount, who, what, cat, mid);
+-- Kategorien: two bookings without a category whose payee has one elsewhere (the suggestion to tap), and two archived categories
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walkn' || n, 'booked', current_date - n, (array[-14.25, -36.00])[n], 'EUR',
+       (array['Supermarkt Beispiel', 'Verkehrsbetriebe'])[n], upper((array['Supermarkt Beispiel', 'Verkehrsbetriebe'])[n]), 'Einkauf', now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+insert into categories (id, user_id, key, name, sort, is_default, archived_at, created_at, updated_at)
+select gen_random_uuid(), u.id, 'walk.a' || n, (array['Büro', 'Haustier'])[n], 200 + n, false, now(), now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;

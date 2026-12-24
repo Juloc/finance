@@ -2,22 +2,16 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Bookings;
+using Finance.Budgets;
 using Finance.Categories;
 using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>How a category looks as a row and as a choice: the round mark (its own symbol and colour, else its parent's) and the name under its parent's.</summary>
+/// <summary>The path of a category and the choice of a parent.</summary>
 internal static class CategoryLook
 {
-    public static OrderRow Row(Category c, IReadOnlyDictionary<Guid, Category> all, bool write)
-    {
-        var parent = c.ParentId is { } p && all.TryGetValue(p, out var found) ? found : null;
-        var icon = c.Icon ?? parent?.Icon;
-        return new("/categories/" + c.Id, c.Name, null, icon is not null && IconSprite.Has(icon) ? icon : null, c.Color ?? parent?.Color ?? 0, null,
-            c.ArchivedAt is null ? null : new T("category.archived_mark"), null, c.ArchivedAt is not null, "categories.bookings", c.Bookings);
-    }
-
     /// <summary>The names from just under the root down to the category's parent ("Eltern › Kind"), for a row that is not a direct child.</summary>
     public static IEnumerable<string> Path(Category c, IReadOnlyDictionary<Guid, Category> all, Category root)
     {
@@ -35,20 +29,31 @@ internal static class CategoryLook
     }
 }
 
-/// <summary>Kategorien (PAGES.md): every root is a card that folds, its children are the rows inside; the menu of a row holds what changes it. The default set is made as the page first opens. One trip (two on the very first visit).</summary>
-// the first open seeds and reads again; the fourth call asks what a file import left to tidy up (the notice at the top)
-[Budget(Calls = 4, Trips = 4)]
+/// <summary>The three places that keep the data in order: the capsule on top of each says which one this is (the draft).</summary>
+public sealed class OrderCapsule(string current) : IComponent
+{
+    public void Write(ref Html h) =>
+        new Capsule("categories.title", new NavLink("/categories", "categories.title", current == "categories"), new NavLink("/merchants", "merchants.title", current == "merchants"), new NavLink("/rules", "rules.title", current == "rules")).Write(ref h);
+}
+
+/// <summary>
+/// Kategorien (PAGES.md, the accepted draft): beside the list of the groups (closed at first, each with what it took this month, its budget and a menu), the bookings without a category with what the person's history suggests, and two categories that
+/// mean the same. The archived ones stand at the end, closed. The default set is made as the page first opens.
+/// </summary>
+// the categories (the tidy too), the month (the tree, the rates, the bookings without one) and the budgets; the first visit seeds and reads again
+[Budget(Calls = 6, Trips = 16)]
 [Page("/categories", FinanzenHost.Perm.Read)]
-public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy) : Page
+public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy, ReadCategoryMonth month, ReadBudgets budgets, MergeCategories merge, SetBookingCategory set) : Page
 {
     private IReadOnlyList<Category> _all = [];
-    private bool _write, _archived;
-    private int _tidy;
+    private IReadOnlyList<TidyProposal> _tidy = [];
+    private CategoryMonthView _month = null!;
+    private IReadOnlyList<BudgetRow> _budgets = [];
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _archived = c.QueryFlag("archived") == true;
         var r = await c.Run(read, default);
         if (r.Ok && !r.Value.Seeded && _write)
         {
@@ -57,7 +62,11 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
         }
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _all = r.Value.Items;
-        if (_write && await c.Run(tidy, default) is { Ok: true } found) _tidy = found.Value.Count;
+        if (_write && await c.Run(tidy, default) is { Ok: true } found) _tidy = found.Value;
+        var m = await c.Run(month, default);
+        if (!m.Ok) { c.Fail(m.Error!); return; }
+        _month = m.Value;
+        if (await c.Run(budgets, new BudgetsQuery()) is { Ok: true } b) _budgets = b.Value.Items;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -77,7 +86,18 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
                 if (tree.Value.Items.FirstOrDefault(x => x.Id == id) is not { } one) return PageResult.Fail(Error.NotFound());
                 var archive = form.Get("archived") == "1";
                 var done = await c.Run(update, new CategoryUpdate(id, new CategoryInput(one.Name, one.ParentId, one.Color, one.Icon, archive)));
-                return done.Ok ? PageResult.Redirect("/categories" + (archive ? "" : "?archived=1"), archive ? "category.archived_done" : "category.unarchived") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect("/categories", archive ? "category.archived_done" : "category.unarchived") : PageResult.Fail(done.Error!);
+            }
+            case "merge":
+            {
+                var done = await c.Run(merge, new CategoriesMerge([id]));
+                return done.Ok ? PageResult.Redirect("/categories", "tidy.done_one") : done.Error!.Code is "category.cycle" or "category.too_deep" ? PageResult.Redirect("/categories", "err." + done.Error.Code) : PageResult.Fail(done.Error!);
+            }
+            case "assign":
+            {
+                if (!Guid.TryParse(form.Get("category"), out var category)) return PageResult.Redirect("/categories");
+                var done = await c.Run(set, new CategoryChange(id, category, false, null));
+                return done.Ok ? PageResult.Redirect("/categories", "booking.updated") : PageResult.Fail(done.Error!);
             }
             default:
                 return PageResult.Redirect("/categories");
@@ -86,33 +106,258 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
 
     public override void Define(PageBody page)
     {
-        page.Title("categories.title").Back("/settings").Layout("narrow stack");
-        // what a file import made that the catalogue has already: the text, then its button on a row of its own under it (as the notice of the fill)
-        if (_tidy > 0)
-            page.Add(new Notice("", new Say(_tidy == 1 ? "tidy.notice_one" : "tidy.notice", ("n", _tidy.ToString(CultureInfo.InvariantCulture))), new El(Tag.Div, new LinkButton("/categories/tidy", "tidy.view", ButtonKind.Tonal) { IconName = Ic.List }).Class("cluster")));
-        var byId = _all.ToDictionary(x => x.Id);
-        var shown = _all.Where(x => _archived || x.ArchivedAt is null).ToList();
-        page.Add(new Chips("categories.more", new Chip(_archived ? "/categories" : "/categories?archived=1", _archived ? "categories.hide_archived" : "categories.show_archived", _archived)));
-        // an archived root stays as the head of its card while an active child of it is shown, or the child could not be reached with the archived ones hidden
-        var shownIds = shown.Select(x => x.Id).ToHashSet();
-        // the tree is up to four levels deep (ORDNEN-2): a card holds its root and every shown descendant, depth first, a deeper one with its path as the line under its name
-        List<Category> Below(Category parent) => [.. _all.Where(x => x.ParentId == parent.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).SelectMany(x => new[] { x }.Concat(Below(x)))];
-        var heads = _all.Where(x => x.ParentId is null || !byId.ContainsKey(x.ParentId.Value)).Where(x => shownIds.Contains(x.Id) || Below(x).Any(k => shownIds.Contains(k.Id)));
-        foreach (var root in heads.OrderBy(x => x.Sort).ThenBy(x => x.Name))
+        page.Title("categories.title").HeadUnseen().Layout("stack");
+        page.Add(new OrderCapsule("categories"));
+        page.Add(new CategoryBoard(_all, _tidy, _month, _budgets, _write));
+        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
+    }
+}
+
+/// <summary>The two columns: what waits for a decision, and the person's categories with the archived ones after them. Nothing waiting is one column.</summary>
+internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<TidyProposal> tidy, CategoryMonthView month, IReadOnlyList<BudgetRow> budgets, bool write) : IComponent
+{
+    private readonly Dictionary<Guid, Category> _byId = all.ToDictionary(x => x.Id);
+
+    public void Write(ref Html h)
+    {
+        var waiting = month.Open.Count > 0 || tidy.Count > 0;
+        h.Open(Tag.Div); h.Class("cat-grid"u8); if (waiting) h.Class("cat-two"u8);
+        if (waiting)
         {
-            // the head of the card is the root's name: its own row says what it is (the root itself), not the name again
-            List<OrderRow> rows = [];
-            if (shownIds.Contains(root.Id)) rows.Add(CategoryLook.Row(root, byId, _write) with { TitleBody = new T("category.root_itself") });
-            foreach (var x in Below(root).Where(k => shownIds.Contains(k.Id)))
-            {
-                var row = CategoryLook.Row(x, byId, _write);
-                rows.Add(x.ParentId == root.Id ? row : row with { Sub = string.Join(" › ", CategoryLook.Path(x, byId, root)) });
-            }
-            // a root without children needs no card that folds over one line: it is its own row, under its name
-            if (rows.Count == 1 && shownIds.Contains(root.Id)) page.Add(new Card(null, new OrderRows([CategoryLook.Row(root, byId, _write)])) { Flush = true });
-            else page.Add(new OrderCard(rows.Count, false, new OrderRows(rows)) { Title = root.Name });
+            h.Open(Tag.Div); h.Class("cat-col"u8);
+            Queue(ref h);
+            Twice(ref h);
+            h.Close(Tag.Div);
         }
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/categories/new", "category.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        h.Open(Tag.Div); h.Class("cat-col"u8);
+        Groups(ref h);
+        Archived(ref h);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    private Category? Of(Guid? id) => id is { } g && _byId.TryGetValue(g, out var c) ? c : null;
+
+    private int Color(Category c) => c.Color ?? Of(c.ParentId)?.Color ?? 0;
+
+    private void Mark(ref Html h, Category c)
+    {
+        var icon = c.Icon ?? Of(c.ParentId)?.Icon ?? Sym.Tag;
+        new Avatar(c.Name) { IconName = IconSprite.Has(icon) ? icon : Sym.Tag, Cat = Color(c), Square = true }.Write(ref h);
+    }
+
+    private static void SubNumber(ref Html h, string key, long n) => h.Plural(key, (int)Math.Min(n, int.MaxValue));
+
+    private void Queue(ref Html h)
+    {
+        if (month.Open.Count == 0) return;
+        h.Open(Tag.Section); h.Class("cat-part"u8);
+        h.Open(Tag.H2); h.Class("cat-h"u8); h.T("analysis.no_category"); h.Close(Tag.H2);
+        h.Open(Tag.Ul); h.Class("cat-tray"u8);
+        foreach (var b in month.Open)
+        {
+            var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
+            h.Open(Tag.Li); h.Class("cat-ask"u8);
+            new Avatar(name) { IconName = Sym.Tag, Cat = 0, Square = true }.Write(ref h);
+            h.Open(Tag.Div); h.Class("cat-name"u8);
+            h.Open(Tag.A); h.Class("cat-title"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D")); h.Text(name); h.Close(Tag.A);
+            h.Open(Tag.Span);
+            if (b.Day is { } day) { h.Text(AnalysisWords.Day(h, day)); h.Text(" · "); }
+            h.Text(b.Account + " · " + PlanText.Money(h, b.Amount, b.Currency).Replace('-', '−'));
+            h.Close(Tag.Span);
+            if (write)
+            {
+                h.Open(Tag.Div); h.Class("cat-do"u8);
+                if (Of(b.Suggested) is { } suggested)
+                {
+                    var name_ = suggested.Name;
+                    new Form("/categories", new HiddenField("do", "assign"), new HiddenField("id", b.Id.ToString("D")), new HiddenField("category", suggested.Id.ToString("D")), new Piece((ref Html w) =>
+                    {
+                        w.Open(Tag.Button); w.Class("btn"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
+                    })) { Layout = "" }.Write(ref h);
+                }
+                new LinkButton("/bookings/" + b.Id.ToString("D") + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null }.Write(ref h);
+                h.Close(Tag.Div);
+            }
+            h.Close(Tag.Div);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+        if (month.OpenCount > month.Open.Count)
+        {
+            h.Open(Tag.A); h.Class("cat-more"u8); h.Set(Attr.Href, BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, null, null, null, null, false, false, true, true, true, null, false)));
+            h.T("categories.all_open", "n", month.OpenCount.ToString(CultureInfo.InvariantCulture)); Icon.Write(ref h, Ic.Right); h.Close(Tag.A);
+        }
+        h.Close(Tag.Section);
+    }
+
+    /// <summary>"Zweimal dasselbe?": the first category a file import made that the catalogue has already, with one press to merge it; the others behind "Ansehen".</summary>
+    private void Twice(ref Html h)
+    {
+        if (tidy.Count == 0) return;
+        var first = tidy[0];
+        if (Of(first.SourceId) is not { } source || Of(first.TargetId) is not { } target) return;
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
+        h.Open(Tag.H2); h.Class("cat-twice-title"u8); h.T("categories.twice"); h.Close(Tag.H2);
+        h.Open(Tag.P); h.Class("cat-note"u8); h.T(tidy.Count == 1 ? "tidy.notice_one" : "tidy.notice", "n", tidy.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
+        h.Open(Tag.Div); h.Class("cat-pair"u8);
+        foreach (var (c, count) in new[] { (source, first.Bookings), (target, target.Bookings) })
+        {
+            h.Open(Tag.Span); h.Class("cat-one"u8);
+            Mark(ref h, c);
+            h.Open(Tag.Span); h.Class("cat-name"u8);
+            h.Open(Tag.B); h.Text(c.Name); h.Close(Tag.B);
+            h.Open(Tag.Span); SubNumber(ref h, "categories.bookings", count); h.Close(Tag.Span);
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+        }
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("cat-do"u8);
+        PostButton.Write(ref h, "/categories", "tidy.merge", ButtonKind.Primary, Ic.List, false, [("do", "merge"), ("id", first.SourceId.ToString("D"))]);
+        new LinkButton("/categories/tidy", "tidy.view", ButtonKind.Tonal) { IconName = Ic.Right }.Write(ref h);
+        h.Close(Tag.Div);
+        h.Close(Tag.Section);
+    }
+
+    /// <summary>Every category under <paramref name="parent"/>, depth first, in the person's order.</summary>
+    private List<Category> Below(Category parent) => [.. all.Where(x => x.ParentId == parent.Id).OrderBy(x => x.Sort).ThenBy(x => x.Name).SelectMany(x => new[] { x }.Concat(Below(x)))];
+
+    private void Groups(ref Html h)
+    {
+        // an archived root stays as the head of its group while an active child of it is shown, or the child could not be reached
+        var roots = all.Where(x => x.ParentId is null || !_byId.ContainsKey(x.ParentId.Value)).Where(x => x.ArchivedAt is null || Below(x).Any(k => k.ArchivedAt is null)).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
+        if (roots.Count == 0) return;
+        h.Open(Tag.Section); h.Class("cat-part"u8);
+        h.Open(Tag.H2); h.Class("cat-h"u8); h.T("categories.mine"); h.Text(" · " + AnalysisWords.Month(h, month.Month.Month)); h.Close(Tag.H2);
+        h.Open(Tag.Ul); h.Class("cat-tray"u8);
+        foreach (var root in roots) Group(ref h, root);
+        h.Close(Tag.Ul);
+        h.Close(Tag.Section);
+    }
+
+    private void Group(ref Html h, Category root)
+    {
+        var children = Below(root).Where(x => x.ArchivedAt is null).ToList();
+        var bookings = root.Bookings + Below(root).Sum(x => x.Bookings);
+        var budget = BudgetOf(root);
+        h.Open(Tag.Li); h.Class("cat-group"u8);
+        if (children.Count > 0) { h.Open(Tag.Details); h.Class("cat-open"u8); h.Open(Tag.Summary); h.Class("cat-line"u8); }
+        else { h.Open(Tag.Div); h.Class("cat-open"u8); h.Open(Tag.Div); h.Class("cat-line"u8); }
+        Mark(ref h, root);
+        h.Open(Tag.Span); h.Class("cat-name"u8);
+        h.Open(Tag.B);
+        if (children.Count == 0 && write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + root.Id.ToString("D")); h.Text(root.Name); h.Close(Tag.A); } else h.Text(root.Name);
+        h.Close(Tag.B);
+        h.Open(Tag.Span); h.Class("cat-wide"u8);
+        if (children.Count > 0) { SubNumber(ref h, "categories.subs", children.Count); h.Text(" · "); }
+        SubNumber(ref h, "categories.bookings", bookings);
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("cat-narrow"u8);
+        if (budget is not null) Left(ref h, budget, false); else SubNumber(ref h, "categories.bookings", bookings);
+        h.Close(Tag.Span);
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("cat-budget"u8);
+        if (budget is not null)
+        {
+            h.Open(Tag.Small); Left(ref h, budget, true); h.Close(Tag.Small);
+            var percent = (double)Math.Clamp(budget.Percent, 0m, 100m);
+            h.Open(Tag.Svg); h.Class("cat-bar"u8); h.Class("cat-" + Color(root).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
+            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, "0"); h.Set(Attr.Width, AnalysisPicture.Pct(percent)); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "3.5"); if (budget.State == "over") h.Class("cat-over"u8); h.Close(Tag.Rect);
+            h.Close(Tag.Svg);
+        }
+        else { h.Open(Tag.Small); h.T("categories.no_budget"); h.Close(Tag.Small); }
+        h.Close(Tag.Span);
+        Amount(ref h, root, false);
+        if (children.Count > 0)
+        {
+            Icon.Write(ref h, Ic.Down);
+            h.Close(Tag.Summary);
+            h.Open(Tag.Ul); h.Class("cat-subs"u8);
+            foreach (var child in children)
+            {
+                h.Open(Tag.Li);
+                Mark(ref h, child);
+                h.Open(Tag.Span); h.Class("cat-name"u8);
+                h.Open(Tag.B);
+                if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + child.Id.ToString("D")); h.Text(child.Name); h.Close(Tag.A); } else h.Text(child.Name);
+                h.Close(Tag.B);
+                h.Open(Tag.Span);
+                if (child.ParentId != root.Id) h.Text(string.Join(" › ", CategoryLook.Path(child, _byId, root)) + " · ");
+                SubNumber(ref h, "categories.bookings", child.Bookings);
+                h.Close(Tag.Span);
+                h.Close(Tag.Span);
+                Amount(ref h, child, true);
+                MenuOf(child).Write(ref h);
+                h.Close(Tag.Li);
+            }
+            h.Close(Tag.Ul);
+            h.Close(Tag.Details);
+        }
+        else { h.Close(Tag.Div); h.Close(Tag.Div); }
+        MenuOf(root).Write(ref h);
+        h.Close(Tag.Li);
+    }
+
+    /// <summary>What the category took this month; one that only received money shows that with a plus.</summary>
+    private void Amount(ref Html h, Category c, bool exact)
+    {
+        var (spent, income) = month.Totals.GetValueOrDefault(c.Id);
+        var amount = spent != 0 || income == 0 ? spent : income;
+        var text = exact ? PlanText.Money(h, amount, month.Currency) : PlanText.Whole(h, amount, month.Currency);
+        h.Open(Tag.B); h.Class("cat-sum"u8); h.Text(spent == 0 && income != 0 ? "+" + text : text); h.Close(Tag.B);
+    }
+
+    /// <summary>The monthly budget that counts this category (itself, or through a parent that takes its children in).</summary>
+    private BudgetRow? BudgetOf(Category c) =>
+        budgets.FirstOrDefault(b => b.IsActive && b.Period == "monthly" && b.Scope.Categories.Any(s => s.Id == c.Id));
+
+    private void Left(ref Html h, BudgetRow b, bool withTotal)
+    {
+        var left = PlanText.Num(b.Left);
+        if (left < 0) { h.Open(Tag.Span); h.Class("cat-bad"u8); h.T("budget.over", "over", PlanText.Whole(h, -left, b.Currency)); h.Close(Tag.Span); }
+        else if (withTotal) h.T("categories.left_of", ("left", PlanText.Whole(h, left, b.Currency)), ("total", PlanText.Whole(h, PlanText.Num(b.Effective), b.Currency)));
+        else h.T("categories.left", "left", PlanText.Whole(h, left, b.Currency));
+    }
+
+    private Menu MenuOf(Category c)
+    {
+        var id = c.Id.ToString("D");
+        var view = MenuItem.Link("categories.view_bookings", BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, [c.Id, .. Below(c).Select(x => x.Id)], null, null, null, false, false, true, true, false, null, false)), Ic.List);
+        if (!write) return new Menu("common.more_choices", view);
+        var archived = c.ArchivedAt is not null;
+        return new Menu("common.more_choices",
+            MenuItem.Link("common.edit", "/categories/" + id, Ic.Edit),
+            MenuItem.Link("category.add_child", "/categories/new?parent=" + id, Ic.Plus),
+            view,
+            MenuItem.Link("category.merge", $"/categories/{id}/merge", Ic.List),
+            MenuItem.Post("category.up", "/categories", Sym.Up, false, ("do", "move"), ("id", id), ("direction", "up")),
+            MenuItem.Post("category.down", "/categories", Ic.Down, false, ("do", "move"), ("id", id), ("direction", "down")),
+            MenuItem.Post(archived ? "category.unarchive" : "category.archive", "/categories", Ic.Inbox, false, ("do", "archive"), ("id", id), ("archived", archived ? "0" : "1")),
+            MenuItem.Link("common.delete", $"/categories/{id}/delete", Ic.Trash, true));
+    }
+
+    private void Archived(ref Html h)
+    {
+        var gone = all.Where(x => x.ArchivedAt is not null).OrderBy(x => x.Name).ToList();
+        if (gone.Count == 0) return;
+        h.Open(Tag.Details); h.Class("card"u8); h.Class("cat-archive"u8);
+        h.Open(Tag.Summary); Icon.Write(ref h, Ic.Right);
+        h.Open(Tag.Span); h.Class("cat-name"u8); h.Open(Tag.B); h.T("categories.archived"); h.Close(Tag.B); h.Open(Tag.Span); SubNumber(ref h, "categories.count", gone.Count); h.Close(Tag.Span); h.Close(Tag.Span);
+        h.Close(Tag.Summary);
+        h.Open(Tag.Ul); h.Class("cat-subs"u8);
+        foreach (var c in gone)
+        {
+            h.Open(Tag.Li);
+            Mark(ref h, c);
+            h.Open(Tag.Span); h.Class("cat-name"u8);
+            h.Open(Tag.B); if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + c.Id.ToString("D")); h.Text(c.Name); h.Close(Tag.A); } else h.Text(c.Name); h.Close(Tag.B);
+            h.Open(Tag.Span); SubNumber(ref h, "categories.bookings", c.Bookings); h.Close(Tag.Span);
+            h.Close(Tag.Span);
+            MenuOf(c).Write(ref h);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+        h.Close(Tag.Details);
     }
 }
 

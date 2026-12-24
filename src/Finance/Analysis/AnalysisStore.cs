@@ -19,12 +19,13 @@ public sealed record LargeRow(Guid Id, DateOnly Day, string Counterparty, string
 /// <summary>The one reader of <c>counted_rows</c> for the analysis (ARCHITECTURE 16.1): booked rows only, grouped by what the page asks, a foreign currency kept by day so each day converts at its own rate. Every statement names the owner (DATA-03).</summary>
 public sealed class AnalysisStore(NpgsqlDataSource db)
 {
-    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month";
+    public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month", ByCategory = "category";
 
     private static string Key(string by) => by switch
     {
         ByBucketMonth => "to_char(date_trunc('month', day), 'YYYY-MM-DD')",
         ByBucketDay => "to_char(day, 'YYYY-MM-DD')",
+        ByCategory => "category_id::text",
         ByCategoryMonth => "coalesce(category_id::text, '') || '|' || to_char(date_trunc('month', day), 'YYYY-MM-DD')",      // the spending hint reads six closed months and this one in a single pass
         _ => throw new ArgumentOutOfRangeException(nameof(by)),
     };

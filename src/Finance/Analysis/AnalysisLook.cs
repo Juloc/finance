@@ -126,6 +126,31 @@ public sealed partial class AnalysisService
             categories, AnalysisMath.Merchants([.. nowRows.Select(r => r.Cell(r.Merchant))], book, currency, range.Through), [.. changes.OrderByDescending(c => Math.Abs(c.Now - c.Before)).Take(3)], largest, pending, missing);
     }
 
+    /// <summary>
+    /// What each category took this month, up to today, for the page Kategorien: spending (else what came in) of the category and everything under it, in the report currency. One read of the cells for all categories.
+    /// </summary>
+    public async Task<(string Currency, Dictionary<Guid, (decimal Spent, decimal Income)> Totals)> CategoryMonthAsync(Guid userId, IReadOnlyList<Category> all, CancellationToken ct)
+    {
+        var today = Today(time);
+        var from = new DateOnly(today.Year, today.Month, 1);
+        var currency = await report.ResolveAsync(userId, null, ct);
+        var cells = await store.CellsAsync(userId, AnalysisStore.ByCategory, from, today, new AnalysisFilter(null, null), currency, [], ct);
+        var book = await rates.LoadAsync(cells.Select(c => c.Currency).Append(currency), from, today, ct);
+        var byId = all.ToDictionary(c => c.Id);
+        var sums = new Dictionary<Guid, (Sum Spent, Sum Income)>();
+        foreach (var cell in cells)
+        {
+            if (cell.Key is null || !Guid.TryParse(cell.Key, out var id)) continue;
+            for (Guid? at = id; at is { } step && byId.TryGetValue(step, out var cat); at = cat.ParentId)
+            {
+                if (!sums.TryGetValue(step, out var sum)) sums[step] = sum = (new Sum(currency), new Sum(currency));
+                if (cell.Spend != 0) sum.Spent.Add(book.Convert(-cell.Spend, cell.Currency, currency, cell.RateDay ?? today));
+                if (cell.Incoming != 0) sum.Income.Add(book.Convert(cell.Incoming, cell.Currency, currency, cell.RateDay ?? today));
+            }
+        }
+        return (currency, sums.ToDictionary(x => x.Key, x => (Math.Max(0, x.Value.Spent.Total().Amount), x.Value.Income.Total().Amount)));
+    }
+
     private static decimal Num(TotalDto t) => ImportNumber.Parse(t.Amount, ImportNumber.ThreeDigitTail.Decimal);
 
     private static decimal Ratio(string ratio) => ImportNumber.Parse(ratio, ImportNumber.ThreeDigitTail.Decimal);

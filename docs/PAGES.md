@@ -293,6 +293,10 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - A category the app guessed is not marked in the picker; the picker is only about choosing.
 - **Wish for the base** (the rule "Komponenten immer in base"): a part that Belege needs too, for its own categories. Until the base has it, Finanzen builds it in `lib.js` with a mark ("Stopgap until base: picker"), and replaces it when the part arrives.
 
+### Kategorien (`/categories`), as built (2026-12-24)
+
+The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with "Zusammenlegen". Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
+
 ### Kategorien (`#/categories`, Einstellungen › Ordnen)
 
 - **A page with its name and the back arrow**; no sum. A toolbar on top: search, and one chip "Archivierte zeigen".

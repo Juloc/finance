@@ -37,6 +37,7 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
     public override void Define(PageBody page)
     {
         page.Title("merchants.title").Back("/settings").Layout("narrow stack");
+        page.Add(new OrderCapsule("merchants"));
         page.Add(new Toolbar("merchants.title", "/merchants") { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
         if (_write && !_later && _q.Length == 0) page.Add(new Deferred("/merchants/common", 80, 80));
         if (_view.Rows.Count == 0)
