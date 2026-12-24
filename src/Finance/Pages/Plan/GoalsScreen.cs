@@ -79,7 +79,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         h.Close(Tag.Div);
     }
 
-    /// <summary>The columns of six months, one series a goal. A month no goal knows of has the value "not a number", a goal that has none while another does "minus zero": neither is drawn, and both read as "–".</summary>
+    /// <summary>The columns of six months, one series a goal (with a target it is the card of one goal; without, all goals stacked). A month no goal knows of has the value "not a number", a goal that has none while another does "minus zero": neither is drawn, and both read as "–".</summary>
     private void Columns(ref Html h, string id, IReadOnlyList<GoalRow> goals, int height, decimal? target)
     {
         var months = GoalSteps.LastMonths(today);
@@ -97,7 +97,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
             : goals.Select(g => new ChartSeries(g.Name) { Cat = Cat(g) }).ToList();
         new Chart(id, series, points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.A, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
+            Kind = target is null ? ChartKind.BarsStacked : ChartKind.Bars, Form = PartForm.B, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
             Format = v => double.IsNaN(v) || double.IsNegative(v) ? "–" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }
