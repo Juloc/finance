@@ -1,0 +1,150 @@
+/* Budgets and one budget as the accepted drafts "Budgets A" and "Budget A" draw them. Tokens only. */
+.bg { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.bg-col { display: grid; gap: var(--s5); align-content: start; min-width: 0; }
+.bg-block { display: grid; gap: var(--s2); min-width: 0; }
+.bg-block > .card { margin: 0; min-width: 0; }
+@media (min-width: 1000px) {
+  .bg { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .bg.bg-one { grid-template-columns: minmax(0, 1fr); }
+  .bg > .bg-list { grid-column: 1; grid-row: 1; }
+  .bg > .bg-head { grid-column: 2; grid-row: 1; }
+}
+.bg-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; padding-inline: var(--s5); color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+.bg-title > b, .bg-right { font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; }
+.bg-title > b { font-weight: 600; }
+.bg-note { color: var(--text-2); font-size: var(--text-s); margin: 0; }
+.bg-red { color: var(--danger); }
+
+/* the large figure */
+.bg-total, .bo-card { display: grid; gap: var(--s3); }
+.bg-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
+.bg-big b { font-size: clamp(30px, 3vw, 42px); line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bg-big a { color: inherit; text-decoration: none; }
+.bg-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+/* raised rows in a set-in tray; a phone shows the rows alone */
+.bg-tray { container: bg / inline-size; min-width: 0; }
+.bg-tray > ul, .bg-tray > .list { list-style: none; display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+.bg-tray > ul > li, .bg-tray .list > li { border-radius: 18px; background: var(--surface); box-shadow: var(--sh); overflow: hidden; }
+.bg-tray .list > li + li { border: 0; }
+.bg-tray .list > li > .row { min-height: 56px; margin: 0; padding: 8px 16px 8px 12px; }
+.bg-tray .avatar, .bo-sign .avatar { border-radius: 12px; }
+@media (max-width: 899px) { .bg-tray > ul, .bg-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
+
+/* one budget's row */
+.bg-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; grid-template-areas: "i t r" ". b b" ". m m"; gap: 6px var(--s3); align-items: center; padding: 12px 16px 12px 12px; color: inherit; text-decoration: none; }
+.bg-row > .avatar { grid-area: i; width: 38px; height: 38px; }
+.bg-name { grid-area: t; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; }
+.bg-who { font-weight: 600; overflow-wrap: anywhere; }
+.bg-name > .bg-note { flex: 0 0 100%; }
+.bg-rest { grid-area: r; display: grid; justify-items: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bg-rest b { font-size: 17px; }
+.bg-rest span { color: var(--text-2); font-size: var(--text-xs); }
+.bg-bar { grid-area: b; min-width: 0; display: block; }
+.bg-offer { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 4px var(--s3); align-items: center; padding: 10px 16px 10px 12px; }
+.bg-offer > .avatar { width: 38px; height: 38px; }
+.bg-offer > .bg-name { grid-area: auto; display: grid; }
+.bg-offer > .bg-rest { grid-area: auto; }
+.bg-answers { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* the small columns of the last periods with the line of the limit */
+.bg-mini { grid-area: m; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 52px; }
+.bg-mini > span { position: relative; margin-bottom: 14px; }
+.bg-mini i { position: absolute; bottom: 0; left: 0; right: 0; max-width: 26px; margin-inline: auto; border-radius: 4px 4px 2px 2px; background: color-mix(in oklab, var(--cat) 45%, var(--surface)); }
+.bg-mini > span:last-child i { background: var(--cat); }
+.bg-mini i.bg-over, .bg-mini > span:last-child i.bg-over { background: var(--danger); }
+.bg-mini > span::after { content: ""; position: absolute; left: -2px; right: -2px; bottom: var(--lim); border-top: 1.5px dashed var(--text-2); opacity: .6; }
+.bg-mini em { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-style: normal; font-size: 10px; color: var(--text-2); }
+@container bg (min-width: 600px) {
+  .bg-row { grid-template-columns: 38px minmax(0, 1fr) 190px 118px; grid-template-areas: "i t m r" "i b m r"; column-gap: var(--s4); }
+  .bg-mini { height: 62px; }
+}
+
+/* spent against the limit, a column a period */
+.lb { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s2); }
+.lb-y { display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; height: var(--lb-h, 230px); min-width: 34px; padding-block: calc(var(--lb-h, 230px) / 4 - 6px) calc(var(--lb-h, 230px) / 4 - 6px); font-size: var(--text-xs); color: var(--text-2); text-align: end; line-height: 12px; }
+.lb-plot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: var(--lb-h, 230px); box-sizing: border-box; padding: 0 6px 3px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); }
+.lb-col { position: relative; height: 100%; min-width: 0; outline-offset: 2px; }
+.lb-col > i { position: absolute; left: 0; right: 0; max-width: 56px; margin-inline: auto; border-radius: 7px 7px 3px 3px; box-shadow: var(--sh); }
+.lb-col > .lb-limit, .lb-col > .lb-out { bottom: 0; }
+.lb-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
+.lb-col > .lb-out, .lb-col > .lb-over { left: 18%; right: 18%; max-width: 36px; }
+.lb-out { background: var(--cat-5); }
+.lb-over { background: var(--danger); }
+.lb-tip { display: none; position: absolute; top: 4px; left: 50%; translate: -50% 0; z-index: 2; width: max-content; max-width: 150px; padding: 6px 10px; border-radius: 10px; background: var(--text); color: var(--surface); font-style: normal; font-size: var(--text-xs); text-align: center; pointer-events: none; }
+.lb-col:nth-child(-n + 2) .lb-tip { left: 0; translate: none; }
+.lb-col:nth-last-child(-n + 2) .lb-tip { left: auto; right: 0; translate: none; }
+.lb-col:hover .lb-tip, .lb-col:focus .lb-tip { display: block; }
+.lb-x { grid-column: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding-inline: 6px; font-size: var(--text-xs); color: var(--text-2); text-align: center; white-space: nowrap; }
+.bg-legend { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); font-size: var(--text-s); }
+.bg-legend span { display: inline-flex; align-items: center; gap: var(--s2); padding: 4px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--sh); font-weight: 600; }
+@media (max-width: 599px) { .bg-legend { gap: var(--s2); } .bg-legend span { gap: 6px; padding-inline: 9px; } }
+.bg-legend i { width: 12px; height: 12px; border-radius: 4px; }
+.bg-k-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
+.bg-k-out { background: var(--cat-5); }
+.bg-k-over { background: var(--danger); }
+
+/* one budget: head and course, bookings, the rest */
+.bo { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1000px) { .bo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1320px) { .bo { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bo-card { margin: 0; }
+.bo-top { display: flex; align-items: center; gap: var(--s4); }
+.bo-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
+.bo-sign .avatar .icon { width: 28px; height: 28px; }
+.bo-who { display: grid; flex: 1; min-width: 0; }
+.bo-who h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bo-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
+.bo-two > div { display: grid; gap: 1px; align-content: start; }
+.bo-two b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bo-two span { font-size: var(--text-s); }
+/* the band's own legend: what was spent first */
+.bo-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; }
+.bo-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
+.bo-more { margin: 0; padding-inline: var(--s2); }
+.bo-rest .lb { --lb-h: 170px; }
+.bo-sentence { margin-top: var(--s2); }
+.bo-where { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.bo-where li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 3px 0; }
+.bo-where i { width: 12px; height: 12px; border-radius: 4px; background: var(--cat); }
+.bo-where b { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.bo-facts { display: grid; gap: var(--s3); margin: 0; }
+.bo-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
+.bo-facts dt { color: var(--text-2); }
+.bo-facts dd { margin: 0; min-width: 0; text-align: end; font-weight: 600; overflow-wrap: anywhere; }
+.bo-facts dd a { color: inherit; text-decoration: none; }
+
+/* the heights of the columns: a class per whole percent, because a page may not write a style (SEC-02) */
+.h-0 { height: 0%; } .h-1 { height: 1%; } .h-2 { height: 2%; } .h-3 { height: 3%; } .h-4 { height: 4%; } .h-5 { height: 5%; } .h-6 { height: 6%; } .h-7 { height: 7%; } .h-8 { height: 8%; } .h-9 { height: 9%; }
+.h-10 { height: 10%; } .h-11 { height: 11%; } .h-12 { height: 12%; } .h-13 { height: 13%; } .h-14 { height: 14%; } .h-15 { height: 15%; } .h-16 { height: 16%; } .h-17 { height: 17%; } .h-18 { height: 18%; } .h-19 { height: 19%; }
+.h-20 { height: 20%; } .h-21 { height: 21%; } .h-22 { height: 22%; } .h-23 { height: 23%; } .h-24 { height: 24%; } .h-25 { height: 25%; } .h-26 { height: 26%; } .h-27 { height: 27%; } .h-28 { height: 28%; } .h-29 { height: 29%; }
+.h-30 { height: 30%; } .h-31 { height: 31%; } .h-32 { height: 32%; } .h-33 { height: 33%; } .h-34 { height: 34%; } .h-35 { height: 35%; } .h-36 { height: 36%; } .h-37 { height: 37%; } .h-38 { height: 38%; } .h-39 { height: 39%; }
+.h-40 { height: 40%; } .h-41 { height: 41%; } .h-42 { height: 42%; } .h-43 { height: 43%; } .h-44 { height: 44%; } .h-45 { height: 45%; } .h-46 { height: 46%; } .h-47 { height: 47%; } .h-48 { height: 48%; } .h-49 { height: 49%; }
+.h-50 { height: 50%; } .h-51 { height: 51%; } .h-52 { height: 52%; } .h-53 { height: 53%; } .h-54 { height: 54%; } .h-55 { height: 55%; } .h-56 { height: 56%; } .h-57 { height: 57%; } .h-58 { height: 58%; } .h-59 { height: 59%; }
+.h-60 { height: 60%; } .h-61 { height: 61%; } .h-62 { height: 62%; } .h-63 { height: 63%; } .h-64 { height: 64%; } .h-65 { height: 65%; } .h-66 { height: 66%; } .h-67 { height: 67%; } .h-68 { height: 68%; } .h-69 { height: 69%; }
+.h-70 { height: 70%; } .h-71 { height: 71%; } .h-72 { height: 72%; } .h-73 { height: 73%; } .h-74 { height: 74%; } .h-75 { height: 75%; } .h-76 { height: 76%; } .h-77 { height: 77%; } .h-78 { height: 78%; } .h-79 { height: 79%; }
+.h-80 { height: 80%; } .h-81 { height: 81%; } .h-82 { height: 82%; } .h-83 { height: 83%; } .h-84 { height: 84%; } .h-85 { height: 85%; } .h-86 { height: 86%; } .h-87 { height: 87%; } .h-88 { height: 88%; } .h-89 { height: 89%; }
+.h-90 { height: 90%; } .h-91 { height: 91%; } .h-92 { height: 92%; } .h-93 { height: 93%; } .h-94 { height: 94%; } .h-95 { height: 95%; } .h-96 { height: 96%; } .h-97 { height: 97%; } .h-98 { height: 98%; } .h-99 { height: 99%; }
+.h-100 { height: 100%; }
+.b-0 { bottom: 0%; } .b-1 { bottom: 1%; } .b-2 { bottom: 2%; } .b-3 { bottom: 3%; } .b-4 { bottom: 4%; } .b-5 { bottom: 5%; } .b-6 { bottom: 6%; } .b-7 { bottom: 7%; } .b-8 { bottom: 8%; } .b-9 { bottom: 9%; }
+.b-10 { bottom: 10%; } .b-11 { bottom: 11%; } .b-12 { bottom: 12%; } .b-13 { bottom: 13%; } .b-14 { bottom: 14%; } .b-15 { bottom: 15%; } .b-16 { bottom: 16%; } .b-17 { bottom: 17%; } .b-18 { bottom: 18%; } .b-19 { bottom: 19%; }
+.b-20 { bottom: 20%; } .b-21 { bottom: 21%; } .b-22 { bottom: 22%; } .b-23 { bottom: 23%; } .b-24 { bottom: 24%; } .b-25 { bottom: 25%; } .b-26 { bottom: 26%; } .b-27 { bottom: 27%; } .b-28 { bottom: 28%; } .b-29 { bottom: 29%; }
+.b-30 { bottom: 30%; } .b-31 { bottom: 31%; } .b-32 { bottom: 32%; } .b-33 { bottom: 33%; } .b-34 { bottom: 34%; } .b-35 { bottom: 35%; } .b-36 { bottom: 36%; } .b-37 { bottom: 37%; } .b-38 { bottom: 38%; } .b-39 { bottom: 39%; }
+.b-40 { bottom: 40%; } .b-41 { bottom: 41%; } .b-42 { bottom: 42%; } .b-43 { bottom: 43%; } .b-44 { bottom: 44%; } .b-45 { bottom: 45%; } .b-46 { bottom: 46%; } .b-47 { bottom: 47%; } .b-48 { bottom: 48%; } .b-49 { bottom: 49%; }
+.b-50 { bottom: 50%; } .b-51 { bottom: 51%; } .b-52 { bottom: 52%; } .b-53 { bottom: 53%; } .b-54 { bottom: 54%; } .b-55 { bottom: 55%; } .b-56 { bottom: 56%; } .b-57 { bottom: 57%; } .b-58 { bottom: 58%; } .b-59 { bottom: 59%; }
+.b-60 { bottom: 60%; } .b-61 { bottom: 61%; } .b-62 { bottom: 62%; } .b-63 { bottom: 63%; } .b-64 { bottom: 64%; } .b-65 { bottom: 65%; } .b-66 { bottom: 66%; } .b-67 { bottom: 67%; } .b-68 { bottom: 68%; } .b-69 { bottom: 69%; }
+.b-70 { bottom: 70%; } .b-71 { bottom: 71%; } .b-72 { bottom: 72%; } .b-73 { bottom: 73%; } .b-74 { bottom: 74%; } .b-75 { bottom: 75%; } .b-76 { bottom: 76%; } .b-77 { bottom: 77%; } .b-78 { bottom: 78%; } .b-79 { bottom: 79%; }
+.b-80 { bottom: 80%; } .b-81 { bottom: 81%; } .b-82 { bottom: 82%; } .b-83 { bottom: 83%; } .b-84 { bottom: 84%; } .b-85 { bottom: 85%; } .b-86 { bottom: 86%; } .b-87 { bottom: 87%; } .b-88 { bottom: 88%; } .b-89 { bottom: 89%; }
+.b-90 { bottom: 90%; } .b-91 { bottom: 91%; } .b-92 { bottom: 92%; } .b-93 { bottom: 93%; } .b-94 { bottom: 94%; } .b-95 { bottom: 95%; } .b-96 { bottom: 96%; } .b-97 { bottom: 97%; } .b-98 { bottom: 98%; } .b-99 { bottom: 99%; }
+.b-100 { bottom: 100%; }
+.lim-0 { --lim: 0%; } .lim-1 { --lim: 1%; } .lim-2 { --lim: 2%; } .lim-3 { --lim: 3%; } .lim-4 { --lim: 4%; } .lim-5 { --lim: 5%; } .lim-6 { --lim: 6%; } .lim-7 { --lim: 7%; } .lim-8 { --lim: 8%; } .lim-9 { --lim: 9%; }
+.lim-10 { --lim: 10%; } .lim-11 { --lim: 11%; } .lim-12 { --lim: 12%; } .lim-13 { --lim: 13%; } .lim-14 { --lim: 14%; } .lim-15 { --lim: 15%; } .lim-16 { --lim: 16%; } .lim-17 { --lim: 17%; } .lim-18 { --lim: 18%; } .lim-19 { --lim: 19%; }
+.lim-20 { --lim: 20%; } .lim-21 { --lim: 21%; } .lim-22 { --lim: 22%; } .lim-23 { --lim: 23%; } .lim-24 { --lim: 24%; } .lim-25 { --lim: 25%; } .lim-26 { --lim: 26%; } .lim-27 { --lim: 27%; } .lim-28 { --lim: 28%; } .lim-29 { --lim: 29%; }
+.lim-30 { --lim: 30%; } .lim-31 { --lim: 31%; } .lim-32 { --lim: 32%; } .lim-33 { --lim: 33%; } .lim-34 { --lim: 34%; } .lim-35 { --lim: 35%; } .lim-36 { --lim: 36%; } .lim-37 { --lim: 37%; } .lim-38 { --lim: 38%; } .lim-39 { --lim: 39%; }
+.lim-40 { --lim: 40%; } .lim-41 { --lim: 41%; } .lim-42 { --lim: 42%; } .lim-43 { --lim: 43%; } .lim-44 { --lim: 44%; } .lim-45 { --lim: 45%; } .lim-46 { --lim: 46%; } .lim-47 { --lim: 47%; } .lim-48 { --lim: 48%; } .lim-49 { --lim: 49%; }
+.lim-50 { --lim: 50%; } .lim-51 { --lim: 51%; } .lim-52 { --lim: 52%; } .lim-53 { --lim: 53%; } .lim-54 { --lim: 54%; } .lim-55 { --lim: 55%; } .lim-56 { --lim: 56%; } .lim-57 { --lim: 57%; } .lim-58 { --lim: 58%; } .lim-59 { --lim: 59%; }
+.lim-60 { --lim: 60%; } .lim-61 { --lim: 61%; } .lim-62 { --lim: 62%; } .lim-63 { --lim: 63%; } .lim-64 { --lim: 64%; } .lim-65 { --lim: 65%; } .lim-66 { --lim: 66%; } .lim-67 { --lim: 67%; } .lim-68 { --lim: 68%; } .lim-69 { --lim: 69%; }
+.lim-70 { --lim: 70%; } .lim-71 { --lim: 71%; } .lim-72 { --lim: 72%; } .lim-73 { --lim: 73%; } .lim-74 { --lim: 74%; } .lim-75 { --lim: 75%; } .lim-76 { --lim: 76%; } .lim-77 { --lim: 77%; } .lim-78 { --lim: 78%; } .lim-79 { --lim: 79%; }
+.lim-80 { --lim: 80%; } .lim-81 { --lim: 81%; } .lim-82 { --lim: 82%; } .lim-83 { --lim: 83%; } .lim-84 { --lim: 84%; } .lim-85 { --lim: 85%; } .lim-86 { --lim: 86%; } .lim-87 { --lim: 87%; } .lim-88 { --lim: 88%; } .lim-89 { --lim: 89%; }
+.lim-90 { --lim: 90%; } .lim-91 { --lim: 91%; } .lim-92 { --lim: 92%; } .lim-93 { --lim: 93%; } .lim-94 { --lim: 94%; } .lim-95 { --lim: 95%; } .lim-96 { --lim: 96%; } .lim-97 { --lim: 97%; } .lim-98 { --lim: 98%; } .lim-99 { --lim: 99%; }
+.lim-100 { --lim: 100%; }

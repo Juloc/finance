@@ -202,13 +202,11 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Wöchentlich", list);
         Assert.Contains("role=\"meter\"", list);
         Assert.Contains($"href=\"/budgets/{id}\"", list);
-        Assert.Contains("noch ", list);
+        Assert.Contains(" übrig", list);
         var detail = await GetAsync(p, $"/budgets/{id}");
         Assert.Equal(HttpStatusCode.OK, detail.Status);
         Assert.Contains("Essen Seite", detail.Html);
-        Assert.Contains("data-src=\"/budgets/" + id + "/rows\"", detail.Html);   // the counted bookings arrive after the page
-        var rows = await GetAsync(p, $"/budgets/{id}/rows");
-        Assert.Equal(HttpStatusCode.OK, rows.Status);
+        Assert.Contains("Laden Seite", detail.Html);                            // the bookings it counts stand on the page
         // what it counts: one kind at a time
         var scope = await GetAsync(p, $"/budgets/{id}/scope/categories");
         Assert.Equal(HttpStatusCode.OK, scope.Status);
@@ -228,7 +226,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}")).Status);
         // a stranger finds nothing of another person's
         var other = await PersonAsync();
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, $"/budgets/{id}/rows")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(other, $"/budgets/{id}")).Status);
     }
 
     /// <summary>The figures of "Eingerechnet" as they stand in the page: today, each kind, the end.</summary>

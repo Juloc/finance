@@ -46,12 +46,22 @@ public sealed record BudgetRow(Guid Id, string Name, string Amount, string Curre
     IReadOnlyList<OtherCurrency> OtherCurrencies, IReadOnlyList<PeriodSpend>? History);
 
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and beside them those of other people that count only accounts shared with the person (ARCHITECTURE 17.4).</summary>
-public sealed record BudgetsView(IReadOnlyList<BudgetRow> Items, IReadOnlyList<SharedBudgetDto> Shared);
+public sealed record BudgetsView(IReadOnlyList<BudgetRow> Items, IReadOnlyList<SharedBudgetDto> Shared)
+{
+    /// <summary>What the page draws beside the figures (signs, the last periods): for a page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BudgetsLook? Look { get; init; }
+}
 
 /// <summary>The words of what a budget counts, so its page can say "Lebensmittel, Konto Giro" without a second read: the names of the rows of its scope, by kind.</summary>
 public sealed record BudgetScopeNames(IReadOnlyList<string> Categories, IReadOnlyList<string> Accounts, IReadOnlyList<string> Merchants, IReadOnlyList<string> Collections);
 
-public sealed record BudgetDetail(BudgetRow Row, BudgetScopeNames Names);
+public sealed record BudgetDetail(BudgetRow Row, BudgetScopeNames Names)
+{
+    /// <summary>What the page of a budget draws beside its figures: for a page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BudgetPeriodLook? Look { get; init; }
+}
 
 /// <summary>The rows a person may put in the scope of a budget (one kind: the names of what they made, at most <see cref="BudgetStore.MaxChoices"/>) and what the budget has now.</summary>
 public sealed record BudgetScopeChoices(BudgetScope Scope, IReadOnlyList<ChoiceName> Choices);
@@ -72,7 +82,7 @@ public sealed record BudgetPlan(Guid Id, string Name, string Currency, decimal A
 /// scope; the spend of a period is <c>max(0, −Σ signed amounts)</c> of its outgoing and refund rows. Another currency is not counted and not guessed at 1:1: the
 /// budget says how many bookings it left out. Carry-over is a calculation over the spends of the earlier periods, never written down. Every statement names the owner (DATA-03).
 /// </summary>
-public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimeProvider time)
+public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit, TimeProvider time)
 {
     public const int MaxBudgets = 200;
 
@@ -168,6 +178,10 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         public IEnumerable<Row> Unconvertible(ScopeSet s, string currency, DateOnly from, DateOnly to) =>
             InScope(s, from, to).Where(r => r.Status == "booked" && r.Currency != currency && In(r, currency) is null);
 
+        /// <summary>What counts of each booking in a scope: the sum of its booked rows in <paramref name="currency"/> (a split counts only the lines that match).</summary>
+        public Dictionary<Guid, decimal> Amounts(ScopeSet s, string currency, DateOnly from, DateOnly to) =>
+            Matching(s, currency, from, to, false).GroupBy(r => r.BookingId).ToDictionary(g => g.Key, g => g.Sum(r => In(r, currency)!.Value));
+
         public Ledger Only(Guid bookingId) => new([.. rows.Where(r => r.BookingId == bookingId)], members, book);
 
         private readonly Dictionary<string, DayTotals> sums = [];
@@ -229,7 +243,7 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     /// <summary>Which periods a budget's figures need, before anything is read: the current one, those a carry reaches, and with history the five before it.</summary>
     internal sealed record Frame(BudgetCycle Cycle, BudgetPeriod Current, List<BudgetPeriod> Prior, List<BudgetPeriod> History, DateOnly First);
 
-    private static Frame FrameOf(Raw raw, DateOnly at, bool withHistory)
+    private static Frame FrameOf(Raw raw, DateOnly at, int back)
     {
         var f = raw.Fields;
         var cycle = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays);
@@ -238,11 +252,8 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle);
         var prior = f.Carry == "off" ? [] : BudgetCarryOver.PriorPeriods(cycle, carryFrom, current);
         var history = new List<BudgetPeriod>();
-        if (withHistory)
-        {
-            var back = current;
-            for (var i = 0; i < 5; i++) { back = cycle.Previous(back.Start); history.Insert(0, back); }
-        }
+        var earlier = current;
+        for (var i = 0; i < back; i++) { earlier = cycle.Previous(earlier.Start); history.Insert(0, earlier); }
         return new(cycle, current, prior, history, new[] { current.Start }.Concat(prior.Select(p => p.Start)).Concat(history.Select(p => p.Start)).Min());
     }
 
@@ -270,15 +281,15 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         return new(raw.Id, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, f.Scope,
             current.Start, current.End, MoneyJson.Text(figures.Carried), MoneyJson.Text(effective), MoneyJson.Text(spent), MoneyJson.Text(left), percent, others.Count == 0 ? BudgetCarryOver.State(percent) : percent >= 100m ? "over" : "unknown", daysLeft,
             left > 0 && daysLeft > 0 ? MoneyJson.Text(Math.Round(left / daysLeft, Money.Digits(f.Currency), MidpointRounding.AwayFromZero)) : null, others,
-            withHistory ? [.. figures.History.Select(h => new PeriodSpend(h.Period.Start, h.Period.End, MoneyJson.Text(h.Spent)))] : null);
+            withHistory ? [.. figures.History.TakeLast(ApiHistory + 1).Select(h => new PeriodSpend(h.Period.Start, h.Period.End, MoneyJson.Text(h.Spent)))] : null);
     }
 
     /// <summary>Reads what a set of budgets needs and expands their scopes: the frames, one ledger over the widest range, one tree.</summary>
-    private static async Task<(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, Ledger Ledger)> LoadAsync(SqlScope sql, Guid userId, Basics basics, DateOnly at, bool withHistory, CancellationToken ct, DateOnly? until = null)
+    private static async Task<(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, Ledger Ledger)> LoadAsync(SqlScope sql, Guid userId, Basics basics, DateOnly at, int back, CancellationToken ct, DateOnly? until = null)
     {
         var tree = basics.Tree();
         var items = new List<(Raw, Frame, ScopeSet)>();
-        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, at, withHistory), Expand(raw.Fields.Scope, tree)));
+        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, at, back), Expand(raw.Fields.Scope, tree)));
         if (items.Count == 0) return (items, new Ledger([], [], RateBook.Empty));
         return (items, await LedgerAsync(sql, userId, items.Min(i => i.Item2.First), new[] { items.Max(i => i.Item2.Current.End), until ?? DateOnly.MinValue }.Max(), [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ct));
     }
@@ -307,11 +318,11 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     /// <summary>What the second trip of a snapshot asks (add it to a batch of the caller's with <see cref="AddSnapshotLedger"/>), until <see cref="FinishSnapshotAsync"/> composes the snapshot.</summary>
     internal sealed record SnapshotLedger(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, ILookup<Guid, Guid> Tree, DateOnly Until, LedgerRead? Read);
 
-    internal static SnapshotLedger AddSnapshotLedger(SqlBatch batch, Guid userId, Basics basics, DateOnly today, DateOnly through)
+    internal static SnapshotLedger AddSnapshotLedger(SqlBatch batch, Guid userId, Basics basics, DateOnly today, DateOnly through, int back = 0)
     {
         var tree = basics.Tree();
         var items = new List<(Raw, Frame, ScopeSet)>();
-        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, today, false), Expand(raw.Fields.Scope, tree)));
+        foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, today, back), Expand(raw.Fields.Scope, tree)));
         if (items.Count == 0) return new(items, tree, through, null);
         var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
         return new(items, tree, until, AddLedger(batch, userId, items.Min(i => i.Item2.First), until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
@@ -329,10 +340,10 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         return await SnapshotOfAsync(sql, userId, basics, today, through, ct);
     }
 
-    private static async Task<Snapshot> SnapshotOfAsync(SqlScope sql, Guid userId, Basics basics, DateOnly today, DateOnly through, CancellationToken ct)
+    private static async Task<Snapshot> SnapshotOfAsync(SqlScope sql, Guid userId, Basics basics, DateOnly today, DateOnly through, CancellationToken ct, int back = 0)
     {
         var second = sql.Batch();
-        var asked = AddSnapshotLedger(second, userId, basics, today, through);
+        var asked = AddSnapshotLedger(second, userId, basics, today, through, back);
         await second.RunAsync(ct);
         return await FinishSnapshotAsync(sql, asked, today, ct);
     }
@@ -354,14 +365,16 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     }
 
     /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged), and beside them the budgets shared with the person. Two trips.</summary>
-    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default, Guid[]? hidden = null)
+    public async Task<BudgetsView> ViewAsync(SqlScope sql, SharedPlanning shared, Guid userId, DateOnly? at, CancellationToken ct = default, Guid[]? hidden = null, bool page = false)
     {
         var day = at ?? Today;
         var batch = sql.Batch();
         var basics = AddBasics(batch, userId, null, false);
         var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
+        var signs = page ? AddSigns(batch, userId) : null;
         await batch.RunAsync(ct);
-        return new(Statuses(await SnapshotOfAsync(sql, userId, basics, day, day, ct)), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct));
+        var snapshot = await SnapshotOfAsync(sql, userId, basics, day, day, ct, page ? PageHistory : 0);
+        return new(Statuses(snapshot), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct)) { Look = signs is null ? null : LookOf(snapshot, signs.Items) };
     }
 
     /// <summary><see cref="ViewAsync"/> for a part that has not moved yet (the start page, the hints): the person's own budgets on a scope of their own.</summary>
@@ -383,7 +396,7 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
     public async Task<BudgetRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default) => (await DetailAsync(sql, userId, id, at, false, ct))?.Row;
 
     /// <summary>One budget with its figures and the names of its scope: the names are statements of the first trip, so they cost none of their own.</summary>
-    public async Task<BudgetDetail?> DetailAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, bool withNames = true, CancellationToken ct = default)
+    public async Task<BudgetDetail?> DetailAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, bool withNames = true, CancellationToken ct = default, bool page = false)
     {
         var batch = sql.Batch();
         var basics = AddBasics(batch, userId, id, false);
@@ -391,11 +404,16 @@ public sealed class BudgetStore(DataSources sources, AppAuditStore audit, TimePr
         if (withNames)
             foreach (var (table, column, from) in new[] { ("budget_categories", "category_id", "categories"), ("budget_accounts", "account_id", "accounts"), ("budget_merchants", "merchant_id", "merchants"), ("budget_collections", "collection_id", "collections") })
                 names.Add(batch.Add($"select x.name from {table} b join {from} x on x.user_id = b.user_id and x.id = b.{column} where b.user_id = $1 and b.budget_id = $2 order by lower(x.name), x.id", r => r.GetString(0), userId, id));
+        var signs = page ? AddSigns(batch, userId) : null;
         await batch.RunAsync(ct);
         if (basics.Raws() is not [var raw]) return null;
         var day = at ?? Today;
-        var (items, ledger) = await LoadAsync(sql, userId, basics, day, true, ct);
-        return new(StatusOf(raw, items[0].Frame, day, true, items[0].Scope, ledger), withNames ? new(names[0].Items, names[1].Items, names[2].Items, names[3].Items) : new([], [], [], []));
+        var (items, ledger) = await LoadAsync(sql, userId, basics, day, page ? PageHistory : ApiHistory, ct);
+        var row = StatusOf(raw, items[0].Frame, day, true, items[0].Scope, ledger);
+        return new(row, withNames ? new(names[0].Items, names[1].Items, names[2].Items, names[3].Items) : new([], [], [], []))
+        {
+            Look = signs is null ? null : await PeriodLookAsync(sql, userId, items[0].Raw, items[0].Frame, items[0].Scope, ledger, day, signs.Items, ct),
+        };
     }
 
     public const int MaxChoices = 500;
