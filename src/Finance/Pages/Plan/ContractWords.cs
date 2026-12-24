@@ -24,6 +24,14 @@ internal static class ContractWords
     public static string Long(in Html h, DateOnly day) => h.Plain("booking.short_day").Replace("{day}", day.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
         .Replace("{month}", BudgetPieces.Month(h, day), StringComparison.Ordinal) + " " + day.Year.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>"31. März", with the year only where <see cref="Short"/> would write it.</summary>
+    public static string Near(in Html h, DateOnly day, DateOnly today)
+    {
+        var full = Long(h, day);
+        return Short(h, day, today).EndsWith(" " + day.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) || day.Year == today.Year - 1
+            ? full : full[..full.LastIndexOf(' ')];
+    }
+
     /// <summary>"Okt. 2026".</summary>
     public static string MonthYear(in Html h, DateOnly day) => BudgetPieces.ShortMonth(h, day) + " " + day.Year.ToString(CultureInfo.InvariantCulture);
 

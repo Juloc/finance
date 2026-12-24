@@ -57,6 +57,13 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
     private string Period(in Html h) =>
         _row.RenewMonths is not { } months ? Period(h, _row.Cycle, _row.Interval) : months % 12 == 0 ? Period(h, "yearly", months / 12) : Period(h, "monthly", months);
 
+    /// <summary>The same as the sentence about cancelling says it: "läuft er ein Jahr weiter".</summary>
+    private string Span(in Html h) =>
+        _row.RenewMonths is not { } months ? Span(h, _row.Cycle, _row.Interval) : months % 12 == 0 ? Span(h, "yearly", months / 12) : Span(h, "monthly", months);
+
+    private static string Span(in Html h, string cycle, int n) =>
+        h.Plain("contracts.span." + cycle + (n == 1 ? "_one" : "")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     private static string Period(in Html h, string cycle, int n) =>
         h.Plain("contracts.period." + cycle + (n == 1 ? "_one" : "")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
@@ -145,11 +152,14 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         }
         else if (_row.CancelBy is { } by && detail.SuggestedEnd is { } end)
         {
-            h.T("contracts.cancel.by", ("day", ContractWords.Long(h, by)), ("end", ContractWords.Long(h, end)));
+            var sentence = h.Plain("contracts.cancel.by").Replace("{end}", ContractWords.Near(h, end, today), StringComparison.Ordinal).Split("{day}", 2);
+            h.Text(sentence[0]);
+            h.Open(Tag.B); h.Text(ContractWords.Near(h, by, today)); h.Close(Tag.B);
+            if (sentence.Length > 1) h.Text(sentence[1]);
             if (_row.AutoRenews)
             {
                 h.Text(" ");
-                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, TermCost(), _row.Currency)));
+                h.T("contracts.cancel.else", ("period", Span(h)), ("amount", ContractWords.Money(h, TermCost(), _row.Currency)));
             }
         }
         else h.T("contracts.cancel.no_term");
@@ -158,7 +168,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         {
             h.Use("c/DialogHost.js");
             h.Open(Tag.Div);
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("primary"u8); h.Set(Attr.Href, Here + "/cancel"); h.Flag(Attr.DataDialog); Icon.WriteSmall(ref h, Ic.Send); h.T("contracts.cancel.note"); h.Close(Tag.A);
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Href, Here + "/cancel"); h.Flag(Attr.DataDialog); Icon.WriteSmall(ref h, Ic.Send); h.T("contracts.cancel.note"); h.Close(Tag.A);
             h.Close(Tag.Div);
         }
         h.Close(Tag.Section);
@@ -189,7 +199,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             h.Open(Tag.B); h.Text(ContractWords.Money(h, now.Amount, _row.Currency)); h.Close(Tag.B);
             h.Open(Tag.Span);
             h.T("contracts.since", "day", ContractWords.MonthYear(h, now.From));
-            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "−") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
+            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "−") + (diff == decimal.Truncate(diff) ? PlanText.Whole(h, Math.Abs(diff), _row.Currency) : ContractWords.Money(h, Math.Abs(diff), _row.Currency))); }
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             if (steps.Count > 1)
@@ -258,7 +268,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             if (p.Status == "pending") { PlanText.Dot(ref h, ref first); h.T("booking.pending"); }
             h.Close(Tag.Span);
             h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("vt-num"u8); MoneyText.Write(ref h, p.Amount, p.Currency, plusSign: true); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); MoneyText.Write(ref h, p.Amount, p.Currency, plusSign: true); h.Close(Tag.B); h.Close(Tag.Span);
             h.Close(Tag.A);
             h.Close(Tag.Li);
         }
@@ -284,13 +294,15 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         var firstPaid = detail.Course.FirstOrDefault()?.Day;
         Fact(ref h, "contracts.fact.since", ContractWords.Long(h, firstPaid is { } f && f < _row.AnchorOn ? f : _row.AnchorOn));
         if (_row.EndsOn is { } ends) Fact(ref h, "contract.ends_on", ContractWords.Long(h, ends));
-        if (_row.MinTermEndsOn is { } term) Fact(ref h, "contract.min_term", ContractWords.Long(h, term));
         if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain((n == 1 ? "contracts.unit_one." : "contract.unit.") + (_row.NoticeUnit ?? "months")));
         if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", _row.RenewMonths is { } months ? Period(h, "monthly", months) : Period(h));
         Fact(ref h, "contracts.fact.cancel", h.Plain("contract.state." + _row.CancelState));
         if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
         if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));
-        Fact(ref h, "contract.account", choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name);
+        // the account with its last digits, as the draft says it; a choice that shares its name carries them already
+        var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name;
+        if (account is not null && detail.AccountLast4 is { } digits && !account.EndsWith(digits, StringComparison.Ordinal)) account += " …" + digits;
+        Fact(ref h, "contract.account", account);
         Fact(ref h, "contract.customer", _row.CustomerNumber);
         Fact(ref h, "contract.contact", _row.Contact);
         Fact(ref h, "contracts.fact.text", _row.MatchText);

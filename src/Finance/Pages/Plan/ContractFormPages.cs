@@ -232,11 +232,11 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         page.Add(new ContractScreen(_detail, _choices, _loan, _write, today));
         if (!_write) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Outline) { IconName = Ic.Calendar, Dialog = true },
-            new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Outline) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true },
-            new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }];
-        if (_detail.MergeWith.Count > 0) actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Outline) { IconName = Ic.List, InMenu = true });
-        if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Outline) { IconName = Ic.Right, InMenu = true });
+            new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
+            new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Quiet) { IconName = Ic.Pause, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true }];
+        if (_detail.MergeWith.Count > 0) actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
+        if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true });
+        actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         page.Add(new Form(here) { Id = "contract-state", Layout = "" });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }

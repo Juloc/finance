@@ -119,6 +119,9 @@ public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<Contract
 
     /// <summary>The payments the price is drawn from, oldest first: up to <see cref="ContractStore.CourseShown"/> booked ones.</summary>
     [JsonIgnore] public IReadOnlyList<ContractPayment> Course { get; init; } = [];
+
+    /// <summary>The last four digits of the contract's account, for its page.</summary>
+    [JsonIgnore] public string? AccountLast4 { get; init; }
 }
 
 
@@ -433,6 +436,8 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6) }, userId, id, new DateOnly(today.Year, 1, 1), today);
         var course = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and status = 'booked' and day is not null and {Paid("bookings")} order by day desc, id desc limit {CourseShown}",
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
+        var digits = batch.Add("select a.iban_last4 from contracts c join accounts a on a.user_id = c.user_id and a.id = c.account_id where c.user_id = $1 and c.id = $2 and a.iban_last4 is not null",
+            r => r.GetString(0), userId, id);
         await batch.RunAsync(ct);
         var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
         var raw = standing.Raws.FirstOrDefault(r => r.Id == id);
@@ -442,7 +447,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var hints = answers.Apply(ContractHints.Of(rows, changes.Items, today))
             .Where(h => h.Answer is null && (asked.Contains(h.Key) || (h.Key.StartsWith("contract:", StringComparison.Ordinal) || h.Key.StartsWith("rename:", StringComparison.Ordinal)) && h.Key.Contains(own, StringComparison.Ordinal))).ToList();
         return new(rows.First(r => r.Id == id), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { Hints = hints, Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()] };
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { Hints = hints, Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
     }
 
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)
