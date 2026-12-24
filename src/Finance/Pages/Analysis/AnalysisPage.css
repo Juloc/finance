@@ -61,13 +61,6 @@ summary.an-line { cursor: pointer; }
 .an-more > .icon { width: 16px; height: 16px; }
 .an-part > .an-more { margin-top: var(--s2); padding-inline: var(--s4); }
 .an-six-title { font-size: var(--text-s); color: var(--text-2); }
-.an-six { display: flex; gap: 5px; list-style: none; margin: 0; padding: 0; }
-.an-six > li { display: grid; justify-items: center; gap: 3px; flex: 1 1 0; min-width: 0; }
-.an-six svg { width: min(100%, 34px); height: 60px; }
-.an-six rect { fill: color-mix(in oklab, var(--cat) 42%, var(--surface)); filter: drop-shadow(0 1px 1px rgb(0 0 0 / .14)); }
-.an-six .an-on rect { fill: var(--cat); }
-.an-six em, .an-six small { font-size: 11px; font-style: normal; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.an-six .an-on em, .an-six .an-on small { color: var(--text); font-weight: 700; }
 @media (max-width: 899px) { .an-tray { padding: 0; background: none; box-shadow: none; gap: 8px; } }
 .an-name > .an-part-of { white-space: nowrap; }
 @media (max-width: 599px) { .an-line { gap: 10px; } .an-name > span { font-size: var(--text-xs); } }

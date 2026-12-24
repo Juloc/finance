@@ -317,8 +317,6 @@ internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress addres
 {
     private const int MerchantRows = 8;
 
-    private static string Pct(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
-
     public void Write(ref Html h)
     {
         if (look.Categories.Count == 0) { new Card("analysis.what", new Muted("analysis.empty.title")).Write(ref h); return; }
@@ -384,26 +382,23 @@ internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress addres
         h.Close(Tag.Div);
     }
 
+    /// <summary>The last six months of the category as the base's columns in its colour.</summary>
     private void Six(ref Html h, LookCategory c, int color)
     {
-        var top = c.Months.Count == 0 ? 0 : c.Months.Max();
         var last = new DateOnly(look.Period.Through.Year, look.Period.Through.Month, 1);
+        var points = new Base.Ui.ChartPoint[c.Months.Count];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var month = last.AddMonths(i + 1 - points.Length);
+            points[i] = new(AnalysisWords.Short(h, month.Month), [(double)Math.Max(0, c.Months[i])], AnalysisWords.Month(h, month.Month) + " " + month.Year.ToString(CultureInfo.InvariantCulture));
+        }
+        var german = h.Texts.Language == "de";
         h.Open(Tag.Div);
         h.Open(Tag.Span); h.Class("an-six-title"u8); h.T("analysis.six_months"); h.Close(Tag.Span);
-        h.Open(Tag.Ul); h.Class("an-six"u8); h.Class("cat-" + color.ToString(CultureInfo.InvariantCulture));
-        for (var i = 0; i < c.Months.Count; i++)
+        new Chart("an-six-" + (c.Id?.ToString("N") ?? "none"), [ChartSeries.Keyed("analysis.spending") with { Cat = color }], points)
         {
-            var month = last.AddMonths(i + 1 - c.Months.Count);
-            var high = top <= 0 ? 0 : Math.Max((double)(c.Months[i] / top) * 100, 4);
-            h.Open(Tag.Li); if (i == c.Months.Count - 1) h.Class("an-on"u8);
-            h.Open(Tag.Em); h.Text(PlanText.Number(h.Texts.Language == "de", c.Months[i], "#,##0")); h.Close(Tag.Em);
-            h.Open(Tag.Svg); h.Set(Attr.AriaHidden, "true");
-            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, Pct(100 - high)); h.Set(Attr.Width, "100%"); h.Set(Attr.Height, Pct(high)); h.Set(Attr.Rx, "5"); h.Close(Tag.Rect);
-            h.Close(Tag.Svg);
-            h.Open(Tag.Small); h.Text(AnalysisWords.Short(h, month.Month)); h.Close(Tag.Small);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
+            Kind = ChartKind.Bars, Form = PartForm.B, Height = 100, Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
+        }.Write(ref h);
         h.Close(Tag.Div);
     }
 }
