@@ -35,6 +35,13 @@ public sealed class OverviewMath
 
     public decimal AveragePerMonth(DateOnly today) => Total / Span(today);
 
+    /// <summary>The sum and the number of the bookings of <paramref name="today"/>'s year.</summary>
+    public (decimal Sum, long Count) Year(DateOnly today)
+    {
+        var year = _months.Where(m => m.Key.Year == today.Year).Select(m => m.Value).ToList();
+        return (year.Sum(x => x.Sum), year.Sum(x => x.Count));
+    }
+
     public decimal In(DateOnly month) => _months.TryGetValue(MonthOf(month), out var x) ? x.Sum : 0m;
 
     /// <summary>The bars: the last twelve months up to <paramref name="today"/>'s, or with <paramref name="all"/> every month from the first booking's (a month without a booking is a bar of nothing).</summary>

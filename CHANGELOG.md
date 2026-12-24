@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- The page of one booking: a large head with six facts and the note written on the page, the figures and twelve months of the same place, the budget it counts toward, the latest bookings there; the whole overview is a page of its own ("Übersicht").
 - Buchungen and the list of one account: every day is a card of its own with the date above it and the balance quiet at its right; planned days are flat and grey with their category and account, a line "Geplant" parts them from today; rows have the sign of their category, income a plus; the search stands on the page on a phone too; the warning about a missing balance stands once.
 - A bank the app knows shows its own small picture on its plate. The running app fetches it once from the bank's website (only the websites of its own list), keeps it in its database and tries again after 30 days when there was none. The setting that switches off the logo fetch switches this off too. Migration 058; an export does not carry it.
 - Konten: with more than eight accounts a very wide screen shows five or six flat cards beside each other; the check mark of a card is dark on its white disk whatever colour the person chose.
