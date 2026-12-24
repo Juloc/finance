@@ -321,7 +321,7 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)
     {
         var (f, row) = (raw.Fields, Derive(raw, today, []));
-        return row.Ended || row.Cancelled ? null : f.EndsOn ?? ContractTerm.SuggestedEnd(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, row.NextDay, f.CancelSentOn ?? cancelledOn, today);
+        return row.Ended || row.Cancelled ? null : f.EndsOn ?? ContractTerm.SuggestedEnd(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, f.AnchorOn, f.CancelSentOn ?? cancelledOn, today);
     }
 
     // ---- one contract

@@ -369,6 +369,16 @@ public class ContractTests
     }
 
     [Fact]
+    public void A_contract_that_renews_never_has_a_deadline_in_the_past_also_in_its_first_term()
+    {
+        // the first term ends on 31 December, its notice of three months ran out on 30 September: the next term that can be left is the one to 31 March
+        Assert.Equal(D(2026, 12, 31), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", true, "quarterly", 1, Today));
+        Assert.Equal(D(2027, 9, 30), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", true, "yearly", 1, Today));
+        // without renewal the one deadline is shown as it is
+        Assert.Equal(D(2026, 9, 30), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", false, "yearly", 1, Today));
+    }
+
+    [Fact]
     public void No_notice_no_term_or_a_confirmed_cancellation_means_no_deadline()
     {
         Assert.Null(ContractTerm.NextCancelBy(null, 3, "months", true, "monthly", 1, Today));
