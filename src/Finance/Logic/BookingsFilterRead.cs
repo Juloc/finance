@@ -4,8 +4,12 @@ using Finance.Overview;
 
 namespace Finance.Bookings;
 
-/// <summary>An account or a category of the filter, with the number of bookings it would show under the other choices. <paramref name="Parent"/>: the category it stands under.</summary>
-public sealed record FilterChoice(Guid Id, string Name, string Mark, int? Colour, long Count, string? Parent = null);
+/// <summary>An account or a category of the filter, with the number of bookings it would show under the other choices. <paramref name="Parent"/>: the category it stands under. An account also says its bank and its last digits, which its tile shows apart from the name.</summary>
+public sealed record FilterChoice(Guid Id, string Name, string Mark, int? Colour, long Count, string? Parent = null)
+{
+    public string Bank { get; init; } = "";
+    public string? Digits { get; init; }
+}
 
 /// <summary>What the filter of Buchungen shows: how many bookings the choice has and their sum (one figure for each currency), the months with what went out (or came in) under the other choices, the accounts and the categories.</summary>
 public sealed record BookingFilterView(long Count, IReadOnlyList<(decimal Sum, string Currency)>? Sums, IReadOnlyList<(DateOnly First, decimal Sum)> Months, string Currency, IReadOnlyList<FilterChoice> Accounts, IReadOnlyList<FilterChoice> Categories, long Uncategorised);
@@ -42,8 +46,8 @@ public static class BookingsFilterRead
         var open = all with { Direction = null, From = null, To = null, CategoryIds = null, Uncategorised = false, AccountIds = null, Min = null, Max = null };
         var batch = sql.Batch();
         var accounts = batch.Add(
-            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, kind, is_active from accounts where user_id = $1 and kind <> 'depot' order by is_active desc, lower(name), id limit 300",
-            r => (Id: r.GetGuid(0), Name: r.GetString(1), Kind: r.GetString(2), Active: r.GetBoolean(3)), userId);
+            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, kind, is_active, institution, iban_last4 from accounts where user_id = $1 and kind <> 'depot' order by is_active desc, lower(name), id limit 300",
+            r => (Id: r.GetGuid(0), Name: r.GetString(1), Kind: r.GetString(2), Active: r.GetBoolean(3), Bank: r.GetString(4), Digits: r.TextOrNull(5)), userId);
         var categories = batch.Add("select id, parent_id, name, color, icon from categories where user_id = $1 order by sort, name, id",
             r => (Id: r.GetGuid(0), Parent: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), Name: r.GetString(2), Colour: r.IsDBNull(3) ? (int?)null : r.GetInt16(3), Icon: r.TextOrNull(4)), userId);
         var facets = batch.Add(Facets, r => (Kind: r.GetString(0), Account: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), Category: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Month: r.IsDBNull(3) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(3), Currency: r.TextOrNull(4) ?? "",
@@ -74,7 +78,7 @@ public static class BookingsFilterRead
         var first = new DateOnly(today.Year, today.Month, 1);
         return new BookingFilterView(counted is not null ? counted.Items.Sum(x => x.Count) : rows.Where(r => r.Kind == "s").Sum(r => r.All), sums,
             [.. Enumerable.Range(1 - Months, Months).Select(i => first.AddMonths(i)).Select(m => (m, moved.GetValueOrDefault(m)))], currency,
-            [.. accounts.Items.Where(a => a.Active || ofAccount.ContainsKey(a.Id) || on?.Contains(a.Id) == true).Select(a => new FilterChoice(a.Id, a.Name, a.Kind, null, ofAccount.GetValueOrDefault(a.Id)))],
+            [.. accounts.Items.Where(a => a.Active || ofAccount.ContainsKey(a.Id) || on?.Contains(a.Id) == true).Select(a => new FilterChoice(a.Id, a.Name, a.Kind, null, ofAccount.GetValueOrDefault(a.Id)) { Bank = a.Bank, Digits = a.Digits })],
             [.. categories.Items.Where(c => with.ContainsKey(c.Id) || q.CategoryIds?.Contains(c.Id) == true)
                 .Select(c => new FilterChoice(c.Id, c.Name, c.Icon ?? (c.Parent is { } p ? tree[p].Icon : null) ?? "", c.Colour ?? (c.Parent is { } q2 ? tree[q2].Colour : null), with.GetValueOrDefault(c.Id), c.Parent is { } over ? tree[over].Name : null))
                 .OrderByDescending(c => c.Count)],

@@ -33,10 +33,13 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
 .bf-months small { position: absolute; top: 5px; font-size: 10.5px; }
 @media (hover: hover) { .bf-months a:hover { background: var(--surface-2); } }
 
-/* accounts and categories: tiles to tap */
+/* accounts and categories: tiles to tap; an account has the plate of its bank */
+.bf-tile > .ak-plate.small { width: 74px; height: 30px; padding: 0 5px; border-radius: 9px; font-size: 11.5px; }
+.bf-tile > .ak-plate.small:is(.bank-dkb, .bank-ing, .bank-n26, .bank-amex, .bank-c24) { font-size: 15px; }
+.bf-tile > .ak-plate.small:is(.bank-trade, .bank-targo) { font-size: 7px; }
 .bf-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .bf-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 5px 10px 5px 7px; border-radius: 16px; background: var(--surface-2); color: inherit; text-decoration: none; }
-.bf-tile > span:not([aria-hidden]) { flex: 1; min-width: 0; display: grid; }
+.bf-tile > span:not([aria-hidden], .ak-plate) { flex: 1; min-width: 0; display: grid; }
 .bf-tile b, .bf-tile small { overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .bf-tile small { color: var(--text-2); font-size: 11.5px; font-weight: 500; }
 .bf-tile i { color: var(--text-2); font-size: 11.5px; font-style: normal; font-variant-numeric: tabular-nums; }
@@ -51,7 +54,7 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
   /* half a phone: the number stands under the name, so the name has the whole tile */
   .bf-tiles:not(.bf-wide) .bf-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
   .bf-tiles:not(.bf-wide) .bf-tile > [aria-hidden] { grid-row: span 2; }
-  .bf-tiles:not(.bf-wide) .bf-tile > span:not([aria-hidden]) { align-self: end; }
+  .bf-tiles:not(.bf-wide) .bf-tile > span:not([aria-hidden], .ak-plate) { align-self: end; }
   .bf-tiles:not(.bf-wide) .bf-tile small { display: none; }
   .bf-tiles:not(.bf-wide) .bf-tile i { align-self: start; line-height: 1.2; }
   .bf-quick .chips.swipe, .bf-line .chips.swipe { flex-wrap: nowrap; }

@@ -10,7 +10,7 @@ public sealed class BankPlate(string name, bool small = false) : IComponent
     public void Write(ref Html h)
     {
         h.Use(AccountCards.Css);
-        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); h.Class(BankLook.Class(name));
+        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); h.Class(BankLook.Class(name)); h.Set(Attr.Title, name);
         h.Open(Tag.Span); h.Text(BankLook.Sign(name)); h.Close(Tag.Span);
         h.Close(Tag.Span);
     }

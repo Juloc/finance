@@ -202,7 +202,10 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         foreach (var a in _view.Accounts)
         {
             var on = _on.Contains(a.Id);
-            Tile(ref h, To(On(_q, on ? [.. _on.Where(x => x != a.Id)] : [.. _on, a.Id]), "accounts"), a.Name, null, AccountRows.KindIcon(a.Mark), AccountRows.Colour(a.Id), a.Count, on);
+            // the bank's plate, the name, the last digits under it (they leave the name of a twin, which carries them elsewhere)
+            var name = a.Digits is { } last && a.Name.EndsWith(" …" + last, StringComparison.Ordinal) ? a.Name[..^(last.Length + 2)] : a.Name;
+            Tile(ref h, To(On(_q, on ? [.. _on.Where(x => x != a.Id)] : [.. _on, a.Id]), "accounts"), name, a.Digits is { } digits ? "…" + digits : null,
+                a.Bank.Length > 0 ? new BankPlate(a.Bank, true) : new Avatar { IconName = AccountRows.KindIcon(a.Mark), Cat = BankLook.Tone(a.Mark), Size = AvatarSize.Small }, a.Count, on);
         }
         h.Close(Tag.Div);
     }
@@ -215,16 +218,18 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         {
             var on = chosen.Contains(c.Id);
             Guid[] next = on ? [.. chosen.Where(x => x != c.Id)] : [.. chosen, c.Id];
-            Tile(ref h, To(_q with { CategoryIds = next.Length > 0 ? next : null, Uncategorised = false }, "categories"), c.Name, c.Parent, IconSprite.Has(c.Mark) ? c.Mark : Sym.Tag, c.Colour ?? 0, c.Count, on);
+            Tile(ref h, To(_q with { CategoryIds = next.Length > 0 ? next : null, Uncategorised = false }, "categories"), c.Name, c.Parent, Sign(IconSprite.Has(c.Mark) ? c.Mark : Sym.Tag, c.Colour ?? 0), c.Count, on);
         }
-        Tile(ref h, To(_q with { CategoryIds = null, Uncategorised = !_q.Uncategorised }, "categories"), h.Plain("filter.uncategorised"), null, Ic.Help, 0, _view.Uncategorised, _q.Uncategorised);
+        Tile(ref h, To(_q with { CategoryIds = null, Uncategorised = !_q.Uncategorised }, "categories"), h.Plain("filter.uncategorised"), null, Sign(Ic.Help, 0), _view.Uncategorised, _q.Uncategorised);
         h.Close(Tag.Div);
     }
 
-    private static void Tile(ref Html h, string href, string name, string? over, string icon, int colour, long count, bool on)
+    private static Avatar Sign(string icon, int colour) => new() { IconName = icon, Cat = colour, Size = AvatarSize.Small };
+
+    private static void Tile(ref Html h, string href, string name, string? over, IComponent sign, long count, bool on)
     {
         h.Open(Tag.A); h.Class("bf-tile"u8); if (on) h.Class("on"u8); h.Set(Attr.Href, href); if (on) h.Set(Attr.AriaCurrent, "true");
-        new Avatar { IconName = icon, Cat = colour, Size = AvatarSize.Small }.Write(ref h);
+        sign.Write(ref h);
         h.Open(Tag.Span); h.Open(Tag.B); h.Text(name); h.Close(Tag.B); if (over is not null) { h.Gap(); h.Open(Tag.Small); h.Text(over); h.Close(Tag.Small); } h.Close(Tag.Span);
         h.Gap(); h.Open(Tag.I); h.Text(Number(h, count)); h.Close(Tag.I);
         h.Close(Tag.A);
