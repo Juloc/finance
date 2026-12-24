@@ -16,6 +16,7 @@
 /accounts/{{select id from accounts order by id limit 1}}/balance
 /accounts/{{select id from accounts order by id limit 1}}/delete
 /accounts/new
+/accounts/add
 /accounts/groups/new
 /accounts/groups/{{select id from account_groups order by id limit 1}}
 /bookings/new

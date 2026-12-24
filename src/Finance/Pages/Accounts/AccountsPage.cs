@@ -71,30 +71,27 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         }
         page.Add(new Body(this));
         if (_write)
-            page.Add(new ActionBar(null, null, [.. Connect(),
-                new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true },
-                new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
+            // three keys, so each keeps its word on a computer: read every bank, add a bank or an account, read a file
+            page.Add(new ActionBar(null, null, [.. FetchAll().Count > 0 ? new IComponent[] { new Button("accounts.fetch_all", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "fetch-all" } } : [],
+                new LinkButton("/accounts/add", "accounts.add", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload },
+                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true }]));
     }
+
+    /// <summary>The connections "Alle abrufen" reads: every one that needs nothing from the person first (a TAN, a new consent).</summary>
+    private List<BankConnection> FetchAll() => _banks is null ? [] : [.. _banks.Connections.Where(b => BankConcern.Of(b, clock.GetUtcNow())?.Action is not ("tan" or "renew" or "relogin"))];
 
     /// <summary>Where a bank is connected, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application, else the page to enter it.</summary>
     private string ConnectHref => _banks?.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect";
-
-    private IEnumerable<IComponent> Connect()
-    {
-        if (_banks is null) yield break;
-        yield return new LinkButton(ConnectHref, "banks.connect", ButtonKind.Tonal) { IconName = Ic.Globe };
-        if (_banks.FintsOn) yield return new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock };
-    }
 
     /// <summary>The banks of the person: every connection, then the banks whose accounts are kept without one (by hand or from a file), each once.</summary>
     private List<BankRow> Banks()
     {
         if (_banks is null) return [];
-        List<BankRow> rows = [.. _banks.Connections.Select(b => new BankRow(b.Institution, b.Accounts.Count(a => a.AccountId is not null), AccountRows.Colour(b.Accounts.FirstOrDefault(a => a.AccountId is not null)?.AccountId ?? b.Id), b))];
+        List<BankRow> rows = [.. _banks.Connections.Select(b => new BankRow(b.Institution, b.Accounts.Count(a => a.AccountId is not null), b))];
         var known = rows.Select(r => r.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         rows.AddRange(_view.Accounts.Where(a => a.IsActive && a.Bank is null && a.Institution.Length > 0 && a.Kind is not ("cash" or "wallet") && !known.Contains(a.Institution))
-            .GroupBy(a => a.Institution, StringComparer.CurrentCultureIgnoreCase).Select(g => new BankRow(g.First().Institution, g.Count(), AccountRows.Colour(g.First().Id), null)));
+            .GroupBy(a => a.Institution, StringComparer.CurrentCultureIgnoreCase).Select(g => new BankRow(g.First().Institution, g.Count(), null)));
         return rows;
     }
 
@@ -115,6 +112,8 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
                 h.Close(Tag.Div);
             }
             if (banks.Count > 0) new BankConnections(banks, p._write, p.ConnectHref).Write(ref h);
+            if (p._write && p.FetchAll() is { Count: > 0 } all)
+                new Form("/settings/banks/refresh", [new HiddenField("back", "/accounts"), .. all.Select(b => new HiddenField("id", b.Id.ToString()))]) { Id = "fetch-all", Layout = "" }.Write(ref h);
             var hidden = p._view.Accounts.Where(a => !a.IsActive).ToList();
             if (hidden.Count > 0 || p._view.Shared.Count > 0 || p._view.Next is not null)
             {
@@ -131,7 +130,9 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     /// <summary>The sum of the accounts that count, large, and what is available and noted under it; one such pair for each currency.</summary>
     private void Sum(ref Html h, IReadOnlyList<AccountDto> shown)
     {
-        var sums = _sum.Count > 0 ? _sum : [new Standing(shown[0].Currency, 0m, 0m, 0)];
+        // a currency with nothing in it says nothing beside one with something
+        var held = _sum.Where(s => s.Booked != 0m || s.NotedCount > 0).ToList();
+        var sums = held.Count > 0 ? held : _sum.Count > 0 ? _sum.Take(1).ToList() : [new Standing(shown[0].Currency, 0m, 0m, 0)];
         h.Open(Tag.Div); h.Class("accounts-sum"u8); h.Set(Swap.PartAttr, "sum");
         foreach (var s in sums)
         {

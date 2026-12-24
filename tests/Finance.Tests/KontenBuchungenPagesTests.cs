@@ -53,6 +53,11 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.Contains("100,50", SumOf(html));                                      // the currencies stand beside each other and are never added
         Assert.Contains("7,00", SumOf(html));
         Assert.DoesNotContain("107,50", html);
+        // a currency with nothing in it is left out as long as another one holds something
+        var empty = await p.AccountAsync("Rupien Seite", "IDR");
+        await p.OkAsync(p.Post($"/api/accounts/{empty}/balances", new { amount = 0m, currency = "IDR", asOf = "2026-11-10" }));
+        Assert.DoesNotContain("0,00", SumOf((await GetAsync(p, "/accounts")).Html).Replace("100,50", ""));
+        await PostAsync(p, "/accounts", ("do", "hide"), ("id", empty.ToString()));
         // hiding goes through the page's own form and ends in a redirect; the account then stands apart, without a card, and counts in no sum
         var hidden = await PostAsync(p, "/accounts", ("do", "hide"), ("id", franc.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, hidden.Status);

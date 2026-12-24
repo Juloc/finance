@@ -162,8 +162,7 @@ internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> ac
     public void Write(ref Html h)
     {
         var sums = Standing.Sum(accounts.SelectMany(a => a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : a.Standings));
-        var colour = accounts.Count > 0 ? AccountRows.Colour(accounts[0].Id) : 4;
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class("cat-" + colour.ToString(CultureInfo.InvariantCulture));
+        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(bank.Institution));
         h.Open(Tag.Div); h.Class("ak-top"u8); new BankPlate(bank.Institution).Write(ref h); BankState.Write(ref h, bank); h.Close(Tag.Div);
         h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(bank.Institution); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(accounts.Any(a => a.Kind == "depot") && accounts.Count > 1 ? "place.together_depot" : accounts.Count > 1 ? "place.together" : "place.balance"); h.Close(Tag.Span);

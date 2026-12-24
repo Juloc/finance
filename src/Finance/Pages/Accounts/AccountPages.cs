@@ -3,6 +3,7 @@ using Base.Service;
 using Base.Ui;
 using Finance.Accounts;
 using Finance.Balances;
+using Finance.Banks;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -33,6 +34,27 @@ internal static class AccountForm
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
         Guid.TryParse(f.Get("groupId"), out var g) ? g : null, f.Get("inNetWorth") is "on" or "true" or "1", null, f.Get("iban") is { Length: > 0 } iban ? iban : null);
+}
+
+/// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankverbindungen), by FinTS where the installation has it, or an account by hand.</summary>
+[Page("/accounts/add", FinanzenHost.Perm.Write)]
+public sealed class AccountAddPage(ReadBanks read) : Page
+{
+    private BanksView? _banks;
+
+    public override async ValueTask Load(PageContext c) => _banks = await c.Run(read, new None()) is { Ok: true } b ? b.Value : null;
+
+    public override void Define(PageBody page)
+    {
+        List<ListRow> ways = [];
+        if (_banks is { } b)
+        {
+            ways.Add(new ListRow(new Lead("bank"), new T("banks.connect"), new T("accounts.add_bank"), []) { Href = b.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect" });
+            if (b.FintsOn) ways.Add(new ListRow(new Lead(Ic.Key), new T("banks.fints.title"), new T("accounts.add_fints"), []) { Href = "/settings/banks/fints" });
+        }
+        ways.Add(new ListRow(new Lead(Ic.Edit), new T("account.new"), new T("accounts.add_hand"), []) { Href = "/accounts/new" });
+        page.Title("accounts.add").AddDialog(new DialogCard("accounts.add", "/accounts", [new Card(null, new RowList(ways)) { Flush = true }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
+    }
 }
 
 /// <summary>A manual account (a wallet, a bank that cannot be connected): the form as a dialog page (DIALOG-01).</summary>

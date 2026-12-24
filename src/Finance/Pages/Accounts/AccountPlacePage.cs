@@ -88,7 +88,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     {
         var a = Account;
         var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class("cat-" + AccountRows.Colour(a.Id).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(a.Institution, a.Kind));
         h.Open(Tag.Div); h.Class("ak-top"u8);
         new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind)).Write(ref h);
         Icon.Write(ref h, AccountRows.KindIcon(a.Kind));

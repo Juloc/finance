@@ -1,19 +1,28 @@
-/* The cards of an account and of a bank (Konten, the page of an account, the page of a bank). A card is one coloured surface with white writing: its colour is the picture colour of the account (--cat, class cat-N), darkened until white
-   reads well on every one of the ten, in light and dark. The keys on it are the base's own; the card only says which ink they stand on. */
+/* The cards of an account and of a bank (Konten, the page of an account, the page of a bank). A card is one coloured surface with white writing, in the colour of its BANK (bank-…, BankLook): every account of one bank has the same.
+   Where the app does not know the bank, its name chooses one of the ten picture colours (cat-N), darkened until white reads well on it. The keys on the card are the base's own; the card only says which ink they stand on. */
+.ak-card[class*="cat-"], .ak-plate[class*="cat-"] { --bank: color-mix(in oklab, var(--cat) 72%, #000); }
+.bank-sparkasse { --bank: #e2001a; } .bank-ing { --bank: #ff6200; } .bank-dkb { --bank: #0b6cc4; } .bank-n26 { --bank: #1f8a83; } .bank-trade { --bank: #33363c; } .bank-vr { --bank: #0066b3; }
+.bank-comdirect { --bank: #4a4a4f; } .bank-commerzbank { --bank: #00525c; } .bank-postbank { --bank: #a97b00; } .bank-deutsche { --bank: #0a1fa8; } .bank-hvb { --bank: #007a91; } .bank-santander { --bank: #d40000; }
+.bank-paypal { --bank: #0a3a8c; } .bank-revolut { --bank: #4b4f8f; } .bank-consors { --bank: #0080a6; } .bank-targo { --bank: #00417a; } .bank-amex { --bank: #006fcf; } .bank-klarna { --bank: #b23a6e; } .bank-c24 { --bank: #1f3b73; } .bank-wise { --bank: #2f6b1f; } .bank-scalable { --bank: #28666e; }
 .ak-card {
-  --b: color-mix(in oklab, var(--cat) 60%, #000);
+  --b: var(--bank);
   color-scheme: dark; --accent: #f1f1f1; --text: #fff; --text-2: rgb(255 255 255 / .86); --accent-ink: #17181a;
   position: relative; display: grid; grid-template-rows: auto 1fr auto auto; gap: 2px; min-width: 0; min-height: 196px; padding: 16px 18px; border-radius: 26px; color: #fff;
-  background: linear-gradient(150deg, var(--b), color-mix(in oklab, var(--b) 80%, #000));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 10px 18px -12px color-mix(in oklab, var(--b) 70%, #000), 0 2px 5px -2px rgb(0 0 0 / .3);
+  background: linear-gradient(150deg, color-mix(in oklab, var(--b) 88%, #fff) 0%, var(--b) 45%, color-mix(in oklab, var(--b) 78%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 0 -2px 1px rgb(0 0 0 / .22), 0 14px 26px -14px color-mix(in oklab, var(--b) 70%, #000), 0 2px 5px -2px rgb(0 0 0 / .3);
   transition: translate .15s;
 }
-.ak-card.off { --b: color-mix(in oklab, color-mix(in oklab, var(--cat) 60%, #000) 24%, #60646b); box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 2px 5px -2px rgb(0 0 0 / .3); }
+.ak-card.off { --b: color-mix(in oklab, var(--bank) 22%, #6d7178); box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 2px 5px -2px rgb(0 0 0 / .3); }
 .ak-card.off .ak-plate { filter: grayscale(.85); }
 .ak-card:has(.ak-problem) { grid-template-rows: auto auto 1fr auto auto; }
 @media (hover: hover) { .ak-cards > .ak-card:hover { translate: 0 -2px; } }
 
-.ak-plate { display: inline-grid; place-items: center; height: 38px; min-width: 0; max-width: 100%; padding: 0 12px; border-radius: 12px; background: #fff; color: #17181a; font-weight: 700; font-size: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.ak-plate { display: inline-grid; place-items: center; height: 38px; min-width: 0; max-width: 100%; padding: 0 12px; border-radius: 12px; background: #fff; color: color-mix(in oklab, var(--bank, #17181a) 88%, #000); font-weight: 750; font-size: 16px; letter-spacing: -.01em; box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.ak-plate:is(.bank-dkb, .bank-ing, .bank-n26, .bank-amex, .bank-c24) { font-size: 20px; font-weight: 850; letter-spacing: -.035em; }
+.ak-plate:is(.bank-trade, .bank-targo) { font-size: 12.5px; font-weight: 850; letter-spacing: 0; }
+.ak-plate.small { width: 104px; flex: none; padding: 0 8px; font-size: 13.5px; box-shadow: 0 1px 2px rgb(0 0 0 / .2), 0 3px 8px -4px rgb(0 0 0 / .3); }
+.ak-plate.small:is(.bank-dkb, .bank-ing, .bank-n26, .bank-amex, .bank-c24) { font-size: 18px; } .ak-plate.small:is(.bank-trade, .bank-targo) { font-size: 9.5px; }
+@media (max-width: 599px) { .ak-plate.small { width: 82px; font-size: 12.5px; } }
 .ak-plate > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ak-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-width: 0; }
@@ -33,11 +42,20 @@
 
 .ak-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: var(--s3); min-width: 0; }
 
-/* a row of "Verbindungen": the name's link covers the row, the key lies above it */
+/* "Verbindungen": raised rows in a set-in tray, two beside each other where there is room (one column beside the cards on a very wide screen). The name's link covers the row, the key lies above it. */
+#connections { padding: 0; background: none; box-shadow: none; border: 0; }
+#connections .list { display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: var(--set-in); }
+#connections li { position: relative; min-width: 0; border: 0; border-radius: 18px; --own: var(--surface); background: var(--own); box-shadow: var(--raised-small), var(--sh); }
+#connections .row { flex-wrap: nowrap; gap: var(--s3); min-height: 56px; margin: 0; padding: 8px 14px 8px 12px; border: 0; background: none; }
+#connections .row .ak-over { font-weight: 650; }
 .ak-over { color: inherit; text-decoration: none; }
-.ak-over::after { content: ""; position: absolute; inset: 0; }
-#connections li { position: relative; }
+.ak-over::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .ak-key { position: relative; z-index: 1; flex: none; }
+.ak-go { display: inline-flex; flex: none; color: var(--text-2); }
+.ak-narrow-only { display: none; }
+@media (max-width: 599px), (min-width: 2000px) { #connections .ak-wide-only { display: none; } #connections .ak-narrow-only { display: inline; } }
+@media (min-width: 1500px) and (max-width: 1999px) { #connections .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } #connections li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@media (max-width: 599px) { #connections .list { gap: 8px; padding: 0; background: none; box-shadow: none; } }
 
 /* how a bank stands: a sign and a few words */
 .ak-state { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; font-weight: 600; white-space: nowrap; color: var(--ok); }

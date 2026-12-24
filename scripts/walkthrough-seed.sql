@@ -267,3 +267,9 @@ insert into budgets (id, user_id, name, amount, currency, period, carry, carry_s
 select '00000000-0000-7000-8000-000000000a02', u.id, 'Freizeit', 120, 'EUR', 'monthly', 'off', 'first', true, now(), now() from (select id from users order by created_at limit 1) u;
 insert into budget_categories (user_id, budget_id, category_id, include_children)
 select u.id, '00000000-0000-7000-8000-000000000a02', '00000000-0000-7000-8000-000000000403', true from (select id from users order by created_at limit 1) u;
+-- Konten in the colours of its banks (BankLook): four banks people know and one the app does not, so the pictures show both.
+update bank_connections set institution = (array['Sparkasse', 'ING', 'DKB', 'Nordbank Muster'])[right(id::text, 1)::int] where id::text like '00000000-0000-7000-8000-00000000050%';
+update accounts a set institution = c.institution from bank_accounts b join bank_connections c on c.id = b.connection_id where b.account_id = a.id;
+update accounts set institution = 'DKB' where institution = 'Probebank';
+update accounts set institution = 'ING' where institution = 'Beispielbank';
+update accounts set institution = 'Trade Republic' where kind = 'depot';

@@ -4,13 +4,14 @@ using Finance.Balances;
 
 namespace Finance.Pages;
 
-/// <summary>The white plate with the bank's name on it, in the place of a logo: the app ships no logos, so the name stands as text.</summary>
-public sealed class BankPlate(string name) : IComponent
+/// <summary>The white plate with the bank's sign on it (<see cref="BankLook"/>): its short name in its colour, in the place of a logo. <paramref name="small"/> is the plate of a row, of one width in every row.</summary>
+public sealed class BankPlate(string name, bool small = false) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Span); h.Class("ak-plate"u8);
-        h.Open(Tag.Span); h.Text(name); h.Close(Tag.Span);
+        h.Use(AccountCards.Css);
+        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); h.Class(BankLook.Class(name));
+        h.Open(Tag.Span); h.Text(BankLook.Sign(name)); h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
 }
@@ -42,7 +43,7 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today) : ICom
     public void Write(ref Html h)
     {
         var bookings = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("cat-" + AccountRows.Colour(a.Id).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (!a.InSum) h.Class("off"u8); h.Set(Swap.PartAttr, PartOf(a.Id));
+        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class(BankLook.Class(a.Institution, a.Kind)); if (!a.InSum) h.Class("off"u8); h.Set(Swap.PartAttr, PartOf(a.Id));
         h.Open(Tag.Div); h.Class("ak-top"u8);
         new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind)).Write(ref h);
         if (write)
@@ -119,10 +120,10 @@ internal static class BankLinks
 }
 
 /// <summary>A bank as a row of "Verbindungen" on Konten: its connection, or none for a bank whose accounts are kept without one.</summary>
-public sealed record BankRow(string Name, int Accounts, int Colour, Banks.BankConnection? Connection);
+public sealed record BankRow(string Name, int Accounts, Banks.BankConnection? Connection);
 
 /// <summary>
-/// "Verbindungen" of Konten: one row per bank with its round mark, the name, how many accounts, when it was read or what is wrong, and one key: fetch, sign in, or connect. The row leads to the page of the bank.
+/// "Verbindungen" of Konten: one raised row per bank with its plate, the name, how many accounts, when it was read or what is wrong, and one key: fetch, sign in, or connect. The row leads to the page of the bank.
 /// </summary>
 public sealed class BankConnections(IReadOnlyList<BankRow> banks, bool write, string connectHref) : IComponent
 {
@@ -133,12 +134,15 @@ public sealed class BankConnections(IReadOnlyList<BankRow> banks, bool write, st
         var href = b.Connection is { } c ? BankLinks.Page(c.Id) : write ? connectHref : null;
         // the row has a key of its own, so the link is the name (its area is the row, see AccountCards.css) and not the whole row: a link may not hold a button
         IComponent name = href is null ? new Text(b.Name) : new Piece((ref Html h) => { h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, href); h.Text(b.Name); h.Close(Tag.A); });
-        return new ListRow(new Avatar(b.Name) { IconName = "bank", Cat = b.Colour }, name,
+        List<IComponent> end = [new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-wide-only"u8); BankState.Write(ref h, b.Connection); h.Close(Tag.Span); })];
+        if (write) end.Add(new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-key"u8); Key(ref h, b); h.Close(Tag.Span); }));
+        if (href is not null) end.Add(new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-go"u8); Icon.WriteSmall(ref h, Ic.Right); h.Close(Tag.Span); }));
+        return new ListRow(new BankPlate(b.Name, true), name,
             new Piece((ref Html h) =>
             {
-                new OnlyWide(new Piece((ref Html w) => { w.Plural("accounts.count", b.Accounts); w.Text(" · "); })).Write(ref h);
-                BankState.Write(ref h, b.Connection);
-            }), write ? [new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-key"u8); Key(ref h, b); h.Close(Tag.Span); })] : []);
+                h.Open(Tag.Span); h.Class("ak-wide-only"u8); h.Plural("accounts.count", b.Accounts); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("ak-narrow-only"u8); BankState.Write(ref h, b.Connection); h.Close(Tag.Span);
+            }), [.. end]);
     }
 
     private void Key(ref Html h, BankRow b)
