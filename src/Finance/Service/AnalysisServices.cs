@@ -90,7 +90,7 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
         var all = await categories.ListAsync(c.UserId, c.Ct);
         var look = await analysis.LookAsync(c.UserId, AnalysisInput.Query(c.In), all, c.Ct);
         var mine = (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name)).ToList();
-        var merchantIds = look is null ? [] : look.Categories.SelectMany(x => x.Merchants).Select(m => m.Id).Concat(look.Merchants.Select(m => m.Id)).Concat(look.Changes.Select(m => m.Merchant)).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
+        var merchantIds = look is null ? [] : look.Categories.SelectMany(x => x.Merchants).Select(m => m.Id).Concat(look.Merchants.Select(m => m.Id)).Concat(look.Changes.Select(m => m.Reason?.Merchant)).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
         var merchants = merchantIds.Length == 0 ? [] : await db.QueryAsync("select id, name from merchants where user_id = $1 and id = any($2)", r => new AnalysisName(r.GetGuid(0), r.GetString(1)), c.Ct, c.UserId, merchantIds);
         var collection = c.In.Collection is { } id ? await db.ScalarAsync<string?>("select name from collections where user_id = $1 and id = $2", c.Ct, c.UserId, id) : null;
         return new AnalysisView(look, look is null ? AnalysisInput.NoPayDay : null, all, merchants, mine, collection);

@@ -451,11 +451,11 @@ internal sealed class AnalysisDiffers(AnalysisLookData look, AnalysisWords words
     private void Reason(ref Html h, LookChange c)
     {
         var month = look.Previous is { Kind: "month" } p ? AnalysisWords.Short(h, p.From.Month) : null;
-        if (words.Merchant(c.Merchant) is { } name)
+        if (c.Reason is { } why && words.Merchant(why.Merchant) is { } name)
         {
-            var diff = c.MerchantNow - c.MerchantBefore;
-            if (c.MerchantNow == 0) { if (month is not null) h.T("analysis.none_like_month", ("name", name), ("month", month)); else h.T("analysis.none_like_before", "name", name); }
-            else if (c.MerchantBefore == 0) h.T("analysis.new_merchant", "name", name);
+            var diff = why.Now - why.Before;
+            if (why.Kind == LookReason.Gone) { if (month is not null) h.T("analysis.none_like_month", ("name", name), ("month", month)); else h.T("analysis.none_like_before", "name", name); }
+            else if (why.Kind == LookReason.New) h.T("analysis.new_merchant", "name", name);
             else h.T(diff > 0 ? "analysis.merchant_more" : "analysis.merchant_less", ("name", name), ("amount", words.Whole(Math.Abs(diff))));
         }
         else h.T("analysis.instead", ("now", words.Whole(c.Now)), ("before", words.Whole(c.Before)));

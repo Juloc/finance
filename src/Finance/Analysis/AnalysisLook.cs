@@ -12,8 +12,30 @@ public sealed record LookMerchant(Guid? Id, long N, DateOnly LastDay, decimal To
 /// <summary>One category (a root of the tree) of the period: what it took, its share, what it took before (null without a time before), its merchants, the six months up to the period's end and its subcategories.</summary>
 public sealed record LookCategory(Guid? Id, decimal Total, decimal? Share, decimal? Before, IReadOnlyList<LookMerchant> Merchants, IReadOnlyList<decimal> Months, IReadOnlyList<CategoryNode> Children, Guid[] Subtree);
 
-/// <summary>A category that differs clearly from the time before, and the merchant that changed most with its change (null when no merchant stands out).</summary>
-public sealed record LookChange(Guid? Id, decimal Now, decimal Before, Guid? Merchant, decimal MerchantNow, decimal MerchantBefore);
+/// <summary>A category that differs clearly from the time before, and why as far as the bookings say it for certain.</summary>
+public sealed record LookChange(Guid? Id, decimal Now, decimal Before, LookReason? Reason);
+
+/// <summary>
+/// The merchant that makes the most of a change. <see cref="Kind"/>: <see cref="Gone"/> one booking of the time before and nothing at all of this merchant now, <see cref="New"/> nothing at all of it before, else its sum is <see cref="Changed"/>.
+/// </summary>
+public sealed record LookReason(Guid Merchant, string Kind, decimal Now, decimal Before)
+{
+    public const string Gone = "gone", New = "new", Changed = "changed";
+
+    /// <summary>
+    /// Why a category differs by <paramref name="diff"/>, or null when no single merchant makes more than half of it. <paramref name="mine"/> and <paramref name="theirs"/> are the category's merchants now and before,
+    /// <paramref name="seenNow"/> and <paramref name="seenBefore"/> every merchant with a booking anywhere in that time.
+    /// </summary>
+    public static LookReason? Explain(decimal diff, IReadOnlyList<LookMerchant> mine, IReadOnlyList<LookMerchant> theirs, IReadOnlySet<Guid> seenNow, IReadOnlySet<Guid> seenBefore)
+    {
+        var most = mine.Concat(theirs).Where(m => m.Id is not null).Select(m => m.Id!.Value).Distinct()
+            .Select(id => (Id: id, Now: mine.FirstOrDefault(x => x.Id == id)?.Total ?? 0m, Before: theirs.FirstOrDefault(x => x.Id == id)?.Total ?? 0m))
+            .Where(m => Math.Sign(m.Now - m.Before) == Math.Sign(diff)).OrderByDescending(m => Math.Abs(m.Now - m.Before)).FirstOrDefault();
+        if (most.Id == Guid.Empty || Math.Abs(most.Now - most.Before) * 2 <= Math.Abs(diff)) return null;
+        var kind = !seenNow.Contains(most.Id) && theirs.First(x => x.Id == most.Id).N == 1 ? Gone : !seenBefore.Contains(most.Id) ? New : Changed;
+        return new(most.Id, kind, most.Now, most.Before);
+    }
+}
 
 /// <summary>The page Auswertung: the figures of the period and of the time before (the same sums as <see cref="AnalysisAnswer"/>), twelve months, the categories, what differs and the largest bookings.</summary>
 public sealed record AnalysisLookData(PeriodDto Period, PeriodDto? Previous, string Currency, Figures Figures, Figures? Before, IReadOnlyList<LookMonth> Months, DateOnly FirstMonth,
@@ -104,6 +126,8 @@ public sealed partial class AnalysisService
                 merchants.GetValueOrDefault(id) ?? [], [.. sixTrees.Select(t => t.GetValueOrDefault(id))], n.Children, Subtree(n));
         }).ToList();
 
+        static HashSet<Guid> Seen(List<DetailRow> of) => [.. of.Where(r => r.Merchant is not null).Select(r => Guid.Parse(r.Merchant!))];
+        var (seenNow, seenBefore) = (Seen(nowRows), Seen(oldRows));
         var changes = new List<LookChange>();
         if (previous is { Spending.Complete: true } && figures.Spending.Complete)
             foreach (var id in tree.Concat(oldTree).Select(n => n.Id ?? Guid.Empty).Distinct())
@@ -111,13 +135,7 @@ public sealed partial class AnalysisService
                 var (now, was) = (tree.FirstOrDefault(n => (n.Id ?? Guid.Empty) == id) is { } t ? Num(t.Total) : 0m, oldTotals.GetValueOrDefault(id));
                 var diff = now - was;
                 if (Math.Abs(diff) < ClearChange || Math.Abs(diff) < Math.Max(now, was) / 5) continue;
-                var mine = merchants.GetValueOrDefault(id) ?? [];
-                var theirs = oldMerchants.GetValueOrDefault(id) ?? [];
-                var most = mine.Select(m => m.Id).Concat(theirs.Select(m => m.Id)).Distinct().Where(m => m is not null)
-                    .Select(m => (Id: m, Now: mine.FirstOrDefault(x => x.Id == m)?.Total ?? 0m, Was: theirs.FirstOrDefault(x => x.Id == m)?.Total ?? 0m))
-                    .Where(m => Math.Sign(m.Now - m.Was) == Math.Sign(diff)).OrderByDescending(m => Math.Abs(m.Now - m.Was)).FirstOrDefault();
-                var stands = most.Id is not null && Math.Abs(most.Now - most.Was) >= Math.Abs(diff) / 2;
-                changes.Add(new(id == Guid.Empty ? null : id, now, was, stands ? most.Id : null, most.Now, most.Was));
+                changes.Add(new(id == Guid.Empty ? null : id, now, was, LookReason.Explain(diff, merchants.GetValueOrDefault(id) ?? [], oldMerchants.GetValueOrDefault(id) ?? [], seenNow, seenBefore)));
             }
 
         var missing = figures.Income.Missing.Keys.Concat(figures.Spending.Missing.Keys).Concat(figures.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
