@@ -133,6 +133,7 @@
 @media (max-height: 760px) { @container vt (min-width: 860px) { .vt-side { max-height: calc(100vh - 2 * var(--s4)); overflow-y: auto; scrollbar-width: thin; } } }
 @container vt (min-width: 1700px) { .vt-box { padding: var(--s5); } .vt-cols { --hoch: 170px; } }
 @media (max-width: 599px) {
+  .vt-tray { padding: 0; gap: var(--s2); background: none; box-shadow: none; }
   .vt-row .avatar { display: none; }
   .vt-row { padding-inline-start: 14px; }
   .vt-sort { grid-column: 1 / -1; }
@@ -174,7 +175,7 @@
 .vc-two b { font-size: 19px; font-variant-numeric: tabular-nums; }
 .vc-two span { color: var(--text-2); font-size: var(--text-s); }
 .vt-row.vc-pay { display: flex; }
-.vc-pay .avatar { display: inline-flex; }
+.vc-pay .avatar { display: grid; }
 .vc-all { margin: 0; padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; }
 .vc-all a { display: inline-flex; align-items: center; gap: var(--s1); color: inherit; text-decoration: none; min-height: 32px; }
 .vc-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; }

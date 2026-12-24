@@ -100,7 +100,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             return new("calendar", 5, row.Name, (ref Html w) =>
             {
                 w.Open(Tag.B); w.Class("vt-warn"u8); w.T(days == 1 ? "contracts.hint.day_left" : "contracts.hint.days_left", "n", days.ToString(CultureInfo.InvariantCulture)); w.Close(Tag.B);
-                var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.NextDay, today, today);
+                var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.AnchorOn, today, today);
                 if (ContractFigures.NextEnd(end, row.AutoRenews, row.Cycle, row.Interval) is { } later) { w.Text(", "); w.T("contracts.hint.else_until", "month", BudgetPieces.Month(w, later) + " " + later.Year.ToString(CultureInfo.InvariantCulture)); }
             }, new HintKey("contracts.hint.cancelled", Ic.Check, here, [("do", "cancel"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
         }
