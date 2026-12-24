@@ -20,6 +20,7 @@ public sealed partial class AllPagesTests(FinanceApp app) : IClassFixture<Financ
     {
         FinanceApp.SkipIfMissing();
         await using (var seed = app.Db.CreateCommand(await File.ReadAllTextAsync(Path.Combine(Repository.Root, "scripts", "walkthrough-seed.sql"), None))) await seed.ExecuteNonQueryAsync(None);
+        await app.Db.ExecAsync("analyze", None);                                                    // the server does it by itself within a minute; without it the forecast's reads are planned blind
 
         string[] places = ["/", "/accounts", "/bookings", "/contracts", "/budgets", "/goals", "/forecast", "/wealth", "/analysis", "/categories", "/merchants", "/rules", "/collections", "/tax"];
         var listed = (await File.ReadAllLinesAsync(Path.Combine(Repository.Root, "scripts", "walkthrough-pages.txt"), None)).Select(l => l.Trim()).Where(l => l.StartsWith('/'));
