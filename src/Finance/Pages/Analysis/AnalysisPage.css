@@ -24,7 +24,9 @@
 
 /* the months: the chart is the base's; the links to the months are seen when the keyboard is on them */
 .an-flow { min-width: 0; }
-.an-flow figure { margin: 0; cursor: pointer; }
+.an-flow { cursor: pointer; }
+/* both charts stand in a card already, so theirs has none of its own */
+:is(.an-flow, .an-inside) .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 .an-jump { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s2); font-size: var(--text-xs); }
 .an-jump:not(:focus-within) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 
