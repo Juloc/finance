@@ -1,10 +1,12 @@
-# "Note cancellation" opens as a window over the contract, a day is pressed in its calendar, the contract says when it ends, and the answer is taken back (made-up data).
+# "Note cancellation" opens as a window over the contract and takes a day of its calendar; the page of its own notes the cancellation, and "Undo" takes it back (made-up data).
+# The window is left without saving: the runner looks again only after the message with "Undo" is gone (8 seconds), so the data could not be put back.
 open /contracts/00000000-0000-7000-8000-000000000602
 press Note cancellation
 press * 20*
 press *28 *20*
+press Cancel
+open /contracts/00000000-0000-7000-8000-000000000602/cancel
 press Save
 expect text Cancellation noted.
-expect text Cancelled. It ends on 28
 press Undo
 expect text If you cancel by
