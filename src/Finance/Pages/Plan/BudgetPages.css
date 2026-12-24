@@ -52,45 +52,16 @@
 /* an amount at the end of a row is half bold */
 .bg-tray .money { font-weight: 600; }
 
-/* the small columns of the last periods with the line of the limit */
-.bg-mini { grid-area: m; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 52px; }
-.bg-mini > span { position: relative; margin-bottom: 14px; }
-.bg-mini i { position: absolute; bottom: 0; left: 0; right: 0; max-width: 26px; margin-inline: auto; border-radius: 4px 4px 2px 2px; background: color-mix(in oklab, var(--cat) 45%, var(--surface)); }
-.bg-mini > span:last-child i { background: var(--cat); }
-.bg-mini i.bg-over, .bg-mini > span:last-child i.bg-over { background: var(--danger); }
-.bg-mini > span::after { content: ""; position: absolute; left: -2px; right: -2px; bottom: var(--lim); border-top: 1.5px dashed var(--text-2); opacity: .6; }
-.bg-mini em { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-style: normal; font-size: 10px; color: var(--text-2); }
+/* the base's small columns of the last periods, low enough that the row stays as high as it was */
+.bg-mini { grid-area: m; display: block; min-width: 0; }
+.bg-mini .spark.f-b { height: 34px; }
 @container bg (min-width: 600px) {
   .bg-row { grid-template-columns: 38px minmax(0, 1fr) 190px 118px; grid-template-areas: "i t m r" "i b m r"; column-gap: var(--s4); }
-  .bg-mini { height: 62px; }
+  .bg-mini .spark.f-b { height: 44px; }
 }
 
-/* spent against the limit, a column a period */
-.lb { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s2); }
-.lb-y { display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; height: var(--lb-h, 230px); min-width: 34px; padding-block: calc(var(--lb-h, 230px) / 4 - 6px) calc(var(--lb-h, 230px) / 4 - 6px); font-size: var(--text-xs); color: var(--text-2); text-align: end; line-height: 12px; }
-.lb-plot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: var(--lb-h, 230px); box-sizing: border-box; padding: 0 6px 3px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); }
-.lb-col { position: relative; height: 100%; min-width: 0; outline-offset: 2px; }
-.lb-col > i { position: absolute; left: 0; right: 0; max-width: 56px; margin-inline: auto; border-radius: 7px 7px 3px 3px; box-shadow: var(--sh); }
-.lb-col > .lb-limit, .lb-col > .lb-out { bottom: 0; }
-.lb-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
-.lb-col > .lb-out, .lb-col > .lb-over { left: 18%; right: 18%; max-width: 36px; }
-.lb-out { background: var(--cat-5); }
-.lb-over { background: var(--danger); }
-/* what is over sits on what was within, one column in two colours */
-.lb-col > .lb-out.lb-cut { border-top-left-radius: 0; border-top-right-radius: 0; }
-.lb-col > .lb-over { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.lb-tip { display: none; position: absolute; top: 4px; left: 50%; translate: -50% 0; z-index: 2; width: max-content; max-width: 150px; padding: 6px 10px; border-radius: 10px; background: var(--text); color: var(--surface); font-style: normal; font-size: var(--text-xs); text-align: center; pointer-events: none; }
-.lb-col:nth-child(-n + 2) .lb-tip { left: 0; translate: none; }
-.lb-col:nth-last-child(-n + 2) .lb-tip { left: auto; right: 0; translate: none; }
-.lb-col:hover .lb-tip, .lb-col:focus .lb-tip { display: block; }
-.lb-x { grid-column: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding-inline: 6px; font-size: var(--text-xs); color: var(--text-2); text-align: center; white-space: nowrap; }
-.bg-legend { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); font-size: var(--text-s); }
-.bg-legend span { display: inline-flex; align-items: center; gap: var(--s2); padding: 4px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--sh); font-weight: 600; }
-@media (max-width: 599px) { .bg-legend { gap: var(--s2); } .bg-legend span { gap: 6px; padding-inline: 9px; } }
-.bg-legend i { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 30%, transparent); }
-.bg-k-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
-.bg-k-out { background: var(--cat-5); }
-.bg-k-over { background: var(--danger); }
+/* the base's chart of the periods stands on the card without a plate of its own */
+.bg-chart .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; }
 
 /* one budget: head and course, bookings, the rest */
 .bo { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -112,7 +83,6 @@
 .bo-head .panel.chart { display: flex; flex-direction: column; margin: 0; padding: 0; background: none; box-shadow: none; }
 .bo-head .ch-legend { order: 1; flex-direction: row-reverse; justify-content: flex-end; margin: var(--s2) 0 0; }
 .bo-more { margin: 0; padding-inline: var(--s2); }
-.bo-rest .lb { --lb-h: 170px; }
 .bo-sentence { margin-top: var(--s2); }
 .bo-where { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .bo-where li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: 3px 0; }
@@ -147,14 +117,3 @@
 .b-80 { bottom: 80%; } .b-81 { bottom: 81%; } .b-82 { bottom: 82%; } .b-83 { bottom: 83%; } .b-84 { bottom: 84%; } .b-85 { bottom: 85%; } .b-86 { bottom: 86%; } .b-87 { bottom: 87%; } .b-88 { bottom: 88%; } .b-89 { bottom: 89%; }
 .b-90 { bottom: 90%; } .b-91 { bottom: 91%; } .b-92 { bottom: 92%; } .b-93 { bottom: 93%; } .b-94 { bottom: 94%; } .b-95 { bottom: 95%; } .b-96 { bottom: 96%; } .b-97 { bottom: 97%; } .b-98 { bottom: 98%; } .b-99 { bottom: 99%; }
 .b-100 { bottom: 100%; }
-.lim-0 { --lim: 0%; } .lim-1 { --lim: 1%; } .lim-2 { --lim: 2%; } .lim-3 { --lim: 3%; } .lim-4 { --lim: 4%; } .lim-5 { --lim: 5%; } .lim-6 { --lim: 6%; } .lim-7 { --lim: 7%; } .lim-8 { --lim: 8%; } .lim-9 { --lim: 9%; }
-.lim-10 { --lim: 10%; } .lim-11 { --lim: 11%; } .lim-12 { --lim: 12%; } .lim-13 { --lim: 13%; } .lim-14 { --lim: 14%; } .lim-15 { --lim: 15%; } .lim-16 { --lim: 16%; } .lim-17 { --lim: 17%; } .lim-18 { --lim: 18%; } .lim-19 { --lim: 19%; }
-.lim-20 { --lim: 20%; } .lim-21 { --lim: 21%; } .lim-22 { --lim: 22%; } .lim-23 { --lim: 23%; } .lim-24 { --lim: 24%; } .lim-25 { --lim: 25%; } .lim-26 { --lim: 26%; } .lim-27 { --lim: 27%; } .lim-28 { --lim: 28%; } .lim-29 { --lim: 29%; }
-.lim-30 { --lim: 30%; } .lim-31 { --lim: 31%; } .lim-32 { --lim: 32%; } .lim-33 { --lim: 33%; } .lim-34 { --lim: 34%; } .lim-35 { --lim: 35%; } .lim-36 { --lim: 36%; } .lim-37 { --lim: 37%; } .lim-38 { --lim: 38%; } .lim-39 { --lim: 39%; }
-.lim-40 { --lim: 40%; } .lim-41 { --lim: 41%; } .lim-42 { --lim: 42%; } .lim-43 { --lim: 43%; } .lim-44 { --lim: 44%; } .lim-45 { --lim: 45%; } .lim-46 { --lim: 46%; } .lim-47 { --lim: 47%; } .lim-48 { --lim: 48%; } .lim-49 { --lim: 49%; }
-.lim-50 { --lim: 50%; } .lim-51 { --lim: 51%; } .lim-52 { --lim: 52%; } .lim-53 { --lim: 53%; } .lim-54 { --lim: 54%; } .lim-55 { --lim: 55%; } .lim-56 { --lim: 56%; } .lim-57 { --lim: 57%; } .lim-58 { --lim: 58%; } .lim-59 { --lim: 59%; }
-.lim-60 { --lim: 60%; } .lim-61 { --lim: 61%; } .lim-62 { --lim: 62%; } .lim-63 { --lim: 63%; } .lim-64 { --lim: 64%; } .lim-65 { --lim: 65%; } .lim-66 { --lim: 66%; } .lim-67 { --lim: 67%; } .lim-68 { --lim: 68%; } .lim-69 { --lim: 69%; }
-.lim-70 { --lim: 70%; } .lim-71 { --lim: 71%; } .lim-72 { --lim: 72%; } .lim-73 { --lim: 73%; } .lim-74 { --lim: 74%; } .lim-75 { --lim: 75%; } .lim-76 { --lim: 76%; } .lim-77 { --lim: 77%; } .lim-78 { --lim: 78%; } .lim-79 { --lim: 79%; }
-.lim-80 { --lim: 80%; } .lim-81 { --lim: 81%; } .lim-82 { --lim: 82%; } .lim-83 { --lim: 83%; } .lim-84 { --lim: 84%; } .lim-85 { --lim: 85%; } .lim-86 { --lim: 86%; } .lim-87 { --lim: 87%; } .lim-88 { --lim: 88%; } .lim-89 { --lim: 89%; }
-.lim-90 { --lim: 90%; } .lim-91 { --lim: 91%; } .lim-92 { --lim: 92%; } .lim-93 { --lim: 93%; } .lim-94 { --lim: 94%; } .lim-95 { --lim: 95%; } .lim-96 { --lim: 96%; } .lim-97 { --lim: 97%; } .lim-98 { --lim: 98%; } .lim-99 { --lim: 99%; }
-.lim-100 { --lim: 100%; }

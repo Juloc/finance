@@ -145,7 +145,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         {
             var bars = new List<LimitBar>();
             foreach (var m in Look.Months) bars.Add(new(BudgetPieces.PeriodName(h, B.Period, m.Start), m.Ran ? amount : 0, m.Spent));
-            new LimitColumns(bars, B.Currency).Write(ref h);
+            new LimitChart("budget-periods", bars, 130, BudgetPieces.Colour(B.Id, Look.Sign)).Write(ref h);
             Sentence(ref h, amount);
         }
         EndCard(ref h);

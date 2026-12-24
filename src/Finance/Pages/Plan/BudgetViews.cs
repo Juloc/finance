@@ -12,13 +12,11 @@ internal static class BudgetPieces
     public const string Css = "p/BudgetPages.css";
     private static readonly string[] Heights = [.. Enumerable.Range(0, 101).Select(n => "h-" + n.ToString(CultureInfo.InvariantCulture))];
     private static readonly string[] Bottoms = [.. Enumerable.Range(0, 101).Select(n => "b-" + n.ToString(CultureInfo.InvariantCulture))];
-    private static readonly string[] Limits = [.. Enumerable.Range(0, 101).Select(n => "lim-" + n.ToString(CultureInfo.InvariantCulture))];
 
     private static int Percent(decimal value, decimal top) => value <= 0 || top <= 0 ? 0 : Math.Clamp((int)Math.Round(value * 100 / top, MidpointRounding.AwayFromZero), 1, 100);
 
     public static string Height(decimal value, decimal top) => Heights[Percent(value, top)];
     public static string Bottom(decimal value, decimal top) => Bottoms[Percent(value, top)];
-    public static string Limit(decimal value, decimal top) => Limits[Percent(value, top)];
 
     /// <summary>A large figure in whole units ("52 €"); a sum under one unit keeps its cents, so it never reads as nothing.</summary>
     public static string Short(in Html h, decimal amount, string currency) =>
@@ -98,40 +96,32 @@ internal static class BudgetPieces
     }
 }
 
-/// <summary>One column of <see cref="LimitColumns"/>: its name under it, the limit of the period and what was spent.</summary>
+/// <summary>One column of <see cref="LimitChart"/>: its name under it, the limit of the period (zero: there was none) and what was spent.</summary>
 internal readonly record struct LimitBar(string Name, decimal Limit, decimal Spent);
 
 /// <summary>
-/// Spent against the limit, one column a period: the limit pale behind, what was spent in front, the part over the limit red. A pointer on a column or a tap (focus, so no script) shows
-/// its period and figures; a screen reader reads the same words.
+/// Spent against the limit, one column a period, drawn by the base's chart: what was spent, what was over the limit red on top of it, and the limit of the latest period as a line across.
 /// </summary>
-internal sealed class LimitColumns(IReadOnlyList<LimitBar> bars, string currency) : IComponent
+internal sealed class LimitChart(string id, IReadOnlyList<LimitBar> bars, int height, int? cat = null) : IComponent
 {
     public void Write(ref Html h)
     {
-        var highest = bars.Max(b => Math.Max(b.Limit, b.Spent));
-        var top = (decimal)ChartMath.TopWithRoom((double)highest, true);
-        h.Open(Tag.Div); h.Class("lb"u8);
-        h.Open(Tag.Div); h.Class("lb-y"u8); h.Set(Attr.Of("aria-hidden"), "true");
-        foreach (var quarter in new[] { 3, 2, 1 }) { h.Open(Tag.Span); h.Text(PlanText.Number(h.Texts.Language == "de", top * quarter / 4, "#,##0")); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("lb-plot"u8);
-        foreach (var bar in bars)
+        var points = new Base.Ui.ChartPoint[bars.Count];
+        var limit = 0m;
+        for (var i = 0; i < points.Length; i++)
         {
-            var words = h.Plain(bar.Spent > bar.Limit ? "budget.tip_over" : "budget.tip").Replace("{period}", bar.Name, StringComparison.Ordinal)
-                .Replace("{spent}", BudgetPieces.Short(h, bar.Spent, currency), StringComparison.Ordinal).Replace("{limit}", BudgetPieces.Short(h, bar.Limit, currency), StringComparison.Ordinal);
-            h.Open(Tag.Span); h.Class("lb-col"u8); h.Set(Attr.Of("tabindex"), "0"); h.Set(Attr.AriaLabel, words);
-            h.Open(Tag.I); h.Class("lb-limit"u8); h.Class(BudgetPieces.Height(bar.Limit, top)); h.Close(Tag.I);
-            var within = Math.Min(bar.Spent, bar.Limit);
-            if (within > 0) { h.Open(Tag.I); h.Class("lb-out"u8); if (bar.Spent > bar.Limit) h.Class("lb-cut"u8); h.Class(BudgetPieces.Height(within, top)); h.Close(Tag.I); }
-            if (bar.Spent > bar.Limit) { h.Open(Tag.I); h.Class("lb-over"u8); h.Class(BudgetPieces.Bottom(within, top)); h.Class(BudgetPieces.Height(bar.Spent - within, top)); h.Close(Tag.I); }
-            h.Open(Tag.Em); h.Class("lb-tip"u8); h.Set(Attr.Of("aria-hidden"), "true"); h.Text(words); h.Close(Tag.Em);
-            h.Close(Tag.Span);
+            var bar = bars[i];
+            var within = bar.Limit > 0 ? Math.Min(bar.Spent, bar.Limit) : bar.Spent;
+            points[i] = new(bar.Name, [(double)Math.Max(0, within), (double)Math.Max(0, bar.Spent - within)]);
+            if (bar.Limit > 0) limit = bar.Limit;
         }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("lb-x"u8); h.Set(Attr.Of("aria-hidden"), "true");
-        foreach (var bar in bars) { h.Open(Tag.Span); h.Text(bar.Name); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
+        var german = h.Texts.Language == "de";
+        h.Open(Tag.Div); h.Class("bg-chart"u8);
+        new Chart(id, [ChartSeries.Keyed("budget.legend_spent") with { Cat = cat }, ChartSeries.Keyed("budget.legend_over", -1, "danger")], points)
+        {
+            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
+            Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
+        }.Write(ref h);
         h.Close(Tag.Div);
     }
 }
@@ -229,16 +219,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         Title(ref h, h.Plain("budget.history_all"));
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8);
         if (bars.All(b => b.Spent == 0)) new EmptyState(Ic.Clock, "budget.history_none") { Compact = true }.Write(ref h);
-        else
-        {
-            new LimitColumns(bars, g.Currency).Write(ref h);
-            h.Open(Tag.Div); h.Class("bg-legend"u8);
-            foreach (var (cls, key) in new[] { ("bg-k-limit", "budget.legend_limit"), ("bg-k-out", "budget.legend_spent"), ("bg-k-over", "budget.legend_over") })
-            {
-                h.Open(Tag.Span); h.Open(Tag.I); h.Class(cls); h.Close(Tag.I); h.T(key); h.Close(Tag.Span);
-            }
-            h.Close(Tag.Div);
-        }
+        else new LimitChart("budget-months-" + g.Currency, bars, 200).Write(ref h);
         h.Close(Tag.Section);
         h.Close(Tag.Div);
     }
@@ -284,24 +265,22 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         h.Close(Tag.Li);
     }
 
-    /// <summary>The small columns of the last periods with the line of the limit; over it red.</summary>
+    /// <summary>The small columns of the last periods, in the colour of the budget; what is over the limit the tag and the figure beside them say.</summary>
     private static void Mini(ref Html h, BudgetRow b, IReadOnlyList<BudgetMonth> months, int cat)
     {
-        var amount = PlanText.Num(b.Amount);
-        var top = Math.Max(amount, months.Max(m => m.Spent));
-        h.Open(Tag.Span); h.Class("bg-mini"u8); h.Class(PartCategory(cat)); h.Set(Attr.Of("aria-hidden"), "true");
-        foreach (var m in months)
+        var values = new double[months.Count];
+        var moments = new SparkMoment[months.Count];
+        for (var i = 0; i < values.Length; i++)
         {
-            h.Open(Tag.Span); h.Class(BudgetPieces.Limit(amount, top));
-            h.Open(Tag.I); h.Class(BudgetPieces.Height(m.Spent, top)); if (m.Spent > amount) h.Class("bg-over"u8); h.Close(Tag.I);
-            h.Open(Tag.Em); h.Text(BudgetPieces.Initial(h, b.Period, m.Start)); h.Close(Tag.Em);
-            h.Close(Tag.Span);
+            var m = months[i];
+            values[i] = (double)m.Spent;
+            var at = b.Period == "monthly" ? BudgetPieces.ShortMonth(h, m.Start) : BudgetPieces.Initial(h, b.Period, m.Start);
+            moments[i] = new(at, PlanText.Money(h, m.Spent, b.Currency), ColumnName(h, b.Period, m.Start));
         }
+        h.Open(Tag.Span); h.Class("bg-mini"u8);
+        new Spark(values) { Form = PartForm.B, Cat = cat, LabelKey = "budget.spark_label", Moments = moments }.Write(ref h);
         h.Close(Tag.Span);
     }
-
-    private static readonly string[] Categories = [.. Enumerable.Range(0, 10).Select(n => "cat-" + n.ToString(CultureInfo.InvariantCulture))];
-    private static string PartCategory(int cat) => Categories[cat];
 
     private void Offers(ref Html h)
     {
