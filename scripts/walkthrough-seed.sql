@@ -411,3 +411,7 @@ select ('00000000-0000-7000-8000-000000a3' || lpad((x.n * 100 + x.ago)::text, 4,
        x.amount, 'EUR', x.name, upper(x.name), 'Beitrag', ('00000000-0000-7000-8000-000000000a3' || x.n)::uuid, 'manual', now(), now()
 from (values (1, 'Zeitungsabo Beispiel', -8.50, 7), (1, 'Zeitungsabo Beispiel', -8.50, 6), (1, 'Zeitungsabo Beispiel', -8.50, 5), (2, 'Turnverein Beispiel', -18.00, 4), (2, 'Turnverein Beispiel', -18.00, 3), (2, 'Turnverein Beispiel', -18.00, 2),
              (3, 'Sportgemeinschaft Muster', -18.00, 1)) x(n, name, amount, ago), (select id from users order by created_at limit 1) u;
+
+-- the banner of the guided setup is put away, as a person does it: it would stand on top of every picture
+insert into instance_settings (key, value) values ('base.setup', '{"started":true,"dismissed":true,"skipped":[]}'::jsonb) on conflict (key) do update set value = excluded.value;
+insert into user_settings (user_id, key, value) select id, 'base.setup', '{"started":true,"dismissed":true,"skipped":[]}'::jsonb from users on conflict (user_id, key) do update set value = excluded.value;
