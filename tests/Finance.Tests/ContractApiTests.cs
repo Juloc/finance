@@ -211,11 +211,11 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var first = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
         var bookings = new List<Guid>();
         foreach (var ago in new[] { 40, 40, 10, 10 }) bookings.Add(await p.BookingAsync(account, Ago(ago), -20m, "Mobil Beispiel"));
-        Assert.All(await Task.WhenAll(bookings.Select(LinkOfAsync)), l => Assert.Equal(((Guid?)first, "auto"), l));
+        Assert.All(await Task.WhenAll(bookings.Select(id => LinkOfAsync(id))), l => Assert.Equal(((Guid?)first, "auto"), l));
 
         var second = await MakeAsync(p, Contract("Mobil Beispiel", 20m));
 
-        var links = (await Task.WhenAll(bookings.Select(LinkOfAsync))).Select(l => l.Contract).ToArray();
+        var links = (await Task.WhenAll(bookings.Select(id => LinkOfAsync(id)))).Select(l => l.Contract).ToArray();
         Assert.Equal(new Guid?[] { first, second }.Order(), links[..2].Order());
         Assert.Equal(new Guid?[] { first, second }.Order(), links[2..].Order());
 
