@@ -11,7 +11,8 @@ public sealed record ProposalRequest(string? ProviderKey, string? Currency, stri
 public sealed record ProposalEnded(ProposalRequest Proposal, DateOnly? EndsOn);
 public sealed record ProposalAttach(ProposalRequest Proposal, Guid? ContractId);
 public sealed record ContractChangeFrom(Guid Id, decimal? Amount, Guid? AccountId, DateOnly? From);
-public sealed record MergeRequest(Guid? SurvivorId, Guid[]? AbsorbedIds, bool? Preview);
+/// <summary>The contracts (and proposals that were found) that become one with the survivor, and the name and category of the result; without them the survivor's.</summary>
+public sealed record MergeRequest(Guid? SurvivorId, Guid[]? AbsorbedIds, bool? Preview, ProposalRequest[]? Proposals = null, string? Name = null, Guid? CategoryId = null);
 public sealed record BookingContractRequest(Guid? ContractId, bool? None);
 
 /// <summary>What a person may send about contracts, and the check of it: every wrong field is named (FORM-02), the day of a contract lies inside the dates the plan knows (<see cref="PlanDates"/>).</summary>

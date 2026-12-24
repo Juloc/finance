@@ -387,7 +387,7 @@ public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider tim
     }
 }
 
-/// <summary>Two rows for one provider become one: the survivor stays, the others' payments move to it. With <c>Preview</c> nothing is written.</summary>
+/// <summary>Contracts that are one become one: the survivor stays with all payments; amount and provider come from the newest payment. With <c>Preview</c> nothing is written.</summary>
 [Tool]
 public sealed class MergeContracts(ContractStore contracts) : Service<MergeRequest, MergePreview>
 {
@@ -397,12 +397,19 @@ public sealed class MergeContracts(ContractStore contracts) : Service<MergeReque
     {
         var v = new Validator();
         if (input.SurvivorId is null) v.Fail("survivorId", Validator.Required);
-        if (input.AbsorbedIds is not { Length: > 0 and <= 20 }) v.Fail("absorbedIds", input.AbsorbedIds is null ? Validator.Required : Validator.OutOfRange);
+        var chosen = (input.AbsorbedIds?.Length ?? 0) + (input.Proposals?.Length ?? 0);
+        if (chosen is 0 or > 20) v.Fail("absorbedIds", chosen == 0 ? Validator.Required : Validator.OutOfRange);
+        v.OptionalText("name", input.Name, 100);
+        foreach (var proposal in chosen > 20 ? [] : input.Proposals ?? [])
+        {
+            ContractInput.Proposal(proposal, true, out var wrong);
+            if (wrong is not null) return wrong;
+        }
         return v.Error;
     }
 
     protected override async ValueTask<Result<MergePreview>> Run(Call<MergeRequest> c) =>
-        await contracts.MergeAsync(new TxDb(c.Tx), c.UserId, c.In.SurvivorId!.Value, c.In.AbsorbedIds!, c.In.Preview ?? true, c.Ct);
+        await contracts.MergeAsync(new TxDb(c.Tx), c.UserId, c.In.SurvivorId!.Value, c.In.AbsorbedIds ?? [], c.In.Preview ?? true, c.Ct, c.In.Proposals, c.In.Name?.Trim(), c.In.CategoryId);
 }
 
 /// <summary>"Übernehmen" or "Ignorieren" for a price change; another person's change is "not found".</summary>
@@ -557,7 +564,7 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
     }
 }
 
-/// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed.</summary>
+/// <summary>"Rückgängig" on a line of a contract's changes: the old amount and account come back, the payments that change linked are unlinked, the provider it added is removed; of a merge the merged contracts come back.</summary>
 [Tool]
 public sealed class UndoContractChange(ContractStore contracts) : Service<ById, None>
 {

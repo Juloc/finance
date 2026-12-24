@@ -2,6 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.62)
+
+- **Built** (ARCHITECTURE 14.2, 14.12): a contract has one hint about its payments at most; two contracts of one provider paid one after the other are one question whatever their amounts. Two contracts, or a contract and a newly found one, become one from either side also when provider and amount changed: the newest payment decides amount, day and provider, the other providers become aliases. "Läuft jetzt woanders" beside "Keine Zahlung mehr" opens the choice. A merge can be taken back (migration 063).
+- **Tried in a real browser (375 and 1440 px):** the hint, the window with its choice, the merge and "Zurück" (`flows/merge-contracts.flow`).
+- **Limits:** the window takes one other contract at a time; what was merged before this version cannot be taken back.
+- **Not checked:** real data, a contract with a loan, a real phone, an entry of the choice pressed by the runner (it cannot).
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.61)
 
 - **Matched to the accepted drafts and compared by picture (375 and 1440 px, light):** Konten, one account, one bank, Verträge, one contract, a new contract, Buchungen, one booking, the filter of Buchungen, Kategorien, Budgets, one budget, Sparziele. A form for something new opens as a window over its list.

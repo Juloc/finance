@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 - The charts of Verträge, one contract, budgets, savings goals and one booking are the base's columns in one form, and the narrow bars of categories and a bank are the base's meter; the month window of the fixed costs goes a month back and forward.
+- A merge of contracts can be taken back ("Zurück", "Rückgängig" in the changes).
+- "Keine Zahlung mehr" can be answered with "Läuft jetzt woanders", which opens the merge.
+- Verträge zusammenführen: from either contract, also when provider and amount changed, and with what was newly found. Amount and provider come from the newest payment; name and category are chosen (migration 063).
+- Verträge: a contract has one hint about its payments. Two contracts of one provider that were paid one after the other are asked about, also with another amount; a contract without any more payments says only "Keine Zahlung mehr".
 - A new contract, budget, savings goal, category, merchant or collection is entered in a window over its list, not on a page of its own.
 - One contract: "Kündigung vermerken" is filled and the last day to cancel is bold, the payments' amounts are bold, a whole price change reads "+5 €", the account shows its last digits, the price has faint lines at its scale, "Mindestlaufzeit" is no longer in "Angaben" (it stays in "Bearbeiten"), and only "Bearbeiten" is filled in the bar.
 - Verträge: the filters are the bar of the base ("Alle Konten", "Alle Kategorien", "Jeder Turnus", "Jeder Zustand"), one key resets them, and on a phone a tap on a category shows "n Verträge ansehen", which leads to the list. Only "Vertrag" is filled in the bar.

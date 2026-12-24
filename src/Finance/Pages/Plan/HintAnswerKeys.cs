@@ -6,9 +6,9 @@ namespace Finance.Pages;
 internal sealed record HintKey(string LabelKey, string IconName, string? PostTo = null, (string Name, string Value)[]? Fields = null, string? Href = null);
 
 /// <summary>
-/// The two answers of a hint in fixed columns: left "this is so", right "it is not". Both keys have one size, an icon and a word in fixed columns, so they line up from row to row. They are drawn here alone (with their stylesheet) and can be swapped.
+/// The two answers of a hint in fixed columns: left "this is so", right "it is not"; a third one (payments stopped: "it runs elsewhere now") stands in a row of its own below. The keys have one size, an icon and a word in fixed columns, so they line up from row to row. They are drawn here alone (with their stylesheet) and can be swapped.
 /// </summary>
-internal sealed class HintAnswerKeys(HintKey yes, HintKey no) : IComponent
+internal sealed class HintAnswerKeys(HintKey yes, HintKey no, HintKey? third = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -16,6 +16,7 @@ internal sealed class HintAnswerKeys(HintKey yes, HintKey no) : IComponent
         h.Open(Tag.Div); h.Class("vt-keys"u8);
         One(ref h, yes);
         One(ref h, no);
+        if (third is not null) One(ref h, third);
         h.Close(Tag.Div);
     }
 

@@ -92,7 +92,7 @@ public static class ExportKinds
         new("refund_dismissals", "refund_dismissals", [U("refund_id", "bookings"), U("original_id", "bookings")], ["refund_id", "original_id"]),
         new("transfer_dismissals", "transfer_dismissals", [U("a_booking_id", "bookings"), U("b_booking_id", "bookings"), T("dismissed_at")], ["a_booking_id", "b_booking_id"]),
         new("contract_price_changes", "contract_price_changes", [U("id"), U("contract_id", "contracts"), N("old_amount"), N("new_amount"), N("percent"), D("detected_on"), U("evidence_id", "bookings"), S("status"), T("created_at")], Id),
-        new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["provider_key"]),
+        new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["contract_id", "provider_key"]),
         new("contract_changes", "contract_changes", [U("id"), U("contract_id", "contracts"), S("kind"), D("day"), N("old_amount"), N("new_amount"), U("old_account_id"), U("new_account_id"), D("old_ends_on"), S("alias_key"), J("booking_ids"), T("created_at"), T("undone_at")], Id),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at"), new("answer", ColType.Text, Missing: "ignored")], ["provider_key", "currency", "amount"]),
         new("hint_answers", "hint_answers", [S("key"), S("answer"), T("answered_at")], ["key"]),
@@ -142,7 +142,7 @@ public static class ExportKinds
 
     /// <summary>The codes <see cref="Excluded"/> gives and <c>notExported</c> of the manifest names; the page has a text for each (<c>export.not.&lt;code&gt;</c>).</summary>
     public const string Raw = "raw", IbanToken = "iban_token", Bank = "bank", Secret = "secret", Runs = "runs", ViewSetting = "view_setting", Shares = "shares", Account = "account", Derived = "derived",
-        Pointer = "pointer", Person = "person", Legal = "legal";
+        Pointer = "pointer", Person = "person", Legal = "legal", Undo = "undo";
 
     /// <summary>Columns of a table that is exported, left out with a reason. <c>ExportCoverageTests</c> fails for any column that is neither written nor named here.</summary>
     public static readonly IReadOnlyList<Left> Excluded =
@@ -161,7 +161,7 @@ public static class ExportKinds
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
         new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
-        new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
+        new("contract_merges", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
     ];
 
     /// <summary>What the manifest's <c>notExported</c> lists: the distinct codes with what they cover, so a person can read what is not in the file.</summary>

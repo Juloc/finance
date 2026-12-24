@@ -211,7 +211,7 @@ public partial class ContractPlanTests
         Assert.Contains("Turnverein Beispiel und Sportgemeinschaft Muster sind vermutlich derselbe Vertrag", page);
         Assert.Contains($"/contracts/merge?survivor={fresh}&amp;absorbed={old}", page);
         var merge = await PageAsync(p, $"/contracts/merge?survivor={fresh}&absorbed={old}");
-        Assert.Matches($"<input[^>]*(checked[^>]*{old}|{old}[^>]*checked)", merge);
+        Assert.Matches($"<option[^>]*(selected[^>]*{old}|{old}[^>]*selected)", merge);
         Assert.Equal(2, (await ViewAsync(p)).Items.Count);                                                         // nothing was merged by looking
 
         Assert.True((await AnswerAsync(p, hint.Key, "ignored")).Ok);
