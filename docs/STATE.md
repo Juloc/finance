@@ -6,6 +6,7 @@ Every session updates this page at the end of its work: what was built, what was
 
 - **Built and compared with the accepted draft by picture (375, 1440, 2560 px, light and dark):** Sparziele with the course of each goal. Migration 059 keeps a step whenever the saved figure of a goal really changes (`savings_goal_steps`, `GoalSteps`); a goal that was there starts with the one figure known. The band says what is free on the savings accounts. Export format version 3.
 - **Differs from the draft:** every goal wears the same sign, because a goal has no icon of its own.
+- **Fixed:** Prognose ran out of time right after a large import (a join walked all bookings for each row while the server had no statistics; four reads changed). Kategorien says which part of a category a budget counts and shows as many bookings without a category as fit beside the groups.
 - **Not checked:** several currencies by picture, the tips of the charts, a real phone.
 
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.58)
