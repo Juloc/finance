@@ -83,10 +83,10 @@ public class BankPlaceTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var all = (await GetAsync(link.Person, page)).Html;
         Assert.Contains("Nichts Neues", all);
-        Assert.Contains("Bank nicht erreichbar", all);
+        Assert.Contains("Die Bank hat nicht geantwortet", all);
         Assert.DoesNotContain("Abruf fehlgeschlagen", all);                                      // older than 14 days
         var errors = (await GetAsync(link.Person, page + "?runs=errors")).Html;
-        Assert.Contains("Bank nicht erreichbar", errors);
+        Assert.Contains("Die Bank hat nicht geantwortet", errors);
         Assert.DoesNotContain("Nichts Neues", errors);
 
         var dialog = (await GetAsync(link.Person, $"{page}/runs/{bad}")).Html;

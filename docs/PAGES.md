@@ -36,18 +36,20 @@ Takes the place of the two sections below it (group cards, rows, folding), which
 - **The check mark** says whether the account counts in the sum (`accounts.in_sum`, migration 057) and is saved at once. It starts on for current accounts, credit cards, cash and wallets and off for everything else. It is not the net worth's own setting (`in_net_worth`) and changes nothing there.
 - **A bank that needs the person** ("TAN nötig", "Nicht verbunden · Verbinden") stands as a pill on the card and leads to where it is put right.
 - **"Verbindungen":** one row per bank with its state in a sign and words, and one key: fetch, sign in or connect. Banks whose accounts are kept by hand or from a file have the key to connect. Below the cards; from 2000 px on beside them, starting at the height of the first card.
+- **The bar:** "Alle abrufen", "Bank oder Konto", "Datei einlesen". The account groups are a row of "Bank oder Konto" and a line of the phone's menu.
 - **As many cards in a row** as leave no card alone in the last one (3, 4 or 5 from 1700 px).
-- **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" in the menu of the page opens the page that makes a group and lists the ones there are, to rename or delete.
+- **Groups** are not drawn here any more. They stay in the data and in the forms of an account and give the cards their order; "Gruppen" (the phone's menu, "Bank oder Konto") opens the page that makes a group and lists the ones there are, to rename or delete.
 - **Hidden accounts** are folded at the end, the accounts shared with the person stand in a card of their own; both count in nothing. More than fifty accounts come in pages with a plain link.
 
 ## One account (`/accounts/{id}/details`, decided 2026-12-22)
 
 The list of its bookings stays at `/accounts/{id}`, where every link to an account already leads; the gear of the card on Konten leads here.
 
-- **The card, large, at the left:** bank, name, what is available (a card's debt, a depot's value), the balance and what is noted, when the bank was read, the last digits. Under it two keys: "Abrufen" (or what the bank needs first: "Anmelden", "Neu verbinden"; an account without a bank: "Stand eintragen") and "Datei einlesen".
+- **The card, large, at the left:** bank, name, what is available (a card's debt, a depot's value), the balance and what is noted, when the bank was read, the last digits. The sign of the account on a white tile and a pencil beside the name open the form. Under the card two keys: "Abrufen" (or what the bank needs first: "Anmelden", "Neu verbinden"; an account without a bank: "Stand eintragen") and "Datei einlesen".
 - **Three parts:** Buchungen (the noted ones first, then the latest, a key to all), Details (name, IBAN as far as it is kept, kind and bank, group, "Zählt in der Summe mit"), Abruf (last fetch, by itself or not, until when the access holds, the last file, the way to the bank). A capsule switches between them (`?part=details`, `?part=fetch`); from 1700 px on all three are shown and every box starts on the line of the card.
 - **"Zählt in der Summe mit"** is the check mark of Konten and saves at once.
-- **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there.
+- **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there, red too.
+- **No bar:** "Buchung von Hand", "Konto bearbeiten", "Stand eintragen" and "Teilen" are in the dots (of the head on a phone, beside the way back on a computer).
 - **Not shown, because it is not kept:** the full IBAN, the BIC, the holder, a note.
 
 ## One bank (`/accounts/banks/{id}`, decided 2026-12-23)
@@ -55,8 +57,8 @@ The list of its bookings stays at `/accounts/{id}`, where every link to an accou
 Reached from "Verbindungen" on Konten, from the page of an account and from the bank's name on Bankverbindungen. The question before removing, the TAN, the renewal and the sign-in stay at their addresses under `/settings/banks`.
 
 - **The card**, of the size and at the place of an account's card: the bank, how the last fetch went, "Kontostand zusammen" with the sum, what is available and noted, a bar with the share of each account. All amounts are balances, so the accounts add up to the card; a depot stands with its value. Another currency stands beside it and is never added; then there are no shares. Whole percent, together 100; a debt has none.
-- **One key** under it: "Jetzt abrufen", or what has to be done first ("Anmelden", "Neu verbinden", "Konten wählen").
-- **Konten:** balance, share, what is noted, the gear to the account's page. **Zugang:** over what, valid until, bookings since, renew, and "Von selbst abrufen" (the person's setting for all banks, saved at once). **"Verbindung löschen"** red and apart.
+- **One key** under it (on a phone inside the card): "Jetzt abrufen", or what has to be done first ("Anmelden", "Neu verbinden", "Konten wählen").
+- **Konten:** balance, share, what is noted, the gear to the account's page. **Zuletzt gebucht** (from 1000 px on): one list, noted and booked, a noted row says so. **Zugang:** over what, valid until, bookings since, "Von selbst abrufen" (the person's setting for all banks, saved at once) and renew, in one list. **"Verbindung löschen"** red and apart.
 - **Zuletzt gebucht** and **Verlauf, 14 Tage** beside them; at 1000 to 1699 px under each other with six bookings, on a phone only Verlauf, with a line per day. `?runs=errors` shows only what went wrong.
 - **One fetch** (`/accounts/banks/{id}/runs/{run}`) opens over the page: time, how it was started, how long, what was new per account with the bookings, and after an error what happened and what to do. What the bank wrote itself is foreign text and is written escaped.
 

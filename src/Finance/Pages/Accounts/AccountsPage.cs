@@ -71,12 +71,13 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             return;
         }
         page.Add(new Body(this));
+        // the groups are rare: a line of the phone's "⋮" (the draft has no dots on a computer; there "Bank oder Konto" leads to them)
+        if (_write) page.HeadMenu(MenuItem.Link("accounts.groups", "/accounts/groups/new", Ic.Folder, dialog: true));
         if (_write)
             // three keys, so each keeps its word on a computer: read every bank, add a bank or an account, read a file
             page.Add(new ActionBar(null, null, [.. FetchAll().Count > 0 ? new IComponent[] { new Button("accounts.fetch_all", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "fetch-all" } } : [],
                 new LinkButton("/accounts/add", "accounts.add", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-                new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload },
-                new LinkButton("/accounts/groups/new", "accounts.groups", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true }]));
+                new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }
 
     /// <summary>The connections "Alle abrufen" reads: every one that needs nothing from the person first (a TAN, a new consent).</summary>

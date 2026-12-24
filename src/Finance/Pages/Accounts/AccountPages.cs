@@ -53,6 +53,7 @@ public sealed class AccountAddPage(ReadBanks read) : Page
             if (b.FintsOn) ways.Add(new ListRow(new Lead(Ic.Key), new T("banks.fints.title"), new T("accounts.add_fints"), []) { Href = "/settings/banks/fints" });
         }
         ways.Add(new ListRow(new Lead(Ic.Edit), new T("account.new"), new T("accounts.add_hand"), []) { Href = "/accounts/new" });
+        ways.Add(new ListRow(new Lead(Ic.Folder), new T("accounts.groups"), null, []) { Href = "/accounts/groups/new" });
         page.Title("accounts.add").AddDialog(new DialogCard("accounts.add", "/accounts", [new Card(null, new RowList(ways)) { Flush = true }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
