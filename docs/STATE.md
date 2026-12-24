@@ -2,6 +2,11 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.50)
+
+- **On dev:** the pages of pull requests 84 and 90 (Buchungen, one booking, Planung, Analyse, Kategorien, Konten, one account, one bank, the filter, Prognose) on base 2.0.1-dev.87, with migration 057. Build and tests green on GitHub.
+- **Not checked:** the pages side by side with the accepted drafts; what differs goes on a list for the next round. The page Verträge follows when its draft is accepted.
+
 ## Where it stands (2026-12-23, branch `feat/look-accounts`, pull request 90 against `feat/look-pages`)
 
 - **Built in the accepted look, one commit each:** Konten, one account (`/accounts/{id}/details`), one bank (`/accounts/banks/{id}`), Prognose, the filter of Buchungen. What each page shows is in PAGES.md; migration 057 adds `accounts.in_sum`.
