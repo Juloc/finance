@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- The search of Händler and of adding bookings to a collection is the base's filter bar.
 - The filter of Buchungen as in its draft: the sum with a plus beside the title, "… Buchungen zeigen", "Zurücksetzen" with its word on a phone, larger squared signs, "Zeitraum" open with "Von" and "Bis" filled, and the quick choices "Verträge" and "Ohne Umbuchungen".
 - One booking as in its draft: the sign of a booking without a category, its name in the bar, the draft's sizes, the figures of the place beside the head as an area in the category's colour with the months written short and no currency on the axis, and the draft's sign on "Verknüpfen".
 - Buchungen as in its draft: today and yesterday say their date, the filter key stands beside the search (also on a phone), no dots beside it (what one account can do is in the dots of the head), rows and days with the draft's room, and a key "Heute" leads back to today.

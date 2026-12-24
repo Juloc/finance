@@ -258,7 +258,7 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
         var rows = _found.Select(b => new CheckRow(b.Id.ToString(), null, false, (b.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + (b.Counterparty.Length > 0 ? b.Counterparty : "–") + " · " + b.Amount + " " + MoneyText.Sign(b.Currency))).ToArray();
         IComponent list = rows.Length == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new CheckList("ids", "collection.add_bookings", Form, rows)) { Id = id };
         page.Title("collection.add_bookings").AddDialog(new DialogCard("collection.add_bookings", back,
-            [new Toolbar("collection.add_bookings", $"/collections/{_row.Id}/add") { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
+            [new FilterBar("collection.add_bookings", $"/collections/{_row.Id}/add", []) { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
     }
 }
