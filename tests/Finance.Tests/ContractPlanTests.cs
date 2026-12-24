@@ -96,6 +96,9 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var contract = await ContractAsync(p, "Strom Beispiel", 50m, Today.AddDays(-84), "weekly", 4);
         await OldAsync(contract);
+        var account = await p.AccountAsync();
+        await p.BookingAsync(account, Today.AddDays(-84).ToString("yyyy-MM-dd"), -50m, "Strom Beispiel");      // paid once
+        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -3m, "Bäckerei Beispiel");                 // and the account is read up to today
         var row = Assert.Single((await ViewAsync(p)).Items);
         Assert.NotNull(row.MissingSince);
         Assert.True(row.MissingLast > row.MissingSince);
@@ -246,8 +249,23 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
     // no term, and one that is over: the day before the next payment
     [InlineData(null, null, false, "2026-06-15", "2026-06-30")]
     [InlineData("2026-01-31", 30, false, "2026-06-15", "2026-06-30")]
+    // no term, with a notice: the day before the first day it is due after the notice has run
+    [InlineData(null, 30, false, "2026-06-15", "2026-07-31")]
+    [InlineData(null, 16, false, "2026-06-15", "2026-07-31")]
+    [InlineData(null, 15, false, "2026-06-15", "2026-06-30")]
+    // sent long ago: it counts from that day, not from today; a day to come counts as today
+    [InlineData("2026-01-31", 5, true, "2026-02-10", "2026-02-28")]
+    [InlineData("2026-12-31", 30, true, "2027-03-01", "2026-12-31")]
     public void The_proposed_last_day_is_the_end_of_the_term_that_can_still_be_left(string? term, int? notice, bool renews, string cancelled, string expected) =>
         Assert.Equal(D(expected), ContractTerm.SuggestedEnd(term is null ? null : D(term), notice, notice is null ? null : "days", renews, "monthly", 1, D("2026-07-01"), D(cancelled), D("2026-06-15")));
+
+    [Fact]
+    public void A_notice_sent_long_ago_ends_a_contract_without_a_term_back_then()
+    {
+        // paid on the first, the anchor a day of the past: 30 days from 15 March ran out on 14 April, the next first is 1 May
+        Assert.Equal(D("2026-04-30"), ContractTerm.SuggestedEnd(null, 30, "days", false, "monthly", 1, D("2026-06-01"), D("2026-03-15"), D("2026-06-15")));
+        Assert.Equal(D("2026-03-31"), ContractTerm.SuggestedEnd(null, null, null, false, "monthly", 1, D("2026-06-01"), D("2026-03-15"), D("2026-06-15")));
+    }
 
     [Fact]
     public async Task A_cancelled_contract_runs_and_counts_until_its_last_day_and_is_not_expected_after_it()

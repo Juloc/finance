@@ -165,12 +165,97 @@ public class ContractTests
     [Fact]
     public void A_confidence_below_068_is_dropped_and_the_same_rhythm_with_steady_amounts_is_kept()
     {
-        // weekly gaps 5 and 9, three payments, one of them a third larger: 0.45 × 0.778 + 0.35 × 0.65 + 0.20 × 0.5 = 0.6775
-        var shaky = Payments("Markt Beispiel", 10m, D(2026, 10, 1), 5, 9).Select((r, i) => i == 2 ? r with { Amount = -13.5m } : r).ToList();
-        var steady = Payments("Markt Beispiel", 10m, D(2026, 10, 1), 5, 9);
+        // monthly by the median, with one gap of five days and one of fifty-five, and one amount a third larger: 0.45 × 0.444 + 0.35 × 0.65 + 0.20 × 0.667 = 0.5608
+        var steady = Payments("Markt Beispiel", 10m, Today.AddDays(-100), 5, 55, 30);
+        var shaky = steady.Select((r, i) => i == 1 ? r with { Amount = -13.5m } : r).ToList();
 
         Assert.Empty(Find(shaky));
-        Assert.Equal(0.8m, Assert.Single(Find(steady)).Confidence);
+        Assert.Equal(0.6833m, Assert.Single(Find(steady)).Confidence);
+    }
+
+    // ---- which rhythm, and what still runs
+
+    [Fact]
+    public void A_yearly_payment_is_found_further_back_and_every_gap_has_to_fit_it()
+    {
+        var found = Assert.Single(Find(Payments("Versicherung Beispiel", 120m, Today.AddDays(-760), 365, 365)));
+
+        Assert.Equal(("yearly", 1, 3), (found.Cycle, found.Interval, found.Payments));
+        Assert.Empty(Find(Payments("Versicherung Beispiel", 120m, Today.AddDays(-750), 330, 385)));
+        Assert.Empty(Find(Payments("Zeitung Beispiel", 12m, Today.AddDays(-900), 30, 30, 30)));      // the long look back is for the year alone
+    }
+
+    [Fact]
+    public void Every_four_weeks_is_told_from_monthly_by_three_gaps_of_twenty_seven_to_twenty_nine_days()
+    {
+        var found = Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-90), 28, 29, 27)));
+
+        Assert.Equal(("weekly", 4, Today.AddDays(22)), (found.Cycle, found.Interval, found.NextDay));
+        var twoGaps = Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-60), 28, 28)));
+        Assert.Equal(("monthly", 1), (twoGaps.Cycle, twoGaps.Interval));
+        Assert.Equal("monthly", Assert.Single(Find(Payments("Abo Beispiel", 10m, Today.AddDays(-90), 28, 31, 28))).Cycle);
+    }
+
+    [Fact]
+    public void Weekly_and_two_weekly_need_nearly_the_same_amount()
+    {
+        foreach (var days in new[] { 7, 14 })
+        {
+            var rows = Payments("Markt Beispiel", 10m, Today.AddDays(-3 * days), days, days, days);
+            Assert.Single(Find(rows.Select((r, i) => i == 1 ? r with { Amount = -10.5m } : r)));
+            Assert.Empty(Find(rows.Select((r, i) => i == 1 ? r with { Amount = -10.6m } : r)));
+        }
+    }
+
+    [Fact]
+    public void Three_payments_need_both_gaps_to_fit_the_rhythm() => Assert.Empty(Find(Payments("Laden Beispiel", 10m, Today.AddDays(-92), 30, 60)));
+
+    [Fact]
+    public void Exact_amounts_are_plans_of_their_own_before_similar_ones_are_joined()
+    {
+        // two plans half a month apart are not one plan every two weeks
+        var two = Find([.. Payments("Mobil Beispiel", 7.99m, Today.AddDays(-106), 30, 31, 30), .. Payments("Mobil Beispiel", 9.99m, Today.AddDays(-91), 30, 31, 30)]);
+        Assert.Equal([(7.99m, "monthly"), (9.99m, "monthly")], two.Select(p => (p.Amount, p.Cycle)).Order());
+
+        // a bill that varies stays one, although every other payment is the same to the cent
+        var amounts = new[] { 30m, 31m, 30m, 32m, 30m, 31m };
+        var bill = Assert.Single(Find(Payments("Strom Beispiel", 30m, Today.AddDays(-151), 30, 31, 30, 30, 30).Select((r, i) => r with { Amount = -amounts[i] })));
+        Assert.Equal(("monthly", 1, 6), (bill.Cycle, bill.Interval, bill.Payments));
+
+        // a price that moved: the new one is proposed, not the old one that was paid more often
+        var moved = Assert.Single(Find([.. Payments("Cloud Beispiel", 9.99m, Today.AddDays(-182), 30, 31, 30), .. Payments("Cloud Beispiel", 11.99m, Today.AddDays(-61), 31, 30)]));
+        Assert.Equal(11.99m, moved.Amount);
+    }
+
+    [Fact]
+    public void What_stopped_more_than_one_rhythm_ago_is_not_proposed_as_far_as_the_account_was_read()
+    {
+        var rows = Payments("Alt Beispiel", 10m, Today.AddDays(-150), 30, 30);
+
+        Assert.Empty(Find(rows));
+        Assert.Single(ContractDetection.Find(rows, Today, NoDismissals, [], readTo: new Dictionary<Guid, DateOnly> { [Guid.Empty] = Today.AddDays(-80) }));
+    }
+
+    [Fact]
+    public void Two_incoming_payments_are_an_income_only_when_they_look_like_pay()
+    {
+        List<DetectionRow> Two(decimal amount, string? key = null) =>
+            [.. new[] { -35, -5 }.Select(d => new DetectionRow(Guid.NewGuid(), Today.AddDays(d), amount, "EUR", "Zahler Beispiel", null, Guid.Empty, key))];
+
+        Assert.Empty(Find(Two(20m)));
+        Assert.Single(Find(Two(20m, "income.salary")));
+        Assert.Single(Find(Two(2500m)));
+        Assert.Empty(Find(Two(2500m, "income.refunds")));
+    }
+
+    [Fact]
+    public void A_salary_is_anchored_on_its_usual_day_not_on_the_day_it_came_early()
+    {
+        var rows = new[] { D(2026, 8, 28), D(2026, 9, 28), D(2026, 10, 28), D(2026, 11, 25) }.Select(d => new DetectionRow(Guid.NewGuid(), d, 2500m, "EUR", "Arbeitgeber Beispiel", null, Guid.Empty));
+
+        var pay = Assert.Single(Find(rows));
+
+        Assert.Equal((D(2026, 11, 25), (DateOnly?)D(2026, 11, 28), D(2026, 12, 28)), (pay.LastDay, pay.AnchorOn, pay.NextDay));
     }
 
     [Fact]
@@ -197,14 +282,15 @@ public class ContractTests
         Assert.Empty(Find(rows, null, ("STREAMINGBEISPIEL", "EUR")));                                              // the same provider by the looser rule
         Assert.Single(Find(rows, null, ("STREAMING BEISPIEL", "USD")));
         // three payments in EUR and three in USD of one provider are two groups of three, not six
-        Assert.Equal(2, Find([.. rows.Take(3), .. Payments("Streaming Beispiel", 9.99m, D(2026, 8, 1), 30, 30).Select(r => r with { Currency = "USD" })]).Count);
+        Assert.Equal(2, Find([.. Payments("Streaming Beispiel GmbH", 9.99m, D(2026, 9, 1), 30, 30), .. Payments("Streaming Beispiel", 9.99m, D(2026, 9, 1), 30, 30).Select(r => r with { Currency = "USD" })]).Count);
     }
 
     [Fact]
     public void Payments_older_than_450_days_are_not_looked_at_and_incoming_money_gives_an_income_proposal()
     {
         Assert.Empty(Find(Payments("Streaming Beispiel", 9.99m, Today.AddDays(-452 - 60), 30, 30)));
-        Assert.Single(Find(Payments("Streaming Beispiel", 9.99m, Today.AddDays(-480), 30, 30, 30)));                  // the first is older; the day 450 back is still inside, so three are left
+        // the first is older; the day 450 back is still inside
+        Assert.Equal(16, Assert.Single(Find(Payments("Streaming Beispiel", 9.99m, Today.AddDays(-480), [.. Enumerable.Repeat(30, 16)]))).Payments);
 
         var salary = Payments("Arbeitgeber Beispiel AG", 2500m, D(2026, 8, 28), 31, 30).Select(r => r with { Amount = 2500m }).ToList();
         var income = Assert.Single(Find(salary));
@@ -250,8 +336,8 @@ public class ContractTests
 
     // ---- the matcher
 
-    private static ContractRef Ref(string provider, decimal amount, string direction = "expense", string currency = "EUR", DateOnly? ends = null) =>
-        new(Guid.NewGuid(), Finance.Bookings.Counterparty.ProviderKey(provider), direction, currency, amount, ends);
+    private static ContractRef Ref(string provider, decimal amount, string direction = "expense", string currency = "EUR", DateOnly? ends = null, DateOnly? anchor = null, Guid? account = null) =>
+        new(Guid.CreateVersion7(), Finance.Bookings.Counterparty.ProviderKey(provider), direction, currency, amount, ends, null, account, anchor ?? Today, "monthly", 1);
 
     [Fact]
     public void A_booking_of_the_same_provider_within_35_percent_belongs_to_the_contract()
@@ -291,9 +377,53 @@ public class ContractTests
         Assert.Equal(line2.Id, index.Match("Mobil Beispiel", -25m, "EUR", Today));                       // equal to the cent
         Assert.Equal(line1.Id, index.Match("Mobil Beispiel", -21m, "EUR", Today));                       // the nearest
         Assert.Null(index.Match("Mobil Beispiel", -22.5m, "EUR", Today));                                // exactly in the middle: none
-        var twins = new ContractIndex([Ref("Mobil Beispiel", 20m), Ref("Mobil Beispiel", 20m)]);
-        Assert.Null(twins.Match("Mobil Beispiel", -20m, "EUR", Today));                                   // two equal to the cent: none
+        Assert.Equal(line1.Id, index.Match("Mobil Beispiel", -22.5m, "EUR", Today, current: line1.Id));    // in the middle, but it is linked: a tie never unlinks
         Assert.Null(ContractIndex.Empty.Match("Mobil Beispiel", -20m, "EUR", Today));
+    }
+
+    [Fact]
+    public void Contracts_of_the_same_amount_share_the_payments_and_a_tie_never_unlinks()
+    {
+        var (first, second) = (Ref("Mobil Beispiel", 20m), Ref("Mobil Beispiel", 20m));
+
+        // nothing tells them apart: one each, month by month
+        var index = new ContractIndex([first, second]);
+        var (a, b) = (index.Match("Mobil Beispiel", -20m, "EUR", Today), index.Match("Mobil Beispiel", -20m, "EUR", Today));
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), new[] { a!.Value, b!.Value }.Order());
+        var next = Today.AddMonths(1);
+        Assert.NotEqual(index.Match("Mobil Beispiel", -20m, "EUR", next), index.Match("Mobil Beispiel", -20m, "EUR", next));
+
+        // judged again, each keeps its own
+        Assert.Equal(b, index.Match("Mobil Beispiel", -20m, "EUR", Today, current: b));
+        Assert.Equal(a, index.Match("Mobil Beispiel", -20m, "EUR", Today, current: a));
+
+        // one that has its payment of this month is passed over, also when it is only known from the statement
+        var known = new ContractIndex([first with { Paid = [Today] }, second]);
+        Assert.Equal(second.Id, known.Match("Mobil Beispiel", -20m, "EUR", Today));
+
+        // the usual account first, then the nearer due day
+        var (giro, card) = (Guid.NewGuid(), Guid.NewGuid());
+        var byAccount = new ContractIndex([first with { AccountId = giro }, second with { AccountId = card }]);
+        Assert.Equal(second.Id, byAccount.Match("Mobil Beispiel", -20m, "EUR", Today, card));
+        Assert.Equal(first.Id, byAccount.Match("Mobil Beispiel", -20m, "EUR", Today, giro));
+        var byDay = new ContractIndex([first with { Anchor = Today.AddDays(-15) }, second]);
+        Assert.Equal(second.Id, byDay.Match("Mobil Beispiel", -20m, "EUR", Today));
+        Assert.Equal(second.Id, byDay.Match("Mobil Beispiel", -20m, "EUR", Today));                       // a second one the same day does not go to the far one
+    }
+
+    [Fact]
+    public void An_amount_that_is_not_nearly_exact_links_only_near_a_due_day()
+    {
+        var c = Ref("Laden Beispiel", 10m);                                       // due on the 30th of every month
+        var index = new ContractIndex([c]);
+
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -10m, "EUR", Today.AddDays(12)));          // the exact amount on any day
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -10.49m, "EUR", Today.AddDays(12)));       // 4.9 %
+        Assert.Null(index.Match("Laden Beispiel", -10.5m, "EUR", Today.AddDays(12)));               // 5 %: a purchase
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -13m, "EUR", Today.AddDays(7)));           // a week from the due day: the price of the contract may have changed
+        Assert.Null(index.Match("Laden Beispiel", -13m, "EUR", Today.AddDays(8)));
+        Assert.Equal(c.Id, index.Match("Laden Beispiel", -7m, "EUR", Today.AddMonths(-3).AddDays(-7)));      // any due day, also a past one
+        Assert.Null(index.Match("Laden Beispiel", -13m, "EUR", null));
     }
 
     // ---- expected against actual
@@ -338,6 +468,19 @@ public class ContractTests
         Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, Today, [], Today));                            // made today: nothing was expected before
     }
 
+    [Fact]
+    public void A_day_counts_as_missed_only_when_the_account_has_been_read_past_it()
+    {
+        var (anchor, made) = (D(2026, 9, 15), D(2026, 8, 1));
+        var paid = new[] { new Payment(Guid.NewGuid(), D(2026, 9, 15)) };
+
+        // read up to 21 October: the 15th of October is not yet the window behind it
+        Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 10, 21)));
+        Assert.Equal(D(2026, 10, 15), ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 10, 22)));
+        // nothing read since the last payment: nothing is missing, however long ago that is
+        Assert.Null(ContractSchedule.Missing(anchor, "monthly", 1, null, made, paid, Today, readTo: D(2026, 9, 15)));
+    }
+
     // ---- the term
 
     [Fact]
@@ -353,6 +496,16 @@ public class ContractTests
         Assert.Equal(D(2026, 11, 30), ContractTerm.NextCancelBy(D(2026, 6, 30), 1, "months", true, "monthly", 1, Today));      // the term of 30 December: notice by 30 November, today
         Assert.Equal(D(2026, 11, 30), ContractTerm.NextCancelBy(D(2025, 12, 31), 1, "months", true, "yearly", 1, Today));      // the year ends 31 December 2026
         Assert.Equal(D(2026, 12, 30), ContractTerm.NextCancelBy(D(2026, 6, 30), 1, "months", true, "monthly", 1, Today.AddDays(1)));       // a day later: the term of 30 January
+    }
+
+    [Fact]
+    public void A_contract_that_renews_never_has_a_deadline_in_the_past_also_in_its_first_term()
+    {
+        // the first term ends on 31 December, its notice of three months ran out on 30 September: the next term that can be left is the one to 31 March
+        Assert.Equal(D(2026, 12, 31), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", true, "quarterly", 1, Today));
+        Assert.Equal(D(2027, 9, 30), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", true, "yearly", 1, Today));
+        // without renewal the one deadline is shown as it is
+        Assert.Equal(D(2026, 9, 30), ContractTerm.NextCancelBy(D(2026, 12, 31), 3, "months", false, "yearly", 1, Today));
     }
 
     [Fact]
@@ -380,6 +533,16 @@ public class ContractTests
         Assert.NotNull(PriceChanges.Find(10m, [(Guid.NewGuid(), Today, -9.5m)], Today));                 // a price that falls counts too
         Assert.Null(PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-181), -20m)], Today));       // outside the window
         Assert.Null(PriceChanges.Find(10m, [], Today));
+        // a price the person set from a day: what was paid before says nothing about it
+        Assert.Null(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-5), -9.99m)], Today, Today.AddDays(-4)));
+        Assert.NotNull(PriceChanges.Find(12m, [(Guid.NewGuid(), Today.AddDays(-4), -9.99m)], Today, Today.AddDays(-4)));
+        // twice the same amount that is not the contract's is a change at any size
+        var twice = PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-31), -10.2m), (Guid.NewGuid(), Today.AddDays(-1), -10.2m)], Today)!;
+        Assert.Equal((10.2m, 2m), (twice.NewAmount, twice.Percent));
+        // an amount that swings within what the payments before it were is no new price
+        (Guid, DateOnly, decimal)[] swinging = [(Guid.NewGuid(), Today.AddDays(-91), -30m), (Guid.NewGuid(), Today.AddDays(-61), -40m), (Guid.NewGuid(), Today.AddDays(-31), -28m), (Guid.NewGuid(), Today.AddDays(-1), -35m)];
+        Assert.Null(PriceChanges.Find(30m, swinging, Today));
+        Assert.NotNull(PriceChanges.Find(30m, [.. swinging.Take(3), (Guid.NewGuid(), Today.AddDays(-1), -41m)], Today));
         // the newest decides: an old high payment does not
         Assert.Null(PriceChanges.Find(10m, [(Guid.NewGuid(), Today.AddDays(-30), -20m), (Guid.NewGuid(), Today.AddDays(-1), -10m)], Today));
     }

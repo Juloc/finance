@@ -84,7 +84,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         select id, account_id, day, amount, currency, label, pending, merchant from (
           (select b.id, b.account_id, b.day, b.amount, b.currency, case when b.counterparty <> '' then b.counterparty else b.purpose end as label, true as pending, m.name as merchant from bookings b
            left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
-           where b.user_id = $1 and not b.is_ignored and b.status = 'pending')
+           where b.user_id = $1 and not b.is_ignored and b.status = 'pending' and b.ended_at is null)
           union all
           (select b.id, b.account_id, b.day, b.amount, b.currency, case when b.counterparty <> '' then b.counterparty else b.purpose end, false, m.name from bookings b
            left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id

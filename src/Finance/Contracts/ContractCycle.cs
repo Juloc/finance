@@ -43,6 +43,14 @@ public static class ContractCycle
         return n;
     }
 
+    /// <summary>The day of the contract nearest to <paramref name="day"/> (of two as near the later one).</summary>
+    public static DateOnly Nearest(DateOnly anchor, string cycle, int interval, DateOnly day)
+    {
+        var n = IndexOnOrAfter(anchor, cycle, interval, day);
+        var (before, after) = (Occurrence(anchor, cycle, interval, n - 1), Occurrence(anchor, cycle, interval, n));
+        return day.DayNumber - before.DayNumber < after.DayNumber - day.DayNumber ? before : after;
+    }
+
     /// <summary>The days from <paramref name="from"/> to <paramref name="to"/>, both included, oldest first, with their index.</summary>
     public static IEnumerable<(int N, DateOnly Day)> Between(DateOnly anchor, string cycle, int interval, DateOnly from, DateOnly to)
     {

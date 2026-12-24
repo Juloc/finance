@@ -1172,6 +1172,7 @@ contract.price_no = Ignorieren
 contract.next = nächste Zahlung {day}
 contract.cancel_by = Kündigung bis {day}
 contract.missing = Zahlung fehlt
+contract.no_payment = Noch keine Zahlung gefunden
 contract.cancelled = gekündigt
 contract.not_fixed = zählt nicht als Fixkosten
 contract.ended = beendet

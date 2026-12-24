@@ -570,5 +570,5 @@ public sealed class ReadProposalPayments(ContractStore contracts) : Service<Prop
     }
 
     protected override async ValueTask<Result<IReadOnlyList<ProposalPayment>>> Run(Call<ProposalRequest> c) =>
-        await contracts.ProposalPaymentsAsync(c.Sql, c.UserId, c.In.ProviderKey!, c.In.Currency!, c.In.Direction!, c.In.Amount!.Value, c.Ct);
+        await contracts.ProposalPaymentsAsync(c.Sql, c.UserId, c.In.ProviderKey!, c.In.Currency!, c.In.Direction!, c.In.Amount!.Value, c.Ct, c.In.Cycle);
 }
