@@ -242,7 +242,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (status, form) = await GetAsync(person, "/settings/banks/profile");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("name=\"privateKey\"", form);
-        Assert.Contains(app.Bank.Redirect, form);                                               // the address to register at the provider stands there, to copy
+        Assert.Contains(app.Bank.Redirect, form.Replace("<wbr>", ""));                                             // the address to register at the provider stands there, to copy
 
         var stale = await PostAsync(person, "/settings/banks/profile", ("appId", app.Bank.AppId), ("privateKey", app.Bank.PrivateKeyPem), ("environment", "sandbox"));
         Assert.Equal(HttpStatusCode.SeeOther, stale.Status);

@@ -32,6 +32,23 @@ public class ErrorTextTests
         }
     }
 
+    /// <summary>A page asks for its texts by name, and one that is missing is an error page: a text taken away with one page may still be needed by another.</summary>
+    [Fact]
+    public void Every_text_a_page_asks_for_by_name_is_there_in_both_languages()
+    {
+        var asked = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "Finance"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?:\.(?:T|Plain|AttrT|Plural)\((?:Attr\.\w+, )?|new T\()""([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)""\s*[,)]").Select(m => m.Groups[1].Value))
+            .ToHashSet();
+        Assert.Contains("budget.over", asked);                                                       // the scan sees them
+        foreach (var language in new[] { "de", "en" })
+        {
+            var keys = Keys(language);
+            var missing = asked.Where(k => !keys.Contains(k) && !keys.Contains(k + ".other")).Order().ToArray();
+            Assert.True(missing.Length == 0, $"texts that are asked for and missing in {language}: {string.Join(", ", missing)}");
+        }
+    }
+
     /// <summary>The code of a date outside the window of a contract or a budget is made from a constant, which the scan above does not see.</summary>
     [Fact]
     public void The_code_of_a_date_outside_the_window_has_a_text_in_both_languages()

@@ -63,7 +63,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.accounts").WithoutHead().Layout("stack accounts").Add(new HiddenHeading("nav.accounts"));
+        page.Title("nav.accounts").HeadUnseen().Layout("stack accounts");
         if (_view.Accounts.Count == 0 && _view.Shared.Count == 0 && !_later)
         {
             page.Add(new EmptyState(Ic.List, "accounts.empty.title", "accounts.empty.text", _write ? "/accounts/new" : null, "accounts.new"));

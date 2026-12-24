@@ -67,7 +67,7 @@ public sealed class WealthPage(ReadWealth read, ReadDepotCards depots, ReadPropo
     public override void Define(PageBody page)
     {
         var v = _view!;
-        page.Title("nav.wealth").WithoutHead().Add(new HiddenHeading("nav.wealth"));
+        page.Title("nav.wealth").HeadUnseen();
         if (v.Today.Parts.Count == 0 && v.Assets.Count == 0 && v.Loans.Count == 0)
         {
             page.Add(new EmptyState(Sym.Chart, "wealth.empty.title", "wealth.empty.text", _write ? "/wealth/assets/new" : null, "asset.new"));

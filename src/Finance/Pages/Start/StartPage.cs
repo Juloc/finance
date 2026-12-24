@@ -52,7 +52,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
     public override void Define(PageBody page)
     {
         var a = _answer;
-        page.Title("nav.start").WithoutHead().Add(new HiddenHeading("nav.start"));
+        page.Title("nav.start").HeadUnseen();
         if (!a.HasAccounts)
         {
             // a person who can write is led into the guided setup first; the two ways without it (an account by hand, a file) stay beside it

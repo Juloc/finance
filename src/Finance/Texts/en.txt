@@ -1588,6 +1588,7 @@ budget.used_all = Used, all {n} budgets
 budget.left_days = left for {days} days
 budget.left_one = left for 1 day
 budget.left_word = left
+budget.over = over by {over}
 budget.over_word = over
 budget.per_day_short = {amount} a day
 budget.row_left = {amount} left
