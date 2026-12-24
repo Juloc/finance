@@ -1,0 +1,18 @@
+/* Buchungen and the list of one account, as the accepted draft draws it: the day's date and balance above its card, rows with a squared category mark, the days to come flat and grey. Tokens only. */
+html .list-bar .list-bar-row > .list-bar-search.list-bar-search { display: flex; }
+html .top-search { display: none; }
+.day-list.day-cards .day-value .money, .day-list.day-cards .day-value .day-end-amount { color: var(--text-2); font-weight: 500; }
+.day-list.day-cards .day.future .day-title { color: var(--text-2); font-weight: 500; }
+.day-list.day-cards .day.future :is(.day-amount, .day-amount .money) { color: var(--text-2); font-weight: 500; }
+.day-list.day-cards .day-sub .badge { margin-right: 0; }
+@media (min-width: 1100px) {
+  .day-list.day-cards.day-dense .day-days { gap: var(--s4); }
+  .day-list.day-cards.day-dense .day-row { min-height: 59px; }
+  .day-list.day-cards.day-dense .day-lead.has-mark, .day-list.day-cards.day-dense .day-lead .avatar.av-row { width: 38px; height: 38px; }
+  .day-list.day-cards.day-dense .day-lead .avatar.av-row .icon { width: 21px; height: 21px; }
+  .day-list.day-cards.day-dense .day-title { flex: 1.2 1 0; font-weight: 600; }
+  .day-list.day-cards.day-dense .day-sub { flex: 1.2 1 0; }
+  .day-list.day-cards.day-dense .day-col.dc-w { width: 150px; }
+  .day-list.day-cards.day-dense .day-amount { width: 110px; }
+  .day-list.day-cards.day-dense .day-head { padding-inline: var(--s3); }
+}

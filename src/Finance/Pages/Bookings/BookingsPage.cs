@@ -80,7 +80,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         var all = new List<BRow>(_view.Ahead.Count + _view.Rows.Count + (_view.Plan?.Count ?? 0));
         // the future: the real rows that are pending or dated after today and what contracts and budgets expect, the farthest day on top and within a day by what it is (pending, contract, budget)
         var future = _view.Ahead.Select(b => (Day: b.Day ?? DateOnly.MinValue, Rank: 0, Id: b.Id, Row: new BRow(b, null, _view.Currency, !_account, false, null, b.Day is { } d && expected.TryGetValue(d, out var x) ? x : null)))
-            .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !_account, expected.GetValueOrDefault(i.Day)))))
+            .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !_account, expected.GetValueOrDefault(i.Day), _view.Look?.Names(i.AccountId, i.CategoryId)))))
             .OrderByDescending(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).Select(x => x.Row).ToList();
         // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
         var anchored = _query.After is not null || _query.Before is not null;
@@ -90,6 +90,15 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             anchored |= today;
             all.Add(r with { Today = today, End = r.Day <= _today && ends.TryGetValue(r.Day, out var e) ? e : null });
         }
+        return WarnOnce(all);
+    }
+
+    /// <summary>The warning that not every account has a balance stands once: at the newest day up to today that lacks one, else at the nearest day to come.</summary>
+    private List<BRow> WarnOnce(List<BRow> all)
+    {
+        static bool Lacks(BRow r) => r.Expected is { Complete: false } || r.Expected is null && r.End is { Complete: false };
+        var at = all.FirstOrDefault(r => r.Day <= _today && Lacks(r)) ?? all.LastOrDefault(Lacks);
+        if (at is not null) for (var i = 0; i < all.Count; i++) if (all[i].Day == at.Day) all[i] = all[i] with { Warn = true };
         return all;
     }
 
@@ -99,7 +108,8 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         page.Add(Bar());      // a part of the page itself, not of the list's spec: only there the frame finds its filter and shows it in the top bar of a phone
         Spec().Apply(page);
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
-        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Outline) { IconName = Sym.Upload }, new DaySelectButton("bk")));
+        if (_write && !_guest) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "menu.import", ButtonKind.Outline) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }));
+        page.Add(new Piece((ref Html h) => h.Use(BookingRows.Css)));
     }
 
     private ListSpec<BRow> Spec()
@@ -118,7 +128,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             HeadHidden = true,
             Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "booking.new") : null,
             // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
-            Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest),
+            Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest, cards: true),
             Selection = selection,
         };
     }

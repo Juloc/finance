@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Buchungen and the list of one account: every day is a card of its own with the date above it and the balance quiet at its right; planned days are flat and grey with their category and account, a line "Geplant" parts them from today; rows have the sign of their category, income a plus; the search stands on the page on a phone too; the warning about a missing balance stands once.
 - A bank the app knows shows its own small picture on its plate. The running app fetches it once from the bank's website (only the websites of its own list), keeps it in its database and tries again after 30 days when there was none. The setting that switches off the logo fetch switches this off too. Migration 058; an export does not carry it.
 - Konten: with more than eight accounts a very wide screen shows five or six flat cards beside each other; the check mark of a card is dark on its white disk whatever colour the person chose.
 - Konten: every card and every bank has the colour of its bank, the same on all its accounts, and a sign with its short name; "Verbindungen" are raised rows; the bar has three keys with their words ("Alle abrufen", "Bank oder Konto", "Datei einlesen"); a currency with nothing in it is left out of the sum.

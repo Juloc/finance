@@ -8,11 +8,14 @@ namespace Finance.Pages;
 /// <summary>A row of the day list: the booking, the balance at the end of its day (the same on every row of the day; the head of the day reads it from the first), whether the list shows the account of each row, and whether its day is the one the list opens at (the first day that is not in the future: its head holds the anchor <c>#today</c>).</summary>
 public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string Currency, bool ShowAccount, bool Today = false, ExpectedItem? Plan = null, Finance.Bookings.DayBalance? Expected = null)
 {
+    /// <summary>Whether the head of this row's day carries the warning that not every account has a balance: one day of the whole list does.</summary>
+    public bool Warn { get; init; }
+
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
 
     /// <summary>A row of what contracts and budgets expect: the booking it stands for is drawn from the item (nothing is stored of it), and it opens its contract or budget.</summary>
-    public static BRow OfPlan(ExpectedItem i, bool showAccount, Finance.Bookings.DayBalance? expected) => new(
-        new BookingDto(i.RefId, i.AccountId ?? Guid.Empty, "expected", i.Day, null, null, MoneyJson.Text(i.Amount), i.Currency, i.Label, "", "", false, null, null, false, null, i.CategoryId, null, null, false, null, [], false, null, null) { Value = i.Amount },
+    public static BRow OfPlan(ExpectedItem i, bool showAccount, Finance.Bookings.DayBalance? expected, BookingNames? names = null) => new(
+        new BookingDto(i.RefId, i.AccountId ?? Guid.Empty, "expected", i.Day, null, null, MoneyJson.Text(i.Amount), i.Currency, i.Label, "", "", false, null, null, false, null, i.CategoryId, null, null, false, null, [], false, null, null, Names: names) { Value = i.Amount },
         null, i.Currency, showAccount, false, i, expected);
 }
 
@@ -23,19 +26,26 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
 /// </summary>
 public static class BookingRows
 {
-    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true) =>
+    public const string Css = "p/BookingList.css";
+
+    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true, bool cards = false) =>
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
             Sub = static (ref Html h, BRow r) => Sub(ref h, r),
             Dense = dense,
-            // a list of one account has no column for the account (and no copy of it in the sub line)
-            Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Medium)]
-                : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Medium)],
-            SubHiddenInColumns = rows.Count > 0 && rows[0].ShowAccount ? static (ref Html h, BRow r) => SubAccount(ref h, r) : null,
+            // Buchungen itself (cards): each day's head above its card, square marks, the line that parts what is planned
+            HeadAbove = cards,
+            Square = cards,
+            DividerKey = cards ? "bookings.planned" : null,
+            // a list of one account has no column for the account
+            Columns = rows.Count > 0 && rows[0].ShowAccount ? [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Wide), new("booking.account", static (ref Html h, BRow r) => AccountCell(ref h, r), DayColumnWidth.Wide)]
+                : [new("booking.category", static (ref Html h, BRow r) => CategoryCell(ref h, r), DayColumnWidth.Wide)],
+            // where the columns do not show (a phone), the category stands behind the purpose
+            SubHiddenInColumns = static (ref Html h, BRow r) => SubCategory(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : "/contracts/", plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
-            Quiet = static r => r.B.IsIgnored || r.Plan is not null,
+            Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,
             DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
             Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id, SelectInBar = selectInBar,
@@ -64,6 +74,8 @@ public static class BookingRows
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
             return;
         }
+        // the mark of a noted row comes first: the line is cut at its end, never the mark
+        if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); }
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
         if (b.Names?.ViaProvider == true) { Dot(ref h, ref first); h.T("booking.via_provider"); }
         if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)
@@ -74,7 +86,6 @@ public static class BookingRows
             else if (text.Length > 0) { Dot(ref h, ref first); h.Text(text); }
         }
         if (b.ShownDay is { } shownDay) { Dot(ref h, ref first); h.Text(shownDay.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture)); }
-        if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); }
         if (b.IsIgnored) { Dot(ref h, ref first); h.T("booking.ignored"); }
         if (b.IsTransfer) { Dot(ref h, ref first); h.T("booking.transfer"); }
         if (b.HasLines) { Dot(ref h, ref first); h.T("booking.split"); }
@@ -86,7 +97,7 @@ public static class BookingRows
     /// <summary>The account the row shows (null for none): of a booking when the list shows accounts, of what is expected only when it has one.</summary>
     private static string? AccountOf(BRow r) => r.ShowAccount && (r.Plan is null || r.Plan.AccountId is not null) ? r.B.Names?.Account : null;
 
-    /// <summary>Whether the line under the title holds something before the account (so the account needs its dot).</summary>
+    /// <summary>Whether the line under the title holds something before the category (so the category needs its dot).</summary>
     private static bool SubHasText(BRow r)
     {
         var b = r.B;
@@ -100,17 +111,17 @@ public static class BookingRows
         return b.ShownDay is not null || b.Status == "pending" || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
     }
 
-    /// <summary>The account in the line under the title; a wide screen has a column of its own and hides this copy.</summary>
-    private static void SubAccount(ref Html h, BRow r)
+    /// <summary>The category in the line under the title; a wide screen has a column of its own and hides this copy.</summary>
+    private static void SubCategory(ref Html h, BRow r)
     {
-        if (AccountOf(r) is not { } account) return;
+        if (r.B.Names?.Category is not { } category) return;
         if (SubHasText(r)) h.Text(" · ");
-        h.Text(account);
+        h.Text(category);
     }
 
     private static void CategoryCell(ref Html h, BRow r)
     {
-        if (r.Plan is not null || r.B.Names?.Category is not { } category) return;
+        if (r.B.Names?.Category is not { } category) return;
         var b = r.B;
         if (b.Names.CategoryColor is { } color) Badge.CategoryText(ref h, category, color, b.CategorySource is "rule" or "learned" or "catalog" or "contract");
         else Badge.Text(ref h, category, "");
@@ -127,13 +138,14 @@ public static class BookingRows
 
     private static void Amount(ref Html h, BRow r)
     {
-        MoneyText.Write(ref h, r.B.Value, r.B.Currency);
+        MoneyText.Write(ref h, r.B.Value, r.B.Currency, plusSign: true);
     }
 
     /// <summary>The round mark of a booking, for a list or the page of one booking.</summary>
     public static void Lead(ref Html h, BookingDto b)
     {
-        if (b.Status == "expected") { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
+        // an expected payment wears the sign of its category like a booked one; without one, the clock
+        if (b.Status == "expected" && b.Names?.Category is null) { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
         var n = b.Names;
         var name = b.Counterparty.Length > 0 ? Name(b) : b.PurposeShown;
         var avatar = new Avatar(name)
@@ -154,7 +166,7 @@ public static class BookingRows
     private static void EndOfDay(ref Html h, BRow first)
     {
         if (first.Today) { h.Open(Tag.Span); h.Set(Attr.Id, "today"); h.Close(Tag.Span); }
-        var incomplete = h.Plain("bookings.incomplete");
+        var incomplete = first.Warn ? h.Plain("bookings.incomplete") : null;
         if (first.Expected is { Amount: { } expected } coming)
         {
             // a day that is still to come: what the balance is expected to be at its end, as a sentence (never the figure alone, so it cannot be read as measured)
