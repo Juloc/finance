@@ -156,7 +156,7 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
              join bookings b on b.id = c.booking_id and b.user_id = $1
              left join merchants m on m.id = b.merchant_id and m.user_id = $1
              order by c.amount, b.day
-             """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
+             """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), Banks.EnableBanking.TransactionPurpose.Readable(r.GetString(3)), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
             ct, userId, from, to, filter.Accounts, filter.CollectionId, savings);
 
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>
