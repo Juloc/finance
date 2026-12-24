@@ -311,7 +311,7 @@ public sealed class BankRunPage(ReadBankRun read) : Page
                 if (n > 0) h.Plural("place.run.new", n); else h.T("place.run.nothing");
             }))))) { Flush = true });
         if (_view.Bookings.Count > 0) body.Add(PlaceBookings.Rows(_view.Bookings, true));
-        List<IComponent> end_ = [new LinkButton(BankLinks.Page(bank.Id), "common.close", ButtonKind.Quiet)];
+        List<IComponent> end_ = [new LinkButton(BankLinks.Page(bank.Id), "common.close", ButtonKind.Quiet) { IconName = Ic.X }];
         if (_write && bad && bank.State != "active") end_.Add(new Piece((ref Html h) => PlaceKeys.Fetch(bank, h.Context.Now, BankLinks.Page(bank.Id), "place.fetch_now").Write(ref h)));
         page.Title("place.run.title").AddDialog(new DialogCard("place.run.title", BankLinks.Page(bank.Id), [new El(Tag.Div, [.. body]).Class("stack")], [], [.. end_]));
     }
