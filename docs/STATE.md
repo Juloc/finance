@@ -2,7 +2,7 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-24, dev, v1.0.5-dev.51)
+## Where it stands (2026-12-24, dev, v1.0.5-dev.52)
 
 - **On dev:** the pages of pull requests 84 and 90 (Buchungen, one booking, Planung, Analyse, Kategorien, Konten, one account, one bank, the filter, Prognose) on base 2.0.1-dev.87, with migration 057. Build and tests green on GitHub.
 - **Compared with the accepted drafts by picture:** Konten, one account, one bank, the filter (375, 1440, 2560 px, light; Konten dark). One colour and sign per bank (`BankLook`, colours in AccountCards.css).
