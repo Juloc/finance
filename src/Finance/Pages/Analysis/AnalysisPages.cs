@@ -402,7 +402,7 @@ internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress addres
         words.Mark(ref h, c.Id);
         h.Open(Tag.Span); h.Class("an-name"u8);
         h.Open(Tag.B); words.CategoryName(ref h, c.Id); h.Close(Tag.B);
-        h.Open(Tag.Span);
+        h.Open(Tag.Span); h.Class("an-part-of"u8);
         if (c.Share is { } share) h.T("analysis.share", "share", decimal.Round(share * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture));
         h.Close(Tag.Span);
         h.Close(Tag.Span);
