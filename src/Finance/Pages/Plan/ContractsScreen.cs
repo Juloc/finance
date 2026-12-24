@@ -117,7 +117,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     private void Line(ref Html h, Finance.Hints.Hint hint)
     {
         var say = Read(hint.Key)!;
-        var title = hint.TextKey switch
+        var title = hint.Code switch
         {
             "hint.contract.deadline" => "contracts.hint.cancel_q",
             "hint.contract.missing" => "contracts.hint.missing_t",
@@ -284,8 +284,11 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         if (query.Group is ContractGroups.Amount)
             return [new(h.Plain("contracts.sort.amount_head"), Average(h, items), [.. byDay.OrderByDescending(c => PlanText.Num(c.Amount))])];
         if (query.Group is ContractGroups.Year)
-            return [new(h.Plain("contracts.sort.year_head"), h.Plain("contracts.group.a_year").Replace("{amount}", string.Join(" · ", ContractFigures.Average(items).Select(s => ContractWords.Money(h, s.PerMonth * 12m, s.Currency))), StringComparison.Ordinal),
-                [.. byDay.OrderByDescending(ContractFigures.Yearly)])];
+        {
+            var costs = new List<string>();
+            foreach (var s in ContractFigures.Average(items)) costs.Add(ContractWords.Money(h, s.PerMonth * 12m, s.Currency));
+            return [new(h.Plain("contracts.sort.year_head"), h.Plain("contracts.group.a_year").Replace("{amount}", string.Join(" · ", costs), StringComparison.Ordinal), [.. byDay.OrderByDescending(ContractFigures.Yearly)])];
+        }
         var kind = query.Group ?? ContractGroups.Due;
         var groups = view.Groups.Select(g => (g.Key, g.Name, Items: byDay.Where(c => g.Ids.Contains(c.Id)).ToList())).Where(g => g.Items.Count > 0);
         if (kind is ContractGroups.Category or ContractGroups.Account) groups = groups.OrderByDescending(g => ContractFigures.Average(g.Items).Sum(s => s.PerMonth));
