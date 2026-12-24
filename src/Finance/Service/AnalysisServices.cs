@@ -1,3 +1,7 @@
+using Finance.Jobs;
+using Finance.Export;
+using Finance.Audit;
+using System.Globalization;
 using Base.Core;
 using Base.Data;
 using Base.Service;
@@ -105,5 +109,40 @@ public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None
     {
         AnalysisName[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name))];
         return mine;
+    }
+}
+
+public sealed record AnalysisExported(Guid Id, string Name, int Rows);
+
+/// <summary>
+/// The file of the period Auswertung shows (CSV): the booked rows its figures count, of the person alone. Ten an hour, audited without amounts; kept and sent like the tax export (<c>/settings/data/export/{id}/file</c>).
+/// </summary>
+[NoTool("a file for the person to fetch; the figures are read by the analysis")]
+public sealed class ExportAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, ExportLimiter limiter, JobRegistry jobs, AppAuditStore audit, NpgsqlDataSource db, TimeProvider time) : Service<AnalysisAsk, AnalysisExported>
+{
+    private const int PerHour = 10;
+
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<AnalysisExported>> Run(Call<AnalysisAsk> c)
+    {
+        var who = c.UserId;
+        if (AnalysisInput.Check(c.In, AnalysisService.Today(time)) is { } invalid) return invalid;
+        if (await AnalysisInput.OwnedAsync(c.In, who, accounts, collections, c.Ct) is { } stranger) return stranger;
+        if (limiter.Try(who, PerHour, "analysis") is > 0 and var wait) return new Error(ErrorKind.TooMany, "analysis.export_rate_limited", "Too many exports. Try again later.", RetryAfter: wait);
+        if (await analysis.ExportAsync(who, AnalysisInput.Query(c.In), c.Ct) is not var (bytes, range, rows))
+        {
+            var v = new Validator();
+            v.Fail("period", AnalysisInput.NoPayDay);
+            return v.Error!;
+        }
+        await db.InTransactionAsync((conn, tx) => audit.AddAsync(conn, tx, who, "analysis.exported", null, new Dictionary<string, string> { ["rows"] = rows.ToString(CultureInfo.InvariantCulture) }, c.Ct), c.Ct);
+        var name = $"analyse-{range.From:yyyy-MM-dd}-{range.Through:yyyy-MM-dd}.csv";
+        var id = Ids.New();
+        var path = Path.Combine(Path.GetTempPath(), "finanzen-export-analysis-" + id.ToString("N") + ".csv");
+        await File.WriteAllBytesAsync(path, bytes, c.Ct);
+        jobs.Begin(who, id).Complete("file", new ExportDownload(path, name, bytes.Length) { ContentType = "text/csv; charset=utf-8" });
+        if (jobs.Find(who, id) is null) { File.Delete(path); return Error.TooMany(60); }       // the registry holds twenty things of a person at most
+        return new AnalysisExported(id, name, rows);
     }
 }

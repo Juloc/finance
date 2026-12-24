@@ -46,6 +46,15 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
     public async Task<PeriodRange?> ResolveAsync(Guid userId, AnalysisQuery q, CancellationToken ct) =>
         Periods.Resolve(q.Period, q.At, Today(time), q.From, q.To, q.Period == "pay_cycle" ? await store.PayDayAsync(userId, ct) : null, q.Period == "all" ? await store.FirstDayAsync(userId, ct) : null);
 
+    /// <summary>The file of the period a query asks for, with its first and last day and how many rows it holds; null when the period cannot be.</summary>
+    public async Task<(byte[] Bytes, PeriodRange Range, int Rows)?> ExportAsync(Guid userId, AnalysisQuery q, CancellationToken ct)
+    {
+        if (await ResolveAsync(userId, q, ct) is not { } range) return null;
+        var all = await categories.ListAsync(userId, ct);
+        var rows = await store.RowsAsync(userId, range.From, range.Through, new AnalysisFilter(q.Accounts, q.CollectionId), ct);
+        return (AnalysisExport.Csv(rows, all.ToDictionary(c => c.Id, c => c.Name), SavingsTree(all)), range, rows.Count);
+    }
+
     public async Task<AnalysisAnswer?> AnalyzeAsync(Guid userId, AnalysisQuery q, CancellationToken ct)
     {
         if (await ResolveAsync(userId, q, ct) is not { } range) return null;

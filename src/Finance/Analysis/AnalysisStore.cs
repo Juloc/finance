@@ -181,6 +181,19 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
              """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), Banks.EnableBanking.TransactionPurpose.Readable(r.GetString(3)), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
             ct, userId, from, to, filter.Accounts, filter.CollectionId, savings);
 
+    /// <summary>Every booked row the figures of the window are made of, oldest first: what the file of the period holds.</summary>
+    public Task<List<CountedRow>> RowsAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, CancellationToken ct) =>
+        db.QueryAsync(
+            $"""
+             select c.day, coalesce(m.name, b.counterparty), b.purpose, c.category_id, c.amount, c.currency, a.name, c.original_account_id is not null
+             from (select booking_id, account_id, day, category_id, merchant_id, currency, amount, original_account_id from counted_rows where status = 'booked' and {Where}) c
+             join bookings b on b.id = c.booking_id and b.user_id = $1
+             join accounts a on a.id = c.account_id and a.user_id = $1
+             left join merchants m on m.id = c.merchant_id and m.user_id = $1
+             order by c.day, b.id
+             """, r => new CountedRow(r.GetFieldValue<DateOnly>(0), r.GetString(1), Banks.EnableBanking.TransactionPurpose.Readable(r.GetString(2)), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetDecimal(4), r.GetString(5), r.GetString(6), r.GetBoolean(7)),
+            ct, userId, from, to, filter.Accounts, filter.CollectionId);
+
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>
     public Task<long> PendingAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, CancellationToken ct) =>
         db.ScalarAsync<long>($"select count(*) from counted_rows where status = 'pending' and {Where}", ct, userId, from, to, filter.Accounts, filter.CollectionId);

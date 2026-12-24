@@ -36,7 +36,7 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
     /// <summary>The temporary files an export or a restore upload leaves when the server stops in the middle of one: any older than an hour is gone at the next start (a restore's file is up to 256 MB).</summary>
     public static void SweepOld(TimeProvider time)
     {
-        foreach (var pattern in new[] { "finanzen-export-*.zip", "finanzen-import-*.zip" })
+        foreach (var pattern in new[] { "finanzen-export-*.zip", "finanzen-export-analysis-*.csv", "finanzen-import-*.zip" })
             foreach (var file in Directory.EnumerateFiles(System.IO.Path.GetTempPath(), pattern))
                 try { if (File.GetLastWriteTimeUtc(file) < time.GetUtcNow().UtcDateTime.AddHours(-1)) File.Delete(file); } catch (IOException) { /* in use, or gone */ }
     }

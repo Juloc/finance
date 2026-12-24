@@ -5,6 +5,7 @@ using Base.Ui;
 using Finance.Analysis;
 using Finance.Bookings;
 using Finance.Categories;
+using Finance.Jobs;
 using Finance.Rates;
 using Finance.Services;
 
@@ -538,9 +539,9 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
     }
 }
 
-/// <summary>The dialog "Exportieren": what the app can export today. There is no file of just one period yet: the tax year of the period and everything in one file.</summary>
+/// <summary>The dialog "Exportieren": the bookings of the period as a file, the tax year of the period and everything in one file.</summary>
 [Page("/analysis/choose/export", FinanzenHost.Perm.Write)]
-public sealed class AnalysisExportPage(TimeProvider time) : Page
+public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time) : Page
 {
     private AnalysisAddress _address = new();
     private int _year;
@@ -552,16 +553,49 @@ public sealed class AnalysisExportPage(TimeProvider time) : Page
         return ValueTask.CompletedTask;
     }
 
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var state = AnalysisAddress.Read(form.Get("q"));
+        var done = await c.Run(export, state.Ask());
+        return done.Ok ? PageResult.Redirect("/analysis/choose/export/" + done.Value.Id.ToString("D") + "?q=" + Uri.EscapeDataString(state.Segment())) : PageResult.From(done.Error!);
+    }
+
     public override void Define(PageBody page)
     {
+        const string id = "analysis-export";
         var back = _address.Href();
         var year = _year.ToString(CultureInfo.InvariantCulture);
         page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back,
-            [new Muted("analysis.export_hint"), new Card(null, new RowList([
+            [new Form("/analysis/choose/export", new HiddenField("q", _address.Segment()), new Muted("analysis.export_hint")) { Id = id, Layout = "" }, new Card(null, new RowList([
                 new ListRow(new Avatar("") { IconName = "download" }, new Piece((ref Html w) => w.T("analysis.export_tax", "year", year)), new T("analysis.export_tax_sub")) { Href = "/tax/" + year + "/export" },
                 new ListRow(new Avatar("") { IconName = "download" }, new T("analysis.export_all"), new T("analysis.export_all_sub")) { Href = "/settings/data" },
             ])) { Flush = true }],
-            [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
+            [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("analysis.export_period", ButtonKind.Primary) { IconName = "download", FormId = id }]));
+    }
+}
+
+/// <summary>The file of the period is made: one button that fetches it (once; the file goes when it was sent whole).</summary>
+[Page("/analysis/choose/export/{id:guid}", FinanzenHost.Perm.Write)]
+public sealed class AnalysisExportedPage(ReadJob read) : Page
+{
+    private Guid _id;
+    private AnalysisAddress _address = new();
+    private ExportDownload? _file;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _address = AnalysisAddress.Read(c.Query("q"));
+        _id = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new ById(_id));
+        _file = r.Ok ? r.Value.Result as ExportDownload : null;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var back = _address.Href();
+        IComponent body = _file is null ? new EmptyState(Ic.Info, "analysis.export", "job.gone")
+            : new El(Tag.Div, new El(Tag.P, new T("analysis.export_done")), new LinkButton("/settings/data/export/" + _id.ToString("D") + "/file", "analysis.export_get", ButtonKind.Primary) { IconName = Ic.Down });
+        page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back, [body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
 
