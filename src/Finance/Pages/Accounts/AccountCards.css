@@ -110,7 +110,7 @@
 .ak-back { display: none; }
 @media (min-width: 900px) {
   .ak-back { display: block; }
-  .shell-main:has(.ak-place) .page-head { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .shell:not(.topbar):has(.ak-place) .shell-head { display: none; }
   .ak-choice .capsule { width: max-content; } .ak-choice .capsule-item { padding-inline: 26px; }
 }
 /* what is noted lies flat and quiet, as in the list of Buchungen */

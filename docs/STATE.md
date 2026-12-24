@@ -2,10 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-24, dev, v1.0.5-dev.50)
+## Where it stands (2026-12-24, dev, v1.0.5-dev.51)
 
 - **On dev:** the pages of pull requests 84 and 90 (Buchungen, one booking, Planung, Analyse, Kategorien, Konten, one account, one bank, the filter, Prognose) on base 2.0.1-dev.87, with migration 057. Build and tests green on GitHub.
-- **Not checked:** the pages side by side with the accepted drafts; what differs goes on a list for the next round. The page Verträge follows when its draft is accepted.
+- **Compared with the accepted drafts by picture:** Konten, one account, one bank, the filter (375, 1440, 2560 px, light; Konten dark). One colour and sign per bank (`BankLook`, colours in AccountCards.css).
+- **Differs from the drafts, for the next round:** real logos of the banks (never in this repository: fetched while running, like the picture of a merchant), the head of a bank on a phone, the red key filled.
+- **Not checked by picture:** Buchungen, one booking, Planung, Analyse, Kategorien against their drafts; a real phone. The page Verträge follows when its draft is accepted.
 
 ## Where it stands (2026-12-23, branch `feat/look-accounts`, pull request 90 against `feat/look-pages`)
 
