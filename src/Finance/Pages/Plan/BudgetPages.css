@@ -65,7 +65,8 @@
 .lb-y { display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; height: var(--lb-h, 230px); min-width: 34px; padding-block: calc(var(--lb-h, 230px) / 4 - 6px) calc(var(--lb-h, 230px) / 4 - 6px); font-size: var(--text-xs); color: var(--text-2); text-align: end; line-height: 12px; }
 .lb-plot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: var(--lb-h, 230px); box-sizing: border-box; padding: 0 6px 3px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); }
 .lb-col { position: relative; height: 100%; min-width: 0; outline-offset: 2px; }
-.lb-col > i { position: absolute; bottom: 0; left: 0; right: 0; max-width: 56px; margin-inline: auto; border-radius: 7px 7px 3px 3px; box-shadow: var(--sh); }
+.lb-col > i { position: absolute; left: 0; right: 0; max-width: 56px; margin-inline: auto; border-radius: 7px 7px 3px 3px; box-shadow: var(--sh); }
+.lb-col > .lb-limit, .lb-col > .lb-out { bottom: 0; }
 .lb-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
 .lb-col > .lb-out, .lb-col > .lb-over { left: 18%; right: 18%; max-width: 36px; }
 .lb-out { background: var(--cat-5); }
@@ -77,6 +78,7 @@
 .lb-x { grid-column: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding-inline: 6px; font-size: var(--text-xs); color: var(--text-2); text-align: center; white-space: nowrap; }
 .bg-legend { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); font-size: var(--text-s); }
 .bg-legend span { display: inline-flex; align-items: center; gap: var(--s2); padding: 4px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--sh); font-weight: 600; }
+@media (max-width: 599px) { .bg-legend { gap: var(--s2); } .bg-legend span { gap: 6px; padding-inline: 9px; } }
 .bg-legend i { width: 12px; height: 12px; border-radius: 4px; }
 .bg-k-limit { background: color-mix(in oklab, var(--ok) 30%, var(--surface)); }
 .bg-k-out { background: var(--cat-5); }
