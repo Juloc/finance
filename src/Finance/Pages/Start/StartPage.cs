@@ -17,7 +17,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast); the old cards' "Letzte Buchungen" is a call of its own
-[Budget(Calls = 2, Trips = 15, Kb = 100, Ms = 150)]
+[Budget(Calls = 2, Trips = 1, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
@@ -97,7 +97,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
     {
         var hide = new Button(amounts.Hidden ? "start.show" : "start.hide", ButtonKind.Quiet) { IconName = amounts.Hidden ? Sym.EyeOff : "eye", FormId = "sp-hide" };
         IComponent[] keys = _write
-            ? [new LinkButton("/bookings/new", "booking.new", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/?edit=1", "start.edit", ButtonKind.Quiet) { IconName = Ic.Sliders }, hide]
+            ? [new LinkButton("/bookings/new", "start.booking", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/?edit=1", "start.edit", ButtonKind.Quiet) { IconName = Ic.Sliders }, hide]
             : [hide];
         return new ActionBar(null, null, keys) { Place = ActionPlace.Under };
     }

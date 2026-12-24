@@ -3511,3 +3511,5 @@ start.w.categories = Spending by category
 start.w.categories.d = Where the money goes this month.
 start.w.wealth = Net worth, 12 months
 start.w.wealth.d = Your net worth over the last year.
+start.booking = Booking
+start.budget_left = {amount} left

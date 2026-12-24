@@ -3511,3 +3511,5 @@ start.w.categories = Ausgaben nach Kategorie
 start.w.categories.d = Wohin das Geld in diesem Monat geht.
 start.w.wealth = Vermögen, 12 Monate
 start.w.wealth.d = Dein Vermögen über das letzte Jahr.
+start.booking = Buchung
+start.budget_left = noch {amount}

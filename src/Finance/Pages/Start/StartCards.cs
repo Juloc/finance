@@ -38,6 +38,14 @@ internal static class StartFrame
 
     public static void Close(ref Html h) => h.Close(Tag.Section);
 
+    /// <summary>The rows of a card, each raised, in one tray.</summary>
+    public static void Tray(ref Html h, IReadOnlyList<IComponent> rows)
+    {
+        h.Open(Tag.Div); h.Class("sp-tray"u8);
+        new RowList(rows).Write(ref h);
+        h.Close(Tag.Div);
+    }
+
     public static void More(ref Html h, string href, string key) => new MoreLink(href, key, Ic.Right).Write(ref h);
 
     /// <summary>"Dezember": the month by its name.</summary>
@@ -101,7 +109,7 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
                 list.Add(new ListRow(new Avatar() { IconName = line.Icon, Cat = line.Colour, Square = true }, new Piece((ref Html w) => line.Title(ref w)),
                     line.Sub is { } sub ? new Piece((ref Html w) => sub(ref w)) : null, line.End is { } end ? [new Piece((ref Html w) => end(ref w))] : []) { Href = line.Href });
             }
-            new RowList(list).Write(ref h);
+            StartFrame.Tray(ref h, list);
         }
         if (answer.Hints.Incomplete) new Muted("start.hints_incomplete").Write(ref h);
         StartFrame.Close(ref h);
@@ -218,11 +226,11 @@ internal sealed class StartBudgets(StartBoard board, Amounts amounts, int rows, 
                     new Meter((double)Math.Clamp(row.Percent, 0, 100), 100)
                     {
                         Cat = line.Colour, Tone = row.State == "over" ? "danger" : "", LabelText = row.Name,
-                        Text = w.Plain(left < 0 ? "budget.row_over" : "budget.row_left").Replace("{amount}", amounts.Whole(w, Math.Abs(left), row.Currency), StringComparison.Ordinal),
+                        Text = w.Plain(left < 0 ? "budget.row_over" : "start.budget_left").Replace("{amount}", amounts.Whole(w, Math.Abs(left), row.Currency), StringComparison.Ordinal),
                     }.Write(ref w);
                 }), null) { Href = "/budgets/" + row.Id });
             }
-            new RowList(list).Write(ref h);
+            StartFrame.Tray(ref h, list);
         }
         StartFrame.More(ref h, "/budgets", "start.budgets_all");
         StartFrame.Close(ref h);
@@ -246,7 +254,7 @@ internal sealed class StartCategories(StartBoard board, Amounts amounts, int row
                 list.Add(new ListRow(new Avatar(c.Name ?? "?") { IconName = c.Icon is { } sign && IconSprite.Has(sign) ? sign : "tag", Cat = c.Colour, Square = true }, new Piece((ref Html w) =>
                     new Meter(share, 100) { Cat = c.Colour, LabelText = c.Name ?? w.Plain("start.cat_without"), Text = amounts.Whole(w, c.Amount, board.Currency) }.Write(ref w)), null) { Href = "/analysis" });
             }
-            new RowList(list).Write(ref h);
+            StartFrame.Tray(ref h, list);
         }
         StartFrame.More(ref h, "/analysis", "start.analysis");
         StartFrame.Close(ref h);
@@ -299,7 +307,7 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
 {
     public void Write(ref Html h)
     {
-        StartFrame.Open(ref h, title, "start.worth");
+        StartFrame.Open(ref h, title, "start.worth", "sp-worth");
         h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
         var known = board.WorthLine.Where(p => p.Total is not null).ToList();
         if (known.Count < 2) new EmptyState(Ic.Clock, "start.worth_none") { Compact = true }.Write(ref h);
