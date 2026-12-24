@@ -185,3 +185,27 @@ public sealed class MergeCategories(TimeProvider time) : Service<CategoriesMerge
         return done.Ok ? new CategoriesMerged(done.Value) : done.Error!;
     }
 }
+
+/// <summary>Which category a file made (the source of a proposal of the tidy) stays beside the one of the catalogue.</summary>
+public sealed record CategoriesKeep(Guid SourceId);
+
+/// <summary>The key of the answer, which UndoHint takes back.</summary>
+public sealed record CategoriesKept(string Key);
+
+/// <summary>"Beide behalten": the question about this pair stays away. The pair is the one the server proposes, never one the request names; the answer is kept with the other answers to hints.</summary>
+[NoTool("the person answers on the page")]
+public sealed class KeepCategories(TimeProvider time) : Service<CategoriesKeep, CategoriesKept>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<CategoriesKept>> Run(Call<CategoriesKeep> c)
+    {
+        var db = new TxDb(c.Tx);
+        await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
+        if ((await CategoriesLogic.TidyAsync(c.Tx, c.UserId, c.Ct)).FirstOrDefault(p => p.SourceId == c.In.SourceId) is not { } pair) return Error.NotFound();
+        await db.ExecAsync("insert into hint_answers (user_id, key, answer, answered_at) values ($1, $2, $3, $4) on conflict (user_id, key) do update set answer = excluded.answer, answered_at = excluded.answered_at",
+            c.Ct, c.UserId, pair.Apart, Finance.Hints.HintStore.Ignored, time.GetUtcNow());
+        await db.ExecAsync("delete from hint_answers where user_id = $1 and key in (select key from hint_answers where user_id = $1 order by answered_at desc, key offset $2)", c.Ct, c.UserId, Finance.Hints.HintStore.MaxAnswers);
+        return new CategoriesKept(pair.Apart);
+    }
+}

@@ -3,10 +3,15 @@ using System.Text;
 namespace Finance.Categories;
 
 /// <summary>One own category a file made that the catalogue has already: what it is, how many bookings it holds, and the catalogue category it would be merged into (<see cref="TargetPath"/>: "Einkaufen › Kleidung").</summary>
-public sealed record TidyProposal(Guid SourceId, string SourceName, long Bookings, Guid TargetId, string TargetPath);
+public sealed record TidyProposal(Guid SourceId, string SourceName, long Bookings, Guid TargetId, string TargetPath)
+{
+    /// <summary>The key of the answer "keep both" (<see cref="FileCategoryMap.ApartKey"/>), and the root the target stands under (null for a main category): for the page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Apart { get; init; } = "";
+}
 
 /// <summary>A category row as the tidy needs it (<see cref="CategoryStore.TidySql"/>); the booking count is read for the person's own <c>custom.</c> categories only.</summary>
-public sealed record TidyRow(Guid Id, string Key, Guid? ParentId, string Name, bool Archived, long Bookings);
+public sealed record TidyRow(Guid Id, string Key, Guid? ParentId, string Name, bool Archived, long Bookings, IReadOnlyList<string>? KeptApartFrom = null);
 
 /// <summary>
 /// The names Finanzguru gives its categories and the catalogue category each one is (ARCHITECTURE 13.2): a fixed list, then the names of the catalogue itself in both languages. Names are compared without case, with the umlauts
@@ -54,6 +59,12 @@ public static class FileCategoryMap
     /// The proposals of a person: own categories (<c>custom.</c> keys) that are not archived and whose name is a catalogue category the person has and has not archived. A name that normalises like its own target's is left alone (nothing to tidy
     /// when a person renamed a catalogue category to a name of the map). Largest first.
     /// </summary>
+    /// <summary>The start of the key in <c>hint_answers</c> that says two categories stay two.</summary>
+    public const string ApartPrefix = "tidy:";
+
+    /// <summary>The answer names both categories by their keys, not their ids: a restore keeps the keys, so the answer comes back with them.</summary>
+    public static string ApartKey(string source, string target) => ApartPrefix + source + ":" + target;
+
     public static List<TidyProposal> Propose(IReadOnlyList<TidyRow> rows)
     {
         var byId = rows.ToDictionary(r => r.Id);
@@ -66,7 +77,8 @@ public static class FileCategoryMap
         }
         var found = new List<TidyProposal>();
         foreach (var r in rows.Where(r => !r.Archived && r.Key.StartsWith("custom.", StringComparison.Ordinal)))
-            if (KeyOf(r.Name) is { } key && byKey.TryGetValue(key, out var target)) found.Add(new(r.Id, r.Name, r.Bookings, target.Id, Path(target)));
+            if (KeyOf(r.Name) is { } key && byKey.TryGetValue(key, out var target) && r.KeptApartFrom?.Contains(target.Key) != true)
+                found.Add(new(r.Id, r.Name, r.Bookings, target.Id, Path(target)) { Apart = ApartKey(r.Key, target.Key) });
         return [.. found.OrderByDescending(p => p.Bookings).ThenBy(p => p.SourceName, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.SourceId)];
     }
 }

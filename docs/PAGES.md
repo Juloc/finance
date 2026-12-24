@@ -297,7 +297,7 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 
 ### Kategorien (`/categories`), as built (2026-12-24)
 
-The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with "Zusammenlegen". Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
+The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with its main category, "Zusammenlegen" and "Beide behalten" (the question about this pair stays away, "Zurück" in the message; kept in `hint_answers` as `tidy:<source key>:<target key>`), and a link to all of them when there are more. A phone says under a group how many bookings it has and what is left of its budget. Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
 
 ### Kategorien (`#/categories`, Einstellungen › Ordnen)
 
@@ -314,7 +314,7 @@ The accepted draft replaces what is written below where they differ. One capsule
 - **Why:** a file import made categories of its own that the catalogue has already (Finanzguru's "Shopping", "Kredit", "Tanken" …, `FileCategoryMap`). Later imports map such names to the catalogue and do not make them again.
 - **Page "Kategorien aufräumen"** with the back arrow: one sentence ("Diese Kategorien kamen aus einer Datei. Finanzen hat dieselben schon. Zusammenlegen verschiebt alles in die neue Kategorie; an den Buchungen ändert sich sonst nichts."), a card of rows "Shopping → Einkaufen · 732 Buchungen" (the target as its path, "Einkaufen › Kleidung"), each with a check box, **all ticked**, and one primary button **"Zusammenlegen"**. It merges the ticked rows in one step (the source categories are deleted, their bookings, lines, rules, budgets and contracts move), then goes to Kategorien with "n Kategorien zusammengelegt".
 - **Nothing to do:** "Nichts aufzuräumen."
-- **Entry points:** a notice at the top of Kategorien ("n Kategorien aus einer Datei lassen sich zusammenlegen", button "Ansehen" under the text) and a hint on Start (the same text, one more of the "data" kind).
+- **Entry points:** the card on Kategorien (as built, above) and a hint on Start (the same text, one more of the "data" kind).
 
 ### Regeln (`#/rules`, Einstellungen › Ordnen)
 

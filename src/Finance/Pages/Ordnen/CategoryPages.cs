@@ -43,7 +43,7 @@ public sealed class OrderCapsule(string current) : IComponent
 // the categories (the tidy too), the month (the tree, the rates, the bookings without one) and the budgets; the first visit seeds and reads again
 [Budget(Calls = 6, Trips = 16)]
 [Page("/categories", FinanzenHost.Perm.Read)]
-public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy, ReadCategoryMonth month, ReadBudgets budgets, MergeCategories merge, SetBookingCategory set) : Page
+public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy, ReadCategoryMonth month, ReadBudgets budgets, MergeCategories merge, KeepCategories keep, UndoHint unanswer, SetBookingCategory set) : Page
 {
     private IReadOnlyList<Category> _all = [];
     private IReadOnlyList<TidyProposal> _tidy = [];
@@ -71,6 +71,12 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        // "Zurück" of the message after "Beide behalten"
+        if (c.Query("undo") is { } apart && apart.StartsWith(FileCategoryMap.ApartPrefix, StringComparison.Ordinal))
+        {
+            var back = await c.Run(unanswer, new HintDismiss(apart));
+            return back.Ok ? PageResult.Redirect("/categories", "contracts.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect("/categories", "contracts.undone_gone") : PageResult.Fail(back.Error);
+        }
         if (!Guid.TryParse(form.Get("id"), out var id)) return PageResult.Redirect("/categories");
         switch (form.Get("do"))
         {
@@ -92,6 +98,11 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
             {
                 var done = await c.Run(merge, new CategoriesMerge([id]));
                 return done.Ok ? PageResult.Redirect("/categories", "tidy.done_one") : done.Error!.Code is "category.cycle" or "category.too_deep" ? PageResult.Redirect("/categories", "err." + done.Error.Code) : PageResult.Fail(done.Error!);
+            }
+            case "keep":
+            {
+                var done = await c.Run(keep, new CategoriesKeep(id));
+                return done.Ok ? PageResult.Redirect("/categories", "tidy.kept", action: new HintAction("/categories?undo=" + Uri.EscapeDataString(done.Value.Key), "contracts.back", Post: true)) : PageResult.Fail(done.Error!);
             }
             case "assign":
             {
@@ -175,10 +186,10 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
                     var name_ = suggested.Name;
                     new Form("/categories", new HiddenField("do", "assign"), new HiddenField("id", b.Id.ToString("D")), new HiddenField("category", suggested.Id.ToString("D")), new Piece((ref Html w) =>
                     {
-                        w.Open(Tag.Button); w.Class("btn"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
+                        w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
                     })) { Layout = "" }.Write(ref h);
                 }
-                new LinkButton("/bookings/" + b.Id.ToString("D") + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null }.Write(ref h);
+                new LinkButton("/bookings/" + b.Id.ToString("D") + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null, Mini = true }.Write(ref h);
                 h.Close(Tag.Div);
             }
             h.Close(Tag.Div);
@@ -193,15 +204,26 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Close(Tag.Section);
     }
 
-    /// <summary>"Zweimal dasselbe?": the first category a file import made that the catalogue has already, with one press to merge it; the others behind "Ansehen".</summary>
+    /// <summary>"Zweimal dasselbe?": the first category a file import made that the catalogue has already, with the main category both belong to and the answers "merge" and "keep both"; more of them are all on one page.</summary>
     private void Twice(ref Html h)
     {
         if (tidy.Count == 0) return;
         var first = tidy[0];
         if (Of(first.SourceId) is not { } source || Of(first.TargetId) is not { } target) return;
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
+        var main = target;
+        for (var i = 0; i < 8 && Of(main.ParentId) is { } up; i++) main = up;
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("kg-merge"u8);
+        h.Open(Tag.Div); h.Class("kg-merge-head"u8);
         h.Open(Tag.H2); h.Class("kg-twice-title"u8); h.T("categories.twice"); h.Close(Tag.H2);
-        h.Open(Tag.P); h.Class("kg-note"u8); h.T(tidy.Count == 1 ? "tidy.notice_one" : "tidy.notice", "n", tidy.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
+        if (main != target)
+        {
+            var sign = main.Icon ?? Sym.Tag;
+            h.Open(Tag.Span); h.Class("badge"u8); h.Class("no"u8);
+            Icon.Write(ref h, IconSprite.Has(sign) ? sign : Sym.Tag);
+            h.Text(main.Name);
+            h.Close(Tag.Span);
+        }
+        h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("kg-pair"u8);
         foreach (var (c, count) in new[] { (source, first.Bookings), (target, target.Bookings) })
         {
@@ -216,9 +238,15 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         }
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("kg-do"u8);
-        PostButton.Write(ref h, "/categories", "tidy.merge", ButtonKind.Primary, Ic.List, false, [("do", "merge"), ("id", first.SourceId.ToString("D"))]);
-        new LinkButton("/categories/tidy", "tidy.view", ButtonKind.Tonal) { IconName = Ic.Right }.Write(ref h);
+        var id = first.SourceId.ToString("D");
+        new PostButton("/categories", "tidy.merge") { Kind = ButtonKind.Primary, IconName = Ic.Link, Mini = true, Fields = [("do", "merge"), ("id", id)] }.Write(ref h);
+        new PostButton("/categories", "tidy.keep") { IconName = Ic.X, Mini = true, Fields = [("do", "keep"), ("id", id)] }.Write(ref h);
         h.Close(Tag.Div);
+        if (tidy.Count > 1)
+        {
+            h.Open(Tag.A); h.Class("kg-more"u8); h.Class("kg-pairs"u8); h.Set(Attr.Href, "/categories/tidy");
+            h.T("categories.all_open", "n", tidy.Count.ToString(CultureInfo.InvariantCulture)); Icon.Write(ref h, Ic.Right); h.Close(Tag.A);
+        }
         h.Close(Tag.Section);
     }
 
@@ -256,7 +284,8 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         SubNumber(ref h, "categories.bookings", bookings);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("kg-narrow"u8);
-        if (budget is not null) { Left(ref h, budget, false); if (PartOf(budget, root) is { } some) { h.Text(" · "); h.T(some); } } else SubNumber(ref h, "categories.bookings", bookings);
+        SubNumber(ref h, "categories.bookings", bookings);
+        if (budget is not null) { h.Text(" · "); Left(ref h, budget, false); if (PartOf(budget, root) is { } some) { h.Text(" · "); h.T(some); } }
         h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("kg-budget"u8);
