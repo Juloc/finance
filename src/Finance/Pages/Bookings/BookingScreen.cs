@@ -246,7 +246,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var german = h.Texts.Language == "de";
         // the figures of the axis without the currency, the sums stand above
         new Chart("booking-months", [new ChartSeries("") { LabelKey = "overview.sum", Cat = color ?? 0 }], points)
-        { Kind = ChartKind.Area, AreaForm = AreaForm.Plate, Format = v => PlanText.Number(german, (decimal)v, "#,##0"), Height = 150 }.Write(ref h);
+        { Kind = ChartKind.Area, AreaForm = AreaForm.Columns, Format = v => PlanText.Number(german, (decimal)v, "#,##0"), Height = 150 }.Write(ref h);
         h.Close(Tag.Section);
     }
 
