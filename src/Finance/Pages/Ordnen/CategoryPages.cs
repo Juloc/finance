@@ -121,15 +121,15 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
     public void Write(ref Html h)
     {
         var waiting = month.Open.Count > 0 || tidy.Count > 0;
-        h.Open(Tag.Div); h.Class("cat-grid"u8); if (waiting) h.Class("cat-two"u8);
+        h.Open(Tag.Div); h.Class("kg-grid"u8); if (waiting) h.Class("kg-two"u8);
         if (waiting)
         {
-            h.Open(Tag.Div); h.Class("cat-col"u8);
+            h.Open(Tag.Div); h.Class("kg-col"u8);
             Queue(ref h);
             Twice(ref h);
             h.Close(Tag.Div);
         }
-        h.Open(Tag.Div); h.Class("cat-col"u8);
+        h.Open(Tag.Div); h.Class("kg-col"u8);
         Groups(ref h);
         Archived(ref h);
         h.Close(Tag.Div);
@@ -151,23 +151,23 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
     private void Queue(ref Html h)
     {
         if (month.Open.Count == 0) return;
-        h.Open(Tag.Section); h.Class("cat-part"u8);
-        h.Open(Tag.H2); h.Class("cat-h"u8); h.T("analysis.no_category"); h.Close(Tag.H2);
-        h.Open(Tag.Ul); h.Class("cat-tray"u8);
+        h.Open(Tag.Section); h.Class("kg-part"u8);
+        h.Open(Tag.H2); h.Class("kg-h"u8); h.T("analysis.no_category"); h.Close(Tag.H2);
+        h.Open(Tag.Ul); h.Class("kg-tray"u8);
         foreach (var b in month.Open)
         {
             var name = b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose;
-            h.Open(Tag.Li); h.Class("cat-ask"u8);
+            h.Open(Tag.Li); h.Class("kg-ask"u8);
             new Avatar(name) { IconName = Sym.Tag, Cat = 0, Square = true }.Write(ref h);
-            h.Open(Tag.Div); h.Class("cat-name"u8);
-            h.Open(Tag.A); h.Class("cat-title"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D")); h.Text(name); h.Close(Tag.A);
+            h.Open(Tag.Div); h.Class("kg-name"u8);
+            h.Open(Tag.A); h.Class("kg-title"u8); h.Set(Attr.Href, "/bookings/" + b.Id.ToString("D")); h.Text(name); h.Close(Tag.A);
             h.Open(Tag.Span);
             if (b.Day is { } day) { h.Text(AnalysisWords.Day(h, day)); h.Text(" · "); }
             h.Text(b.Account + " · " + PlanText.Money(h, b.Amount, b.Currency).Replace('-', '−'));
             h.Close(Tag.Span);
             if (write)
             {
-                h.Open(Tag.Div); h.Class("cat-do"u8);
+                h.Open(Tag.Div); h.Class("kg-do"u8);
                 if (Of(b.Suggested) is { } suggested)
                 {
                     var name_ = suggested.Name;
@@ -185,7 +185,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Close(Tag.Ul);
         if (month.OpenCount > month.Open.Count)
         {
-            h.Open(Tag.A); h.Class("cat-more"u8); h.Set(Attr.Href, BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, null, null, null, null, false, false, true, true, true, null, false)));
+            h.Open(Tag.A); h.Class("kg-more"u8); h.Set(Attr.Href, BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, null, null, null, null, false, false, true, true, true, null, false)));
             h.T("categories.all_open", "n", month.OpenCount.ToString(CultureInfo.InvariantCulture)); Icon.Write(ref h, Ic.Right); h.Close(Tag.A);
         }
         h.Close(Tag.Section);
@@ -198,21 +198,21 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         var first = tidy[0];
         if (Of(first.SourceId) is not { } source || Of(first.TargetId) is not { } target) return;
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
-        h.Open(Tag.H2); h.Class("cat-twice-title"u8); h.T("categories.twice"); h.Close(Tag.H2);
-        h.Open(Tag.P); h.Class("cat-note"u8); h.T(tidy.Count == 1 ? "tidy.notice_one" : "tidy.notice", "n", tidy.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
-        h.Open(Tag.Div); h.Class("cat-pair"u8);
+        h.Open(Tag.H2); h.Class("kg-twice-title"u8); h.T("categories.twice"); h.Close(Tag.H2);
+        h.Open(Tag.P); h.Class("kg-note"u8); h.T(tidy.Count == 1 ? "tidy.notice_one" : "tidy.notice", "n", tidy.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.P);
+        h.Open(Tag.Div); h.Class("kg-pair"u8);
         foreach (var (c, count) in new[] { (source, first.Bookings), (target, target.Bookings) })
         {
-            h.Open(Tag.Span); h.Class("cat-one"u8);
+            h.Open(Tag.Span); h.Class("kg-one"u8);
             Mark(ref h, c);
-            h.Open(Tag.Span); h.Class("cat-name"u8);
+            h.Open(Tag.Span); h.Class("kg-name"u8);
             h.Open(Tag.B); h.Text(c.Name); h.Close(Tag.B);
             h.Open(Tag.Span); SubNumber(ref h, "categories.bookings", count); h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Close(Tag.Span);
         }
         h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("cat-do"u8);
+        h.Open(Tag.Div); h.Class("kg-do"u8);
         PostButton.Write(ref h, "/categories", "tidy.merge", ButtonKind.Primary, Ic.List, false, [("do", "merge"), ("id", first.SourceId.ToString("D"))]);
         new LinkButton("/categories/tidy", "tidy.view", ButtonKind.Tonal) { IconName = Ic.Right }.Write(ref h);
         h.Close(Tag.Div);
@@ -227,9 +227,9 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         // an archived root stays as the head of its group while an active child of it is shown, or the child could not be reached
         var roots = all.Where(x => x.ParentId is null || !_byId.ContainsKey(x.ParentId.Value)).Where(x => x.ArchivedAt is null || Below(x).Any(k => k.ArchivedAt is null)).OrderBy(x => x.Sort).ThenBy(x => x.Name).ToList();
         if (roots.Count == 0) return;
-        h.Open(Tag.Section); h.Class("cat-part"u8);
-        h.Open(Tag.H2); h.Class("cat-h"u8); h.T("categories.mine"); h.Text(" · " + AnalysisWords.Month(h, month.Month.Month)); h.Close(Tag.H2);
-        h.Open(Tag.Ul); h.Class("cat-tray"u8);
+        h.Open(Tag.Section); h.Class("kg-part"u8);
+        h.Open(Tag.H2); h.Class("kg-h"u8); h.T("categories.mine"); h.Text(" · " + AnalysisWords.Month(h, month.Month.Month)); h.Close(Tag.H2);
+        h.Open(Tag.Ul); h.Class("kg-tray"u8);
         foreach (var root in roots) Group(ref h, root);
         h.Close(Tag.Ul);
         h.Close(Tag.Section);
@@ -240,29 +240,29 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         var children = Below(root).Where(x => x.ArchivedAt is null).ToList();
         var bookings = root.Bookings + Below(root).Sum(x => x.Bookings);
         var budget = BudgetOf(root);
-        h.Open(Tag.Li); h.Class("cat-group"u8);
-        if (children.Count > 0) { h.Open(Tag.Details); h.Class("cat-open"u8); h.Open(Tag.Summary); h.Class("cat-line"u8); }
-        else { h.Open(Tag.Div); h.Class("cat-open"u8); h.Open(Tag.Div); h.Class("cat-line"u8); }
+        h.Open(Tag.Li); h.Class("kg-group"u8);
+        if (children.Count > 0) { h.Open(Tag.Details); h.Class("kg-open"u8); h.Open(Tag.Summary); h.Class("kg-line"u8); }
+        else { h.Open(Tag.Div); h.Class("kg-open"u8); h.Open(Tag.Div); h.Class("kg-line"u8); }
         Mark(ref h, root);
-        h.Open(Tag.Span); h.Class("cat-name"u8);
+        h.Open(Tag.Span); h.Class("kg-name"u8);
         h.Open(Tag.B);
         if (children.Count == 0 && write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + root.Id.ToString("D")); h.Text(root.Name); h.Close(Tag.A); } else h.Text(root.Name);
         h.Close(Tag.B);
-        h.Open(Tag.Span); h.Class("cat-wide"u8);
+        h.Open(Tag.Span); h.Class("kg-wide"u8);
         if (children.Count > 0) { SubNumber(ref h, "categories.subs", children.Count); h.Text(" · "); }
         SubNumber(ref h, "categories.bookings", bookings);
         h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("cat-narrow"u8);
+        h.Open(Tag.Span); h.Class("kg-narrow"u8);
         if (budget is not null) Left(ref h, budget, false); else SubNumber(ref h, "categories.bookings", bookings);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("cat-budget"u8);
+        h.Open(Tag.Span); h.Class("kg-budget"u8);
         if (budget is not null)
         {
             h.Open(Tag.Small); Left(ref h, budget, true); h.Close(Tag.Small);
             var percent = (double)Math.Clamp(budget.Percent, 0m, 100m);
-            h.Open(Tag.Svg); h.Class("cat-bar"u8); h.Class("cat-" + Color(root).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
-            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, "0"); h.Set(Attr.Width, AnalysisPicture.Pct(percent)); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "3.5"); if (budget.State == "over") h.Class("cat-over"u8); h.Close(Tag.Rect);
+            h.Open(Tag.Svg); h.Class("kg-bar"u8); h.Class("cat-" + Color(root).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true");
+            h.Open(Tag.Rect); h.Set(Attr.X, "0"); h.Set(Attr.Y, "0"); h.Set(Attr.Width, AnalysisPicture.Pct(percent)); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "3.5"); if (budget.State == "over") h.Class("kg-over"u8); h.Close(Tag.Rect);
             h.Close(Tag.Svg);
         }
         else { h.Open(Tag.Small); h.T("categories.no_budget"); h.Close(Tag.Small); }
@@ -272,12 +272,12 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         {
             Icon.Write(ref h, Ic.Down);
             h.Close(Tag.Summary);
-            h.Open(Tag.Ul); h.Class("cat-subs"u8);
+            h.Open(Tag.Ul); h.Class("kg-subs"u8);
             foreach (var child in children)
             {
                 h.Open(Tag.Li);
                 Mark(ref h, child);
-                h.Open(Tag.Span); h.Class("cat-name"u8);
+                h.Open(Tag.Span); h.Class("kg-name"u8);
                 h.Open(Tag.B);
                 if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + child.Id.ToString("D")); h.Text(child.Name); h.Close(Tag.A); } else h.Text(child.Name);
                 h.Close(Tag.B);
@@ -304,7 +304,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         var (spent, income) = month.Totals.GetValueOrDefault(c.Id);
         var amount = spent != 0 || income == 0 ? spent : income;
         var text = exact ? PlanText.Money(h, amount, month.Currency) : PlanText.Whole(h, amount, month.Currency);
-        h.Open(Tag.B); h.Class("cat-sum"u8); h.Text(spent == 0 && income != 0 ? "+" + text : text); h.Close(Tag.B);
+        h.Open(Tag.B); h.Class("kg-sum"u8); h.Text(spent == 0 && income != 0 ? "+" + text : text); h.Close(Tag.B);
     }
 
     /// <summary>The monthly budget that counts this category (itself, or through a parent that takes its children in).</summary>
@@ -314,7 +314,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
     private void Left(ref Html h, BudgetRow b, bool withTotal)
     {
         var left = PlanText.Num(b.Left);
-        if (left < 0) { h.Open(Tag.Span); h.Class("cat-bad"u8); h.T("budget.over", "over", PlanText.Whole(h, -left, b.Currency)); h.Close(Tag.Span); }
+        if (left < 0) { h.Open(Tag.Span); h.Class("kg-bad"u8); h.T("budget.over", "over", PlanText.Whole(h, -left, b.Currency)); h.Close(Tag.Span); }
         else if (withTotal) h.T("categories.left_of", ("left", PlanText.Whole(h, left, b.Currency)), ("total", PlanText.Whole(h, PlanText.Num(b.Effective), b.Currency)));
         else h.T("categories.left", "left", PlanText.Whole(h, left, b.Currency));
     }
@@ -340,16 +340,16 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
     {
         var gone = all.Where(x => x.ArchivedAt is not null).OrderBy(x => x.Name).ToList();
         if (gone.Count == 0) return;
-        h.Open(Tag.Details); h.Class("card"u8); h.Class("cat-archive"u8);
+        h.Open(Tag.Details); h.Class("card"u8); h.Class("kg-archive"u8);
         h.Open(Tag.Summary); Icon.Write(ref h, Ic.Right);
-        h.Open(Tag.Span); h.Class("cat-name"u8); h.Open(Tag.B); h.T("categories.archived"); h.Close(Tag.B); h.Open(Tag.Span); SubNumber(ref h, "categories.count", gone.Count); h.Close(Tag.Span); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("kg-name"u8); h.Open(Tag.B); h.T("categories.archived"); h.Close(Tag.B); h.Open(Tag.Span); SubNumber(ref h, "categories.count", gone.Count); h.Close(Tag.Span); h.Close(Tag.Span);
         h.Close(Tag.Summary);
-        h.Open(Tag.Ul); h.Class("cat-subs"u8);
+        h.Open(Tag.Ul); h.Class("kg-subs"u8);
         foreach (var c in gone)
         {
             h.Open(Tag.Li);
             Mark(ref h, c);
-            h.Open(Tag.Span); h.Class("cat-name"u8);
+            h.Open(Tag.Span); h.Class("kg-name"u8);
             h.Open(Tag.B); if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + c.Id.ToString("D")); h.Text(c.Name); h.Close(Tag.A); } else h.Text(c.Name); h.Close(Tag.B);
             h.Open(Tag.Span); SubNumber(ref h, "categories.bookings", c.Bookings); h.Close(Tag.Span);
             h.Close(Tag.Span);

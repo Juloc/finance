@@ -1,52 +1,52 @@
 /* Kategorien, as the accepted draft: what waits beside the list of groups, raised rows in a set-in tray. Tokens only. */
-.cat-grid { display: grid; gap: var(--s5); align-items: start; }
-@media (min-width: 1100px) { .cat-grid.cat-two { grid-template-columns: minmax(360px, 1fr) minmax(0, 1.9fr); } }
-.cat-col { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
-.cat-part { min-width: 0; container-type: inline-size; }
-.cat-h { margin: 0 0 var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
-.cat-tray { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: var(--set-in); }
-.cat-tray > li { min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--raised-small); }
-.cat-ask { display: flex; align-items: flex-start; gap: var(--s3); padding: 10px 14px 10px 12px; }
-.cat-group { display: flex; align-items: flex-start; }
-.cat-group > .cat-open { flex: 1 1 0; min-width: 0; }
-.cat-group > b-menu { flex: none; margin: 10px 6px 0 0; }
-.cat-open > summary { list-style: none; cursor: pointer; }
-.cat-open > summary::-webkit-details-marker, .cat-archive > summary::-webkit-details-marker { display: none; }
-.cat-line { display: flex; align-items: center; gap: var(--s3); min-height: 60px; padding: 9px 4px 9px 12px; min-width: 0; }
-.cat-line > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
-.cat-open[open] > summary > .icon { rotate: 180deg; }
-.cat-name { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
-.cat-name b, .cat-title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
-.cat-name b > a { color: inherit; text-decoration: none; }
-.cat-name > span, .cat-name > .cat-wide, .cat-name > .cat-narrow { font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
-.cat-name > .cat-wide, .cat-budget { display: none; }
+.kg-grid { display: grid; gap: var(--s5); align-items: start; }
+@media (min-width: 1100px) { .kg-grid.kg-two { grid-template-columns: minmax(360px, 1fr) minmax(0, 1.9fr); } }
+.kg-col { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.kg-part { min-width: 0; container-type: inline-size; }
+.kg-h { margin: 0 0 var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
+.kg-tray { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: var(--set-in); }
+.kg-tray > li { min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--raised-small); }
+.kg-ask { display: flex; align-items: flex-start; gap: var(--s3); padding: 10px 14px 10px 12px; }
+.kg-group { display: flex; align-items: flex-start; }
+.kg-group > .kg-open { flex: 1 1 0; min-width: 0; }
+.kg-group > b-menu > .menu-wrap { flex: none; margin: 10px 6px 0 0; }
+.kg-open > summary { list-style: none; cursor: pointer; }
+.kg-open > summary::-webkit-details-marker, .kg-archive > summary::-webkit-details-marker { display: none; }
+.kg-line { display: flex; align-items: center; gap: var(--s3); min-height: 60px; padding: 9px 4px 9px 12px; min-width: 0; }
+.kg-line > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.kg-open[open] > summary > .icon { rotate: 180deg; }
+.kg-name { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
+.kg-name b, .kg-title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+.kg-name b > a { color: inherit; text-decoration: none; }
+.kg-name > span, .kg-name > .kg-wide, .kg-name > .kg-narrow { font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
+.kg-name > .kg-wide, .kg-budget { display: none; }
 @container (min-width: 620px) {
-  .cat-name > .cat-wide { display: block; }
-  .cat-name > .cat-narrow { display: none; }
-  .cat-budget { display: grid; gap: 4px; flex: 0 0 190px; font-size: var(--text-s); color: var(--text-2); }
+  .kg-name > .kg-wide { display: block; }
+  .kg-name > .kg-narrow { display: none; }
+  .kg-budget { display: grid; gap: 4px; flex: 0 0 190px; font-size: var(--text-s); color: var(--text-2); }
 }
-.cat-budget small { font-size: var(--text-xs); }
-.cat-bar { display: block; width: 100%; height: 7px; border-radius: 6px; background: var(--surface-2); box-shadow: var(--set-in); }
-.cat-bar rect { fill: var(--cat); }
-.cat-bar rect.cat-over { fill: var(--danger); }
-.cat-bad { color: var(--danger); font-weight: 600; }
-.cat-sum { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
-.cat-subs { display: grid; list-style: none; margin: 0; padding: 0 var(--s3) var(--s3) var(--s3); border-top: 1px solid var(--line); }
-.cat-subs > li { display: flex; align-items: center; gap: var(--s3); min-height: 56px; }
-.cat-subs > li + li { border-top: 1px solid var(--line); }
-@media (min-width: 900px) { .cat-group .cat-subs { padding-inline-start: 56px; } }
-.cat-subs b-menu { flex: none; }
-.cat-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
-.cat-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: inherit; text-decoration: none; }
-.cat-more > .icon { width: 16px; height: 16px; }
-.cat-twice-title { margin: 0; font-size: var(--text-m, 16px); }
-.cat-pair { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); }
-.cat-one { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
-.cat-pair .cat-name { flex: 0 1 auto; }
-.cat-archive { padding: var(--s3) var(--s4); }
-.cat-archive > summary { display: flex; align-items: center; gap: var(--s3); cursor: pointer; list-style: none; min-height: 44px; }
-.cat-archive > summary > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
-.cat-archive[open] > summary > .icon { rotate: 90deg; }
-.cat-archive .cat-subs { padding-inline: 0; margin-top: var(--s2); }
-@media (max-width: 899px) { .cat-tray { padding: 0; background: none; box-shadow: none; gap: 8px; } }
-.cat-note { margin: 0; font-size: var(--text-s); color: var(--text-2); }
+.kg-budget small { font-size: var(--text-xs); }
+.kg-bar { display: block; width: 100%; height: 7px; border-radius: 6px; background: var(--surface-2); box-shadow: var(--set-in); }
+.kg-bar rect { fill: var(--cat); }
+.kg-bar rect.kg-over { fill: var(--danger); }
+.kg-bad { color: var(--danger); font-weight: 600; }
+.kg-sum { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
+.kg-subs { display: grid; list-style: none; margin: 0; padding: 0 var(--s3) var(--s3) var(--s3); border-top: 1px solid var(--line); }
+.kg-subs > li { display: flex; align-items: center; gap: var(--s3); min-height: 56px; }
+.kg-subs > li + li { border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .kg-group .kg-subs { padding-inline-start: 56px; } }
+.kg-subs .menu-wrap { flex: none; }
+.kg-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.kg-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: var(--s2); padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; color: inherit; text-decoration: none; }
+.kg-more > .icon { width: 16px; height: 16px; }
+.kg-twice-title { margin: 0; font-size: var(--text-m, 16px); }
+.kg-pair { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); }
+.kg-one { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.kg-pair .kg-name { flex: 0 1 auto; }
+.kg-archive { padding: var(--s3) var(--s4); }
+.kg-archive > summary { display: flex; align-items: center; gap: var(--s3); cursor: pointer; list-style: none; min-height: 44px; }
+.kg-archive > summary > .icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.kg-archive[open] > summary > .icon { rotate: 90deg; }
+.kg-archive .kg-subs { padding-inline: 0; margin-top: var(--s2); }
+@media (max-width: 899px) { .kg-tray { padding: 0; background: none; box-shadow: none; gap: 8px; } }
+.kg-note { margin: 0; font-size: var(--text-s); color: var(--text-2); }
