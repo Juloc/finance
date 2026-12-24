@@ -33,6 +33,7 @@
 /* search, order, filters */
 .vt-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "q f" "s s"; align-items: center; gap: var(--s3); margin: 0; }
 .vt-head .field { margin: 0; min-width: 0; }
+.vt-head .dd-button { min-height: 40px; border-radius: var(--r-btn); background: var(--surface); box-shadow: var(--raised-small), var(--sh); font-size: var(--text-s); font-weight: 500; padding-inline: var(--s3); }
 .vt-search { grid-area: q; min-width: 0; margin: 0; }
 .vt-filter { grid-area: f; flex: none; margin: 0; }
 .vt-sort { grid-area: s; position: relative; min-width: 212px; }

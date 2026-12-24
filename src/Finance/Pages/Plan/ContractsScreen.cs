@@ -23,7 +23,6 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     public void Write(ref Html h)
     {
         h.Use("p/BudgetPages.css");      // the heights of the columns
-        h.Use("c/FilterBar.css");      // the white keys of a filter row
         h.Use(ContractWords.Css);
         h.Use("p/ContractsPage.js");
         h.Use("c/DialogHost.js");
@@ -444,7 +443,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         for (var i = 0; i < cycles.Length; i++) cycles[i] = new Choice(ContractGroups.CycleKey(kinds[i].Cycle, kinds[i].Interval), "", Text: ContractWords.Capital(ContractWords.Rhythm(h, kinds[i].Cycle, kinds[i].Interval)));
         string[] Chosen(string? v) => v?.Split(',') ?? [];
 
-        h.Open(Tag.Form); h.Class("vt-head"u8); h.Class("fb-form"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
+        h.Open(Tag.Form); h.Class("vt-head"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, ContractsAddress.Path);
         h.Set(Attr.Role, "search"); h.AttrT(Attr.AriaLabel, "contracts.filter");
         if (allNeeds) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "needs"); h.Set(Attr.Value, "all"); }
         h.Open(Tag.Div); h.Class("search"u8); h.Class("vt-search"u8);
