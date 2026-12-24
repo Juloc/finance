@@ -3082,7 +3082,6 @@ analysis.month11 = November
 analysis.month12 = December
 fill.notice = {n} bookings categorised
 fill.notice_one = 1 booking categorised
-fill.view = View
 fill.undo = Undo
 fill.dismiss = Dismiss
 fill.undone = The categories are taken back.
