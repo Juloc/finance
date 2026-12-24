@@ -1,0 +1,11 @@
+# The figure of this month opens its payments as a window over Verträge; from there every month of the twelve is reached (made-up data).
+open /contracts
+press *still open*
+expect text payments
+press Next month
+press Next month
+expect text payment
+press Month back
+expect text payment
+press Close
+expect text Needs you

@@ -2,6 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.63)
+
+- **Built:** every chart of Verträge, one contract, Budgets, one budget, Sparziele and one booking is the base's chart in form B (columns in grooves); the app draws no columns of its own there. The dashed line (average, limit) is named above the chart. The payments of a month open from the figures of this and the next month, and the window goes back and forward through the twelve.
+- **Changed by it:** a column cannot be pressed (the base's chart has no link per column); a budget's chart has one limit line, the latest; the small columns of a budget row do not turn red.
+- **Still their own:** Analyse, Prognose, the months one picks in the filter of Buchungen, the shares on the card of a bank.
+- **Not checked:** real data, a real phone, weekly and yearly budgets, other currencies.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.62)
 
 - **Built** (ARCHITECTURE 14.2, 14.12): a contract has one hint about its payments at most; two contracts of one provider paid one after the other are one question whatever their amounts. Two contracts, or a contract and a newly found one, become one from either side also when provider and amount changed: the newest payment decides amount, day and provider, the other providers become aliases. "Läuft jetzt woanders" beside "Keine Zahlung mehr" opens the choice. A merge can be taken back (migration 063).
