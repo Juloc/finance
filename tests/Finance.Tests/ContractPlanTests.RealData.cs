@@ -215,6 +215,21 @@ public partial class ContractPlanTests
         Assert.Equal(hint.Key, Assert.Single((await ViewAsync(p)).Hints).Key);
     }
 
+    // ---- the figures -----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task No_category_is_grey_and_no_category_colour()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await ContractAsync(p, "Miete Beispiel", 700m, First.AddMonths(2));
+        var page = await PageAsync(p, "/contracts");
+        Assert.Contains("class=\"vt-cat vt-nocat\"", page);
+        Assert.DoesNotContain("vt-cat cat-9", page);
+        var css = await File.ReadAllTextAsync(Path.Combine(Repository.Root, "src", "Finance", "Pages", "Plan", "ContractsPage.css"), None);
+        Assert.Contains(".vt-cat.vt-nocat { --cat: var(--text-2); }", css);       // a token that follows light and dark
+    }
+
     private static async Task<(System.Net.HttpStatusCode Status, string Html)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);

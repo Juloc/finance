@@ -239,7 +239,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
                 if (pressed) h.Set(Attr.Of("aria-current"), "true");
                 h.Set(Attr.Href, ContractsAddress.Href(query with { CategoryIds = pressed ? null : key.ToString("D") }, allNeeds));
             }
-            else { h.Open(Tag.Span); h.Class("vt-cat"u8); h.Class("cat-9"); }
+            // no category is grey, a colour none of them has
+            else { h.Open(Tag.Span); h.Class("vt-cat"u8); h.Class("vt-nocat"u8); }
             h.Open(Tag.I); h.Close(Tag.I);
             h.Open(Tag.Span); if (cat is not null) h.Text(cat.Name); else h.T("contracts.group.category.none"); h.Close(Tag.Span);
             h.Open(Tag.B); h.Text(ContractWords.Money(h, s.PerMonth, currency)); h.Close(Tag.B);
