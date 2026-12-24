@@ -1253,6 +1253,7 @@ contract.delete_text = "{name}" will be deleted. The bookings stay; only their l
 contract.merge = Merge
 contract.merge_text = What is the same contract as {name}? All payments move to it.
 contract.absorb = The same contract
+contract.merge_pick = Choose one
 contract.merge_found = newly found
 contract.merge_other = Contracts of another currency or direction are not in the list.
 contract.merge_none = There is nothing to merge {name} with.

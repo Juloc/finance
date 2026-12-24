@@ -398,7 +398,7 @@ public sealed class MergeContracts(ContractStore contracts) : Service<MergeReque
         var v = new Validator();
         if (input.SurvivorId is null) v.Fail("survivorId", Validator.Required);
         var chosen = (input.AbsorbedIds?.Length ?? 0) + (input.Proposals?.Length ?? 0);
-        if (chosen is 0 or > 20) v.Fail("absorbedIds", input.AbsorbedIds is null && input.Proposals is null ? Validator.Required : Validator.OutOfRange);
+        if (chosen is 0 or > 20) v.Fail("absorbedIds", chosen == 0 ? Validator.Required : Validator.OutOfRange);
         v.OptionalText("name", input.Name, 100);
         foreach (var proposal in chosen > 20 ? [] : input.Proposals ?? [])
         {

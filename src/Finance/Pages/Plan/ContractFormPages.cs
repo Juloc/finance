@@ -388,14 +388,15 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
             new Notice("", new Say("contract.merge_text", ("name", keep.Name))),
             new Form(Action, new HiddenField("do", "preview"), new HiddenField("survivorId", keep.Id.ToString()), new Piece((ref Html h) => Options(ref h, rows, found))) { Id = "dialog-form" },
         };
-        if (left > 0) content.Add(new Notice("", new T("contract.merge_other")));
+        if (left > 0) content.Add(new Piece((ref Html h) => { h.Open(Tag.P); h.T("contract.merge_other"); h.Close(Tag.P); }));
         Dialog(page, [.. content], back, "contract.merge_preview", Ic.Right, 'm');
     }
 
     // one line per row: name, amount, rhythm, last payment
     private void Options(ref Html h, List<ContractRow> rows, List<ProposalDto> found)
     {
-        var options = new List<Choice>(rows.Count + found.Count);
+        // one at a time, with nothing chosen at first: the list of the base says "all" for several with none ticked
+        var options = new List<Choice>(rows.Count + found.Count + 1) { new("", "contract.merge_pick") };
         foreach (var x in rows)
         {
             var text = Line(h, x.Name, x.Amount, x.Currency, x.Cycle, x.Interval, x.LastPaid);
@@ -403,7 +404,7 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
         }
         foreach (var p in found)
             options.Add(new(ContractHints.Of(p).Key, "", Text: Line(h, p.Name, p.Amount, p.Currency, p.Cycle, p.Interval, p.LastDay) + " · " + h.Plain("contract.merge_found")));
-        new FormSelect("absorbedIds", "contract.absorb", Form, [.. options]) { Multiple = true, Search = true, Chosen = _picked }.Write(ref h);
+        new FormSelect("absorbedIds", "contract.absorb", Form, [.. options], _picked.FirstOrDefault() ?? "") { Search = true }.Write(ref h);
     }
 
     private static string Line(in Html h, string name, string amount, string currency, string cycle, int interval, DateOnly? last) =>
