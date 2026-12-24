@@ -345,7 +345,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         return await ListAsync(sql, userId, state, ct);
     }
 
-    private const string PriceChangesSql =
+    internal const string PriceChangesSql =
         """
         select p.id, p.contract_id, c.name, c.currency, p.old_amount, p.new_amount, p.percent, p.detected_on, p.evidence_id
         from contract_price_changes p join contracts c on c.user_id = p.user_id and c.id = p.contract_id
@@ -360,7 +360,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         where p.user_id = $1 and p.contract_id = $2 and p.status = 'confirmed' order by p.detected_on desc, p.id limit 20
         """;
 
-    private static PriceChangeRow ReadPriceChange(NpgsqlDataReader r) =>
+    internal static PriceChangeRow ReadPriceChange(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), MoneyJson.Text(r.GetDecimal(4)), MoneyJson.Text(r.GetDecimal(5)), r.GetDecimal(6), r.GetFieldValue<DateOnly>(7), Id(r, 8));
 
     public async Task<List<PriceChangeRow>> PriceChangesAsync(Guid userId, CancellationToken ct = default)

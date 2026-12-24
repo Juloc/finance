@@ -20,21 +20,32 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
 
     public async Task<List<SourceValue>> TodayAsync(Guid userId, CancellationToken ct, DepotHoldings? held = null)
     {
-        var sources = new List<SourceValue>();
         var counted = (await accounts.AllAsync(userId, ct)).Where(Counts).ToList();
-        var latest = (await balances.LatestDayAsync(userId, [.. counted.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
+        var latest = await balances.LatestDayAsync(userId, [.. counted.Select(a => a.Id)], ct);
         // a depot with positions (a trade or a snapshot) is valued by them; its entered balance is only the fallback of a depot with none, never both (P1-7)
         var valued = await depots.SourcesAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct, held);
+        var assetRows = await assets.ListAsync(userId, ct);
+        var gaps = await depots.ReportGapsAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct);
+        var loanRows = await loans.ListAsync(userId, ct);
+        return Compose(counted, latest, valued, assetRows, gaps, loanRows.Select(l => (l.Id, l.Name, l.Currency, l.InNetWorth, l.IsActive, l.AccountId, l.DebtValue)));
+    }
+
+    /// <summary>The sources from what was read: the one rule, whoever read it.</summary>
+    public static List<SourceValue> Compose(IReadOnlyList<Account> counted, IEnumerable<Balance> latestRows, IReadOnlyDictionary<Guid, List<SourceValue>> valued, IEnumerable<AssetData> assetRows,
+        IEnumerable<SourceValue> gaps, IEnumerable<(Guid Id, string Name, string Currency, bool InNetWorth, bool IsActive, Guid? AccountId, decimal? DebtValue)> loanRows)
+    {
+        var sources = new List<SourceValue>();
+        var latest = latestRows.ToLookup(b => b.AccountId);
         foreach (var a in counted)
         {
             if (valued.TryGetValue(a.Id, out var fromPositions)) { sources.AddRange(fromPositions); continue; }
             foreach (var b in CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency)
                 sources.Add(new(a.Kind == "depot" ? "depot" : "account", GroupOf(a.Kind), a.Id, null, null, a.Name, b.Currency, a.Kind == "loan" ? -Math.Abs(b.Amount) : b.Amount));
         }
-        foreach (var a in await assets.ListAsync(userId, ct))
+        foreach (var a in assetRows)
             if (a.Fields.InNetWorth && a.Current is { } v) sources.Add(new("asset", "assets", null, a.Id, null, a.Fields.Name, a.Fields.Currency, v.Amount * a.Fields.SharePercent / 100m));
-        sources.AddRange(await depots.ReportGapsAsync(userId, [.. counted.Where(a => a.Kind == "depot")], ct));
-        foreach (var l in await loans.ListAsync(userId, ct))
+        sources.AddRange(gaps);
+        foreach (var l in loanRows)
         {
             if (!l.InNetWorth || !l.IsActive) continue;
             // a debt nobody can state (no figure, or a linked account with no balance in the loan's currency) is named, so the total reads incomplete: never a silent skip, never 0

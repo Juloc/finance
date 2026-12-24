@@ -178,21 +178,29 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     /// <summary>One row that has not moved the booked balance yet: a pending one (whatever its day) or a booked one dated after <c>today</c>.</summary>
     public sealed record Coming(Guid Id, Guid AccountId, DateOnly? Day, decimal Amount, string Currency, string Label, bool Pending);
 
+    private const string ComingSql =
+"""
+        select id, account_id, day, amount, currency, label, pending from (
+          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
+           where user_id = $1 and account_id = any($2) and not is_ignored and status = 'pending' and ended_at is null)
+          union all
+          (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
+           where user_id = $1 and account_id = any($2) and not is_ignored and status = 'booked' and day > $3)) c
+        order by day nulls first, id limit $4
+        """;
+
+    private static Coming ReadComing(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6));
+
     /// <summary>
     /// The rows the forecast adds to the booked balance (ARCHITECTURE 16.3): every pending row and every booked row dated after <paramref name="today"/>, of the accounts named, never an ignored one. A transfer counts: it moves the
     /// money of the account the forecast looks at. At most <see cref="AheadLimit"/> (a person has a handful).
     /// </summary>
     public Task<List<Coming>> ComingAsync(Guid userId, Guid[] accountIds, DateOnly today, CancellationToken ct = default) =>
-        db.QueryAsync(
-            """
-            select id, account_id, day, amount, currency, label, pending from (
-              (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end as label, true as pending from bookings
-               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'pending' and ended_at is null)
-              union all
-              (select id, account_id, day, amount, currency, case when counterparty <> '' then counterparty else purpose end, false from bookings
-               where user_id = $1 and account_id = any($2) and not is_ignored and status = 'booked' and day > $3)) c
-            order by day nulls first, id limit $4
-            """, r => new Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6)), ct, userId, accountIds, today, AheadLimit);
+        db.QueryAsync(ComingSql, ReadComing, ct, userId, accountIds, today, AheadLimit);
+
+    /// <summary><see cref="ComingAsync"/> as a statement of a batch of the caller's, for every account of the person.</summary>
+    public static SqlBatch.Rows<Coming> AddComing(SqlBatch batch, Guid userId, DateOnly today) =>
+        batch.Add(ComingSql.Replace("account_id = any($2) and ", "account_id = any(select id from accounts where user_id = $1) and $2::uuid[] is null and ", StringComparison.Ordinal), ReadComing, userId, null, today, AheadLimit);
 
     /// <summary>
     /// The sum of the booked rows of each day, per account, in one currency: what the walk of a balance from one day to another adds up

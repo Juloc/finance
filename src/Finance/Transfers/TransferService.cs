@@ -62,6 +62,21 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         return offered.Count(p => !TransfersLogic.IsDismissed(dismissed, p));
     }
 
+    /// <summary>The same count as <see cref="OfferCountAsync"/> from statements of a batch of the caller's (call the answer after the batch ran); <paramref name="userId"/> owns every row read.</summary>
+    public Func<int> AddOffers(SqlBatch batch, Guid userId)
+    {
+        var since = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddMonths(-TransfersLogic.OfferMonths);
+        var memory = batch.Add(TransferRuleStore.MemorySql, TransferRuleStore.ReadMemory, userId);
+        var candidates = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null, since);
+        var dismissed = batch.Add("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), userId);
+        return () =>
+        {
+            var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
+            var pairs = TransferDetection.Find([.. candidates.Items.Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null))], rules);
+            return pairs.Count(p => p.Confidence != TransferPair.Auto && !TransfersLogic.IsDismissed(dismissed.Items, p));
+        };
+    }
+
     /// <summary>Links two bookings as the two legs of one transfer, in a transaction of its own (<see cref="TransfersLogic.LinkAsync"/>): the app's own finding (<c>auto</c>) or the person's (<c>manual</c>).</summary>
     public async Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default)
     {

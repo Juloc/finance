@@ -31,9 +31,12 @@ public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time)
             }
         }, ct);
 
+    internal const string PartsSql = "select day, kind, coalesce(account_id, asset_id, loan_id), currency, amount from net_worth_parts where user_id = $1 and day between $2 and $3";
+
+    internal static MeasuredPart ReadPart(NpgsqlDataReader r) => new(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetDecimal(4));
+
     public Task<List<MeasuredPart>> PartsAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct = default) =>
-        db.QueryAsync("select day, kind, coalesce(account_id, asset_id, loan_id), currency, amount from net_worth_parts where user_id = $1 and day between $2 and $3",
-            r => new MeasuredPart(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetDecimal(4)), ct, userId, from, to);
+        db.QueryAsync(PartsSql, ReadPart, ct, userId, from, to);
 
     /// <summary>The people who have anything that could count: the runner captures each in a transaction of its own.</summary>
     public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) =>

@@ -263,8 +263,18 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
         db.QueryAsync("select distinct tax_year from tax_candidates where user_id = $1 order by tax_year desc", r => r.GetInt32(0), ct, userId);
 
     /// <summary>The number of open suggestions of a year (what the December hint says).</summary>
+    private const string OpenSql = "select count(*) from tax_candidates where user_id = $1 and tax_year = $2 and status = 'suggested'";
+
     public async Task<long> OpenSuggestionsAsync(Guid userId, int year, CancellationToken ct) =>
-        await db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1 and tax_year = $2 and status = 'suggested'", ct, userId, year);
+        await db.ScalarAsync<long>(OpenSql, ct, userId, year);
+
+    /// <summary>The switches and the open suggestions of one year, as statements of a batch of the caller's.</summary>
+    public static Func<(bool Enabled, long Open)> AddOpen(SqlBatch batch, Guid userId, int year)
+    {
+        var settings = batch.Add(SettingsSql, ReadSettings, userId);
+        var open = batch.Add(OpenSql, r => r.GetInt64(0), userId, year);
+        return () => ((settings.Items.FirstOrDefault() ?? TaxSettings.Default).Enabled, open.Items.FirstOrDefault());
+    }
 
     /// <summary>The candidates of a year whose booking is a payment of a contract with an unanswered price change (14.2), for the checklist.</summary>
     public async Task<long> PriceChangedAsync(Guid userId, int year, CancellationToken ct) =>

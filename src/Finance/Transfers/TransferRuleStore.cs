@@ -14,11 +14,14 @@ public sealed record TransferRule(Guid Id, Guid AccountId, string CounterpartyNo
 public static class TransferRuleStore
 {
     /// <summary>The rules as the assignment and the detection read them, loaded once.</summary>
+    internal const string MemorySql = "select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1";
+
+    internal static (Guid Account, string Counterparty, bool Income, Guid? Target) ReadMemory(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2) == "in", r.IsDBNull(3) ? null : r.GetGuid(3));
+
     public static async Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMemoryAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
         var memory = new Dictionary<(Guid, string, bool), Guid?>();
-        foreach (var (account, counterparty, income, target) in await db.QueryAsync("select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1",
-            r => (Account: r.GetGuid(0), Counterparty: r.GetString(1), Income: r.GetString(2) == "in", Target: r.IsDBNull(3) ? (Guid?)null : r.GetGuid(3)), ct, userId))
+        foreach (var (account, counterparty, income, target) in await db.QueryAsync(MemorySql, ReadMemory, ct, userId))
             memory[(account, counterparty, income)] = target;
         return memory;
     }

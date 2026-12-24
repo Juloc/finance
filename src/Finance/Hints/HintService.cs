@@ -17,7 +17,15 @@ namespace Finance.Hints;
 public sealed record HintList(IReadOnlyList<Hint> Items, bool Incomplete);
 
 /// <summary>What the start page has read already, so the hints do not read it again: the forecast (still being made, so a task), the status of the budgets, the report currency, the accounts, what counts toward the net worth and the set-aside categories.</summary>
-public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<BudgetRow> Budgets, string Currency, IReadOnlyList<Account> Accounts, IReadOnlyList<SourceValue> Sources, Guid[] Savings);
+public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<BudgetRow> Budgets, string Currency, IReadOnlyList<Account> Accounts, IReadOnlyList<SourceValue> Sources, Guid[] Savings)
+{
+    /// <summary>Everything else the families read, when the caller has read it in its own batch: then no family asks the database.</summary>
+    public HintPre? Pre { get; init; }
+}
+
+/// <summary>What the families of the hints read, read already. <see cref="Spending"/> are the cells of the categories by month (the key <c>category|yyyy-MM-dd</c>) over the usual months and this one, with <see cref="Rates"/> for them.</summary>
+public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<ContractRow> Contracts, IReadOnlyList<PriceChangeRow> Changes, HintStore.Answered Answered, int Offers, int Tidy, HashSet<string> Covered,
+    IReadOnlyList<string> Held, IReadOnlyList<AssetData> Assets, (bool Enabled, long Open)? Tax, IReadOnlyList<Cell> Spending, RateBook Rates);
 
 /// <summary>
 /// The hints (ARCHITECTURE 16.4), computed when the page asks: a pure function of state that already exists, with no stored feed. The same functions are what milestone 7 notifies from. A hint a
@@ -43,25 +51,25 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
                 return null;
             }
         }
-        var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, ct)),
-            Family("transfers", () => TransfersAsync(userId, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
-            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, ct)));
-        var answers = await store.AnsweredAsync(userId, today, ct);
+        var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, shared, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, shared, ct)),
+            Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
+            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)));
+        var answers = shared?.Pre?.Answered ?? await store.AnsweredAsync(userId, today, ct);
         return new([.. answers.Apply(families.SelectMany(f => f ?? [])).Where(h => h.Answer is not null == answered).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
 
     /// <summary>"Steuerjahr prüfen" in December and January, while the assistant is on and suggestions of that year are open; the key names the year, so the next year's is a new hint (ARCHITECTURE 20.6).</summary>
-    private async Task<List<Hint>> TaxAsync(Guid userId, DateOnly today, CancellationToken ct)
+    private async Task<List<Hint>> TaxAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
-        if (HintRules.TaxYearToReview(today) is not { } year || !GermanyTax.Supports(year) || !(await tax.SettingsAsync(userId, ct)).Enabled) return [];
-        var open = await tax.OpenSuggestionsAsync(userId, year, ct);
+        if (HintRules.TaxYearToReview(today) is not { } year || !GermanyTax.Supports(year) || !(shared?.Pre is { } pre ? pre.Tax?.Enabled == true : (await tax.SettingsAsync(userId, ct)).Enabled)) return [];
+        var open = shared?.Pre is { } read ? read.Tax!.Value.Open : await tax.OpenSuggestionsAsync(userId, year, ct);
         return open == 0 ? [] : [new($"tax:{year}", HintRules.Deadline, "hint.tax.year", HintRules.Args(("year", year.ToString()), ("n", open.ToString())), $"/tax/{year}")];
     }
 
-    private async Task<List<Hint>> BanksAsync(Guid userId, CancellationToken ct)
+    private async Task<List<Hint>> BanksAsync(Guid userId, HintShared? shared, CancellationToken ct)
     {
         var hints = new List<Hint>();
-        foreach (var c in (await banks.ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, null), ct)).Items)
+        foreach (var c in shared?.Pre?.Banks ?? (await banks.ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, null), ct)).Items)
             if (c.State is "tan_needed" or "consent_ended" || c is { State: "failing", NextRunAt: null })
                 hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), "/settings/banks"));
         return hints;
@@ -80,12 +88,12 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     }
 
     /// <summary>The deadlines, missing payments and price changes. The contracts that were found are only on Verträge: detection reads more than a year of bookings, which the start page does not pay for.</summary>
-    private async Task<List<Hint>> ContractsAsync(Guid userId, DateOnly today, CancellationToken ct) =>
-        [.. ContractHints.Of(await contracts.ListAsync(userId, null, ct), await contracts.PriceChangesAsync(userId, ct), today)];
+    private async Task<List<Hint>> ContractsAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct) =>
+        [.. ContractHints.Of(shared?.Pre?.Contracts ?? await contracts.ListAsync(userId, null, ct), shared?.Pre?.Changes ?? await contracts.PriceChangesAsync(userId, ct), today)];
 
-    private async Task<List<Hint>> TransfersAsync(Guid userId, CancellationToken ct)
+    private async Task<List<Hint>> TransfersAsync(Guid userId, HintShared? shared, CancellationToken ct)
     {
-        return await transfers.OfferCountAsync(userId, ct) is > 0 and var n ? [new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "/bookings/transfers")] : [];
+        return (shared?.Pre?.Offers ?? await transfers.OfferCountAsync(userId, ct)) is > 0 and var n ? [new("transfers:offers", HintRules.Transfers, "hint.transfers", HintRules.Args(("n", n.ToString())), "/bookings/transfers")] : [];
     }
 
     /// <summary>The balance goes below zero in the next days. Not when a currency had no rate: the forecast is then a lower bound that may be too low, and a hint on it would be a guess.</summary>
@@ -105,7 +113,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var first = new DateOnly(today.Year, today.Month, 1);
         var months = Enumerable.Range(0, HintRules.UsualPeriods + 1).Select(i => first.AddMonths(-i)).ToList();      // this month first, then the closed ones
         // one pass over the seven months, split by month here
-        var all7 = await analysis.CellsAsync(userId, AnalysisStore.ByCategoryMonth, months[^1], today, new(null, null), currency, savings, ct);
+        var all7 = shared?.Pre?.Spending ?? await analysis.CellsAsync(userId, AnalysisStore.ByCategoryMonth, months[^1], today, new(null, null), currency, savings, ct);
         var monthIndex = months.Select((m, i) => (m.ToString("yyyy-MM-dd"), i)).ToDictionary(x => x.Item1, x => x.i);
         var cells = Enumerable.Range(0, months.Count).Select(_ => new List<Cell>()).ToList();
         foreach (var c in all7)
@@ -113,7 +121,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             var bar = c.Key!.IndexOf('|');
             if (monthIndex.TryGetValue(c.Key[(bar + 1)..], out var i)) cells[i].Add(c with { Key = bar == 0 ? null : c.Key[..bar] });
         }
-        var book = await rates.LoadAsync(all7.Select(c => c.Currency).Append(currency), months[^1], today, ct);
+        var book = shared?.Pre?.Rates ?? await rates.LoadAsync(all7.Select(c => c.Currency).Append(currency), months[^1], today, ct);
         // each category's spending per month in the report currency; a month with a missing rate is not trusted: it is no figure, not a 0
         decimal? Spent(int month, string key)
         {
@@ -135,10 +143,10 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     private async Task<List<Hint>> DataAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
         var hints = new List<Hint>();
-        if ((await categories.ReadTidyAsync(userId, ct)).Count is > 0 and var tidy)
+        if ((shared?.Pre?.Tidy ?? (await categories.ReadTidyAsync(userId, ct)).Count) is > 0 and var tidy)
             hints.Add(new("categories:tidy", HintRules.Data, "hint.tidy", HintRules.Args(("n", tidy.ToString())), "/categories/tidy"));
-        var covered = (await rates.CoveredAsync(today, ct)).ToHashSet();
-        foreach (var c in await rates.HeldAsync(userId, ct))
+        var covered = shared?.Pre?.Covered ?? (await rates.CoveredAsync(today, ct)).ToHashSet();
+        foreach (var c in shared?.Pre?.Held ?? await rates.HeldAsync(userId, ct))
             if (!covered.Contains(c)) hints.Add(new($"rate:{c}", HintRules.Data, "hint.rate", HintRules.Args(("currency", c)), "/wealth"));
         // an account has "no balance" when nothing of it counts toward the net worth: a depot valued by its positions has one though it has no entered figure
         var valued = (shared?.Sources ?? await sources.TodayAsync(userId, ct)).Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).ToHashSet();
@@ -147,7 +155,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         foreach (var a in all.Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
             hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance",
                 HintRules.Args(("name", named(a))), "/accounts"));
-        foreach (var a in await assets.ListAsync(userId, ct))
+        foreach (var a in shared?.Pre?.Assets ?? await assets.ListAsync(userId, ct))
             if (a.Fields.InNetWorth && a.Current is { } v && HintRules.ValuationOld(v.ValuedOn, today))
                 hints.Add(new($"valuation:{a.Id:N}", HintRules.Data, "hint.valuation", HintRules.Args(("name", a.Fields.Name)), "/wealth"));
         return hints;

@@ -50,6 +50,21 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         await db.QueryAsync("select loan_id, as_of, amount, id, note from loan_balances where user_id = $1 and loan_id = any($2) order by as_of",
             r => (r.GetGuid(0), new LoanFigure(r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), r.GetGuid(3), r.GetString(4)), ct, userId, loanIds);
 
+    /// <summary>The loans of a person and their figures as statements of a batch of the caller's.</summary>
+    public static (SqlBatch.Rows<Raw> Raws, SqlBatch.Rows<(Guid LoanId, LoanFigure Figure, Guid Id, string Note)> Figures) Add(SqlBatch batch, Guid userId) => (
+        batch.Add($"select {Columns} from loans where user_id = $1 order by is_active desc, name, id", ReadRaw, userId),
+        batch.Add("select loan_id, as_of, amount, id, note from loan_balances where user_id = $1 order by as_of",
+            r => (r.GetGuid(0), new LoanFigure(r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), r.GetGuid(3), r.GetString(4)), userId));
+
+    /// <summary>What <see cref="SplitBookAsync"/> gives, from loans and figures the caller has read.</summary>
+    public static LoanSplitBook SplitBookOf(IEnumerable<Raw> loans, IEnumerable<(Guid LoanId, LoanFigure Figure, Guid Id, string Note)> figures)
+    {
+        var raws = loans.Where(r => r.Fields.ContractId is not null && r.Plan is not null).ToList();
+        if (raws.Count == 0) return LoanSplitBook.Empty;
+        var by = figures.ToLookup(x => x.LoanId, x => x.Figure);
+        return new(raws.ToDictionary(r => r.Fields.ContractId!.Value, r => new LoanSplit(by[r.Id], r.Plan, Money.Digits(r.Fields.Currency))));
+    }
+
     /// <summary>The splits of the person's loans that have a plan and a contract (the analysis and Start read it once when the switch is on); empty when there is none.</summary>
     public async Task<LoanSplitBook> SplitBookAsync(Guid userId, CancellationToken ct)
     {

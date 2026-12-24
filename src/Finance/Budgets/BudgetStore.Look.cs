@@ -30,7 +30,7 @@ public sealed partial class BudgetStore
 
     public const int MostBookings = 200;
 
-    private static SqlBatch.Rows<(Guid Id, BudgetSign Sign)> AddSigns(SqlBatch batch, Guid userId) => batch.Add(
+    internal static SqlBatch.Rows<(Guid Id, BudgetSign Sign)> AddSigns(SqlBatch batch, Guid userId) => batch.Add(
         "select c.id, coalesce(c.icon, p.icon), coalesce(c.color, p.color) from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1",
         r => (Id: r.GetGuid(0), Sign: new BudgetSign(r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2))), userId);
 

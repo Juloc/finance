@@ -145,6 +145,28 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
         return rows;
     }
 
+    /// <summary>One day of one category in one currency: what went out (with refunds, negative) and what came in.</summary>
+    public sealed record DayCell(DateOnly Day, Guid? Category, string Currency, decimal Out, decimal In, long N);
+
+    /// <summary>The booked rows from <paramref name="from"/> to <paramref name="to"/> by day, category and currency, as a statement of a batch of the caller's: the start page makes every sum of it (tiles, months, categories, the usual spending). Savings are told apart by the caller.</summary>
+    public static SqlBatch.Rows<DayCell> AddDayCells(SqlBatch batch, Guid userId, DateOnly from, DateOnly to) => batch.Add(
+        """
+        select day, category_id, currency,
+               coalesce(sum(amount) filter (where amount < 0 or original_account_id is not null), 0),
+               coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*)
+        from counted_rows where status = 'booked' and user_id = $1 and day between $2 and $3
+        group by 1, 2, 3
+        """, r => new DayCell(r.GetFieldValue<DateOnly>(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetInt64(5)), userId, from, to);
+
+    /// <summary>The principal of each loan payment of the window, by the day and category whose spending it leaves (15.12).</summary>
+    public async Task<List<(DateOnly Day, Guid? Category, string Currency, decimal Principal)>> PrincipalsAsync(Guid userId, DateOnly from, DateOnly to, Guid[] savings, LoanSplitBook split, CancellationToken ct)
+    {
+        var list = new List<(DateOnly, Guid?, string, decimal)>();
+        foreach (var p in await LoanPaymentsAsync(userId, ByBucketDay, from, to, new(null, null), "", savings, split, ct))
+            if (split.Of(p.ContractId, p.Day, p.Amount) is { Principal: > 0 } part) list.Add((p.Day, p.Category is { } c ? Guid.Parse(c) : null, p.Currency, part.Principal));
+        return list;
+    }
+
     /// <summary>The five largest outgoing bookings of the period, savings left out, each with the outgoing part that counts.</summary>
     public Task<List<LargeRow>> LargestAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, Guid[] savings, CancellationToken ct) =>
         db.QueryAsync(

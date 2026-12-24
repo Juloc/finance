@@ -45,6 +45,20 @@ public sealed class AssetStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         return await db.QueryAsync($"select {Columns} from assets where user_id = $1 and ($2::uuid is null or id = $2) order by kind, name, id", r => Read(r, valuations, debts), ct, userId, only);
     }
 
+    /// <summary>The assets of a person as <see cref="ListAsync"/> gives them, as statements of a batch of the caller's (call the answer after the batch ran).</summary>
+    public static Func<List<AssetData>> Add(SqlBatch batch, Guid userId)
+    {
+        var valuations = batch.Add("select asset_id, id, amount, valued_on, recorded_at, method, note from asset_valuations where user_id = $1 order by valued_on desc, recorded_at desc",
+            r => (r.GetGuid(0), new Valuation(r.GetGuid(1), r.GetDecimal(2), r.GetFieldValue<DateOnly>(3), r.Time(4), r.GetString(5), r.GetString(6))), userId);
+        var debts = batch.Add("select asset_id, loan_id, allocation_percent, relation from asset_debts where user_id = $1", r => (r.GetGuid(0), new AssetDebt(r.GetGuid(1), r.GetDecimal(2), r.GetString(3))), userId);
+        ILookup<Guid, Valuation>? v = null;
+        ILookup<Guid, AssetDebt>? d = null;
+        // the statements are read in their order, so both lists are whole when the first asset row comes
+        var rows = batch.Add($"select {Columns} from assets where user_id = $1 order by kind, name, id",
+            r => Read(r, v ??= valuations.Items.ToLookup(x => x.Item1, x => x.Item2), d ??= debts.Items.ToLookup(x => x.Item1, x => x.Item2)), userId);
+        return () => rows.Items;
+    }
+
     public async Task<AssetData?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => (await ListAsync(userId, ct, id)).FirstOrDefault();
 
     /// <summary>Makes the asset (with its first value, when there is one) in the call's transaction; the id of it.</summary>
