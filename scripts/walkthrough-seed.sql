@@ -84,7 +84,7 @@ insert into savings_goals (id, user_id, name, target, currency, saved, due, crea
 select '00000000-0000-7000-8000-000000000b01', u.id, 'Urlaub Beispiel', 3000.00, 'EUR', 1240.00, current_date + 300, now(), now()
 from (select id from users order by created_at limit 1) u;
 insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen Beispiel', 5000.00, 'EUR', 5000.00, now() - interval '1 day', now()
+select '00000000-0000-7000-8000-000000000b02', u.id, 'Notgroschen Beispiel', 5000.00, 'EUR', 5000.00, now() - interval '200 days', now()
 from (select id from users order by created_at limit 1) u;
 
 -- Bank connections (invented banks, never read): three connections fill the first three accounts and two more accounts share one name, so Konten shows
@@ -362,3 +362,9 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-0000000015' || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000202', 'looks' || m, 'booked',
        least(current_date, (date_trunc('month', current_date) - make_interval(months => m))::date + 14), (array[400, 200, 200, 180, 250, 300])[m + 1], 'EUR', 'Umbuchung Girokonto', 'UMBUCHUNG GIROKONTO', 'Sparen', now(), now()
 from generate_series(0, 5) m, (select id from users order by created_at limit 1) u;
+-- the course of the three goals: what each said on the 15th of the last months (m months ago); the third goal reached its target six months ago
+insert into savings_goal_steps (id, user_id, goal_id, at, saved)
+select gen_random_uuid(), u.id, ('00000000-0000-7000-8000-000000000' || x.goal)::uuid, least(now(), date_trunc('month', now()) - make_interval(months => x.m) + interval '14 days 12 hours'), x.saved
+from (values ('b01', 6, 720), ('b01', 5, 800), ('b01', 4, 900), ('b01', 3, 1000), ('b01', 2, 1080), ('b01', 1, 1160), ('b01', 0, 1240),
+             ('b03', 5, 0), ('b03', 4, 60), ('b03', 3, 180), ('b03', 2, 300), ('b03', 1, 420), ('b03', 0, 600),
+             ('b02', 7, 4600), ('b02', 6, 5000)) as x(goal, m, saved), (select id from users order by created_at limit 1) u;

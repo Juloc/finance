@@ -294,11 +294,37 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0, second.Kind("savings_goals").GetProperty("new").GetInt32());
 
         // a file as version 1 wrote it (no savings goals): everything else comes
-        var old = parts.Where(p => p.Key is not ("manifest.json" or "data/savings_goals.ndjson")).ToDictionary(p => p.Key, p => p.Value);
+        var old = parts.Where(p => p.Key is not ("manifest.json" or "data/savings_goals.ndjson" or "data/savings_goal_steps.ndjson")).ToDictionary(p => p.Key, p => p.Value);
         var v1 = ExportKit.Zip(old, version: 1);
         var restored = await app.ApplyAsync(cleo, v1);
         Assert.Equal(8, restored.Kind("bookings").GetProperty("new").GetInt32());
         Assert.DoesNotContain(restored.GetProperty("kinds").EnumerateArray(), k => k.GetProperty("kind").GetString() is "savings_goals");
+    }
+
+    [Fact]
+    public async Task The_course_of_a_goal_travels_and_a_file_without_it_starts_one_at_what_the_goal_says()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await app.NewPersonAsync("anna-" + Guid.NewGuid().ToString("N")[..6]);
+        var ben = await app.NewPersonAsync("ben-" + Guid.NewGuid().ToString("N")[..6]);
+        var cleo = await app.NewPersonAsync("cleo-" + Guid.NewGuid().ToString("N")[..6]);
+        await app.WorldAsync(anna);
+        var parts = ExportKit.Unzip(await app.ExportAsync(anna));
+        Assert.Equal(2, Lines(parts, "data/savings_goal_steps.ndjson").Length);
+        const string read = "select saved from savings_goal_steps where user_id = $1 order by at";
+
+        var done = await app.ApplyAsync(ben, ExportKit.With(parts, "README.txt", "x"));
+        Assert.Equal(2, done.Kind("savings_goal_steps").GetProperty("new").GetInt32());
+        Assert.Equal([100.00m, 250.50m], await app.Db.QueryAsync(read, r => r.GetDecimal(0), Ct, ben.Id));
+        // the goal is there now: a second run adds nothing to its course
+        var second = await app.PlanAsync(ben, ExportKit.With(parts, "README.txt", "x"));
+        Assert.Equal(0, second.Kind("savings_goal_steps").GetProperty("new").GetInt32());
+
+        // a file of version 2 (goals, no steps): one step, the saved figure at the goal's last change
+        var old = parts.Where(p => p.Key is not ("manifest.json" or "data/savings_goal_steps.ndjson")).ToDictionary(p => p.Key, p => p.Value);
+        await app.ApplyAsync(cleo, ExportKit.Zip(old, version: 2));
+        Assert.Equal([250.50m], await app.Db.QueryAsync(read, r => r.GetDecimal(0), Ct, cleo.Id));
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from savings_goal_steps s join savings_goals g on g.id = s.goal_id and g.user_id = s.user_id where s.user_id = $1 and s.at = g.updated_at", Ct, cleo.Id));
     }
 
     [Fact]
