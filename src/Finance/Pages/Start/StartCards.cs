@@ -203,7 +203,7 @@ internal sealed class StartBudgets(StartBoard board, Amounts amounts, int rows, 
 {
     public void Write(ref Html h)
     {
-        StartFrame.Open(ref h, title, "nav.budgets");
+        StartFrame.Open(ref h, title, "plan.budgets");
         if (board.Budgets.Count == 0) new Muted("start.budgets_none").Write(ref h);
         else
         {
