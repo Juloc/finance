@@ -70,7 +70,8 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Bekleidung → Einkaufen › Kleidung", html);
         Assert.DoesNotContain("Mein Hobby", html);
         Assert.Contains("href=\"/categories/tidy\"", notice);
-        Assert.Contains("2 Kategorien aus einer Datei", notice);
+        Assert.Contains("Zweimal dasselbe?", notice);
+        Assert.Contains("Alle 2", notice);
         Assert.Equal(HttpStatusCode.SeeOther, posted.Status);
         Assert.StartsWith("/categories", posted.Location);
         Assert.Equal(shopping, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, one));
