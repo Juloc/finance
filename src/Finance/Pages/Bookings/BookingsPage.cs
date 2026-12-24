@@ -216,5 +216,4 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         if (count > 0) { h.Open(Tag.Span); h.Class("list-bar-count"u8); h.Number(count); h.Close(Tag.Span); }
         h.Close(Tag.A);
     }
-    }
 }
