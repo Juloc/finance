@@ -33,7 +33,12 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
 
     private GoalCourse Course(GoalRow g) => view.Courses.GetValueOrDefault(g.Id) ?? new GoalCourse([], [], null, null);
 
-    private static int Cat(GoalRow g) => (g.Id.GetHashCode() & 0x7fffffff) % 10;
+    // the picture colours of goals in the order they are given out: neighbours look different, and none is the red that says "over" elsewhere
+    private static readonly int[] Colours = [1, 3, 4, 0, 6, 2, 7, 5, 9];
+    private readonly Dictionary<Guid, int> _cats = view.Goals.OrderBy(g => g.Id).Select((g, i) => (g.Id, Cat: Colours[i % Colours.Length])).ToDictionary(x => x.Id, x => x.Cat);
+
+    /// <summary>The colour of a goal: by the order the goals were made in (their ids grow with time), so two goals share one only from the tenth on.</summary>
+    private int Cat(GoalRow g) => _cats[g.Id];
 
     private static string Text(int n) => n.ToString(CultureInfo.InvariantCulture);
 
