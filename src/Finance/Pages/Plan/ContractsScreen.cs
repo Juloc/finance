@@ -100,7 +100,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             return new("calendar", 5, row.Name, (ref Html w) =>
             {
                 w.Open(Tag.B); w.Class("vt-warn"u8); w.T(days == 1 ? "contracts.hint.day_left" : "contracts.hint.days_left", "n", days.ToString(CultureInfo.InvariantCulture)); w.Close(Tag.B);
-                var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.AnchorOn, today, today);
+                var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.DueAnchor, today, today);
                 if (ContractFigures.NextEnd(end, row.AutoRenews, row.Cycle, row.Interval) is { } later) { w.Text(", "); w.T("contracts.hint.else_until", "month", BudgetPieces.Month(w, later) + " " + later.Year.ToString(CultureInfo.InvariantCulture)); }
             }, new HintKey("contracts.hint.cancelled", Ic.Check, here, [("do", "cancel"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
         }
@@ -109,7 +109,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             {
                 var amount = ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency);
                 if (row.Cycle == "weekly") w.T("contracts.hint.missing_week", ("amount", amount), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval)));
-                else w.T("contracts.hint.missing_day", ("amount", amount), ("day", row.AnchorOn.Day.ToString(CultureInfo.InvariantCulture)));
+                else w.T("contracts.hint.missing_day", ("amount", amount), ("day", row.DueAnchor.Day.ToString(CultureInfo.InvariantCulture)));
             }, new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "end"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
         return null;
     }

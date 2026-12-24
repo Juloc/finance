@@ -14,7 +14,7 @@ namespace Finance.Tests;
 /// The rules under Verträge (ARCHITECTURE 14.12): the answers to a hint (done, ignored, taken back, shown again only for a new reason), "Ist gekündigt", the groups with their sums and the filters, and the fixed costs month by month.
 /// Invented data only (SEC-06).
 /// </summary>
-public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
+public partial class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);

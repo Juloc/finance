@@ -52,9 +52,11 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
             r => (Contract: r.GetGuid(0), Payment: new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2))), userId, today.AddDays(-30)),
         batch.Add(
             """
-            select id, name, direction, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, created_at from contracts
-            where user_id = $1 and is_active and counts_as_fixed_cost and (ends_on is null or ends_on >= $2)
-            """, r => new ExpectedContract(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetFieldValue<DateOnly>(7),
+            select c.id, c.name, c.direction, c.amount, c.currency, c.cycle, c.interval, c.anchor_on, c.ends_on, c.account_id, c.category_id, c.created_at,
+            """ + ContractStore.RecentDays("c") + """
+             from contracts c where c.user_id = $1 and c.is_active and c.counts_as_fixed_cost and (c.ends_on is null or c.ends_on >= $2)
+            """, r => new ExpectedContract(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetInt32(6),
+                ContractSchedule.DueAnchor(r.GetFieldValue<DateOnly>(7), r.GetString(5), r.GetInt32(6), r.GetFieldValue<DateOnly[]>(12)),
                 r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), DateOnly.FromDateTime(r.Time(11).UtcDateTime), []), userId, today.AddDays(-7)));
 
     /// <summary>
