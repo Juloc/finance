@@ -15,7 +15,7 @@ public sealed record Left(string Table, string Column, string Code);
 /// One kind of row of the export (ARCHITECTURE 18.1, 18.2): <b>every column that is written is named here</b>, in the order of the file, so a new column cannot reach a file or be left out of it without
 /// a line that says so (<c>ExportCoverageTests</c>). <see cref="Key"/> orders the rows and tells one from another; a kind whose key is <c>id</c> is told apart by it, the others by their whole key.
 /// </summary>
-/// <param name="RidesWith">The pointer that ties the rows to a booking: they are restored only for a booking that is new in this restore (a person's own lines and memberships of an existing booking stay).</param>
+/// <param name="RidesWith">The pointer that ties the rows to a booking or a savings goal: they are restored only for one that is new in this restore (a person's own lines, memberships and steps stay).</param>
 /// <param name="Natural">What tells a row from another one of the same person besides its id (a category's key): a restore that finds it under another id uses that one, and compares the rest.</param>
 /// <param name="Ignore">Columns a restore changes on the way in, which a comparison with what is there must not count as a difference.</param>
 /// <param name="History">Written to <c>history/</c> as a record of what happened and never restored.</param>
@@ -124,6 +124,8 @@ public static class ExportKinds
         new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
         // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
         new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), T("created_at"), T("updated_at")], Id),
+        // version 3: the course of each goal; it comes back with a goal that is new in the restore
+        new("savings_goal_steps", "savings_goal_steps", [U("id"), U("goal_id", "savings_goals"), T("at"), N("saved")], Id, RidesWith: "goal_id"),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],
             ["day", "kind", "account_id", "asset_id", "loan_id", "currency"], Order: "\"day\", \"kind\", coalesce(\"account_id\", \"asset_id\", \"loan_id\"), \"currency\""),
     ];

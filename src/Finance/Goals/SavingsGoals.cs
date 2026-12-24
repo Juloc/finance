@@ -40,7 +40,7 @@ public static class SavingsGoals
 
     /// <summary>
     /// How much is short today of an even way to the target, from the day the goal was made (with nothing saved) to the day it is due: 0 when the saved figure is at or above that line.
-    /// Null without a due day and when the goal is reached. The app keeps no history of what was put aside, so this is all that can be said about being on the way.
+    /// Null without a due day and when the goal is reached. The line starts at the day the goal was made, not at what was saved since (see <see cref="GoalSteps"/> for the course).
     /// </summary>
     public static decimal? Behind(decimal target, decimal saved, DateOnly made, DateOnly? due, DateOnly today, int digits)
     {
@@ -95,7 +95,9 @@ public static class SavingsGoals
         var made = await db.ExecAsync(
             "insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) select $1, $2, $3, $4, $5, $6, $7, $8, $8 where (select count(*) from savings_goals where user_id = $2) < $9",
             ct, id, userId, f.Name, f.Target, f.Currency, f.Saved, f.Due, now, MaxPerPerson);
-        return made == 0 ? new Error(ErrorKind.Conflict, "goal.too_many", "There are too many savings goals.") : id;
+        if (made == 0) return new Error(ErrorKind.Conflict, "goal.too_many", "There are too many savings goals.");
+        await StepAsync(db, userId, id, f.Saved, now, ct);
+        return id;
     }
 
     public static async ValueTask<Result<(GoalRow Before, GoalRow After)>> UpdateAsync(IWriteDb db, Guid userId, GoalChange c, DateOnly today, DateTimeOffset now, CancellationToken ct)
@@ -106,8 +108,13 @@ public static class SavingsGoals
         // the currency stays: a goal changes what it wants, never what it is counted in
         if (Check(c.Name ?? old.Name, c.Target ?? old.Target, old.Currency, c.Saved ?? old.Saved, due, today, out var error) is not { } f) return error!;
         await db.ExecAsync("update savings_goals set name = $3, target = $4, saved = $5, due = $6, updated_at = $7 where user_id = $1 and id = $2", ct, userId, c.Id, f.Name, f.Target, f.Saved, f.Due, now);
+        if (f.Saved != old.Saved) await StepAsync(db, userId, c.Id, f.Saved, now, ct);
         return (Row(old, today), Row(new Raw(old.Id, f.Name, f.Target, f.Saved, old.Currency, f.Due, now, old.CreatedAt), today));
     }
+
+    /// <summary>The course of a goal (<see cref="GoalSteps"/>) grows by one; the steps go with their goal.</summary>
+    private static async ValueTask StepAsync(IWriteDb db, Guid userId, Guid goalId, decimal saved, DateTimeOffset at, CancellationToken ct) =>
+        await db.ExecAsync("insert into savings_goal_steps (id, user_id, goal_id, at, saved) values ($1, $2, $3, $4, $5)", ct, Ids.New(), userId, goalId, at, saved);
 
     public static async ValueTask<Result> DeleteAsync(IWriteDb db, Guid userId, Guid id, CancellationToken ct) =>
         await db.ExecAsync("delete from savings_goals where user_id = $1 and id = $2", ct, userId, id) == 0 ? Error.NotFound() : Result.Success;
