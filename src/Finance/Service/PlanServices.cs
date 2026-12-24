@@ -270,7 +270,7 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
 [Tool]
 public sealed class CancelContract(ContractStore contracts, TimeProvider time) : Service<ContractCancel, DateOnly>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractCancel input)
     {

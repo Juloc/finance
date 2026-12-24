@@ -73,7 +73,7 @@ public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimePr
     /// <summary>The key of a found contract holds its provider's text, so it may be longer than the others.</summary>
     internal const int MaxKey = 200, MaxProposalKey = 300;
 
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     internal static void CheckKey(Validator v, string? key) => v.Text("key", key, Finance.Contracts.ContractHints.Proposal(key?.Trim() ?? "") is null ? MaxKey : MaxProposalKey);
 
@@ -115,7 +115,7 @@ public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimePr
 [Tool]
 public sealed class UndoHint(Finance.Contracts.ContractStore contracts) : Service<HintDismiss, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write);
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(HintDismiss input)
     {
