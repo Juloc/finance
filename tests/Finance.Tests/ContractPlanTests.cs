@@ -14,7 +14,7 @@ namespace Finance.Tests;
 /// The rules under Verträge (ARCHITECTURE 14.12): the answers to a hint (done, ignored, taken back, shown again only for a new reason), "Ist gekündigt", the groups with their sums and the filters, and the fixed costs month by month.
 /// Invented data only (SEC-06).
 /// </summary>
-public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
+public partial class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
@@ -87,29 +87,6 @@ public class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True((await UndoAsync(p, key)).Ok);
         Assert.Contains((await ViewAsync(p)).Hints, h => h.Key == key);
         Assert.Equal(ErrorKind.NotFound, (await UndoAsync(p, key)).Error!.Kind);
-    }
-
-    [Fact]
-    public async Task A_payment_that_is_missed_again_shows_although_the_one_before_was_answered()
-    {
-        FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
-        var contract = await ContractAsync(p, "Strom Beispiel", 50m, Today.AddDays(-84), "weekly", 4);
-        await OldAsync(contract);
-        var account = await p.AccountAsync();
-        await p.BookingAsync(account, Today.AddDays(-84).ToString("yyyy-MM-dd"), -50m, "Strom Beispiel");      // paid once
-        await p.BookingAsync(account, Today.ToString("yyyy-MM-dd"), -3m, "Bäckerei Beispiel");                 // and the account is read up to today
-        var row = Assert.Single((await ViewAsync(p)).Items);
-        Assert.NotNull(row.MissingSince);
-        Assert.True(row.MissingLast > row.MissingSince);
-
-        // what was answered some weeks ago named the payment that was the newest then
-        Assert.True((await AnswerAsync(p, $"contract:{contract:N}:{row.MissingSince:yyyy-MM-dd}:missing")).Ok);
-        var key = $"contract:{contract:N}:{row.MissingLast:yyyy-MM-dd}:missing";
-        Assert.Contains((await ViewAsync(p)).Hints, h => h.Key == key);
-
-        Assert.True((await AnswerAsync(p, key)).Ok);
-        Assert.DoesNotContain((await ViewAsync(p)).Hints, h => h.Key.EndsWith(":missing", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -111,7 +111,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var comingRows = shared?.Coming is null ? first.Add(ComingSql, r => new BookingStore.Coming(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), CounterpartyName.Shown(r.IsDBNull(7) ? null : r.GetString(7), r.GetString(5)), r.GetBoolean(6)), userId, today, BookingStore.AheadLimit) : null;
         var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
         var needRows = !(shared?.Rows is not null && q.Skip is null);
-        var contracts = needRows ? ExpectedStore.AddContracts(first, userId, today) : null;
+        var contracts = needRows ? expected.AddContracts(first, userId, today) : null;
         var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
         if (page is not null) page.GoalRows = SavingsGoals.Add(first, userId);
         await first.RunAsync(ct);
@@ -210,7 +210,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         if (q.Behaviour)
         {
             var book = new RateBook(fx.Items);
-            var contractIds = (contracts?.Contracts() ?? []).Select(c => c.Id).ToHashSet();
+            var contractIds = contracts?.Explained() ?? [];
             behaviour = history is null ? Behaviour.None : ForecastMath.Estimate(today, firstDay!.Items.FirstOrDefault(), history.Items.Where(h => h.Day >= from), rows.Scopes.Values, contractIds, book, currency);
             if (!behaviour.Any) assumptions.Add(new("behaviour_none", null));
             else

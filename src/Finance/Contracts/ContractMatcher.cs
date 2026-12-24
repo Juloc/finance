@@ -4,7 +4,7 @@ namespace Finance.Contracts;
 
 /// <summary>
 /// An active contract as the matcher needs it. <see cref="ProviderKey"/> is <see cref="Counterparty.ProviderKey"/> of its match text; a contract with aliases ("Gehört zu") has one ref per key.
-/// <see cref="Anchor"/>, <see cref="Cycle"/> and <see cref="Interval"/> are its due days, <see cref="AccountId"/> its usual account.
+/// <see cref="Anchor"/> (the one of <see cref="ContractSchedule.DueAnchor"/>), <see cref="Cycle"/> and <see cref="Interval"/> are its due days, <see cref="AccountId"/> its usual account.
 /// </summary>
 public sealed record ContractRef(Guid Id, string ProviderKey, string Direction, string Currency, decimal Amount, DateOnly? EndsOn, Guid? CategoryId, Guid? AccountId, DateOnly Anchor, string Cycle, int Interval)
 {

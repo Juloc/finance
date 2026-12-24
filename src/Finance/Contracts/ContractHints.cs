@@ -5,7 +5,7 @@ namespace Finance.Contracts;
 
 /// <summary>
 /// The hints about contracts (ARCHITECTURE 14.12, 16.4), pure: a deadline to cancel by, a payment that is missing, a price that changed, a contract that was found. <b>The key names the reason</b>: the day of the deadline, the
-/// newest payment that was missed, the price change (one row per new amount), the size of the proposal. So an answered hint stays away while its reason is the same, and the next term, the next missed payment or another amount is a new hint.
+/// newest payment that was missed (payments that stopped: the first day of the gap), the price change (one row per new amount), the size of the proposal, the two contracts that are probably one. So an answered hint stays away while its reason is the same, and the next term, the next missed payment or another amount is a new hint.
 /// </summary>
 public static class ContractHints
 {
@@ -13,12 +13,19 @@ public static class ContractHints
 
     public static IEnumerable<Hint> Of(IEnumerable<ContractRow> contracts, IEnumerable<PriceChangeRow> changes, DateOnly today)
     {
-        foreach (var c in contracts)
+        var all = contracts as IReadOnlyList<ContractRow> ?? [.. contracts];
+        foreach (var pair in ContractRenames.Pairs(all))
+            yield return new(pair.Key, HintRules.Deadline, "hint.contract.renamed", HintRules.Args(("old", pair.Old.Name), ("new", pair.New.Name)), $"/contracts/{pair.New.Id}");
+        foreach (var c in all)
         {
             if (c.Ended) continue;
             if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
                 yield return new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))), $"/contracts/{c.Id}");
-            if (c.MissingLast is { } missed)
+            // a late payment is named by the newest day missed; payments that stopped are a reason of their own for the whole gap, named by its first day: "Kommt noch" about a late one does not answer it
+            if (c.ReplacedBy is not null) continue;      // the question about the two names says it
+            if (c.StoppedSince is { } since)
+                yield return new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:stopped", HintRules.Deadline, "hint.contract.stopped", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
+            else if (c.MissingLast is { } missed)
                 yield return new($"contract:{c.Id:N}:{missed:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
         }
         foreach (var p in changes)
@@ -38,7 +45,7 @@ public static class ContractHints
     /// reason under the same key, so an answer that stands for good would hide the next one too: they can only be hidden for some days.
     /// </summary>
     public static bool Answerable(string key) =>
-        key.StartsWith(ProposalPrefix, StringComparison.Ordinal) ? Proposal(key) is not null : key.StartsWith("contract:", StringComparison.Ordinal) || key.StartsWith("price:", StringComparison.Ordinal);
+        key.StartsWith(ProposalPrefix, StringComparison.Ordinal) ? Proposal(key) is not null : key.StartsWith("contract:", StringComparison.Ordinal) || key.StartsWith("price:", StringComparison.Ordinal) || key.StartsWith("rename:", StringComparison.Ordinal);
 
     /// <summary>The proposal a key names, or null when it is the key of another hint or no key of a proposal at all.</summary>
     public static ProposalRequest? Proposal(string key)

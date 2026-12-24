@@ -108,7 +108,7 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
         var texts = h.Texts;
         var german = texts.Language == "de";
         string Word(string key, string what) => WealthText.Say(texts, key) + " " + what;
-        string Money(string amount, string? currency) => PlanText.Money(german, PlanText.Num(amount), currency ?? "EUR");
+        string Money(string amount, string? currency) => MoneyText.Minus(PlanText.Money(german, PlanText.Num(amount), currency ?? "EUR"));
         var columns = new Column<PositionView>[]
         {
             new("depot.col.security", static (ref Html w, PositionView p) =>

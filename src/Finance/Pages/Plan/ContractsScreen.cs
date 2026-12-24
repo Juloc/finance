@@ -46,7 +46,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
 
     private void Needs(ref Html h)
     {
-        var hints = view.Hints.Where(x => Shows(x.Key)).ToList();
+        var lines = new ContractHintLines(_rows, view.PriceChanges, view.Proposals, Categories, ContractsAddress.Href(query, allNeeds), today);
+        var hints = view.Hints.Where(x => lines.Shows(x.Key)).ToList();
         if (hints.Count == 0) return;
         var all = allNeeds || hints.Count <= NeedsShown;
         h.Open(Tag.Section); h.Class("vt-grp"u8); h.Class("vt-needs"u8);
@@ -60,79 +61,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             h.Close(Tag.A);
         }
         h.Close(Tag.Header);
-        h.Open(Tag.Ul); h.Class("vt-tray"u8);
-        foreach (var hint in all ? hints : hints.Take(NeedsShown)) { h.Open(Tag.Li); h.Class("vt-hint"u8); Line(ref h, hint); h.Close(Tag.Li); }
-        h.Close(Tag.Ul);
+        lines.Write(ref h, all ? hints : hints.Take(NeedsShown));
         h.Close(Tag.Section);
-    }
-
-    private bool Shows(string key) => Read(key) is not null;
-
-    private sealed record Say(string Icon, int Colour, string Title, Draw Sub, HintKey Yes, HintKey No, string Href);
-
-    private delegate void Draw(ref Html h);
-
-    private Say? Read(string key)
-    {
-        var here = ContractsAddress.Href(query, allNeeds);
-        if (ContractHints.Proposal(key) is { } p)
-        {
-            var found = view.Proposals.FirstOrDefault(x => x.ProviderKey == p.ProviderKey && x.Currency == p.Currency && x.Direction == p.Direction && x.Cycle == p.Cycle && x.Interval == p.Interval);
-            if (found is null) return null;
-            var view_ = "/contracts/proposal/view?" + ProposalList.Query(found);
-            return new("tag", found.CategoryId is { } id && Categories.TryGetValue(id, out var cat) && cat.Color is { } c ? c % 10 : (found.ProviderKey.Length % 10), found.Name,
-                (ref Html w) => { w.T("contracts.hint.new", ("amount", ContractWords.Money(w, PlanText.Num(found.Amount), found.Currency)), ("cycle", ContractWords.Rhythm(w, found.Cycle, found.Interval))); },
-                new HintKey("contract.proposal_yes", Ic.Plus, Href: view_), new HintKey("contracts.hint.no_contract", Ic.X, here, [("do", "answer"), ("key", key)]), view_);
-        }
-        var parts = key.Split(':');
-        if (parts is ["price", var change] && Guid.TryParse(change, out var changeId) && view.PriceChanges.FirstOrDefault(x => x.Id == changeId) is { } price)
-        {
-            var (from, to) = (PlanText.Num(price.OldAmount), PlanText.Num(price.NewAmount));
-            return new("up", 5, price.ContractName,
-                (ref Html w) => { w.T("contracts.hint.price_sub", ("to", ContractWords.Money(w, to, price.Currency)), ("from", ContractWords.Money(w, from, price.Currency)), ("month", BudgetPieces.Month(w, price.DetectedOn))); },
-                new HintKey("contracts.hint.right", Ic.Check, here, [("do", "price_confirm"), ("id", price.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, here, [("do", "price_ignore"), ("id", price.Id.ToString("D"))]), "/contracts/" + price.ContractId.ToString("D"));
-        }
-        if (parts is not ["contract", var idText, _, var kind] || !Guid.TryParse(idText, out var contract) || !_rows.TryGetValue(contract, out var row)) return null;
-        var href = "/contracts/" + row.Id.ToString("D");
-        if (kind == "deadline" && row.CancelBy is { } by)
-        {
-            var days = by.DayNumber - today.DayNumber;
-            return new("calendar", 5, row.Name, (ref Html w) =>
-            {
-                w.Open(Tag.B); w.Class("vt-warn"u8); w.T(days == 1 ? "contracts.hint.day_left" : "contracts.hint.days_left", "n", days.ToString(CultureInfo.InvariantCulture)); w.Close(Tag.B);
-                var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.AnchorOn, today, today);
-                if (ContractFigures.NextEnd(end, row.AutoRenews, row.Cycle, row.Interval) is { } later) { w.Text(", "); w.T("contracts.hint.else_until", "month", BudgetPieces.Month(w, later) + " " + later.Year.ToString(CultureInfo.InvariantCulture)); }
-            }, new HintKey("contracts.hint.cancelled", Ic.Check, here, [("do", "cancel"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
-        }
-        if (kind == "missing")
-            return new("clock", 5, row.Name, (ref Html w) =>
-            {
-                var amount = ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency);
-                if (row.Cycle == "weekly") w.T("contracts.hint.missing_week", ("amount", amount), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval)));
-                else w.T("contracts.hint.missing_day", ("amount", amount), ("day", row.AnchorOn.Day.ToString(CultureInfo.InvariantCulture)));
-            }, new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "end"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
-        return null;
-    }
-
-    private void Line(ref Html h, Finance.Hints.Hint hint)
-    {
-        var say = Read(hint.Key)!;
-        var title = hint.Code switch
-        {
-            "hint.contract.deadline" => "contracts.hint.cancel_q",
-            "hint.contract.missing" => "contracts.hint.missing_t",
-            "hint.contract.price" => "contracts.hint.dearer",
-            "hint.contract.price_down" => "contracts.hint.cheaper",
-            _ => null,
-        };
-        h.Open(Tag.A); h.Class("vt-what"u8); h.Set(Attr.Href, say.Href);
-        new Avatar(say.Title) { IconName = say.Icon, Cat = say.Colour }.Write(ref h);
-        h.Open(Tag.Span); h.Class("vt-g"u8);
-        h.Open(Tag.Span); h.Class("vt-rn"u8); if (title is null) h.Text(say.Title); else h.T(title, "name", say.Title); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("vt-rm"u8); say.Sub(ref h); h.Close(Tag.Span);
-        h.Close(Tag.Span);
-        h.Close(Tag.A);
-        new HintAnswerKeys(say.Yes, say.No).Write(ref h);
     }
 
     // ---- the fixed costs
@@ -227,7 +157,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
                 if (pressed) h.Set(Attr.Of("aria-current"), "true");
                 h.Set(Attr.Href, ContractsAddress.Href(query with { CategoryIds = pressed ? null : key.ToString("D") }, allNeeds));
             }
-            else { h.Open(Tag.Span); h.Class("vt-cat"u8); h.Class("cat-9"); }
+            // no category is grey, a colour none of them has
+            else { h.Open(Tag.Span); h.Class("vt-cat"u8); h.Class("vt-nocat"u8); }
             h.Open(Tag.I); h.Close(Tag.I);
             h.Open(Tag.Span); if (cat is not null) h.Text(cat.Name); else h.T("contracts.group.category.none"); h.Close(Tag.Span);
             h.Open(Tag.B); h.Text(ContractWords.Money(h, s.PerMonth, currency)); h.Close(Tag.B);
@@ -246,13 +177,16 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         Filters(ref h);
         var ended = view.Items.Where(c => c.Ended).OrderByDescending(c => c.EndsOn).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var running = view.Items.Where(c => !c.Ended).ToList();
-        var income = running.Where(c => c.Direction == "income").ToList();
-        var out_ = running.Where(c => c.Direction != "income").ToList();
-        if (out_.Count + income.Count > 0)
+        // payments stopped: a group of its own at the end of the running ones, in no sum; by due day those with no payment ahead stand there too
+        var quiet = running.Where(c => c.StoppedSince is not null || c.NextDay is null && query.Group is null or ContractGroups.Due).OrderBy(c => c.StoppedSince ?? DateOnly.MaxValue).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var income = running.Where(c => c.Direction == "income" && !quiet.Contains(c)).ToList();
+        var out_ = running.Where(c => c.Direction != "income" && !quiet.Contains(c)).ToList();
+        if (running.Count > 0)
         {
             ColumnHead(ref h);
             foreach (var g in Groups(h, out_)) Group(ref h, g.Title, g.Right, g.Items);
             if (income.Count > 0) Group(ref h, h.Plain("contracts.income"), IncomeSum(h, income), income);
+            if (quiet.Count > 0) Group(ref h, h.Plain("contracts.group.due.none"), null, quiet);
         }
         if (ended.Count > 0)
         {
@@ -296,7 +230,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         foreach (var g in groups)
         {
             var title = g.Name ?? Name(h, kind, g.Key);
-            result.Add(new(title, kind == ContractGroups.Due && g.Key == ContractGroups.None ? null : Average(h, g.Items), g.Items));
+            result.Add(new(title, Average(h, g.Items), g.Items));
         }
         return result;
     }
@@ -365,7 +299,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         var category = c.CategoryId is { } k && Categories.TryGetValue(k, out var cat) ? cat.Name : null;
         var rhythm = ContractWords.Rhythm(h, c.Cycle, c.Interval);
         var ends = c.EndsOn is { } e && (c.Ended || c.Cancelled) ? e : (DateOnly?)null;
-        var endsText = ends is { } end ? h.Plain(c.Ended ? "contracts.ended_on" : "contracts.ends_on").Replace("{day}", ContractWords.Short(h, end, today), StringComparison.Ordinal)
+        var endsText = c.StoppedSince is { } since ? h.Plain("contracts.since_nothing").Replace("{month}", ContractWords.Month(h, since, today), StringComparison.Ordinal)
+            : ends is { } end ? h.Plain(c.Ended ? "contracts.ended_on" : "contracts.ends_on").Replace("{day}", ContractWords.Short(h, end, today), StringComparison.Ordinal)
             : c.Ended ? h.Plain("contract.ended") : null;
         var next = c.Ended ? (DateOnly?)null : c.NextDay;
         var by = c.Ended ? null : c.CancelBy;
@@ -399,15 +334,15 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         else if (by is { } day) { h.Open(Tag.Span); if (soon) h.Class("vt-warn"u8); h.Text(ContractWords.Short(h, day, today)); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-far");
-        if (!c.Ended && view.Page.Moves.TryGetValue(c.Id, out var move))
+        if (!c.Ended && c.StoppedSince is null && view.Page.Moves.TryGetValue(c.Id, out var move))
         {
             var diff = move.New - move.Old;
-            h.Text((diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), c.Currency));
+            h.Text((diff > 0 ? "+" : "−") + ContractWords.Money(h, Math.Abs(diff), c.Currency));
             h.Open(Tag.Small); h.T("contracts.since", "day", ContractWords.MonthYear(h, move.Since)); h.Close(Tag.Small);
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-mid vt-right");
-        if (!income && !c.Ended)
+        if (!income && !c.Ended && c.StoppedSince is null)
         {
             if (!c.Cancelled) h.Text(ContractWords.Money(h, PlanText.Num(c.PerYear), c.Currency));
             else if (Left(c) is > 0 and var left) h.T("contracts.left", "amount", ContractWords.Money(h, left, c.Currency));

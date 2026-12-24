@@ -36,26 +36,17 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     public const int Years = 10;
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
-    /// <summary>The contracts the generator reads and the payments linked to them in the last weeks: statements of a batch of the caller's.</summary>
-    public sealed class ContractsRead(SqlBatch.Rows<(Guid Contract, Payment Payment)> payments, SqlBatch.Rows<ExpectedContract> contracts)
+    /// <summary>The contracts the generator reads and the payments linked to them: statements of a batch of the caller's.</summary>
+    public sealed class ContractsRead(ContractStore.Standing standing, DateOnly today)
     {
-        /// <summary>The contracts with the payments met to them (call after the batch ran).</summary>
-        public List<ExpectedContract> Contracts()
-        {
-            var by = payments.Items.ToLookup(p => p.Contract, p => p.Payment);
-            return [.. contracts.Items.Select(c => c with { Payments = [.. by[c.Id]] })];
-        }
+        /// <summary>The contracts with the payments met to them (call after the batch ran); one whose payments stopped is not among them.</summary>
+        public List<ExpectedContract> Contracts() => standing.Expected(today.AddDays(-7));
+
+        /// <summary>The ids of the contracts whose past payments are no everyday spending, those that stopped too.</summary>
+        public HashSet<Guid> Explained() => standing.Explained(today.AddDays(-7));
     }
 
-    public static ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(
-        batch.Add($"select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2 and {ContractStore.Paid("bookings")}",
-            r => (Contract: r.GetGuid(0), Payment: new Payment(r.GetGuid(1), r.GetFieldValue<DateOnly>(2))), userId, today.AddDays(-30)),
-        batch.Add(
-            """
-            select id, name, direction, amount, currency, cycle, interval, anchor_on, ends_on, account_id, category_id, created_at from contracts
-            where user_id = $1 and is_active and counts_as_fixed_cost and (ends_on is null or ends_on >= $2)
-            """, r => new ExpectedContract(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetFieldValue<DateOnly>(7),
-                r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.IsDBNull(10) ? null : r.GetGuid(10), DateOnly.FromDateTime(r.Time(11).UtcDateTime), []), userId, today.AddDays(-7)));
+    public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, time.LocalTimeZone), today);
 
     /// <summary>
     /// What the generator gives from the first late day to the snapshot's last day, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out

@@ -23,7 +23,7 @@ internal static class ContractForm
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
         // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
-        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
+        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
         List<IComponent> more =
         [
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Hint("contract.match_text_hint"),
@@ -36,6 +36,7 @@ internal static class ContractForm
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
             new FormSelect("noticeUnit", "contract.notice_unit", state, [new Choice("days", "contract.unit.days"), new Choice("weeks", "contract.unit.weeks"), new Choice("months", "contract.unit.months")], c?.NoticeUnit ?? "months"),
             new FormSwitch("autoRenews", "contract.auto_renews", state, c?.AutoRenews ?? false),
+            new ShownWhen(state, "autoRenews", ["1"], new FormControl("renewMonths", "contract.renew_months", state, ControlKind.Number, 3, c?.RenewMonths?.ToString(CultureInfo.InvariantCulture) ?? "").Range("1", "120").Hint("contract.renew_months_hint")),
             new FormSelect("cancelState", "contract.cancel_state", state, [.. ContractStore.CancelStates.Select(x => new Choice(x, "contract.state." + x))], c?.CancelState ?? "none"),
             new FormControl("cancelSentOn", "contract.sent_on", state, ControlKind.Date, start: Day(c?.CancelSentOn)),
             new FormControl("cancelConfirmedOn", "contract.confirmed_on", state, ControlKind.Date, start: Day(c?.CancelConfirmedOn)),
@@ -67,10 +68,14 @@ internal static class ContractForm
         var interval = 1;
         if (intervalText.Length > 0) { if (int.TryParse(intervalText, NumberStyles.None, CultureInfo.InvariantCulture, out var i)) interval = i; else wrongField ??= "interval"; }
         bool On(string name) => f.Get(name) is "on" or "true" or "1";
+        // only a contract that renews has a term to renew for: the field is hidden otherwise, and what it still holds is not taken
+        var renewText = On("autoRenews") ? f.Get("renewMonths").Trim() : "";
+        int? renew = null;
+        if (renewText.Length > 0) { if (int.TryParse(renewText, NumberStyles.None, CultureInfo.InvariantCulture, out var months)) renew = months; else wrongField ??= "renewMonths"; }
         Guid? Id(string name) => Guid.TryParse(f.Get(name), out var g) ? g : null;
         return new ContractRequest(f.Get("direction"), f.Get("name"), amount, currency, f.Get("cycle"), interval, PlanText.ReadDay(f.Get("anchorOn")),
             PlanText.ReadDay(f.Get("endsOn")), Id("accountId"), Id("categoryId"), isActive, On("countsAsFixedCost"), PlanText.ReadDay(f.Get("minTermEndsOn")), notice, notice is null ? null : f.Get("noticeUnit"), On("autoRenews"),
-            f.Get("cancelState"), PlanText.ReadDay(f.Get("cancelSentOn")), PlanText.ReadDay(f.Get("cancelConfirmedOn")), f.Get("customerNumber"), f.Get("contact"), f.Get("note"), f.Get("matchText"));
+            f.Get("cancelState"), PlanText.ReadDay(f.Get("cancelSentOn")), PlanText.ReadDay(f.Get("cancelConfirmedOn")), f.Get("customerNumber"), f.Get("contact"), f.Get("note"), f.Get("matchText"), renew);
     }
 
     /// <summary>The answer for a field whose text is no number: that field is marked, nothing is saved.</summary>
@@ -78,7 +83,7 @@ internal static class ContractForm
 
     /// <summary>The request that says what a contract is now, to change one thing of it (end it, take it up again) without the person's form.</summary>
     public static ContractRequest Of(ContractRow c, bool isActive) => new(c.Direction, c.Name, PlanText.Num(c.Amount), c.Currency, c.Cycle, c.Interval, c.AnchorOn, c.EndsOn, c.AccountId, c.CategoryId, isActive,
-        c.CountsAsFixedCost, c.MinTermEndsOn, c.NoticeValue, c.NoticeUnit, c.AutoRenews, c.CancelState, c.CancelSentOn, c.CancelConfirmedOn, c.CustomerNumber, c.Contact, c.Note, null);
+        c.CountsAsFixedCost, c.MinTermEndsOn, c.NoticeValue, c.NoticeUnit, c.AutoRenews, c.CancelState, c.CancelSentOn, c.CancelConfirmedOn, c.CustomerNumber, c.Contact, c.Note, null, c.RenewMonths);
 }
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
@@ -118,7 +123,8 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 /// </summary>
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
-public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, TimeProvider time) : Page
+public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
+    CancelContract cancel, UndoPriceAnswer unprice, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private Finance.Loans.LoanRow? _loan;
@@ -140,25 +146,44 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var here = "/contracts/" + id;
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update, unprice);
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var row = current.Value.Contract;
         switch (form.Get("do"))
         {
+            // the answers of the hints at the top stay on the contract
+            case "answer":
+            {
+                var key = form.Get("key");
+                var done = await c.Run(answer, new HintAnswer(key, "ignored"));
+                return done.Ok ? PageResult.Redirect(here, "contracts.answered", action: ContractUndo.Action(here, "undo=answer&h=" + ContractsScreen.Token(key))) : PageResult.Fail(done.Error!);
+            }
+            case "cancel":
+            {
+                var done = await c.Run(cancel, new ContractCancel(id));
+                return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(row))) : PageResult.Fail(done.Error!);
+            }
+            case "stop":
+            {
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
+                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
+            }
             case "end" or "reactivate":
             {
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, form.Get("do") == "reactivate")));
-                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "end" ? "contract.ended_hint" : "contract.reactivated") : PageResult.From(done.Error!);
+                var end = form.Get("do") == "end";
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, !end)));
+                return done.Ok ? PageResult.Redirect(here, end ? "contract.ended_hint" : "contract.reactivated", action: end ? ContractUndo.Action(here, "undo=end&id=" + id.ToString("D")) : null) : PageResult.From(done.Error!);
             }
             case "undo" when Guid.TryParse(form.Get("change"), out var undoId):
             {
                 var done = await c.Run(undo, new ById(undoId));
                 return done.Ok ? PageResult.Redirect(here, "contract.change_undone") : PageResult.From(done.Error!);
             }
-            case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change"), out var change):
+            case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change") is { Length: > 0 } named ? named : form.Get("id"), out var change):
             {
                 var done = await c.Run(resolve, new PriceChangeAnswer(change, form.Get("do") == "price_confirm"));
-                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored", action: ContractUndo.Action(here, "undo=price&id=" + change.ToString("D"))) : PageResult.Fail(done.Error!);
             }
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
@@ -262,6 +287,7 @@ public sealed class ContractMergePage(ReadContracts read, MergeContracts merge) 
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
         _survivor = c.QueryGuid("survivor") ?? Guid.Empty;
+        if (c.QueryGuid("absorbed") is { } other) _absorbed = [other];
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)

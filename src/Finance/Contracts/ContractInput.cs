@@ -4,7 +4,7 @@ namespace Finance.Contracts;
 
 public sealed record ContractRequest(string? Direction, string? Name, decimal? Amount, string? Currency, string? Cycle, int? Interval, DateOnly? AnchorOn, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
     bool? IsActive, bool? CountsAsFixedCost, DateOnly? MinTermEndsOn, int? NoticeValue, string? NoticeUnit, bool? AutoRenews, string? CancelState, DateOnly? CancelSentOn, DateOnly? CancelConfirmedOn,
-    string? CustomerNumber, string? Contact, string? Note, string? MatchText = null);
+    string? CustomerNumber, string? Contact, string? Note, string? MatchText = null, int? RenewMonths = null);
 public sealed record ProposalDto(string ProviderKey, string Name, string Direction, string Currency, string Cycle, int Interval, string Amount, decimal Confidence, bool Sure, int Payments, DateOnly FirstDay, DateOnly LastDay, DateOnly NextDay, Guid? CategoryId, Guid? AccountId);
 public sealed record ProposalRequest(string? ProviderKey, string? Currency, string? Direction, string? Cycle, int? Interval, decimal? Amount = null);
 /// <summary>A proposal answered as "ended" (on a day, or on the day of its last payment), as "the same as" an existing contract, and a change of a contract from a day.</summary>
@@ -75,6 +75,7 @@ public static class ContractInput
             v.Int("noticeValue", b.NoticeValue, 0, 3650);
             v.OneOf("noticeUnit", b.NoticeUnit, ContractStore.NoticeUnits);
         }
+        if (b.RenewMonths is not null) v.Int("renewMonths", b.RenewMonths, 1, 120);
         var customer = v.OptionalText("customerNumber", b.CustomerNumber, 100);
         var contact = v.OptionalText("contact", b.Contact, 300);
         var note = v.OptionalText("note", b.Note, 2000, multiline: true);
@@ -82,7 +83,7 @@ public static class ContractInput
         error = v.Error;
         return v.Ok
             ? new ContractFields(direction, name, money!.Amount, money.Currency, cycle, interval, b.AnchorOn!.Value, b.EndsOn, b.AccountId, b.CategoryId, b.IsActive ?? true, b.CountsAsFixedCost ?? true, b.MinTermEndsOn,
-                b.NoticeValue, b.NoticeValue is null ? null : b.NoticeUnit, b.AutoRenews ?? false, state, b.CancelSentOn, b.CancelConfirmedOn, customer, contact, note, MatchText: matchText)
+                b.NoticeValue, b.NoticeValue is null ? null : b.NoticeUnit, b.AutoRenews ?? false, state, b.CancelSentOn, b.CancelConfirmedOn, customer, contact, note, MatchText: matchText, RenewMonths: b.RenewMonths)
             : null;
     }
 }

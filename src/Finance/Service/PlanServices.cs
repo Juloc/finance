@@ -418,6 +418,19 @@ public sealed class ResolvePriceChange(ContractStore contracts) : Service<PriceC
     }
 }
 
+/// <summary>"Zurück" of an answer to a price: the amount comes back and the question too, as long as nothing newer changed the contract.</summary>
+[Tool]
+public sealed class UndoPriceAnswer(ContractStore contracts) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await contracts.UndoPriceAnswerAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
 /// <summary>By hand: the contract a booking pays (manual), "not a payment of any contract" (none), or back to what the app judges (neither).</summary>
 [Tool]
 public sealed class SetBookingContract(ContractStore contracts) : Service<BookingContractChange, None>
@@ -478,7 +491,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
         var owned = ids is not null ? first.Add("select count(*) from categories where user_id = $1 and id = any($2)", r => r.GetInt64(0), c.UserId, ids) : null;
         var real = first.Add($"{BookingStore.With} select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", BookingStore.Read,
             BookingStore.Arguments(c.UserId, filter.AccountId, null, null, BookingStore.AheadLimit + 1, new BookingFilter(filter.Text, filter.Direction, To: to, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId, Part: "ahead", Today: today)));
-        var contracts = ExpectedStore.AddContracts(first, c.UserId, today);
+        var contracts = expected.AddContracts(first, c.UserId, today);
         var basics = BudgetStore.AddPlanSnapshot(first, c.UserId, today);
         await first.RunAsync(c.Ct);
         if (account?.Items.Count == 0 || contract?.Items.Count == 0 || (owned is not null && owned.Items[0] != ids!.Length)) return Error.NotFound();

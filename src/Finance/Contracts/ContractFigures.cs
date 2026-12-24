@@ -22,11 +22,11 @@ public static class ContractFigures
         return steps;
     }
 
-    /// <summary>The average month by main category and currency, the dearest first: the running expense contracts that count as fixed costs.</summary>
+    /// <summary>The average month by main category and currency, the dearest first: the running expense contracts that count as fixed costs, without those whose payments stopped.</summary>
     public static List<CategoryShare> Shares(IEnumerable<ContractRow> contracts, IReadOnlyDictionary<Guid, ContractCategory> categories)
     {
         Guid? Main(Guid? id) => id is { } own && categories.TryGetValue(own, out var c) ? c.Parent is { } up && categories.ContainsKey(up) ? up : own : null;
-        return [.. contracts.Where(c => !c.Ended && c.Direction == "expense" && c.CountsAsFixedCost)
+        return [.. contracts.Where(c => !c.Ended && c.Direction == "expense" && c.CountsAsFixedCost && c.StoppedSince is null)
             .GroupBy(c => (Category: Main(c.CategoryId), c.Currency))
             .Select(g => new CategoryShare(g.Key.Category, g.Key.Currency, Math.Round(g.Sum(c => Yearly(c)) / 12m, Money.Digits(g.Key.Currency), MidpointRounding.AwayFromZero)))
             .OrderBy(s => s.Currency, StringComparer.Ordinal).ThenByDescending(s => s.PerMonth).ThenBy(s => s.Category)];
@@ -43,5 +43,9 @@ public static class ContractFigures
     /// How a deadline goes on: when the contract ends if it is cancelled by <paramref name="cancelBy"/> (<paramref name="end"/>), and, when it renews by itself, the end of the term after that one, which is what is
     /// missed. A contract that does not renew has none.
     /// </summary>
-    public static DateOnly? NextEnd(DateOnly end, bool autoRenews, string cycle, int interval) => autoRenews ? ContractCycle.Occurrence(end, cycle, interval, 1) : null;
+    public static DateOnly? NextEnd(DateOnly end, bool autoRenews, string cycle, int interval, int? renewMonths = null)
+    {
+        var (every, count) = ContractTerm.Terms(cycle, interval, renewMonths);
+        return autoRenews ? ContractCycle.Occurrence(end, every, count, 1) : null;
+    }
 }

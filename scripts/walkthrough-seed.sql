@@ -400,3 +400,14 @@ select gen_random_uuid(), u.id, ('00000000-0000-7000-8000-000000000' || x.goal):
 from (values ('b01', 6, 720), ('b01', 5, 800), ('b01', 4, 900), ('b01', 3, 1000), ('b01', 2, 1080), ('b01', 1, 1160), ('b01', 0, 1240),
              ('b03', 5, 0), ('b03', 4, 60), ('b03', 3, 180), ('b03', 2, 300), ('b03', 1, 420), ('b03', 0, 600),
              ('b02', 7, 4600), ('b02', 6, 5000)) as x(goal, m, saved), (select id from users order by created_at limit 1) u;
+
+-- Verträge with real-looking faults: payments that stopped (a newspaper paid seven, six and five months ago) and one contract under a new name (a club paid until two months ago, then another name with the same amount) (invented).
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, account_id, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-000000000a3' || x.n)::uuid, u.id, 'expense', x.name, upper(x.name), x.amount, 'EUR', 'monthly', 1, (date_trunc('month', current_date) - make_interval(months => x.since))::date, '00000000-0000-7000-8000-000000000201',
+       true, true, false, false, 'none', '', '', '', now() - interval '1 year', now(), x.name
+from (values (1, 'Zeitungsabo Beispiel', 8.50, 7), (2, 'Turnverein Beispiel', 18.00, 4), (3, 'Sportgemeinschaft Muster', 18.00, 1)) x(n, name, amount, since), (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, contract_id, contract_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000a3' || lpad((x.n * 100 + x.ago)::text, 4, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkq' || x.n || '-' || x.ago, 'booked', (date_trunc('month', current_date) - make_interval(months => x.ago))::date,
+       x.amount, 'EUR', x.name, upper(x.name), 'Beitrag', ('00000000-0000-7000-8000-000000000a3' || x.n)::uuid, 'manual', now(), now()
+from (values (1, 'Zeitungsabo Beispiel', -8.50, 7), (1, 'Zeitungsabo Beispiel', -8.50, 6), (1, 'Zeitungsabo Beispiel', -8.50, 5), (2, 'Turnverein Beispiel', -18.00, 4), (2, 'Turnverein Beispiel', -18.00, 3), (2, 'Turnverein Beispiel', -18.00, 2),
+             (3, 'Sportgemeinschaft Muster', -18.00, 1)) x(n, name, amount, ago), (select id from users order by created_at limit 1) u;

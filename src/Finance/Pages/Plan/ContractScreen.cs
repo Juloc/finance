@@ -26,10 +26,12 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Use("p/BudgetPages.css");      // the heights of the columns
         h.Use(ContractWords.Css);
         h.Open(Tag.Div); h.Class("vc"u8);
+        if (write && detail.Hints.Count > 0) Needs(ref h);
         Head(ref h);
         h.Open(Tag.Div); h.Class("vc-cols"u8);
         h.Open(Tag.Div); h.Class("vc-col"u8);
-        if (_row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
+        // who may answer reads it at the top, with the two answers
+        if (!write && _row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
         Cancel(ref h);
         Price(ref h);
         Changes(ref h);
@@ -40,9 +42,28 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Close(Tag.Div);
     }
 
+    /// <summary>The hints of "Braucht dich" about this contract, the same sentences and the same two answers.</summary>
+    private void Needs(ref Html h)
+    {
+        var lines = new ContractHintLines(detail.Rows, detail.PriceChange is { } change ? [change] : [], [], Categories, Here, today);
+        h.Open(Tag.Div); h.Class("vt-main"u8);
+        h.Open(Tag.Section); h.Class("vt-grp"u8); h.Class("vt-needs"u8);
+        lines.Write(ref h, detail.Hints);
+        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+    }
+
     /// <summary>"um einen Monat", "um 2 Jahre": how long one more term is.</summary>
     private string Period(in Html h) =>
-        h.Plain("contracts.period." + _row.Cycle + (_row.Interval == 1 ? "_one" : "")).Replace("{n}", _row.Interval.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        _row.RenewMonths is not { } months ? Period(h, _row.Cycle, _row.Interval) : months % 12 == 0 ? Period(h, "yearly", months / 12) : Period(h, "monthly", months);
+
+    private static string Period(in Html h, string cycle, int n) =>
+        h.Plain("contracts.period." + cycle + (n == 1 ? "_one" : "")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    /// <summary>What one more term costs: the payments that fall in it (one, when it renews by its payment rhythm).</summary>
+    private decimal TermCost() => _row.RenewMonths is { } months
+        ? Math.Round(PlanText.Num(_row.Amount) * ContractCycle.PeriodsPerYear(_row.Cycle, _row.Interval) * months / 12m, Money.Digits(_row.Currency), MidpointRounding.AwayFromZero)
+        : PlanText.Num(_row.Amount);
 
     private void Head(ref Html h)
     {
@@ -71,7 +92,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         }
         else
         {
-            if (_row.NextDay is { } next) Figure(ref h, h.Plain("contract.next_payment"), ContractWords.Short(h, next, today), InDays(h, next.DayNumber - today.DayNumber));
+            if (_row.StoppedSince is { } since) Figure(ref h, h.Plain("contracts.group.due.none"), ContractWords.Month(h, since, today), "");
+            else if (_row.NextDay is { } next) Figure(ref h, h.Plain("contract.next_payment"), ContractWords.Short(h, next, today), InDays(h, next.DayNumber - today.DayNumber));
             else if (_row.EndsOn is { } last) Figure(ref h, h.Plain("contracts.ends_head"), ContractWords.Short(h, last, today), InDays(h, last.DayNumber - today.DayNumber));
             if (_row.CancelBy is { } by)
             {
@@ -127,7 +149,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             if (_row.AutoRenews)
             {
                 h.Text(" ");
-                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency)));
+                h.T("contracts.cancel.else", ("period", Period(h)), ("amount", ContractWords.Money(h, TermCost(), _row.Currency)));
             }
         }
         else h.T("contracts.cancel.no_term");
@@ -154,7 +176,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             h.Open(Tag.P);
             h.T("contract.price_change", ("from", ContractWords.Money(h, PlanText.Num(change.OldAmount), change.Currency)), ("to", ContractWords.Money(h, PlanText.Num(change.NewAmount), change.Currency)), ("change", PlanText.PriceChange(h, change.Percent)));
             h.Close(Tag.P);
-            if (write) new HintAnswerKeys(new HintKey("contracts.hint.right", Ic.Check, Here, [("do", "price_confirm"), ("change", change.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, Here, [("do", "price_ignore"), ("change", change.Id.ToString("D"))])).Write(ref h);
+            // asked at the top already; here only when the question was put off there
+            if (write && detail.Hints.All(x => x.Key != ContractHints.PriceKey(change.Id))) new HintAnswerKeys(new HintKey("contracts.hint.right", Ic.Check, Here, [("do", "price_confirm"), ("change", change.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, Here, [("do", "price_ignore"), ("change", change.Id.ToString("D"))])).Write(ref h);
         }
         if (steps.Count == 0) new Muted("contract.no_payments").Write(ref h);
         else
@@ -166,7 +189,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             h.Open(Tag.B); h.Text(ContractWords.Money(h, now.Amount, _row.Currency)); h.Close(Tag.B);
             h.Open(Tag.Span);
             h.T("contracts.since", "day", ContractWords.MonthYear(h, now.From));
-            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "-") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
+            if (steps.Count > 1) { var diff = now.Amount - steps[^2].Amount; h.Text(", " + (diff > 0 ? "+" : "−") + ContractWords.Money(h, Math.Abs(diff), _row.Currency)); }
             h.Close(Tag.Span);
             h.Close(Tag.Div);
             if (steps.Count > 1)
@@ -213,7 +236,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         if (year.Count > 0)
         {
             var sum = year.Where(p => p.Status == "booked" && p.Currency == _row.Currency).Sum(p => p.Amount);
-            Title(ref h, h.Plain("contracts.payments_year").Replace("{year}", today.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), (sum > 0 ? "+" : sum < 0 ? "-" : "") + ContractWords.Money(h, Math.Abs(sum), _row.Currency));
+            Title(ref h, h.Plain("contracts.payments_year").Replace("{year}", today.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), (sum > 0 ? "+" : sum < 0 ? "−" : "") + ContractWords.Money(h, Math.Abs(sum), _row.Currency));
         }
         else Title(ref h, h.Plain("contract.payments"));
         if (shown.Count == 0) { h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); new Muted("contract.no_payments").Write(ref h); h.Close(Tag.Section); h.Close(Tag.Div); return; }
@@ -263,7 +286,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         if (_row.EndsOn is { } ends) Fact(ref h, "contract.ends_on", ContractWords.Long(h, ends));
         if (_row.MinTermEndsOn is { } term) Fact(ref h, "contract.min_term", ContractWords.Long(h, term));
         if (_row.NoticeValue is { } n) Fact(ref h, "contract.notice", n.ToString(CultureInfo.InvariantCulture) + " " + h.Plain((n == 1 ? "contracts.unit_one." : "contract.unit.") + (_row.NoticeUnit ?? "months")));
-        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", Period(h));
+        if (_row.AutoRenews) Fact(ref h, "contracts.fact.renews", _row.RenewMonths is { } months ? Period(h, "monthly", months) : Period(h));
         Fact(ref h, "contracts.fact.cancel", h.Plain("contract.state." + _row.CancelState));
         if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
         if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));

@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// (<see cref="ContractsAddress"/>). One call, one trip; the proposals are computed from the last 450 days of bookings in the same trip, never stored. A hint's answers post here; each that can be taken back offers "Zurück".
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, CancelContract cancel, UpdateContract update, TimeProvider time) : Page
+public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, CancelContract cancel, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private ContractsQuery _query = new();
@@ -34,7 +34,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var here = ContractsAddress.Href(ContractsAddress.Read(c), ContractsAddress.AllNeeds(c));
-        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, read, one, unanswer, update);
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, read, one, unanswer, update, unprice);
         Guid.TryParse(form.Get("id"), out var id);
         switch (form.Get("do"))
         {
@@ -51,7 +51,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
             case "price_confirm" or "price_ignore" when id != Guid.Empty:
             {
                 var done = await c.Run(resolve, new PriceChangeAnswer(id, form.Get("do") == "price_confirm"));
-                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored", action: ContractUndo.Action(here, "undo=price&id=" + id.ToString("D"))) : PageResult.Fail(done.Error!);
             }
             case "answer":
             {
@@ -67,6 +67,15 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
                 if (!before.Ok) return PageResult.Fail(before.Error!);
                 var done = await c.Run(cancel, new ContractCancel(id));
                 return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(before.Value.Contract))) : PageResult.Fail(done.Error!);
+            }
+            // payments that stopped: the contract ends on the day of the last one, not today
+            case "stop" when id != Guid.Empty:
+            {
+                var before = await c.Run(one, new ById(id));
+                if (!before.Ok) return PageResult.Fail(before.Error!);
+                var row = before.Value.Contract;
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
+                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
             }
             case "end" when id != Guid.Empty:
             {
@@ -102,8 +111,17 @@ internal static class ContractUndo
     /// <summary>What a contract was before it was noted as cancelled.</summary>
     public static string Cancel(ContractRow before) => "undo=cancel&id=" + before.Id.ToString("D") + "&s=" + before.CancelState + "&e=" + Day(before.EndsOn) + "&cc=" + Day(before.CancelConfirmedOn);
 
-    public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update)
+    /// <summary>What a contract was before "Beendet" ended it on its last payment.</summary>
+    public static string Stop(ContractRow before) => "undo=end&r=1&id=" + before.Id.ToString("D") + "&e=" + Day(before.EndsOn);
+
+    public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update, UndoPriceAnswer? unprice = null)
     {
+        if (what == "price" && unprice is not null && Guid.TryParse(c.Query("id"), out var change))
+        {
+            var done = await c.Run(unprice, new ById(change));
+            if (done.Ok) return PageResult.Redirect(back, "contracts.undone");
+            return done.Error!.Code == "contract.price_undo_late" ? PageResult.Redirect(back, "err.contract.price_undo_late") : PageResult.Fail(done.Error!);
+        }
         if (what == "answer")
         {
             var view = await c.Run(read, new ContractsQuery());
@@ -118,6 +136,7 @@ internal static class ContractUndo
         var current = await c.Run(one, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var request = ContractForm.Of(current.Value.Contract, what == "end" || current.Value.Contract.IsActive);
+        if (what == "end" && c.Query("r") == "1") request = request with { EndsOn = PlanText.ReadDay(c.Query("e")) };
         if (what == "cancel")
             request = request with { CancelState = c.Query("s") ?? "none", EndsOn = PlanText.ReadDay(c.Query("e")), CancelConfirmedOn = PlanText.ReadDay(c.Query("cc")) };
         var saved = await c.Run(update, new ContractChange(id, request));

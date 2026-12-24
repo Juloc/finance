@@ -84,7 +84,7 @@ public static class ExportKinds
             Natural: new("name_norm", o => Text(o, "name_norm"))),
         new("contracts", "contracts", [U("id"), S("direction"), S("name"), S("provider_key"), M("amount"), S("currency"), S("cycle"), I("interval"), D("anchor_on"), D("ends_on"), U("account_id", "accounts"),
             U("category_id", "categories"), B("is_active"), B("counts_as_fixed_cost"), B("auto_detected"), D("min_term_ends_on"), I("notice_value"), S("notice_unit"), B("auto_renews"), S("cancel_state"),
-            D("cancel_sent_on"), D("cancel_confirmed_on"), S("customer_number"), S("contact"), S("note"), T("created_at"), T("updated_at"), S("match_text")], Id),
+            D("cancel_sent_on"), D("cancel_confirmed_on"), S("customer_number"), S("contact"), S("note"), T("created_at"), T("updated_at"), S("match_text"), O(I("renew_months"))], Id),
         Bookings,
         new("booking_lines", "booking_lines", [U("id"), U("booking_id", "bookings"), N("amount"), S("note"), I("sort"), U("category_id", "categories")], Id, RidesWith: "booking_id"),
         new("booking_collections", "booking_collections", [U("collection_id", "collections"), U("booking_id", "bookings"), T("added_at")], ["collection_id", "booking_id"], RidesWith: "booking_id"),
