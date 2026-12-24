@@ -2,6 +2,15 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-23, branch `feat/look-accounts`, pull request 90 against `feat/look-pages`)
+
+- **Built in the accepted look, one commit each:** Konten, one account (`/accounts/{id}/details`), one bank (`/accounts/banks/{id}`), Prognose, the filter of Buchungen. What each page shows is in PAGES.md; migration 057 adds `accounts.in_sum`.
+- **Decided on the way:** the lowest day of the forecast always counts from tomorrow; an account counts in the past before its first day with its opening amount; a collection or a contract is no longer chosen in the filter (links with one still work); an amount in the filter is meant without its sign.
+- **What the base lacks (nothing changed there):** a place for a figure in the head of `DialogCard`; `Capsule` and `ToolbarFilter` cannot mark their links as dialog links (the pages' scripts do it); the frame finds a toolbar for the phone's top bar only as a direct child of the page, not inside `ListSpec` (Buchungen adds it itself); a part for shares in a bar; `row.wrap` cannot keep an amount and a key on one line; `DialogHost` loads the old address again after a post; the key of an autosave form without script always reads "Speichern".
+- **The ui guard is red** because these pages have CSS of their own; it was red on `feat/look-pages` before.
+- **An unsteady test, older than this branch:** `ExportTests.A_client_that_leaves_in_the_middle_of_the_download…` fails about one run in six when its whole class runs (on 8d1297d as well): one connection still counts as idle in a read-only transaction.
+- **Not checked:** real banks and real accounts, a real phone (only Chromium in the size of one), Safari and Firefox.
+
 ## Where it stands (2026-12-21)
 
 - **dev = 523f616:** base is the tag v2.0.1-dev.67 (07e9b64b, lifted by the night tag; build and test on dev green). The last dev pre-release is v1.0.5-dev.44 (ac8ba41, image on ghcr). base/VERSION on dev names a real base tag; a work branch may sync a base branch, but it merges into dev only once base has tagged what it uses.
