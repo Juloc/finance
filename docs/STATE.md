@@ -2,6 +2,11 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.57)
+
+- **Built:** every tool says whether it gives something to the outside (`GoesOut`; true for `fetch_merchant_picture`, `save_legal` and `reset_legal`) and whether its answer holds text of others (`ForeignText`); `ToolOutsideTests` keeps the list complete.
+- **Not checked:** the tools through the real tool door.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.56)
 
 - **Built and compared with the accepted drafts by picture (375, 1440, 2560 px):** Budgets (what is left of all, a row per budget with its last months), one budget (spending against an even course, the bookings it counts, last months, where) and Sparziele (a card per goal, under them the savings accounts).
