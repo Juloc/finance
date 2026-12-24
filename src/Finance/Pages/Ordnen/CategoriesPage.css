@@ -50,3 +50,7 @@
 .kg-archive .kg-subs { padding-inline: 0; margin-top: var(--s2); }
 @media (max-width: 899px) { .kg-tray { padding: 0; background: none; box-shadow: none; gap: 8px; } }
 .kg-note { margin: 0; font-size: var(--text-s); color: var(--text-2); }
+/* a group without children has no arrow: the figures stay in one column with those that have */
+div.kg-line { padding-inline-end: calc(18px + var(--s3) + 4px); }
+.kg-pair { align-items: center; }
+.kg-pair > .icon { width: 18px; height: 18px; color: var(--text-2); }

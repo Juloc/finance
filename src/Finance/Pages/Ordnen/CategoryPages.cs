@@ -203,6 +203,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Open(Tag.Div); h.Class("kg-pair"u8);
         foreach (var (c, count) in new[] { (source, first.Bookings), (target, target.Bookings) })
         {
+            if (c == target) Icon.Write(ref h, Sym.Arrows);
             h.Open(Tag.Span); h.Class("kg-one"u8);
             Mark(ref h, c);
             h.Open(Tag.Span); h.Class("kg-name"u8);
@@ -323,7 +324,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
     {
         var id = c.Id.ToString("D");
         var view = MenuItem.Link("categories.view_bookings", BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, [c.Id, .. Below(c).Select(x => x.Id)], null, null, null, false, false, true, true, false, null, false)), Ic.List);
-        if (!write) return new Menu("common.more_choices", view);
+        if (!write) return new Menu("common.more_choices", view) { IconName = "more-vertical" };
         var archived = c.ArchivedAt is not null;
         return new Menu("common.more_choices",
             MenuItem.Link("common.edit", "/categories/" + id, Ic.Edit),
@@ -333,7 +334,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
             MenuItem.Post("category.up", "/categories", Sym.Up, false, ("do", "move"), ("id", id), ("direction", "up")),
             MenuItem.Post("category.down", "/categories", Ic.Down, false, ("do", "move"), ("id", id), ("direction", "down")),
             MenuItem.Post(archived ? "category.unarchive" : "category.archive", "/categories", Ic.Inbox, false, ("do", "archive"), ("id", id), ("archived", archived ? "0" : "1")),
-            MenuItem.Link("common.delete", $"/categories/{id}/delete", Ic.Trash, true));
+            MenuItem.Link("common.delete", $"/categories/{id}/delete", Ic.Trash, true)) { IconName = "more-vertical" };
     }
 
     private void Archived(ref Html h)
