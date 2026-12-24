@@ -316,7 +316,7 @@ public partial class ContractPlanTests
         Assert.Equal((12, (int?)null), (view.Items.Single(c => c.Id == policy).RenewMonths, view.Items.Single(c => c.Id == plain).RenewMonths));
         var page = await PageAsync(p, $"/contracts/{policy}");
         Assert.Contains("um 12 Monate", page);
-        Assert.Contains("um ein Jahr weiter", page);
+        Assert.Contains("läuft er ein Jahr weiter", page);
         Assert.Contains("120,00", page);
         Assert.Contains("name=\"renewMonths\"", await PageAsync(p, $"/contracts/{policy}/edit"));
 

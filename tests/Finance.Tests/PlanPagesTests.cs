@@ -135,7 +135,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.True(html.IndexOf("Ordnung Jahr Seite", html.IndexOf("class=\"vt-list\"", StringComparison.Ordinal), StringComparison.Ordinal) < html.LastIndexOf("Ordnung Monat Seite", StringComparison.Ordinal));
         var only = (await GetAsync(p, "/contracts?cycles=yearly%3A1")).Html;
-        Assert.Contains("class=\"chip on\"", only);
+        Assert.Contains("class=\"chip on list-bar-chip\"", only);
         var month = Today.AddDays(3).ToString("yyyy-MM");
         var dialog = await GetAsync(p, "/contracts/month?m=" + month);
         Assert.Equal(HttpStatusCode.OK, dialog.Status);

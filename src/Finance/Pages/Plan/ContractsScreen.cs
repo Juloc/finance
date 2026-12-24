@@ -390,7 +390,9 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         List<FilterItem> items = [];
         if (accounts.Length > 0) items.Add(FilterItem.Multi("accountIds", "contracts.all_accounts", accounts, Chosen(query.AccountIds)));
         if (cats.Length > 0) items.Add(FilterItem.Multi("categoryIds", "contracts.all_categories", cats, Chosen(query.CategoryIds)));
-        if (cycles.Length > 0) items.Add(FilterItem.Multi("cycles", "contracts.all_cycles", cycles, Chosen(query.Cycles)));
+        if (cycles.Length > 0) items.Add(FilterItem.Multi("cycles", "contracts.all_cycles", cycles,
+            // an address may name a rhythm without its interval ("yearly"): then every interval of it is chosen
+            [.. Chosen(query.Cycles), .. cycles.Where(c => Chosen(query.Cycles).Contains(c.Value.Split(':')[0])).Select(c => c.Value)]));
         items.Add(FilterItem.Select("state", "contracts.any_state", [new("", "contracts.any_state"), new("running", "contracts.state.running"), new("cancelled", "contracts.state.cancelled"), new("ended", "contracts.state.ended")], query.State ?? ""));
         var pairs = ContractsAddress.Pairs(query, allNeeds);
         var bar = new FilterBar("contracts.filter", ContractsAddress.Path, [.. items]) { HasSearch = false, Keep = pairs.Where(x => x.Name is "q" or "group" or "needs").ToArray() };
