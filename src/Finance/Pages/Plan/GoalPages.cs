@@ -27,9 +27,9 @@ internal static class GoalLine
     public static string Percent(in Html h, decimal percent) => PlanText.Number(h.Texts.Language == "de", percent, "0.#");
 }
 
-/// <summary>Planung › Sparziele (draft "Sparziele A"): what is saved and what a month needs on top, a card per goal, under them what the savings accounts did (<see cref="GoalsScreen"/>).</summary>
+/// <summary>Planung › Sparziele (draft "Sparziele A"): what is saved and what a month needs on top, a card per goal, under each card what was put aside lately (<see cref="GoalsScreen"/>).</summary>
 [Page("/goals", FinanzenHost.Perm.Read)]
-public sealed class GoalsPage(ReadSavingsGoals read) : Page
+public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
 {
     private GoalsView _view = new([]);
     private bool _write;
@@ -47,7 +47,7 @@ public sealed class GoalsPage(ReadSavingsGoals read) : Page
         page.Title("plan.goals").HeadUnseen();
         page.Add(new PlanCapsule("goals"));
         if (_view.Goals.Count == 0) page.Add(new EmptyState(Ic.Clock, "goals.empty.title", "goals.empty.text", _write ? "/goals/new" : null, "goal.new_short"));
-        else page.Add(new GoalsScreen(_view));
+        else page.Add(new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime)));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus }));
     }
 }

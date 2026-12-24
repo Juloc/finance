@@ -107,9 +107,6 @@ internal readonly record struct LimitBar(string Name, decimal Limit, decimal Spe
 /// </summary>
 internal sealed class LimitColumns(IReadOnlyList<LimitBar> bars, string currency) : IComponent
 {
-    /// <summary>Columns of an amount alone, without a limit behind them (a month below zero has no column, its figure says it).</summary>
-    public bool Plain { get; init; }
-
     public void Write(ref Html h)
     {
         var highest = bars.Max(b => Math.Max(b.Limit, b.Spent));
@@ -121,13 +118,13 @@ internal sealed class LimitColumns(IReadOnlyList<LimitBar> bars, string currency
         h.Open(Tag.Div); h.Class("lb-plot"u8);
         foreach (var bar in bars)
         {
-            var words = Plain ? bar.Name + ": " + BudgetPieces.Short(h, bar.Spent, currency) : h.Plain(bar.Spent > bar.Limit ? "budget.tip_over" : "budget.tip").Replace("{period}", bar.Name, StringComparison.Ordinal)
+            var words = h.Plain(bar.Spent > bar.Limit ? "budget.tip_over" : "budget.tip").Replace("{period}", bar.Name, StringComparison.Ordinal)
                 .Replace("{spent}", BudgetPieces.Short(h, bar.Spent, currency), StringComparison.Ordinal).Replace("{limit}", BudgetPieces.Short(h, bar.Limit, currency), StringComparison.Ordinal);
             h.Open(Tag.Span); h.Class("lb-col"u8); h.Set(Attr.Of("tabindex"), "0"); h.Set(Attr.AriaLabel, words);
-            if (!Plain) { h.Open(Tag.I); h.Class("lb-limit"u8); h.Class(BudgetPieces.Height(bar.Limit, top)); h.Close(Tag.I); }
-            var within = Plain ? bar.Spent : Math.Min(bar.Spent, bar.Limit);
+            h.Open(Tag.I); h.Class("lb-limit"u8); h.Class(BudgetPieces.Height(bar.Limit, top)); h.Close(Tag.I);
+            var within = Math.Min(bar.Spent, bar.Limit);
             if (within > 0) { h.Open(Tag.I); h.Class("lb-out"u8); h.Class(BudgetPieces.Height(within, top)); h.Close(Tag.I); }
-            if (!Plain && bar.Spent > bar.Limit) { h.Open(Tag.I); h.Class("lb-over"u8); h.Class(BudgetPieces.Bottom(within, top)); h.Class(BudgetPieces.Height(bar.Spent - within, top)); h.Close(Tag.I); }
+            if (bar.Spent > bar.Limit) { h.Open(Tag.I); h.Class("lb-over"u8); h.Class(BudgetPieces.Bottom(within, top)); h.Class(BudgetPieces.Height(bar.Spent - within, top)); h.Close(Tag.I); }
             h.Open(Tag.Em); h.Class("lb-tip"u8); h.Set(Attr.Of("aria-hidden"), "true"); h.Text(words); h.Close(Tag.Em);
             h.Close(Tag.Span);
         }
