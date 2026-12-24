@@ -38,6 +38,8 @@
 /* the mark as the draft has it: 30 px, and in the empty ring a pale tick */
 .ak-card .tick-button::before { width: 30px; height: 30px; }
 .ak-card .tick-button .icon { width: 19px; height: 19px; }
+.ak-card .tick-button.done::before { background: #fff; }
+.ak-card .ak-keys > .btn { color: #fff; }
 .ak-card .tick-button:not(.done) .icon { color: rgb(0 0 0 / .34); stroke-dashoffset: 0; opacity: 1; }
 .ak-keys { position: relative; z-index: 1; display: flex; align-items: center; flex: none; margin: -4px -8px -4px 0; }
 .ak-problem { position: relative; z-index: 1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 8px; padding: 4px 10px 4px 7px; border-radius: 12px; background: #fff; color: #7a3a00; font-weight: 700; font-size: 13px; white-space: nowrap; text-decoration: none; }

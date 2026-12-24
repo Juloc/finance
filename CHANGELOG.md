@@ -3,7 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
-- One bank: on a phone "Jetzt abrufen" is in the card; what is noted stands in "Zuletzt gebucht"; "Von selbst abrufen" is in "Zugang"; the red key; the history says "von selbst", "06:00 Uhr", "Die Bank hat nicht geantwortet" in yellow, with the month written out.
+- The page of a bank shows what is noted in a block of its own above what was booked last, as the page of an account does; the gear on an account's card is white.
+- One bank: on a phone "Jetzt abrufen" is in the card; "Von selbst abrufen" is in "Zugang"; the red key; the history says "von selbst", "06:00 Uhr", "Die Bank hat nicht geantwortet" in yellow, with the month written out.
 - One account: the sign on a white tile and a pencil beside the name open the form; what is noted says its sum in its title; no bar any more, the rest is in the dots (a phone's head, beside the way back on a computer); hiding or deleting is the red key at the end.
 - Konten: the cards as in the accepted draft (a pale tick where an account does not count, "TAN nötig" beside the figure on a phone, "Wert heute" on a depot); the bar on a computer has three keys, the account groups are behind "Bank oder Konto" and the menu of a phone.
 - The pages follow their drafts more closely: a real minus and a plus before what came in, "Heute, 14:05" for when a bank was read, a day without its year where it is near, squared signs on the page of an account and a bank with the purpose in the line, how many bookings "Alle" opens, a plain check in a tag, and one filled key on the smooth bar.
