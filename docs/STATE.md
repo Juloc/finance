@@ -2,6 +2,12 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
+## Where it stands (2026-12-24, dev, v1.0.5-dev.59)
+
+- **Built and compared with the accepted draft by picture (375, 1440, 2560 px, light and dark):** Sparziele with the course of each goal. Migration 059 keeps a step whenever the saved figure of a goal really changes (`savings_goal_steps`, `GoalSteps`); a goal that was there starts with the one figure known. The band says what is free on the savings accounts. Export format version 3.
+- **Differs from the draft:** every goal wears the same sign, because a goal has no icon of its own.
+- **Not checked:** several currencies by picture, the tips of the charts, a real phone.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.58)
 
 - **Fixed:** Kategorien with a budget that is over (its text had gone with the old Budgets page); a test now looks for every text a page asks for by name, and `AllPagesTests` opens every page of the walkthrough with its sample rows.
