@@ -26,6 +26,9 @@ public sealed record ContractRow(Guid Id, string Direction, string Name, string 
     /// <summary>The newest payment that was missed (<see cref="MissingSince"/> is the oldest): the reason of the hint, so another missed payment is a new one.</summary>
     public DateOnly? MissingLast { get; init; }
 
+    /// <summary>A running contract no payment was ever linked to ("Noch keine Zahlung gefunden"): there is nothing it could miss, so nothing is reported month after month.</summary>
+    public bool NoPaymentYet { get; init; }
+
     /// <summary>A confirmed cancellation of a contract that still runs: it is paid and counted until its last day.</summary>
     public bool Cancelled => !Ended && CancelState == "confirmed";
 }
@@ -148,11 +151,11 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
         var digits = Money.Digits(f.Currency);
         // the contract's account, else the one it was last paid from: what has not been read cannot be missing
         DateOnly? read = (f.AccountId ?? raw.PaidFrom) is { } of && readTo is not null && readTo.TryGetValue(of, out var until) ? until : null;
-        IReadOnlyList<DateOnly> missed = ended || !f.CountsAsFixedCost || read is null ? [] : ContractSchedule.Unmet(f.AnchorOn, f.Cycle, f.Interval, f.EndsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), payments, today, readTo: read);
+        IReadOnlyList<DateOnly> missed = ended || !f.CountsAsFixedCost || read is null || raw.PaidFrom is null ? [] : ContractSchedule.Unmet(f.AnchorOn, f.Cycle, f.Interval, f.EndsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), payments, today, readTo: read);
         return new(raw.Id, f.Direction, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Cycle, f.Interval, f.AnchorOn, f.EndsOn, f.AccountId, f.CategoryId, f.IsActive, f.CountsAsFixedCost, f.AutoDetected, f.MinTermEndsOn,
             f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.CancelState, f.CancelSentOn, f.CancelConfirmedOn, f.CustomerNumber, f.Contact, f.Note, next,
             MoneyJson.Text(ContractCycle.PerMonth(f.Amount, f.Cycle, f.Interval, digits)), MoneyJson.Text(ContractCycle.PerYear(f.Amount, f.Cycle, f.Interval, digits)),
-            ended ? null : ContractTerm.NextCancelBy(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, today, f.CancelState), missed.Count == 0 ? null : missed[0], raw.Payments, raw.LastPaid, raw.MerchantId, ended, f.MatchText) { MissingLast = missed.Count == 0 ? null : missed[^1] };
+            ended ? null : ContractTerm.NextCancelBy(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, today, f.CancelState), missed.Count == 0 ? null : missed[0], raw.Payments, raw.LastPaid, raw.MerchantId, ended, f.MatchText) { MissingLast = missed.Count == 0 ? null : missed[^1], NoPaymentYet = !ended && raw.PaidFrom is null };
     }
 
     private static readonly string PaymentsSql = $"select contract_id, id, day from bookings where user_id = $1 and contract_id is not null and not is_ignored and day >= $2 and {Paid("bookings")}";

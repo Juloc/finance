@@ -436,6 +436,28 @@ public class ContractApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- a payment that is missing
 
     [Fact]
+    public async Task A_contract_no_payment_was_ever_linked_to_says_so_and_is_not_missing_month_after_month()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await MakeAsync(p, new { name = "Nie Beispiel", amount = 20m, currency = "EUR", cycle = "monthly", anchorOn = Ago(90), accountId = account });
+        await app.Db.ExecAsync("update contracts set created_at = created_at - interval '90 days' where user_id = $1", None, p.Id);
+        await p.BookingAsync(account, Ago(0), -3m, "Bäckerei Beispiel");                                  // the account is read up to today
+
+        var row = await p.OkAsync(p.Get($"/api/contracts/{contract}"));
+        Assert.True(row.GetProperty("noPaymentYet").GetBoolean());
+        Assert.False(row.TryGetProperty("missingSince", out _));
+        Assert.DoesNotContain((await p.OkAsync(p.Get("/api/hints"))).GetProperty("items").EnumerateArray(), h => h.GetProperty("code").GetString() == "hint.contract.missing");
+
+        await p.BookingAsync(account, Ago(90), -20m, "Nie Beispiel");
+
+        row = await p.OkAsync(p.Get($"/api/contracts/{contract}"));
+        Assert.False(row.GetProperty("noPaymentYet").GetBoolean());
+        Assert.True(row.TryGetProperty("missingSince", out _));
+    }
+
+    [Fact]
     public async Task A_pending_row_that_ended_counts_nowhere()
     {
         FinanceApp.SkipIfMissing();

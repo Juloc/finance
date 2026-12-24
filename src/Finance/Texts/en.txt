@@ -1172,6 +1172,7 @@ contract.price_no = Ignore
 contract.next = next payment {day}
 contract.cancel_by = Cancel by {day}
 contract.missing = Payment missing
+contract.no_payment = No payment found yet
 contract.cancelled = cancelled
 contract.not_fixed = not a fixed cost
 contract.ended = ended
