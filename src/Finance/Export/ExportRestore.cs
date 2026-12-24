@@ -96,6 +96,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             run = new Run(userId, conn, tx, file, this) { Progress = progress, TotalRows = ExportKinds.All.Sum(k => file.Rows(k.File)) };
             foreach (var kind in ExportKinds.All)
                 if (await run.KindAsync(kind, token) is { } error) return error;
+            await run.FirstStepsAsync(token);
             var plan = run.Plan();
             if (digest is not null && digest == plan.Digest)
             {
@@ -162,6 +163,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         private readonly Dictionary<string, HashSet<Guid>> _known = [];
         private readonly Dictionary<Guid, decimal> _newBookings = [];
         private readonly Dictionary<Guid, decimal> _lineSums = [];
+        private readonly HashSet<Guid> _newGoals = [];
         /// <summary>The bookings this restore wrote that name a transfer: their id, the transfer and a label (IMP-1: a leg whose partner is not there loses the link at the end of the kind).</summary>
         private readonly Dictionary<Guid, (Guid Transfer, string Label)> _legs = [];
         /// <summary>Rows that are written and need the person (a rule on an IBAN comes back switched off): counted as <c>needs_action</c> once they went in, not as new (IMP-12).</summary>
@@ -201,6 +203,14 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             if (kind.Name == "booking_lines" && SplitMismatch() is { } mismatch) return mismatch;
             return await CapAsync(kind, ct);
         }
+
+        /// <summary>A new goal of a file without steps (version 1 or 2) starts its course as the migration did: what it says, since it says so.</summary>
+        public async Task FirstStepsAsync(CancellationToken ct) =>
+            await conn.Cmd(tx, """
+                insert into savings_goal_steps (id, user_id, goal_id, at, saved)
+                select gen_random_uuid(), g.user_id, g.id, g.updated_at, g.saved from savings_goals g
+                where g.user_id = $1 and g.id = any($2) and not exists (select 1 from savings_goal_steps s where s.user_id = $1 and s.goal_id = g.id)
+                """, userId, _newGoals.ToArray()).ExecuteNonQueryAsync(ct);
 
         /// <summary>Which columns of the kind's table the schema takes no null in: a line with a null there is refused as <c>line_invalid</c> (IMP-3), never thrown at later.</summary>
         private async Task LoadNotNullAsync(Kind kind, CancellationToken ct)
@@ -351,7 +361,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     continue;
                 }
                 // the lines and memberships of a booking that is not new here are the person's own (18.4): they stay as they are
-                if (kind.RidesWith is { } ride && !_newBookings.ContainsKey(Guid.Parse(row[kind.Index(ride)]!))) { counts.Add("same", null, Label(kind, row)); continue; }
+                if (kind.RidesWith is { } ride && Guid.Parse(row[kind.Index(ride)]!) is var head && !(ride == "goal_id" ? _newGoals.Contains(head) : _newBookings.ContainsKey(head))) { counts.Add("same", null, Label(kind, row)); continue; }
                 // the lines of a split are amounts of their booking's currency: no half cents that only cancel out (IMP-4)
                 if (kind.Name == "booking_lines" && !Money.Of(ExportRows.Number(row[kind.Index("amount")])!.Value, _newCurrency[Guid.Parse(row[kind.Index("booking_id")]!)]).Ok)
                 { counts.Add("refused", "money_invalid", Label(kind, row)); continue; }
@@ -383,6 +393,8 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     _newCurrency[Guid.Parse(row[0]!)] = row[kind.Index("currency")]!;
                     if (row[kind.Index("transfer_id")] is { } transfer) _legs[Guid.Parse(row[0]!)] = (Guid.Parse(transfer), Label(kind, row));
                 }
+            if (kind.Name == "savings_goals")
+                foreach (var row in wentIn) _newGoals.Add(Guid.Parse(row[0]!));
             if (kind.Name == "booking_lines")
                 foreach (var row in wentIn) _lineSums[Guid.Parse(row[kind.Index("booking_id")]!)] = _lineSums.GetValueOrDefault(Guid.Parse(row[kind.Index("booking_id")]!)) + ExportRows.Number(row[kind.Index("amount")])!.Value;
             foreach (var (c, at) in kind.Cols.Select((c, at) => (c, at)).Where(x => x.c.Deferred))

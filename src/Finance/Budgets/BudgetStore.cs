@@ -601,7 +601,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
             select cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)::date, -sum(cr.amount)
             from counted_rows cr
             join categories c on c.id = cr.category_id and c.user_id = cr.user_id
-            join bookings b on b.id = cr.booking_id and b.user_id = cr.user_id
+            join bookings b on b.id = cr.booking_id and b.user_id is not distinct from cr.user_id
             where cr.user_id = $1 and cr.status = 'booked' and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null)
               and b.contract_id is null and c.archived_at is null
             group by cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)

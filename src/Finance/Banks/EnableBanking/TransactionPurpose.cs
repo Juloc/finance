@@ -47,6 +47,13 @@ public static partial class TransactionPurpose
     [GeneratedRegex(@"^[0-9A-F]{20,}$", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex LongHex();
 
+    // the ISO 20022 transaction code: its domain, alone or with its family and sub-family ("PMNT", "PMNT-CCRD-POSD")
+    [GeneratedRegex(@"^(?:PMNT|CAMT|ACMT|DERV|FORX|LDAS|PMET|SECU|TRAD|XTND)(?:\s*[-/.+]\s*[A-Z0-9]{4}){0,2}$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex BankCode();
+
+    /// <summary>What a person reads of a stored purpose: nothing when it is only a bank's transaction code, which rows read before 1.0.5-dev.58 may hold.</summary>
+    public static string Readable(string purpose) => BankCode().IsMatch(purpose) ? "" : purpose;
+
     /// <summary>The readable purpose, or null when nothing readable is left. The counterparty is not repeated beneath itself.</summary>
     public static string? Normalize(string? raw, string? counterparty)
     {
@@ -70,7 +77,7 @@ public static partial class TransactionPurpose
     public static bool IsTechnical(string value)
     {
         var text = value.Trim();
-        return Technical().IsMatch(text) || Guid.TryParse(text, out _) || LongNumber().IsMatch(text) || LongHex().IsMatch(text);
+        return Technical().IsMatch(text) || Guid.TryParse(text, out _) || LongNumber().IsMatch(text) || LongHex().IsMatch(text) || BankCode().IsMatch(text);
     }
 
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : White().Replace(value.Trim(), " ");

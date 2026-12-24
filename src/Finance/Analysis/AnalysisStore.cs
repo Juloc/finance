@@ -153,10 +153,10 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
              from (select booking_id, currency, sum(amount) as amount, (array_agg(category_id order by amount))[1] as category_id
                    from counted_rows where status = 'booked' and amount < 0 and not coalesce(category_id = any($6), false) and {Where}
                    group by booking_id, currency order by sum(amount), booking_id limit 5) c
-             join bookings b on b.id = c.booking_id and b.user_id = $1
+             join bookings b on b.id = c.booking_id and b.user_id is not distinct from $1
              left join merchants m on m.id = b.merchant_id and m.user_id = $1
              order by c.amount, b.day
-             """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
+             """, r => new LargeRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), Banks.EnableBanking.TransactionPurpose.Readable(r.GetString(3)), r.IsDBNull(4) ? null : r.GetString(4), r.GetDecimal(5), r.GetString(6), r.IsDBNull(7) ? null : r.GetGuid(7)),
             ct, userId, from, to, filter.Accounts, filter.CollectionId, savings);
 
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>

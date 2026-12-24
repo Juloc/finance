@@ -214,7 +214,7 @@ public sealed class ExportFile : IDisposable
 
 /// <summary>
 /// What an older file needs to be read by this build (ARCHITECTURE 18.4): one pure step per version, in order, so the old files still come in through a step with its own test, and a file of a newer version is
-/// refused, not guessed at. Version 2 only added a kind (<c>savings_goals</c>): a file of version 1 has no such file, so its step changes no line.
+/// refused, not guessed at. Version 2 added the kind <c>savings_goals</c>, version 3 <c>savings_goal_steps</c>, version 4 <c>hint_answers</c>: an older file has no such file, so those steps change no line.
 /// </summary>
 public static class ExportMigrations
 {
@@ -226,6 +226,7 @@ public static class ExportMigrations
     {
         [1] = (line, _) => line,
         [2] = (line, _) => line,
+        [3] = (line, _) => line,
     };
 
     /// <summary>A line of a kind as the current version has it, brought up through every step from <paramref name="version"/>.</summary>

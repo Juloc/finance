@@ -2,13 +2,26 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-24, branch `feat/look-contracts`)
+## Where it stands (2026-12-24, dev, v1.0.5-dev.60)
 
-- **The services under Verträge, without a new look** (ARCHITECTURE 14.12): answers to hints (`AnswerHint`, `UndoHint`), "Ist gekündigt" (`CancelContract`), groups and filters from the address, the fixed costs month by month (`ContractsView.FixedCosts`). Migration 060, export format version 3.
-- **For the page that comes:** `ReadContracts` answers everything in one read (`Groups`, `FixedCosts`, `Hints`, `Answered`); `ContractDetail.SuggestedEnd` is the day to fill in for "Ist gekündigt". The buttons, the choice of the grouping and the figures ahead have no place on the page yet; the page only reads the address.
-- **Tested:** all tests, among them `ContractPlanTests`; the page with every grouping at 375 px and one at 1440 px on test data. **Not checked:** the full walkthrough, real data, the file rules (no base repository there). The ui guard is red from the pages of `feat/look-accounts`, none of it from this branch.
+- **Built and compared with the accepted drafts by picture (375, 1440, 2560 px, light and dark):** Verträge (draft "A Reihen": what needs an answer, the list in groups with search and filters in the address, the fixed costs month by month) and one contract (cancelling with its last day, the price over time, the payments of the year).
+- **Under it** (ARCHITECTURE 14.2, 14.12; DECISIONS of 2026-12-24): hints are answered as done or ignored and come back only for a new reason; payments are missing only on accounts that were read; rhythms, prices, shared payments and deadlines are read stricter. Migration 060, export format version 4.
+- **Differs from the drafts:** "Löschen" of a contract is behind the dots; an answer to a price has no "Zurück"; the dialog of a new contract is the old one.
+- **Not checked:** real data, a real phone, filtering in place by hand, the filter sheet of a phone by picture.
 
-## Where it stands (2026-12-24, dev, v1.0.5-dev.50)
+## Where it stands (2026-12-24, dev, v1.0.5-dev.59)
+
+- **Built and compared with the accepted draft by picture (375, 1440, 2560 px, light and dark):** Sparziele with the course of each goal. Migration 059 keeps a step whenever the saved figure of a goal really changes (`savings_goal_steps`, `GoalSteps`); a goal that was there starts with the one figure known. The band says what is free on the savings accounts. Export format version 3.
+- **Differs from the draft:** every goal wears the same sign, because a goal has no icon of its own.
+- **Fixed:** Prognose ran out of time right after a large import (a join walked all bookings for each row while the server had no statistics; four reads changed). Kategorien says which part of a category a budget counts and shows as many bookings without a category as fit beside the groups.
+- **Not checked:** several currencies by picture, the tips of the charts, a real phone.
+
+## Where it stands (2026-12-24, dev, v1.0.5-dev.58)
+
+- **Fixed:** Kategorien with a budget that is over (its text had gone with the old Budgets page); a test now looks for every text a page asks for by name, and `AllPagesTests` opens every page of the walkthrough with its sample rows.
+- **Built:** base 2.0.1-dev.89; a bare bank code such as `PMNT` is no purpose; Buchungen share a very wide row evenly; the bar of a phone names every main page.
+- **Looked at with the new base (375 and 1440 px):** Konten, Buchungen, Analyse, Budgets, one budget, Prognose, Start, Bankverbindungen. **Not checked:** the other pages, a real phone.
+
 ## Where it stands (2026-12-24, dev, v1.0.5-dev.57)
 
 - **Built:** every tool says whether it gives something to the outside (`GoesOut`; true for `fetch_merchant_picture`, `save_legal` and `reset_legal`) and whether its answer holds text of others (`ForeignText`); `ToolOutsideTests` keeps the list complete.

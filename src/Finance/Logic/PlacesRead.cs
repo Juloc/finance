@@ -59,10 +59,10 @@ public static class PlacesRead
     private static bool Auto(SqlBatch.Rows<(string Key, string Json)> person, SettingRules rules) =>
         !SettingsRead.Declared(person, rules, SettingScope.Person).TryGetValue(BankSettings.AutoSync, out var auto) || JsonSerializer.Deserialize<bool?>(auto) != false;
 
-    private static string LatestBalances(string accounts) =>
+    internal static string LatestBalances(string accounts) =>
         $"select {BalanceStore.Columns} from balances b where b.user_id = $1 and b.account_id in ({accounts}) and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id in ({accounts}) group by account_id, currency)";
 
-    private static string NotedOf(string accounts) => Standing.NotedSql.Replace("where user_id = $1", $"where user_id = $1 and account_id in ({accounts})");
+    internal static string NotedOf(string accounts) => Standing.NotedSql.Replace("where user_id = $1", $"where user_id = $1 and account_id in ({accounts})");
 
     public static async Task<Result<AccountPlace>> AccountAsync(SqlScope sql, SettingRules rules, Guid userId, Guid id, CancellationToken ct)
     {

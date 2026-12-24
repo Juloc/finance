@@ -9,6 +9,18 @@ namespace Finance.Tests;
 public class TransactionPurposeTests
 {
     [Fact]
+    public void A_bank_s_transaction_code_is_no_purpose()
+    {
+        foreach (var code in new[] { "PMNT", "PMNT-CCRD-POSD", "PMNT / ICDT / ESCT", "CAMT" })
+        {
+            Assert.Null(TransactionPurpose.Normalize(code, "Laden Beispiel"));
+            Assert.Equal("", TransactionPurpose.Readable(code));
+        }
+        Assert.Equal("Miete", TransactionPurpose.Normalize("PMNT | Miete", null));
+        foreach (var words in new[] { "PMNT Rechnung 12", "Trad", "Kartenzahlung" }) Assert.Equal(words, TransactionPurpose.Readable(words));
+    }
+
+    [Fact]
     public void A_card_payment_keeps_only_what_a_person_can_read()
     {
         var purpose = TransactionPurpose.Normalize("mandatereference:M12345678; creditorid:DE98ZZZ0999; remittanceinformation:Kaufumsatz; Datum 13.09.2026 Zeit 14:22 Kaufumsatz VISA 1234", "VISA");

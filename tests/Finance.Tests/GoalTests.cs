@@ -1,5 +1,6 @@
 using System.Net;
 using Base.Core;
+using Base.Data;
 using Base.Service;
 using Finance.Goals;
 using Finance.Services;
@@ -113,6 +114,86 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Empty((await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals);
     }
 
+    private Task<List<decimal>> StepsAsync(Person p, Guid goal) =>
+        app.Db.QueryAsync("select saved from savings_goal_steps where user_id = $1 and goal_id = $2 order by at, id", r => r.GetDecimal(0), None, p.Id, goal);
+
+    [Fact]
+    public async Task A_goal_gets_a_step_when_it_is_made_and_when_its_saved_figure_really_changes()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var id = await AddGoalAsync(p, "Stufen", 1000m, 100m);
+        Assert.Equal([100m], await StepsAsync(p, id));
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, "Stufen 2", null, null, null, null));
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 100.00m, null, null));
+        Assert.Equal([100m], await StepsAsync(p, id));
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 250m, null, null));
+        Assert.Equal([100m, 250m], await StepsAsync(p, id));
+        var view = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value;
+        Assert.Equal(150m, Assert.Single(view.Courses[id].Moves).Amount);
+        await RunAsync<DeleteSavingsGoal, ById, Base.Service.None>(p, new(id));
+        Assert.Empty(await StepsAsync(p, id));
+    }
+
+    [Fact]
+    public async Task The_page_says_what_is_free_on_the_savings_accounts_and_what_was_put_aside()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var id = await AddGoalAsync(p, "Ziel Frei", 1000m, 100m);
+        Assert.DoesNotContain("Tagesgeld frei", (await GetAsync(p, "/goals")).Html);
+        var account = await p.AccountAsync("Sparkonto Frei");
+        await app.Db.ExecAsync("update accounts set kind = 'savings' where id = $1", None, account);
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 40m, currency = "EUR", asOf = Ago(1) }));
+        await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(p, new(id, null, null, 340m, null, null));
+        var view = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value;
+        Assert.Equal(40m, view.OnSavings["EUR"]);
+        var html = (await GetAsync(p, "/goals")).Html;
+        Assert.Contains("class=\"bg-red\">", html);
+        Assert.Contains("240", html);
+        Assert.Empty((await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(await PersonAsync(), new())).Value.OnSavings);
+    }
+
+    private static GoalStep Step(int month, int day, decimal saved) => new(Guid.Empty, new DateTimeOffset(new DateTime(2026, month, day, 12, 0, 0, DateTimeKind.Local)), saved);
+
+    [Fact]
+    public void A_month_before_the_first_step_has_no_figure_and_a_later_one_carries_the_last()
+    {
+        var today = new DateOnly(2026, 12, 12);
+        Assert.Equal([null, null, 100m, 100m, 80m, 80m], GoalSteps.MonthEnds([Step(9, 3, 100m), Step(11, 30, 80m)], today));
+        Assert.Equal([null, null, null, null, null, null], GoalSteps.MonthEnds([], today));
+        Assert.Equal(new DateOnly(2026, 7, 1), GoalSteps.LastMonths(today)[0]);
+    }
+
+    [Fact]
+    public void The_latest_steps_carry_their_difference_and_the_first_has_none()
+    {
+        var moves = GoalSteps.Moves([Step(9, 3, 100m), Step(10, 1, 150m), Step(10, 5, 150m), Step(11, 2, 90m)]);
+        Assert.Equal([-60m, 50m], moves.Select(m => m.Amount));
+        Assert.Equal(new DateOnly(2026, 11, 2), moves[0].Day);
+        Assert.Empty(GoalSteps.Moves([Step(9, 3, 100m)]));
+    }
+
+    [Fact]
+    public void The_average_counts_the_closed_months_after_the_first_step_at_most_three()
+    {
+        var today = new DateOnly(2026, 12, 12);
+        Assert.Null(GoalSteps.PerMonth([], today, 2));
+        Assert.Null(GoalSteps.PerMonth([Step(11, 3, 100m)], today, 2));
+        Assert.Equal(40m, GoalSteps.PerMonth([Step(10, 3, 100m), Step(11, 3, 140m), Step(12, 3, 900m)], today, 2));
+        Assert.Equal(33.33m, GoalSteps.PerMonth([Step(5, 3, 0m), Step(6, 3, 500m), Step(10, 3, 600m)], today, 2));
+        Assert.Equal(-10m, GoalSteps.PerMonth([Step(10, 3, 100m), Step(11, 3, 90m)], today, 2));
+    }
+
+    [Fact]
+    public void A_goal_was_reached_at_the_first_step_it_stayed_at_the_target_and_unknown_when_that_is_the_first()
+    {
+        Assert.Equal(new DateOnly(2026, 9, 1), GoalSteps.Reached([Step(5, 1, 10m), Step(6, 1, 100m), Step(7, 1, 90m), Step(9, 4, 100m), Step(10, 1, 120m)], 100m));
+        Assert.Null(GoalSteps.Reached([Step(6, 1, 100m), Step(7, 1, 120m)], 100m));
+        Assert.Null(GoalSteps.Reached([Step(6, 1, 10m), Step(7, 1, 90m)], 100m));
+        Assert.Null(GoalSteps.Reached([], 100m));
+    }
+
     [Fact]
     public void What_has_to_be_put_aside_each_month_is_rounded_up_and_missing_when_it_cannot_be_said()
     {
@@ -174,9 +255,9 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         }
     }
 
-    /// <summary>"im Plan" is an even way from the day a goal was made to its due day; the savings accounts are read by month, the average over the three closed ones.</summary>
+    /// <summary>"im Plan" is an even way from the day a goal was made to its due day; what came onto the savings accounts is the average over the three closed months.</summary>
     [Fact]
-    public void Behind_follows_an_even_way_and_the_savings_accounts_are_read_by_month()
+    public void Behind_follows_an_even_way_and_the_savings_accounts_average_the_closed_months()
     {
         var made = new DateOnly(2026, 1, 1);
         var due = made.AddDays(100);
@@ -187,11 +268,8 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Null(SavingsGoals.Behind(1000m, 1000m, made, due, made, 2));
 
         var today = new DateOnly(2026, 12, 20);
-        SavingsBooking On(int month, decimal amount) => new(Guid.NewGuid(), new DateOnly(2026, month, 5), amount, "EUR", "x", "Tagesgeld");
-        var figures = Assert.Single(SavingsAccounts.Of([On(12, 500m), On(11, 300m), On(10, -60m), On(9, 60m), On(7, 90m)], today));
-        Assert.Equal([90m, 0m, 60m, -60m, 300m, 500m], figures.ByMonth.Select(m => m.Net));
-        Assert.Equal(100m, figures.PerMonth);
-        Assert.Equal([500m, 300m, 60m, 90m], figures.Latest.Select(b => b.Amount));
+        SavingsBooking On(int month, decimal amount) => new(new DateOnly(2026, month, 5), amount, "EUR");
+        Assert.Equal(100m, Assert.Single(SavingsAccounts.Of([On(12, 500m), On(11, 300m), On(10, -60m), On(9, 60m), On(7, 90m)], today)).PerMonth);
         Assert.Null(Assert.Single(SavingsAccounts.Of([On(12, 5m)], today)).PerMonth);
     }
 

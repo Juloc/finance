@@ -145,7 +145,9 @@ internal static class ExportKit
         await db.ExecAsync("insert into securities (id, user_id, isin, name, created_at) values ($1, $2, 'DE0000000001', 'Wert Beispiel', now())", ct, security, p.Id);
         await db.ExecAsync("insert into security_prices (user_id, security_id, day, source, price, currency) values ($1, $2, '2026-11-01', 'manual', 12.5, 'EUR')", ct, p.Id, security);
         await db.ExecAsync("insert into depot_trades (id, user_id, account_id, security_id, type, day, quantity, price, amount, currency, source, created_at) values (gen_random_uuid(), $1, $2, $3, 'buy', '2026-10-02', 4, 10, 40, 'EUR', 'manual', now())", ct, p.Id, depot, security);
-        await db.ExecAsync("insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) values (gen_random_uuid(), $1, 'Ziel Beispiel', 1500.00, 'EUR', 250.50, '2027-06-01', now(), now())", ct, p.Id);
+        var goal = Guid.NewGuid();
+        await db.ExecAsync("insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) values ($1, $2, 'Ziel Beispiel', 1500.00, 'EUR', 250.50, '2027-06-01', now(), now())", ct, goal, p.Id);
+        await db.ExecAsync("insert into savings_goal_steps (id, user_id, goal_id, at, saved) values (gen_random_uuid(), $1, $2, now() - interval '40 days', 100.00), (gen_random_uuid(), $1, $2, now(), 250.50)", ct, p.Id, goal);
         await db.ExecAsync("insert into net_worth_parts (user_id, day, kind, account_id, currency, amount, captured_at) values ($1, '2026-11-01', 'account', $2, 'EUR', 500.50, now())", ct, p.Id, a1);
         return a1;
     }

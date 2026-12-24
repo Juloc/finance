@@ -1,6 +1,9 @@
 using Base.Core;
 using Base.Service;
+using Finance.Accounts;
 using Finance.Audit;
+using Finance.Balances;
+using Finance.Bookings;
 using Finance.Goals;
 using Finance.Logic;
 
@@ -10,10 +13,21 @@ namespace Finance.Services;
 
 public sealed record GoalsView(IReadOnlyList<GoalRow> Goals)
 {
-    /// <summary>What the savings accounts did, per currency: for the page only.</summary>
+    /// <summary>What came onto the savings accounts, per currency: for the page only.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<SavingsFigures> Savings { get; init; } = [];
+
+    /// <summary>The course of each goal, from its steps: for the page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, GoalCourse> Courses { get; init; } = new Dictionary<Guid, GoalCourse>();
+
+    /// <summary>What the active savings accounts that have a figure hold, per currency (as their cards say it): for the page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<string, decimal> OnSavings { get; init; } = new Dictionary<string, decimal>();
 }
+
+/// <summary>One goal's course (<see cref="GoalSteps"/>): the last six months, what moved, what was put aside a month and the month it was reached.</summary>
+public sealed record GoalCourse(IReadOnlyList<decimal?> MonthEnds, IReadOnlyList<GoalMove> Moves, decimal? PerMonth, DateOnly? Reached);
 
 /// <summary>The person's savings goals, newest first, with the percent saved and what to put aside each month until the day it is due.</summary>
 [Tool(Main = true)]
@@ -27,8 +41,21 @@ public sealed class ReadSavingsGoals(TimeProvider time) : Service<None, GoalsVie
         var batch = c.Sql.Batch();
         var goals = SavingsGoals.Add(batch, c.UserId);
         var saved = SavingsAccounts.Add(batch, c.UserId, today);
+        var steps = GoalSteps.Add(batch, c.UserId);
+        // the balance of the savings accounts as their cards say it (Standing)
+        const string savings = "select id from accounts where user_id = $1 and kind = 'savings' and is_active";
+        var balances = batch.Add(PlacesRead.LatestBalances(savings), BalanceStore.Read, c.UserId);
+        var noted = batch.Add(PlacesRead.NotedOf(savings), Standing.ReadNoted, c.UserId);
+        var accounts = batch.Add("select id, currency from accounts where user_id = $1 and kind = 'savings' and is_active", r => (Id: r.GetGuid(0), Currency: r.GetString(1).Trim()), c.UserId);
         await batch.RunAsync(c.Ct);
-        return new GoalsView([.. goals.Items.Select(g => SavingsGoals.Row(g, today))]) { Savings = SavingsAccounts.Of(saved.Items, today) };
+        var stepsOf = steps.Items.ToLookup(s => s.GoalId);
+        var courses = goals.Items.ToDictionary(g => g.Id, g =>
+        {
+            IReadOnlyList<GoalStep> own = [.. stepsOf[g.Id]];
+            return new GoalCourse(GoalSteps.MonthEnds(own, today), GoalSteps.Moves(own), GoalSteps.PerMonth(own, today, Money.Digits(g.Currency)), GoalSteps.Reached(own, g.Target));
+        });
+        var held = Standing.Sum(accounts.Items.SelectMany(a => Standing.Of(balances.Items.Where(b => b.AccountId == a.Id), a.Currency, noted.Items.Where(n => n.AccountId == a.Id))));
+        return new GoalsView([.. goals.Items.Select(g => SavingsGoals.Row(g, today))]) { Savings = SavingsAccounts.Of(saved.Items, today), Courses = courses, OnSavings = held.ToDictionary(s => s.Currency, s => s.Free) };
     }
 }
 

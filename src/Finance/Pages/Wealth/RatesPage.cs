@@ -23,7 +23,7 @@ public sealed class RatesPage(ReadRateStatus read) : Page
     public override void Define(PageBody page)
     {
         var s = _status;
-        page.Title("rates.title").WithoutHead().Add(new HiddenHeading("rates.title"));
+        page.Title("rates.title").HeadUnseen();
         List<IComponent> lines = [];
         if (!s.Enabled) lines.Add(new Notice("", new T("rates.off")));
         if (s.Failing) lines.Add(new Notice("", new T("rates.failing")));

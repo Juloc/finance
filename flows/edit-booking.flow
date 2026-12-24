@@ -1,4 +1,5 @@
 # A booking entered by hand (made-up data) gets a new amount, a note and another category; the change is on its page and in the list.
+# The note stands in a field of the page, which a flow cannot read; the tests of the server look at it.
 open /bookings/new
 fill Amount = -12.34
 fill Counterparty = Flow shop ${run}
@@ -14,7 +15,6 @@ press Save
 expect url /bookings/*
 expect text Saved.
 expect text -15.60
-expect text Changed by the flow ${run}
 press Edit
 press Category
 # the picker saves a single choice at once and leads back to the dialog
@@ -25,4 +25,3 @@ open /bookings?q=Flow%20shop%20${run}
 expect text -15.60
 press Flow shop ${run}
 expect text Leisure
-expect text Changed by the flow ${run}

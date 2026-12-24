@@ -67,11 +67,13 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         """;
 
     // the counted rows the behaviour reads (and the picture names): day, amount, currency, category, account, merchant, original account (a refund), the contract the booking is linked to, the category's key, whom it went to and the mark of its category; $1 person, $2 first day, $3 last day, $4 the accounts
+    // "is not distinct from" keeps the booking to its person without offering that column as a way in: right after a large import the server knows nothing of the rows yet and would walk all
+    // bookings of the person for each of them (107 s instead of 0.3 s, measured with 429 bookings)
     private const string HistorySql =
         """
         select c.day, c.amount, c.currency, c.category_id, c.account_id, c.merchant_id, c.original_account_id, b.contract_id, k.key,
           case when b.counterparty <> '' then b.counterparty else b.purpose end, m.name, coalesce(k.icon, p.icon), coalesce(k.color, p.color)
-        from counted_rows c join bookings b on b.id = c.booking_id and b.user_id = c.user_id
+        from counted_rows c join bookings b on b.id = c.booking_id and b.user_id is not distinct from c.user_id
         left join categories k on k.id = c.category_id and k.user_id = c.user_id
         left join categories p on p.id = k.parent_id and p.user_id = c.user_id
         left join merchants m on m.id = b.merchant_id and m.user_id = b.user_id
