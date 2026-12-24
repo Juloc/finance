@@ -3336,6 +3336,7 @@ contracts.hint.right = Stimmt
 contracts.hint.wrong = Stimmt nicht
 contracts.hint.ended = Beendet
 contracts.hint.still_comes = Kommt noch
+contracts.hint.elsewhere = Läuft jetzt woanders
 contracts.hint.no_contract = Kein Vertrag
 contracts.answered = Antwort gemerkt.
 contracts.cancel_noted = Kündigung vermerkt.

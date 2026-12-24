@@ -31,6 +31,9 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
     {
         /// <summary>The other name, of the question whether two contracts are one.</summary>
         public string Old { get; init; } = "";
+
+        /// <summary>A third answer, where there is one.</summary>
+        public HintKey? Third { get; init; }
     }
 
     private delegate void Draw(ref Html h);
@@ -75,7 +78,8 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
         }
         if (kind == "stopped" && row.StoppedSince is { } since)
             return new("clock", 5, row.Name, (ref Html w) => w.T("contracts.hint.stopped_sub", ("month", ContractWords.Month(w, since, today)), ("amount", ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency)), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval))),
-                new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "stop"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
+                new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "stop"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href)
+                { Third = new HintKey("contracts.hint.elsewhere", Ic.Link, Href: "/contracts/merge?survivor=" + row.Id.ToString("D")) };
         if (kind == "missing")
             return new("clock", 5, row.Name, (ref Html w) =>
             {
@@ -105,6 +109,6 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
         h.Open(Tag.Span); h.Class("vt-rm"u8); say.Sub(ref h); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.A);
-        new HintAnswerKeys(say.Yes, say.No).Write(ref h);
+        new HintAnswerKeys(say.Yes, say.No, say.Third).Write(ref h);
     }
 }

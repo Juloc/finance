@@ -51,6 +51,10 @@ public partial class ContractPlanTests
         await ReadTodayAsync(p, account);
 
         Assert.Equal("hint.contract.stopped", Assert.Single((await ViewAsync(p)).Hints).Code);
+        // the third answer opens the choice with this contract as the one that stays; a missing payment keeps two
+        var page = await PageAsync(p, "/contracts");
+        Assert.Contains("Läuft jetzt woanders", page);
+        Assert.Contains($"/contracts/merge?survivor={contract}", page);
     }
 
     // ---- merging -------------------------------------------------------------------------------------------------------

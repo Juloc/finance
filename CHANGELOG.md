@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- "Keine Zahlung mehr" can be answered with "Läuft jetzt woanders", which opens the merge.
 - Verträge zusammenführen: from either contract, also when provider and amount changed, and with what was newly found. Amount and provider come from the newest payment; name and category are chosen (migration 063).
 - Verträge: a contract has one hint about its payments. Two contracts of one provider that were paid one after the other are asked about, also with another amount; a contract without any more payments says only "Keine Zahlung mehr".
 - A new contract, budget, savings goal, category, merchant or collection is entered in a window over its list, not on a page of its own.

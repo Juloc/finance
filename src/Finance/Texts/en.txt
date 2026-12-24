@@ -3336,6 +3336,7 @@ contracts.hint.right = Correct
 contracts.hint.wrong = Not correct
 contracts.hint.ended = Ended
 contracts.hint.still_comes = Still coming
+contracts.hint.elsewhere = Runs elsewhere now
 contracts.hint.no_contract = No contract
 contracts.answered = Answer noted.
 contracts.cancel_noted = Cancellation noted.
