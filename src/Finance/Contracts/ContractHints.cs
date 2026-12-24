@@ -14,21 +14,23 @@ public static class ContractHints
     public static IEnumerable<Hint> Of(IEnumerable<ContractRow> contracts, IEnumerable<PriceChangeRow> changes, DateOnly today)
     {
         var all = contracts as IReadOnlyList<ContractRow> ?? [.. contracts];
+        // of a contract that gets nothing any more only that is said
+        var quiet = all.Where(c => c.StoppedSince is not null && !c.InQuestion).Select(c => c.Id).ToHashSet();
         foreach (var pair in ContractRenames.Pairs(all))
             yield return new(pair.Key, HintRules.Deadline, "hint.contract.renamed", HintRules.Args(("old", pair.Old.Name), ("new", pair.New.Name)), $"/contracts/{pair.New.Id}");
         foreach (var c in all)
         {
             if (c.Ended) continue;
-            if (c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
+            if (!quiet.Contains(c.Id) && c.CancelBy is { } by && HintRules.DeadlineSoon(by, today) && c.CancelState is "none" or "planned")
                 yield return new($"contract:{c.Id:N}:{by:yyyy-MM-dd}:deadline", HintRules.Deadline, "hint.contract.deadline", HintRules.Args(("name", c.Name), ("day", by.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))), $"/contracts/{c.Id}");
             // a late payment is named by the newest day missed; payments that stopped are a reason of their own for the whole gap, named by its first day: "Kommt noch" about a late one does not answer it
-            if (c.ReplacedBy is not null) continue;      // the question about the two names says it
+            if (c.InQuestion) continue;      // the question whether two are one says it
             if (c.StoppedSince is { } since)
                 yield return new($"contract:{c.Id:N}:{since:yyyy-MM-dd}:stopped", HintRules.Deadline, "hint.contract.stopped", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
             else if (c.MissingLast is { } missed)
                 yield return new($"contract:{c.Id:N}:{missed:yyyy-MM-dd}:missing", HintRules.Deadline, "hint.contract.missing", HintRules.Args(("name", c.Name)), $"/contracts/{c.Id}");
         }
-        foreach (var p in changes)
+        foreach (var p in changes.Where(p => !quiet.Contains(p.ContractId)))
             yield return new(PriceKey(p.Id), HintRules.Deadline, p.Percent < 0 ? "hint.contract.price_down" : "hint.contract.price",
                 HintRules.Args(("name", p.ContractName), ("percent", decimal.Round(Math.Abs(p.Percent), 1).ToString("0.#", CultureInfo.InvariantCulture))), $"/contracts/{p.ContractId}");
     }

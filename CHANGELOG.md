@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Verträge: a contract has one hint about its payments. Two contracts of one provider that were paid one after the other are asked about, also with another amount; a contract without any more payments says only "Keine Zahlung mehr".
 - A new contract, budget, savings goal, category, merchant or collection is entered in a window over its list, not on a page of its own.
 - One contract: "Kündigung vermerken" is filled and the last day to cancel is bold, the payments' amounts are bold, a whole price change reads "+5 €", the account shows its last digits, the price has faint lines at its scale, "Mindestlaufzeit" is no longer in "Angaben" (it stays in "Bearbeiten"), and only "Bearbeiten" is filled in the bar.
 - Verträge: the filters are the bar of the base ("Alle Konten", "Alle Kategorien", "Jeder Turnus", "Jeder Zustand"), one key resets them, and on a phone a tap on a category shows "n Verträge ansehen", which leads to the list. Only "Vertrag" is filled in the bar.

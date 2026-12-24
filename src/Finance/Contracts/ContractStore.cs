@@ -41,6 +41,9 @@ public sealed record ContractRow(Guid Id, string Direction, string Name, string 
     /// <summary>The newer contract this one is probably the same as, while that question is open (<see cref="ContractRenames"/>).</summary>
     [JsonIgnore] public Guid? ReplacedBy { get; init; }
 
+    /// <summary>A question whether this contract and another are one is open: it has no hint of its own about payments meanwhile.</summary>
+    [JsonIgnore] public bool InQuestion { get; init; }
+
     /// <summary>The newest payment that was missed (<see cref="MissingSince"/> is the oldest): the reason of the hint, so another missed payment is a new one.</summary>
     public DateOnly? MissingLast { get; init; }
 
