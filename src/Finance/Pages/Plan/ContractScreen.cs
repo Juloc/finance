@@ -26,10 +26,12 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Use("p/BudgetPages.css");      // the heights of the columns
         h.Use(ContractWords.Css);
         h.Open(Tag.Div); h.Class("vc"u8);
+        if (write && detail.Hints.Count > 0) Needs(ref h);
         Head(ref h);
         h.Open(Tag.Div); h.Class("vc-cols"u8);
         h.Open(Tag.Div); h.Class("vc-col"u8);
-        if (_row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
+        // who may answer reads it at the top, with the two answers
+        if (!write && _row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
         Cancel(ref h);
         Price(ref h);
         Changes(ref h);
@@ -37,6 +39,17 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Open(Tag.Div); h.Class("vc-col"u8); Payments(ref h); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("vc-col"u8); Facts(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>The hints of "Braucht dich" about this contract, the same sentences and the same two answers.</summary>
+    private void Needs(ref Html h)
+    {
+        var lines = new ContractHintLines(detail.Rows, detail.PriceChange is { } change ? [change] : [], [], Categories, Here, today);
+        h.Open(Tag.Div); h.Class("vt-main"u8);
+        h.Open(Tag.Section); h.Class("vt-grp"u8); h.Class("vt-needs"u8);
+        lines.Write(ref h, detail.Hints);
+        h.Close(Tag.Section);
         h.Close(Tag.Div);
     }
 
@@ -155,7 +168,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             h.Open(Tag.P);
             h.T("contract.price_change", ("from", ContractWords.Money(h, PlanText.Num(change.OldAmount), change.Currency)), ("to", ContractWords.Money(h, PlanText.Num(change.NewAmount), change.Currency)), ("change", PlanText.PriceChange(h, change.Percent)));
             h.Close(Tag.P);
-            if (write) new HintAnswerKeys(new HintKey("contracts.hint.right", Ic.Check, Here, [("do", "price_confirm"), ("change", change.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, Here, [("do", "price_ignore"), ("change", change.Id.ToString("D"))])).Write(ref h);
+            // asked at the top already; here only when the question was put off there
+            if (write && detail.Hints.All(x => x.Key != ContractHints.PriceKey(change.Id))) new HintAnswerKeys(new HintKey("contracts.hint.right", Ic.Check, Here, [("do", "price_confirm"), ("change", change.Id.ToString("D"))]), new HintKey("contracts.hint.wrong", Ic.X, Here, [("do", "price_ignore"), ("change", change.Id.ToString("D"))])).Write(ref h);
         }
         if (steps.Count == 0) new Muted("contract.no_payments").Write(ref h);
         else

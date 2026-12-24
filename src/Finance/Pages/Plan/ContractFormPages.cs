@@ -118,7 +118,8 @@ public sealed class ContractNewPage(ReadBookingChoices choices, CreateContract c
 /// </summary>
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
-public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, TimeProvider time) : Page
+public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
+    CancelContract cancel, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private Finance.Loans.LoanRow? _loan;
@@ -140,22 +141,41 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var here = "/contracts/" + id;
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, list, read, unanswer, update);
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var row = current.Value.Contract;
         switch (form.Get("do"))
         {
+            // the answers of the hints at the top stay on the contract
+            case "answer":
+            {
+                var key = form.Get("key");
+                var done = await c.Run(answer, new HintAnswer(key, "ignored"));
+                return done.Ok ? PageResult.Redirect(here, "contracts.answered", action: ContractUndo.Action(here, "undo=answer&h=" + ContractsScreen.Token(key))) : PageResult.Fail(done.Error!);
+            }
+            case "cancel":
+            {
+                var done = await c.Run(cancel, new ContractCancel(id));
+                return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(row))) : PageResult.Fail(done.Error!);
+            }
+            case "stop":
+            {
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
+                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
+            }
             case "end" or "reactivate":
             {
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, form.Get("do") == "reactivate")));
-                return done.Ok ? PageResult.Redirect(here, form.Get("do") == "end" ? "contract.ended_hint" : "contract.reactivated") : PageResult.From(done.Error!);
+                var end = form.Get("do") == "end";
+                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, !end)));
+                return done.Ok ? PageResult.Redirect(here, end ? "contract.ended_hint" : "contract.reactivated", action: end ? ContractUndo.Action(here, "undo=end&id=" + id.ToString("D")) : null) : PageResult.From(done.Error!);
             }
             case "undo" when Guid.TryParse(form.Get("change"), out var undoId):
             {
                 var done = await c.Run(undo, new ById(undoId));
                 return done.Ok ? PageResult.Redirect(here, "contract.change_undone") : PageResult.From(done.Error!);
             }
-            case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change"), out var change):
+            case "price_confirm" or "price_ignore" when Guid.TryParse(form.Get("change") is { Length: > 0 } named ? named : form.Get("id"), out var change):
             {
                 var done = await c.Run(resolve, new PriceChangeAnswer(change, form.Get("do") == "price_confirm"));
                 return done.Ok ? PageResult.Redirect(here, form.Get("do") == "price_confirm" ? "contract.price_confirmed" : "contract.price_ignored") : PageResult.Fail(done.Error!);

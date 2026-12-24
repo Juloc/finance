@@ -109,6 +109,11 @@ public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<Contract
     /// <summary>The payments of this year, newest first, and the first day anything was paid; for the page, not part of the answer of the tool.</summary>
     [JsonIgnore] public IReadOnlyList<ContractPayment> ThisYear { get; init; } = [];
 
+    /// <summary>The open hints about this contract, and every contract by its id (the question about two names says both); for the page, not part of the answer of the tool.</summary>
+    [JsonIgnore] public IReadOnlyList<Hint> Hints { get; init; } = [];
+
+    [JsonIgnore] public IReadOnlyDictionary<Guid, ContractRow> Rows { get; init; } = new Dictionary<Guid, ContractRow>();
+
     /// <summary>The payments the price is drawn from, oldest first: up to <see cref="ContractStore.CourseShown"/> booked ones.</summary>
     [JsonIgnore] public IReadOnlyList<ContractPayment> Course { get; init; } = [];
 }
@@ -402,15 +407,15 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
     {
         var today = Today;
         var batch = sql.Batch();
-        var raw = batch.Add($"select {Columns} from contracts c where c.user_id = $1 and c.id = $2", ReadRaw, userId, id);
-        var payments = batch.Add(PaymentsSql + " and contract_id = $3", ReadPayment, userId, today.AddDays(-140), id);
+        // every contract, not only this one: the hints at the top of the page are those of "Braucht dich", and one of them names two
+        var standing = AddStanding(batch, userId, today, time.LocalTimeZone);
+        var answers = HintStore.AddAnswers(batch, userId, today);
         var last = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and ended_at is null order by day desc nulls last, id desc limit {PaymentsShown}",
             r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
         var others = batch.Add("select o.id, o.name from contracts o, contracts c where c.user_id = $1 and c.id = $2 and o.user_id = $1 and o.id <> c.id and o.currency = c.currency and o.direction = c.direction order by lower(o.name), o.id limit 100",
             r => new ContractName(r.GetGuid(0), r.GetString(1)), userId, id);
         var history = batch.Add(HistorySql, ReadPriceChange, userId, id);
-        var read = batch.Add(ReadToSql, ReadReadTo, userId, today);
         var log = batch.Add(
             """
             select ch.id, ch.kind, ch.day, c.currency, ch.old_amount, ch.new_amount, ch.alias_key, jsonb_array_length(ch.booking_ids), ch.undone_at is not null
@@ -426,8 +431,14 @@ public sealed class ContractStore(DataSources sources, AppAuditStore audit, Time
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         await batch.RunAsync(ct);
         var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
-        return raw.Items.Count == 0 ? null : new(Derive(raw.Items[0], today, ByContract(payments.Items).GetValueOrDefault(id) ?? [], ReadTo(read.Items)), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { SuggestedEnd = SuggestedEnd(raw.Items[0], today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()] };
+        var raw = standing.Raws.FirstOrDefault(r => r.Id == id);
+        if (raw is null) return null;
+        var rows = standing.Rows();
+        var (own, asked) = (id.ToString("N"), changes.Items.Where(c => c.ContractId == id).Select(c => ContractHints.PriceKey(c.Id)).ToHashSet(StringComparer.Ordinal));
+        var hints = answers.Apply(ContractHints.Of(rows, changes.Items, today))
+            .Where(h => h.Answer is null && (asked.Contains(h.Key) || (h.Key.StartsWith("contract:", StringComparison.Ordinal) || h.Key.StartsWith("rename:", StringComparison.Ordinal)) && h.Key.Contains(own, StringComparison.Ordinal))).ToList();
+        return new(rows.First(r => r.Id == id), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest))]) { Hints = hints, Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()] };
     }
 
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)

@@ -230,11 +230,42 @@ public partial class ContractPlanTests
         Assert.Contains(".vt-cat.vt-nocat { --cat: var(--text-2); }", css);       // a token that follows light and dark
     }
 
-    private static async Task<(System.Net.HttpStatusCode Status, string Html)> PostAsync(Person p, string url, params (string, string)[] fields)
+    // ---- the page of one contract --------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_page_of_a_contract_shows_the_hints_of_Braucht_dich_and_an_answer_stays_on_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var stopped = await PaidAsync(p, account, "Verein Beispiel", 12m, 6, 5, 4);
+        var deadline = await ContractAsync(p, "Fitness Beispiel", 30m, Today.AddDays(5), term: Today.AddDays(40), notice: 30, renews: true);
+        await ReadTodayAsync(p, account);
+
+        var page = await PageAsync(p, $"/contracts/{stopped}");
+        Assert.Contains("Keine Zahlung mehr für Verein Beispiel", page);
+        Assert.Contains("Beendet", page);
+        Assert.Contains("Kommt noch", page);
+        Assert.DoesNotContain("Zahlung fehlt", page);
+        Assert.DoesNotContain("Fitness Beispiel kündigen?", page);
+        var key = (await ViewAsync(p)).Hints.Single(h => h.Code == "hint.contract.stopped").Key;
+        var answered = await PostAsync(p, $"/contracts/{stopped}", ("do", "answer"), ("key", key));
+        Assert.Equal((System.Net.HttpStatusCode.SeeOther, true), (answered.Status, answered.Location!.StartsWith($"/contracts/{stopped}", StringComparison.Ordinal)));
+        Assert.DoesNotContain("Keine Zahlung mehr für Verein Beispiel", await PageAsync(p, $"/contracts/{stopped}"));
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{stopped}?undo=answer&h={Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16]}")).Status);
+        Assert.Contains("Keine Zahlung mehr für Verein Beispiel", await PageAsync(p, $"/contracts/{stopped}"));
+
+        Assert.Contains("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
+        var cancelled = await PostAsync(p, $"/contracts/{deadline}", ("do", "cancel"), ("id", deadline.ToString()));
+        Assert.StartsWith($"/contracts/{deadline}", cancelled.Location);
+        Assert.DoesNotContain("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
+    }
+
+    private static async Task<(System.Net.HttpStatusCode Status, string Html, string? Location)> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
         request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
         var r = await p.SendRawAsync(request);
-        return (r.StatusCode, await r.Content.ReadAsStringAsync(None));
+        return (r.StatusCode, await r.Content.ReadAsStringAsync(None), r.Headers.Location?.OriginalString);
     }
 }
