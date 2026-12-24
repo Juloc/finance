@@ -1,0 +1,11 @@
+# The tick on an account's card takes the account out of the sum; that is remembered after a reload, and a second press puts it back.
+open /accounts
+expect no text not counted
+press Tagesgeld counts in the sum
+expect text not counted
+open /accounts
+expect text not counted
+press Tagesgeld counts in the sum
+expect no text not counted
+open /accounts
+expect no text not counted
