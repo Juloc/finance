@@ -38,7 +38,7 @@ public class ErrorTextTests
     {
         var asked = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "Finance"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?:\.(?:T|Plain|AttrT|Plural)\((?:Attr\.\w+, )?|new T\()""([a-z0-9_]+(?:\.[a-z0-9_]+)+)""\s*[,)]").Select(m => m.Groups[1].Value))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?:\.(?:T|Plain|AttrT|Plural)\((?:Attr\.\w+, )?|new T\()""([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)""\s*[,)]").Select(m => m.Groups[1].Value))
             .ToHashSet();
         Assert.Contains("budget.over", asked);                                                       // the scan sees them
         foreach (var language in new[] { "de", "en" })
