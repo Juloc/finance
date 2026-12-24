@@ -187,7 +187,7 @@ internal static class BankState
         if (c is null || c.State is "consent_ended" or "removed") h.T("accounts.state.apart");
         else if (c.State == "tan_needed") h.T("banks.state.tan_needed");
         else if (c.State == "failing") h.T("banks.state.failing");
-        else if (c.LastOkAt is { } ok) h.Ago(ok);
+        else if (c.LastOkAt is { } ok) Moments.Write(ref h, ok);
         else h.T("banks.never_read");
         h.Close(Tag.Span); h.Close(Tag.Span);
     }

@@ -69,7 +69,7 @@ public partial class ImportWizardPagesTests(FinanceApp app) : IClassFixture<Fina
         Assert.Contains("class=\"card pad stack pair-card\"", page);
         Assert.Contains("Girokonto", page);                                                    // the account, the day under it, the amount at the right
         Assert.Contains("12.09.2026", page);
-        Assert.Contains("-9,99 €", page);
+        Assert.Contains("−9,99 €", page);
         Assert.DoesNotContain("2026-09-1", page.Split("Gleicher Betrag")[1]);
         Assert.Contains("name=\"d0\" value=\"same\"", page);                                   // the two tiles are radio buttons of the form ...
         Assert.Contains("name=\"d0\" value=\"new\"", page);

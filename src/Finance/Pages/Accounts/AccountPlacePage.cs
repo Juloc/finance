@@ -119,7 +119,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     {
         if (bank is null || bank.State == "consent_ended") h.T("accounts.state.apart");
         else if (bank.LastOkAt is not { } ok) h.T("banks.never_read");
-        else { h.T("place.read"); h.Text(" "); h.Ago(ok); }
+        else { h.T("place.read"); h.Text(" "); Moments.Write(ref h, ok); }
     }
 
     /// <summary>The two keys of the account: fetch (or what the bank needs first; a balance by hand where no bank is), and read a file.</summary>
@@ -157,14 +157,14 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         var bank = Account.Bank;
         List<PlaceFact> facts = [new PlaceFact("place.last_read", new Piece((ref Html h) =>
         {
-            if (bank is null) h.T("accounts.state.apart"); else if (bank.LastOkAt is { } ok) h.Ago(ok); else h.T("banks.never_read");
+            if (bank is null) h.T("accounts.state.apart"); else if (bank.LastOkAt is { } ok) Moments.Write(ref h, ok); else h.T("banks.never_read");
         }))];
         if (bank is not null)
         {
             facts.Add(new PlaceFact("place.by_itself", new T(bank.State is "tan_needed" ? "place.auto.tan" : bank.State == "consent_ended" ? "place.auto.apart" : _view.AutoSync ? "place.auto.on" : "place.auto.off")));
-            if (bank.ValidUntil is { } end) facts.Add(new PlaceFact("place.valid_until", new Piece((ref Html h) => h.Text(Days.Shown(ref h, DateOnly.FromDateTime(end.UtcDateTime))))));
+            if (bank.ValidUntil is { } end) facts.Add(new PlaceFact("place.valid_until", new Piece((ref Html h) => h.Text(Days.Long(h, DateOnly.FromDateTime(end.UtcDateTime))))));
         }
-        facts.Add(new PlaceFact("place.last_file", new Piece((ref Html h) => { if (_view.File is { } f) { h.Text(f.Name); h.Text(" · "); h.Ago(f.At); } else h.T("place.no_file"); })));
+        facts.Add(new PlaceFact("place.last_file", new Piece((ref Html h) => { if (_view.File is { } f) { h.Text(f.Name); h.Text(" · "); Moments.Write(ref h, f.At); } else h.T("place.no_file"); })));
         List<IComponent> body = [new Card(null, new FactRows(facts)) { Flush = true }];
         if (bank is not null)
             body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new Say("place.connection", ("bank", Account.Institution)), new T("place.connection_sub"), []) { Href = BankLinks.Page(bank.ConnectionId) })) { Flush = true });

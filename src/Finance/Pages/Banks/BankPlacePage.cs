@@ -146,7 +146,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             new("place.by_way", new T("banks.provider." + Bank.Provider)),
             new("place.valid_until", new Piece((ref Html h) => { if (Apart) h.T("place.access_apart"); else if (Bank.ValidUntil is { } end) h.On(end); else h.T("place.access_open"); })),
         ];
-        if (_view.Since is { } since) facts.Add(new("place.since", new Piece((ref Html h) => h.Text(Days.Shown(ref h, since)))));
+        if (_view.Since is { } since) facts.Add(new("place.since", new Piece((ref Html h) => h.Text(Days.Long(h, since)))));
         if (_write)
         {
             var tan = Bank.State == "tan_needed";

@@ -136,3 +136,5 @@
   .ak-place > .part-bookings { grid-area: 1 / 2 / span 2; }
   .ak-place > .part-details { grid-area: 1 / 3 / span 2; }
 }
+/* the purpose of a booking stands in the line only on a computer */
+@media (max-width: 899px) { .ak-purpose { display: none; } }

@@ -74,16 +74,18 @@ public sealed class PlaceBookings(LatestBookings latest, string allHref, bool sh
             }), Rows(latest.Noted, showAccount)) { Name = "noted" }.Write(ref h);
         }
         new PlacePart("place.latest", null, latest.Booked.Count > 0 ? Rows(latest.Booked, showAccount) : new Card(null, new Muted(new T("place.none"))),
-            new LinkButton(allHref, "place.all", ButtonKind.Neutral) { IconName = Ic.List }) { Name = "booked" }.Write(ref h);
+            new LinkButton(allHref, latest.Count > 1 ? "place.all_n" : "place.all", ButtonKind.Neutral) { IconName = Ic.List, Words = latest.Count > 1 ? [("n", latest.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))] : null }) { Name = "booked" }.Write(ref h);
     }
 
     public static Card Rows(IReadOnlyList<BookingDto> rows, bool showAccount) => new(null, new RowList(rows.Select(b => new ListRow(
-        new Piece((ref Html h) => BookingRows.Lead(ref h, b)),
+        new Piece((ref Html h) => BookingRows.Lead(ref h, b, square: true)),
         new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-one"u8); BookingRows.Title(ref h, new BRow(b, null, b.Currency, showAccount)); h.Close(Tag.Span); }),
         new Piece((ref Html h) =>
         {
-            if (b.Day is { } day) { h.Text(Days.Shown(ref h, day)); h.Text(" · "); }
+            if (b.Day is { } day) { h.Text(Days.Near(ref h, day)); h.Text(" · "); }
+            // the purpose only where there is room for it, as in the draft
+            if (b.PurposeShown.Length > 0 && b.Counterparty.Length > 0 && CounterpartyName.Purpose(b.PurposeShown, BookingRows.Name(b)) is { Text: { Length: > 0 } purpose }) { h.Open(Tag.Span); h.Class("ak-purpose"u8); h.Text(purpose); h.Text(" · "); h.Close(Tag.Span); }
             if (showAccount) h.Text(b.Names?.Account ?? ""); else if (b.IsTransfer) h.T("booking.transfer"); else if (b.Names?.Category is { } category) h.Text(category); else h.T("place.no_category");
         }),
-        new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency))) { Href = "/bookings/" + b.Id.ToString() }))) { Flush = true };
+        new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency, plusSign: true))) { Href = "/bookings/" + b.Id.ToString() }))) { Flush = true };
 }

@@ -55,6 +55,7 @@ place.noted = Pending
 place.latest = Latest bookings
 place.none = No bookings yet
 place.all = All bookings
+place.all_n = All {n} bookings
 place.no_category = No category
 place.depot = View the positions
 place.free = Available
