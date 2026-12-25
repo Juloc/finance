@@ -2642,6 +2642,7 @@ wealth.col.name = Name
 wealth.col.share = Anteil
 wealth.col.valued = Stand
 wealth.col.value = Wert
+wealth.begins_computed = {name}: ab {from}, vor dem {day} berechnet
 wealth.begins_on = {name} ab {day}
 wealth.computed = {name}: vor dem {day} berechnet
 wealth.computed_before = Vor dem {day} berechnet

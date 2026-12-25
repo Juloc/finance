@@ -107,9 +107,15 @@ internal sealed class WealthHistory(WealthView view) : IComponent
             new Muted(new Piece((ref Html mw) => { mw.T(history.Gaps.Days == 1 ? "wealth.gaps.one" : "wealth.gaps.other", ("n", history.Gaps.Days.ToString(CultureInfo.InvariantCulture)), ("what", WealthText.Missing(mw.Texts, history.Gaps.Missing.ToDictionary(m => m, _ => 1)))); })).Write(ref h);
         }
         if (history.Gaps.NoBalance.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("wealth.no_balance", "name", string.Join(", ", history.Gaps.NoBalance)); })).Write(ref h); }
-        // an account is not known before its first day; a thing or a loan with a beginning was not there before it
-        foreach (var start in history.Starts.Take(3)) { new Muted(new Say(start.Kind is "asset" or "loan" ? "wealth.begins_on" : "wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day)))).Write(ref h); }
-        foreach (var past in history.Computed.Take(4)) { new Muted(new Say("wealth.computed", ("name", past.Name), ("day", PlanText.Day(past.Day)))).Write(ref h); }
+        // an account is not known before its first day; a thing or a loan with a beginning was not there before it, and what was taken back before its first entry says so; one line for each
+        var taken = history.Computed.ToDictionary(c => c.Id, c => c.Day);
+        foreach (var start in history.Starts.Where(s => !taken.ContainsKey(s.Id)).Take(3)) { new Muted(new Say(start.Kind is "asset" or "loan" ? "wealth.begins_on" : "wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day)))).Write(ref h); }
+        foreach (var past in history.Computed.Take(4))
+        {
+            var began = history.Starts.FirstOrDefault(s => s.Id == past.Id);
+            new Muted(began is null ? new Say("wealth.computed", ("name", past.Name), ("day", PlanText.Day(past.Day)))
+                : new Say("wealth.begins_computed", ("name", past.Name), ("from", PlanText.Day(began.Day)), ("day", PlanText.Day(past.Day)))).Write(ref h);
+        }
         h.Close(Tag.Section);
     }
 }
