@@ -16,14 +16,14 @@ internal sealed class FillNoticePart(FillNotice notice, bool write, string back)
     {
         var id = notice.RunId;
         var line = new Say(notice.Count == 1 ? "fill.notice_one" : "fill.notice", ("n", notice.Count.ToString(CultureInfo.InvariantCulture)));
-        // one slim line: the sentence leads to the list (which has "Rückgängig"), the cross hides it
+        // one row as those of "Wichtig": the sentence leads to the list (which has "Rückgängig"), the cross hides it
         var say = new Piece((ref Html w) =>
         {
             w.Open(Tag.A); w.Class("fill-line"u8); w.Set(Attr.Href, "/bookings/filled/" + id); line.Write(ref w); Icon.WriteSmall(ref w, Ic.Right); w.Close(Tag.A);
         });
         var hide = write ? new LinkButton("/bookings/filled/" + id + "/dismiss?back=" + Uri.EscapeDataString(back), "fill.dismiss", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true } : null;
         h.Open(Tag.Div); h.Set(Attr.Id, "fill-notice");
-        Notice.State(NoticeKind.Ok, say, null, hide).Write(ref h);
+        StartFrame.Tray(ref h, [new ListRow(new Lead(Ic.CheckCircle, "ok"), say, null, hide is null ? [] : [hide])]);
         h.Close(Tag.Div);
     }
 }

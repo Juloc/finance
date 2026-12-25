@@ -1,0 +1,6 @@
+# "Export" on Analysis makes the file of the shown period and offers it in the same window (made-up data).
+open /analysis
+press Export
+press Period as CSV
+expect text The file is ready
+expect text Get the file

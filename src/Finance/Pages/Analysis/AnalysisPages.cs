@@ -5,7 +5,6 @@ using Base.Ui;
 using Finance.Analysis;
 using Finance.Bookings;
 using Finance.Categories;
-using Finance.Jobs;
 using Finance.Rates;
 using Finance.Services;
 
@@ -545,6 +544,7 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
 {
     private AnalysisAddress _address = new();
     private int _year;
+    private Guid? _made;
 
     public override ValueTask Load(PageContext c)
     {
@@ -555,15 +555,23 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var state = AnalysisAddress.Read(form.Get("q"));
-        var done = await c.Run(export, state.Ask());
-        return done.Ok ? PageResult.Redirect("/analysis/choose/export/" + done.Value.Id.ToString("D") + "?q=" + Uri.EscapeDataString(state.Segment())) : PageResult.From(done.Error!);
+        _address = AnalysisAddress.Read(form.Get("q"));
+        var done = await c.Run(export, _address.Ask());
+        if (!done.Ok) return PageResult.From(done.Error!);
+        _made = done.Value.Id;
+        return PageResult.Render();       // the window stays and offers the file: after a redirect it would close
     }
 
     public override void Define(PageBody page)
     {
         const string id = "analysis-export";
         var back = _address.Href();
+        if (_made is { } file)
+        {
+            page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back, [new El(Tag.P, new T("analysis.export_done"))],
+                [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton("/settings/data/export/" + file.ToString("D") + "/file", "analysis.export_get", ButtonKind.Primary) { IconName = Ic.Down }]));
+            return;
+        }
         var year = _year.ToString(CultureInfo.InvariantCulture);
         page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back,
             [new Form("/analysis/choose/export", new HiddenField("q", _address.Segment()), new Muted("analysis.export_hint")) { Id = id, Layout = "" }, new Card(null, new RowList([
@@ -574,30 +582,6 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
     }
 }
 
-/// <summary>The file of the period is made: one button that fetches it (once; the file goes when it was sent whole).</summary>
-[Page("/analysis/choose/export/{id:guid}", FinanzenHost.Perm.Write)]
-public sealed class AnalysisExportedPage(ReadJob read) : Page
-{
-    private Guid _id;
-    private AnalysisAddress _address = new();
-    private ExportDownload? _file;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        _address = AnalysisAddress.Read(c.Query("q"));
-        _id = c.RouteGuid("id") ?? Guid.Empty;
-        var r = await c.Run(read, new ById(_id));
-        _file = r.Ok ? r.Value.Result as ExportDownload : null;
-    }
-
-    public override void Define(PageBody page)
-    {
-        var back = _address.Href();
-        IComponent body = _file is null ? new EmptyState(Ic.Info, "analysis.export", "job.gone")
-            : new El(Tag.Div, new El(Tag.P, new T("analysis.export_done")), new LinkButton("/settings/data/export/" + _id.ToString("D") + "/file", "analysis.export_get", ButtonKind.Primary) { IconName = Ic.Down });
-        page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back, [body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
-    }
-}
 
 /// <summary>The address of Buchungen that holds exactly the rows of a figure: the past, counted, in the period and the accounts and collection of the page (ARCHITECTURE 16.1: the list's own sum is the figure).</summary>
 internal static class AnalysisLinks
