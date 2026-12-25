@@ -2,7 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-24, dev, v1.0.5-dev.64)
+## Where it stands (2026-12-25, dev, v1.0.5-dev.65)
+
+- **Built:** Analyse and Prognose as their accepted drafts. The months of Start and Analyse are one part (`Components/MonthsChart.cs`); the six months of a category are the base's columns; "Anders als sonst" names a merchant only when it makes more than half of the change; "Zeitraum als CSV" under "Exportieren" (`Analysis/AnalysisExport.cs`). Prognose: signs, second lines, the rule of the signs, heights of the phone. Start: "n Buchungen kategorisiert" is one slim line.
+- **Differs from the drafts:** one column a month instead of two, its legend above; no figures over the six months (the tip has them); no category signs inside an opened kind of Prognose. In the file a loan payment stands whole, Analyse counts its principal apart.
+- **Not checked:** real data, a real phone, an ad blocker.
+
+## Before (2026-12-24, dev, v1.0.5-dev.64)
 
 - **Built:** the start page as its accepted draft: four figures of the month, "Wichtig" from the hints there are, budgets, spending by category, income and spending month by month, the net worth of twelve months, "Beträge verbergen" (kept per device, the server writes dots). A person who had changed the page keeps it and may take the new one over in "Anpassen". One batch reads what the shown cards need: 8 trips to the database instead of 47 in the walk's data (`Start/StartData.cs`).
 - **Differs from the draft:** one column a month in a groove, what was spent below, what is left on top; no "Ungewöhnliche Ausgabe"; spending is compared with the same days of the month before; a gap in the net worth makes its course a line.
