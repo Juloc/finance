@@ -2,7 +2,14 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-25, dev, v1.0.5-dev.66)
+## Where it stands (2026-12-25, dev, v1.0.5-dev.67)
+
+- **Built:** "Anpassen" as in its accepted draft, on the start page itself with the real cards: drag, width in quarters, remove, add, apart for computer and phone (`Start/BoardLayout.cs`, setting `start.board`; the base's `WidgetBoard`). "Karte zusammenstellen": nine sources as figure, course, columns, ring or bars, with a picture that follows every choice (`Start/OwnCard.cs`, `OwnFigures.cs`, `Pages/Start/StartWindow.cs`). An arrangement made before is taken over; `start.layout` is only read.
+- **Base:** 2.0.1-dev.126.
+- **Differs from the draft:** the heading with the back arrow over the page (the base's, on every page); net worth offers groups, not single assets; the ring has the base's look; comparisons are with the same days of the month before.
+- **Not checked:** real data, a real phone, a screen reader.
+
+## Before (2026-12-25, dev, v1.0.5-dev.66)
 
 - **Fixed:** Analyse is no wider than a phone; the view every sum reads finds the booking of a refund by its id alone (migration 064), so nothing waits on a database that was just filled; the CSV file of a period reads its words in a step of its own; "Am wenigsten" counts today; "n Buchungen kategorisiert" is one line on a phone. `AdBlockerNamesTests` keeps class names clear of words an ad blocker hides.
 - **Open from the night's walk:** `div.key-file` appears after the load on a bank's settings; `span.ch-key` goes after the load on pages with a chart (perhaps the base's chart).

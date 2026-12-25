@@ -315,6 +315,7 @@ table-with-details-under-the-row
 table-with-groups
 table-with-pinned-columns
 table-with-row-keys
+table-with-switches
 table-with-tinted-rows
 task-row-with-a-tick-ring
 taskbar--the-list-of-a-click-and-the-lines-of-a-menu
