@@ -3,8 +3,8 @@ open /contracts
 press Contract | New contract
 fill Name = Flow contract ${run}
 fill Amount = 12.34
-# the button of a day field is named by its day ("24 Dec 2026"), a day of the calendar by its date in full
-press * 20*
+# a day can be typed; its calendar opens with the key beside it, where a day is named by its date in full
+press Open the calendar*
 press *15 *20*
 expect text 15
 press Create
@@ -16,7 +16,7 @@ open /budgets
 press Budget | New budget
 fill Name = Flow budget ${run}
 fill Amount = 50
-press Choose a date
+press Open the calendar*
 press *15 *20*
 press Save | Create
 expect text Flow budget ${run}

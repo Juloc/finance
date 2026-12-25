@@ -2,7 +2,7 @@
 # The window is left without saving: the runner looks again only after the message with "Undo" is gone (8 seconds), so the data could not be put back.
 open /contracts/00000000-0000-7000-8000-000000000602
 press Note cancellation
-press * 20*
+press Open the calendar*
 press *28 *20*
 press Cancel
 open /contracts/00000000-0000-7000-8000-000000000602/cancel

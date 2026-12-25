@@ -19,4 +19,5 @@ open /contracts/new
 fill Name = Neu Ablauf Beispiel
 fill Amount = 12.50
 press Create
+open /contracts?q=Neu%20Ablauf
 expect text Neu Ablauf Beispiel
