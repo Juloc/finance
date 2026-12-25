@@ -46,12 +46,32 @@ public static class Amortization
 /// <summary>A remaining debt as stated on a day: a measurement, never changed (ARCHITECTURE 15.1).</summary>
 public sealed record LoanFigure(DateOnly AsOf, decimal Amount);
 
+/// <summary>When a loan began (null: nobody knows) and the amount it began with (null: not entered): what lets a day before the first figure have a debt.</summary>
+public sealed record LoanStart(DateOnly? Day, decimal? Original = null);
+
+/// <summary>The day a loan began and where it comes from: <c>entered</c>, <c>asset</c> (the purchase of the thing it paid for), <c>figure</c> (the first figure was the start) or <c>payment</c> (the first payment day); no day: unknown.</summary>
+public sealed record LoanBegan(DateOnly? Day, string? From)
+{
+    public const string Entered = "entered", Asset = "asset", Figure = "figure", Payment = "payment";
+
+    /// <summary>The first that applies; a purchase later than the first payment or the first figure is not the beginning of this loan.</summary>
+    public static LoanBegan Of(DateOnly? startedOn, IEnumerable<DateOnly> purchases, DateOnly? firstFigure, DateOnly? firstPayment)
+    {
+        if (startedOn is { } entered) return new(entered, Entered);
+        var bought = purchases.Where(d => !(d > firstPayment) && !(d > firstFigure)).Order().Select(d => (DateOnly?)d).FirstOrDefault();
+        if (bought is not null) return new(bought, Asset);
+        if (firstFigure <= firstPayment) return new(firstFigure, Figure);
+        return firstPayment is { } paid ? new(paid, Payment) : new(null, null);
+    }
+}
+
 /// <summary>
 /// The debt of a loan on a day (ARCHITECTURE 15.5, pure): <b>the newest stated figure on or before the day, rolled forward by the plan</b> to that day (the payments dated after the figure's day and
-/// up to the day), and without a plan the figure as it stands. A day before the first figure has no debt: null (not zero, and not counted), like an asset before its first value. The plan is a model
+/// up to the day), and without a plan the figure as it stands. A day before the first figure has a debt only when a <see cref="LoanStart"/> is given (the net worth and the loan's page; what splits a
+/// payment gives none): from the beginning on, the plan run backwards from the first figure, never above the original amount; level before the first payment day and without a plan; none before the beginning. The plan is a model
 /// and a figure is a measurement: a new figure (after a special repayment, a rate change, a fee) re-bases the schedule.
 /// </summary>
-public sealed class LoanTimeline(IEnumerable<LoanFigure> figures, LoanPlan? plan, int digits = 2)
+public sealed class LoanTimeline(IEnumerable<LoanFigure> figures, LoanPlan? plan, int digits = 2, LoanStart? start = null)
 {
     private readonly LoanFigure[] _figures = [.. figures.OrderBy(f => f.AsOf)];
     private readonly Dictionary<DateOnly, Schedule?> _schedules = [];
@@ -66,12 +86,41 @@ public sealed class LoanTimeline(IEnumerable<LoanFigure> figures, LoanPlan? plan
 
     public LoanFigure? FigureAt(DateOnly day) => _figures.LastOrDefault(f => f.AsOf <= day);
 
-    /// <summary>The debt on a day and whether it was rolled by the plan.</summary>
+    public LoanStart? Start => start;
+
+    /// <summary>The debt on a day and whether it was computed (rolled by the plan, or taken back before the first figure).</summary>
     public (decimal Amount, bool Planned)? At(DateOnly day)
     {
-        if (FigureAt(day) is not { } figure) return null;
+        if (FigureAt(day) is not { } figure) return Before(day) is { } before ? (before, true) : null;
         if (ScheduleFrom(figure) is not { } schedule) return (figure.Amount, false);
         var paid = schedule.Rows.LastOrDefault(r => r.Day <= day);
         return paid is null ? (figure.Amount, false) : (paid.Remaining, true);
+    }
+
+    private decimal? Before(DateOnly day)
+    {
+        if (start is null || _figures.Length == 0 || day < start.Day) return null;
+        var first = _figures[0];
+        var most = start.Original ?? decimal.MaxValue;
+        var balance = Math.Min(first.Amount, most);
+        // a plan that cannot run forward from the figure (the payment does not cover the interest) says nothing about the time before it either
+        if (plan is null || ScheduleFrom(first) is null) return balance;
+        var perYear = ContractCycle.PeriodsPerYear(plan.Cycle, plan.Interval);
+        var n = Math.Max(0, ContractCycle.IndexOnOrAfter(plan.FirstPaymentOn, plan.Cycle, plan.Interval, first.AsOf.AddDays(1))) - 1;
+        for (; n >= 0 && balance < most && ContractCycle.Occurrence(plan.FirstPaymentOn, plan.Cycle, plan.Interval, n) > day; n--)
+            balance = Math.Min(Unpaid(balance, perYear), most);
+        return balance;
+    }
+
+    /// <summary>The balance before a payment that left <paramref name="after"/>: the one that <see cref="Amortization"/>'s step (balance plus the rounded interest, less the payment) takes to it, to the cent.</summary>
+    private decimal Unpaid(decimal after, decimal perYear)
+    {
+        var rate = plan!.Rate / 100m / perYear;
+        var unit = 1m / (decimal)Math.Pow(10, digits);
+        decimal Paid(decimal before) => before + Math.Round(before * plan.Rate / 100m / perYear, digits, MidpointRounding.AwayFromZero) - plan.Payment;
+        var before = Math.Round((after + plan.Payment) / (1 + rate), digits, MidpointRounding.AwayFromZero);
+        while (Paid(before) < after) before += unit;
+        while (Paid(before - unit) >= after) before -= unit;
+        return before;
     }
 }
