@@ -67,7 +67,10 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         var device = change.Device == BoardDevice.Phone ? "phone" : "pc";
         var here = "/?edit=1&device=" + device;
         if (change.Do == BoardDo.Device) return PageResult.Redirect(here);
-        var done = await c.Run(edit, new StartLayoutEdit(change.Do.ToString().ToLowerInvariant(), device, change.Id, change.Card, Width: change.Width == 0 ? null : change.Width, Order: [.. change.Ids]));
+        // adding an own card says its choice with it (the fields "title" and "s.…", as the window that puts one together sends them)
+        var own = change.Do == BoardDo.Add && change.Card == OwnCard.Kind;
+        var done = await c.Run(edit, new StartLayoutEdit(change.Do.ToString().ToLowerInvariant(), device, change.Id, change.Card, Title: own ? form.Get("title") : null, Width: change.Width == 0 ? null : change.Width,
+            Settings: own ? OwnCard.Fields.Where(k => form.Get("s." + k).Length > 0).ToDictionary(k => k, k => form.Get("s." + k)) : null, Order: [.. change.Ids]));
         // a card that is not there any more (two tabs): the board is shown as it is
         if (!done.Ok && done.Error!.Kind != ErrorKind.NotFound)
             return done.Error.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.Fail(done.Error);

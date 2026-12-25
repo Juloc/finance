@@ -162,4 +162,23 @@ public class StartOwnFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
             }
         }
     }
+
+    [Fact]
+    public async Task The_pages_own_request_adds_a_card_with_its_choice()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = (await FilledAsync()).Person;
+        async Task<HttpStatusCode> PostAsync(params (string Name, string Value)[] fields)
+        {
+            var request = Person.Request(HttpMethod.Post, "/", null, p.Cookie);
+            request.Content = new FormUrlEncodedContent(fields.Select(f => KeyValuePair.Create(f.Name, f.Value)));
+            return (await p.SendRawAsync(request)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.SeeOther, await PostAsync(("do", "add"), ("device", "pc"), ("card", "own"), ("title", "Mein Kuchen"), ("s.what", "accounts"), ("s.how", "pie")));
+        Assert.NotEqual(HttpStatusCode.SeeOther, await PostAsync(("do", "add"), ("device", "pc"), ("card", "own"), ("s.what", "budgets"), ("s.how", "line")));
+        var html = WebUtility.HtmlDecode(await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Mein Kuchen", html);
+        var board = await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'start.board'", None, p.Id);
+        Assert.DoesNotContain("\"line\"", board);
+    }
 }

@@ -23,6 +23,9 @@ public sealed partial record OwnCard(string What, string How, bool Apart, IReadO
 
     private static readonly string[] All = [Number, Line, Bars, Pie, Meters], Course = [Number, Line, Bars];
 
+    /// <summary>The names of the settings.</summary>
+    public static readonly string[] Fields = ["what", "how", "split", "ids", "months", "compare", "target", "colour"];
+
     /// <summary>What goes with what (the draft's GEHT), in the order a window offers them.</summary>
     public static readonly IReadOnlyList<(string What, string[] How)> Goes =
     [
@@ -49,7 +52,7 @@ public sealed partial record OwnCard(string What, string How, bool Apart, IReadO
     {
         bad = "";
         foreach (var key in s.Keys)
-            if (key is not ("what" or "how" or "split" or "ids" or "months" or "compare" or "target" or "colour")) { bad = key; return null; }
+            if (!Fields.Contains(key)) { bad = key; return null; }
         var what = s.GetValueOrDefault("what") ?? "";
         var goes = Goes.FirstOrDefault(g => g.What == what).How;
         if (goes is null) { bad = "what"; return null; }
