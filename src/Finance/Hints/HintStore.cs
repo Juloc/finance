@@ -30,6 +30,9 @@ public sealed class HintStore(NpgsqlDataSource db, TimeProvider time)
     /// <summary>What the person answered, by the key of the hint.</summary>
     public sealed class Answered(Func<IReadOnlyList<(string Key, string Answer, DateTimeOffset? At)>> rows)
     {
+        /// <summary>The keys the person answered "done" or "ignored" (a hidden one is not answered).</summary>
+        public IReadOnlySet<string> Keys() => rows().Where(r => r.Answer != Hidden).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
+
         /// <summary>The hints with the answer of each (none: still open).</summary>
         public IEnumerable<Hint> Apply(IEnumerable<Hint> hints)
         {

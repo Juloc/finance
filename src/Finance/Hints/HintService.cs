@@ -25,14 +25,18 @@ public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<Bu
 
 /// <summary>What the families of the hints read, read already. <see cref="Spending"/> are the cells of the categories by month (the key <c>category|yyyy-MM-dd</c>) over the usual months and this one, with <see cref="Rates"/> for them.</summary>
 public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<ContractRow> Contracts, IReadOnlyList<PriceChangeRow> Changes, HintStore.Answered Answered, int Offers, int Tidy, HashSet<string> Covered,
-    IReadOnlyList<string> Held, IReadOnlyList<AssetData> Assets, (bool Enabled, long Open)? Tax, IReadOnlyList<Cell> Spending, RateBook Rates);
+    IReadOnlyList<string> Held, IReadOnlyList<AssetData> Assets, (bool Enabled, long Open)? Tax, IReadOnlyList<Cell> Spending, RateBook Rates)
+{
+    /// <summary>The bookings the question "the same payment?" looks at (<see cref="SamePaymentStore"/>).</summary>
+    public IReadOnlyList<PaymentRow> Payments { get; init; } = [];
+}
 
 /// <summary>
 /// The hints (ARCHITECTURE 16.4), computed when the page asks: a pure function of state that already exists, with no stored feed. The same functions are what milestone 7 notifies from. A hint a
 /// person hid is left out until the day of its dismissal has passed, one they answered (done, ignored) until they take the answer back; the key names the reason, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
 /// </summary>
 public sealed class HintService(BankStore banks, BudgetStore budgets, ContractStore contracts, TransferService transfers, ForecastService forecast, AnalysisStore analysis, CategoryStore categories,
-    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, TimeProvider time, ILogger<HintService> log)
+    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, Npgsql.NpgsqlDataSource db, TimeProvider time, ILogger<HintService> log)
 {
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
@@ -51,12 +55,18 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
                 return null;
             }
         }
+        // read once and shared: the question about two payments needs the answers to know which pairs are done with
+        var asked = shared?.Pre is { } known ? Task.FromResult(known.Answered) : store.AnsweredAsync(userId, today, ct);
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, shared, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, shared, ct)),
             Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
-            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)));
-        var answers = shared?.Pre?.Answered ?? await store.AnsweredAsync(userId, today, ct);
+            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)), Family("payments", async () => await PaymentsAsync(userId, today, shared, await asked, ct)));
+        var answers = await asked;
         return new([.. answers.Apply(families.SelectMany(f => f ?? [])).Where(h => h.Answer is not null == answered).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
+
+    /// <summary>"Ist das dieselbe Zahlung?" (<see cref="SamePayment"/>).</summary>
+    private async Task<List<Hint>> PaymentsAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct) =>
+        [.. SamePayment.Hints(shared?.Pre?.Payments ?? await SamePaymentStore.ReadAsync(db, userId, today, ct), answered.Keys(), today)];
 
     /// <summary>"Steuerjahr prüfen" in December and January, while the assistant is on and suggestions of that year are open; the key names the year, so the next year's is a new hint (ARCHITECTURE 20.6).</summary>
     private async Task<List<Hint>> TaxAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
