@@ -9,8 +9,7 @@ expect text This is how it looks
 fill Name = Flow card
 press Apply
 expect text Card added.
-open /
-press Customize
+open /?edit=1&device=pc
 expect text Flow card
 open /?edit=1&device=pc
 press Reset
