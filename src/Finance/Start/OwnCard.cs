@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
+using Finance.Logic;
 
 namespace Finance.Start;
 
@@ -7,11 +9,14 @@ namespace Finance.Start;
 /// It is kept in the card's settings as text; <see cref="Why"/> is the one place that checks them (<see cref="BoardLayout.Why"/> calls it for the page, the service, the tool and a restore).
 /// An id of a part that is gone stays stored and is ignored when the card is drawn.
 /// </summary>
-public sealed record OwnCard(string What, string How, bool Apart, IReadOnlyList<string> Ids, int Months, string Compare, decimal? Target, int? Colour)
+public sealed partial record OwnCard(string What, string How, bool Apart, IReadOnlyList<string> Ids, int Months, string Compare, decimal? Target, int? Colour)
 {
     public const string Kind = "own";
     public const int MaxName = 40, MaxIds = 30;
-    public const decimal MaxTarget = 999_999_999m;
+
+    // a target as it is stored: at most nine digits, a dot and two
+    [GeneratedRegex("^[0-9]{1,9}(\\.[0-9]{1,2})?$")]
+    private static partial Regex Amount();
 
     public const string Accounts = "accounts", Worth = "worth", InOut = "inout", Spending = "spending", Income = "income", Budgets = "budgets", Contracts = "contracts", Goals = "goals", Depot = "depot";
     public const string Number = "number", Line = "line", Bars = "bars", Pie = "pie", Meters = "meters";
@@ -61,8 +66,8 @@ public sealed record OwnCard(string What, string How, bool Apart, IReadOnlyList<
         decimal? target = null;
         if (s.TryGetValue("target", out var t) && t.Length > 0)
         {
-            if (!decimal.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var v) || v > MaxTarget) { bad = "target"; return null; }
-            target = v;
+            if (!Amount().IsMatch(t)) { bad = "target"; return null; }
+            target = ImportNumber.Parse(t, ImportNumber.ThreeDigitTail.Decimal);
         }
         int? colour = null;
         if (s.TryGetValue("colour", out var c) && c.Length > 0)

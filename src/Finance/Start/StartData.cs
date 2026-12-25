@@ -144,9 +144,9 @@ internal sealed class StartData
         }),
         ("paid", batch => Paid = batch.Add(
             """
-            select b.contract_id, b.day, b.currency, sum(b.amount) from bookings b join contracts c on c.user_id = b.user_id and c.id = b.contract_id
+            select b.contract_id, b.day, b.currency, b.amount from bookings b join contracts c on c.user_id = b.user_id and c.id = b.contract_id
             where b.user_id = $1 and c.direction = 'expense' and b.status = 'booked' and not b.is_ignored and b.day between $2 and $3 and
-            """ + Own(OwnCard.Contracts, asked) + " group by 1, 2, 3",
+            """ + " " + ContractStore.Paid("b") + " and" + Own(OwnCard.Contracts, asked),
             r => new OwnFigures.Paid(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3)), userId, from, today)),
     ];
 }

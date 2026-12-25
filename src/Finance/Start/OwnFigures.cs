@@ -89,12 +89,12 @@ internal sealed record OwnDays(DateOnly Today, DateOnly From, string Currency, R
     public OwnPart Held(string id, string? name, string? key, string icon, int colour, decimal? value, decimal? reach, IReadOnlyList<decimal?> months) =>
         new(id, name, key, icon, colour, value, reach, months, value, months[Months - 2], Today.Month == 1 ? null : months[Months - Today.Month]);
 
-    /// <summary>A part of money that flows: what <paramref name="sum"/> says for a span of days (null: nothing is known of it).</summary>
-    public OwnPart Flow(string id, string? name, string? key, string icon, int colour, Func<DateOnly, DateOnly, decimal?> sum, decimal? value = null, decimal? reach = null)
+    /// <summary>A part of money that flows: what <paramref name="of"/> says for a span of days (null: nothing is known of it).</summary>
+    public OwnPart Flow(string id, string? name, string? key, string icon, int colour, Func<DateOnly, DateOnly, decimal?> of, decimal? value = null, decimal? reach = null)
     {
-        var months = Enumerable.Range(0, Months).Select(i => sum(Start(i), End(i))).ToList();
-        var before = sum(Before.From, Before.To);
-        return new(id, name, key, icon, colour, value ?? months[^1], reach, months, months[^1], before, January is { } j ? sum(j.From, j.To) : null);
+        var months = Enumerable.Range(0, Months).Select(i => of(Start(i), End(i))).ToList();
+        var before = of(Before.From, Before.To);
+        return new(id, name, key, icon, colour, value ?? months[^1], reach, months, months[^1], before, January is { } j ? of(j.From, j.To) : null);
     }
 }
 
