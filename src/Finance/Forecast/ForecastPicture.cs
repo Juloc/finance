@@ -31,7 +31,7 @@ public sealed class ForecastPicture
     public IReadOnlyList<PicturePoint> Points { get; }
     /// <summary>The corners of the line: the points, both ends of the picture and today, where the full line becomes a dashed one.</summary>
     public IReadOnlyList<LinePoint> Line { get; }
-    /// <summary>The lowest day to come: the day in <see cref="Days"/> and the point it belongs to. In months its figure is the lower edge of the range at that point.</summary>
+    /// <summary>The lowest day from today on (today's own figure counts, so it is never above "Heute"): the day in <see cref="Days"/> and the point it belongs to. In months its figure is the lower edge of the range at that point.</summary>
     public int LowestDay { get; }
     public int LowestPoint { get; }
 
@@ -43,9 +43,8 @@ public sealed class ForecastPicture
         Monthly = monthly ?? days.Count > DayLimit;
         Points = Monthly ? Months(days, Today) : [.. days.Select((d, i) => new PicturePoint(i, i, d.Day, d.Day, d.Value, d.Low, d.High, d.Day, d.Day))];
         Line = Corners(Points, days.Count - 1, Today);
-        var from = Math.Min(Today + 1, days.Count - 1);
-        LowestDay = from;
-        for (var i = from + 1; i < days.Count; i++) if (days[i].Value < days[LowestDay].Value) LowestDay = i;
+        LowestDay = Today;
+        for (var i = Today + 1; i < days.Count; i++) if (days[i].Value < days[LowestDay].Value) LowestDay = i;
         LowestPoint = PointOf(LowestDay);
     }
 
@@ -60,20 +59,20 @@ public sealed class ForecastPicture
     public LinePoint LineAt(double at) => Between(Line, at);
 
     /// <summary>
-    /// The months. The running one is one point, and two (up to today, from tomorrow) only when the lowest day to come lies in it and an earlier day of it was lower still: the edge of one point would then be a day that is over,
-    /// and the lowest day to come would lie beside it.
+    /// The months. The running one is one point, and two (up to yesterday, from today) only when the lowest day from today on lies in it and an earlier day of it was lower still: the edge of one point would then be a day that is over,
+    /// and the lowest day would lie beside it.
     /// </summary>
     private static List<PicturePoint> Months(IReadOnlyList<DayFigure> days, int today)
     {
-        var lowest = -1;
-        for (var i = today + 1; i < days.Count; i++) if (lowest < 0 || days[i].Value < days[lowest].Value) lowest = i;
+        var lowest = today;
+        for (var i = today + 1; i < days.Count; i++) if (days[i].Value < days[lowest].Value) lowest = i;
         bool Running(DateOnly d) => d.Year == days[today].Day.Year && d.Month == days[today].Day.Month;
-        var split = lowest >= 0 && Running(days[lowest].Day) && days.Take(today + 1).Any(d => Running(d.Day) && d.Value < days[lowest].Value);
+        var split = Running(days[lowest].Day) && days.Take(today).Any(d => Running(d.Day) && d.Value < days[lowest].Value);
         var points = new List<PicturePoint>();
         for (var first = 0; first < days.Count;)
         {
             var (last, low, high, sum) = (first, first, first, days[first].Value);
-            while (last + 1 < days.Count && days[last + 1].Day.Month == days[first].Day.Month && !(split && last == today))
+            while (last + 1 < days.Count && days[last + 1].Day.Month == days[first].Day.Month && !(split && last == today - 1))
             {
                 last++;
                 sum += days[last].Value;

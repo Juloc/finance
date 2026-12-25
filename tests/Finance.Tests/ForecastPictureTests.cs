@@ -41,19 +41,31 @@ public class ForecastPictureTests
     [Fact]
     public void The_running_month_is_one_point_and_two_only_when_a_day_that_is_over_was_lower_than_the_lowest_to_come()
     {
-        // it only grows from today on: the lowest day to come is tomorrow; the first days of the month were lower still
+        // it only grows from today on: the lowest day is today; the first days of the month were lower still
         var split = Picture(180, 365, d => 1000m + d.DayNumber - Today.DayNumber);
         var running = split.Points.Where(x => x.Day is { Year: 2026, Month: 12 }).ToList();
         Assert.Equal(2, running.Count);
-        Assert.Equal(Today, running[0].LastDay);
-        Assert.Equal(Today.AddDays(1), running[1].Day);
+        Assert.Equal(Today.AddDays(-1), running[0].LastDay);
+        Assert.Equal(Today, running[1].Day);
         Assert.Equal(split.Days[split.LowestDay].Value, running[1].Low);
-        Assert.Equal(Today.AddDays(1), split.Days[split.LowestDay].Day);
+        Assert.Equal(Today, split.Days[split.LowestDay].Day);
         // it falls: the lowest day to come is the last one, the running month stays one point
         var one = Picture(180, 365, d => 1000m - (d.DayNumber - Today.DayNumber));
         Assert.Single(one.Points, x => x.Day is { Year: 2026, Month: 12 });
         Assert.Equal(one.Days.Count - 1, one.LowestDay);
         Assert.Equal(one.Points.Count - 1, one.LowestPoint);
+    }
+
+    [Fact]
+    public void The_lowest_day_is_never_above_today()
+    {
+        foreach (var on in new[] { 1, 90, 400 })
+        {
+            var p = Picture(120, on, d => 15000m + 3 * (d.DayNumber - Today.DayNumber));
+            Assert.Equal(p.Today, p.LowestDay);
+            Assert.Equal(15000m, p.Days[p.LowestDay].Value);
+            Assert.True(p.Points[p.LowestPoint].First <= p.Today && p.Points[p.LowestPoint].Last >= p.Today);
+        }
     }
 
     [Fact]
@@ -63,10 +75,9 @@ public class ForecastPictureTests
         {
             var p = Picture(0, on, Wave);
             Assert.Equal(0, p.Today);
-            Assert.True(p.LowestDay > 0);
             Assert.Equal(0, p.Line[0].At);
             Assert.Equal(on, p.Line[^1].At);
-            Assert.Equal(p.Days.Skip(1).Min(d => d.Value), p.Days[p.LowestDay].Value);
+            Assert.Equal(p.Days.Min(d => d.Value), p.Days[p.LowestDay].Value);
             var d = new ForecastDrawing(p, null, true);
             Assert.Equal(d.X(0), d.X(p.Today));
             Assert.NotEmpty(d.FutureLine);
