@@ -35,15 +35,15 @@
 .sp-page .sp-tiles > div { grid-template-columns: minmax(0, 1fr); }
 .sp-page .sp-tiles > div > a { grid-column: 1; }
 @container sp-card-room (max-width: 229px) {
-  .sp-page .sp-tiles > div > a { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: var(--s1); }
-  .sp-page .sp-tiles > div > a > :is(b, span) { grid-column: 1; }
-  .sp-page .sp-tiles > div > a > div > span:first-child { grid-column: 1; grid-row: 1; justify-self: start; }
-  .sp-page .sp-tiles > div > a > span:first-of-type { grid-row: 2; margin-top: var(--s2); }
-  .sp-page .sp-tiles > div > a > b { grid-row: 3; }
-  .sp-page .sp-tiles > div > a > span + span { grid-row: 4; }
+  .sp-page .wb-card .sp-tiles > div > a { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: var(--s1); }
+  .sp-page .wb-card .sp-tiles > div > a > :is(b, span) { grid-column: 1; }
+  .sp-page .wb-card .sp-tiles > div > a > div > span:first-child { grid-column: 1; grid-row: 1; justify-self: start; }
+  .sp-page .wb-card .sp-tiles > div > a > span:first-of-type { grid-row: 2; margin-top: var(--s2); }
+  .sp-page .wb-card .sp-tiles > div > a > b { grid-row: 3; }
+  .sp-page .wb-card .sp-tiles > div > a > span + span { grid-row: 4; }
   /* the whole width is the figure's now */
-  .sp-page .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 6.6), 22px); }
-  .sp-page .sp-tiles.sp-huge > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 8.6), 22px); }
+  .sp-page .wb-card .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 6.6), 22px); }
+  .sp-page .wb-card .sp-tiles.sp-huge > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 8.6), 22px); }
 }
 /* a card fills the height of its row; arranging, the dashed frame stands round everything under the card's heading */
 .sp-card > .card { flex: 1 1 auto; }
@@ -77,7 +77,14 @@
 /* Every card is laid out by its own width, not the window's: nothing covers anything, what does not fit goes on the next line (a long name breaks, an amount shrinks) */
 .sp-page .wb-card, .sp-make-card { container: sp-card-room / inline-size; overflow-wrap: anywhere; }
 .sp-page .sp-title, .sp-page .sp-tiles span { min-width: 0; overflow-wrap: anywhere; }
-.sp-page .sp-tiles.sp-long > div > a > b, .sp-page .sp-tiles.sp-huge > div > a > b { min-width: 0; white-space: normal; }
+/* an amount is never broken: it becomes smaller */
+.sp-page .sp-tiles > div > a > b, .sp-page .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
+@container sp-card-room (max-width: 339px) {
+  :is(.sp-page, .sp-make-card) .ch-ring .ch-ring-c { inset: 12%; }
+  :is(.sp-page, .sp-make-card) .ch-ring-c strong { font-size: clamp(12px, 5.6cqi, var(--text-l)); white-space: nowrap; overflow-wrap: normal; }
+}
+@container sp-card-room (max-width: 219px) { .sp-page .start-hero .trio b { font-size: clamp(13px, 9.5cqi, 22px); overflow-wrap: normal; } }
+@container sp-card-room (max-width: 519px) { .sp-page .start-month.sp-figlong .trio { grid-template-columns: minmax(0, 1fr); } }
 .sp-page .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 84px) / 6.6), 22px); }
 .sp-page .sp-tiles.sp-huge > div > a > b { font-size: clamp(13px, calc((100cqi - 84px) / 8.6), 22px); }
 /* a row: the name and its second line break; the amount at the end goes under them when there is no room beside them */
@@ -88,7 +95,7 @@
 :is(.sp-page, .sp-make-card) .meter-text { flex: 0 1 auto; min-width: 0; white-space: normal; text-align: end; }
 :is(.sp-page, .sp-make-card) .sp-change { flex-wrap: wrap; white-space: normal; }
 :is(.sp-page, .sp-make-card) .sp-flow-head b { min-width: 0; font-size: clamp(13px, 9cqi, var(--text-l)); }
-.sp-page .chip { height: auto; max-width: 100%; padding-block: var(--s1); white-space: normal; }
+.sp-page .chip { height: auto; max-width: 100%; padding-block: var(--s1); border-radius: 20px; white-space: normal; }
 .sp-page .sp-card > .more-link { max-width: 100%; }
 @container sp-card-room (max-width: 219px) {
   :is(.sp-page, .sp-make-card) .sp-tray .row > :is(.avatar, .dot):first-child { display: none; }
