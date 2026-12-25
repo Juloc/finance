@@ -43,7 +43,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         {
             StartFrame.Open(ref h, name, "start.w.own", "sp-own");
             Bars(ref h, card, view);
-            Notes(ref h, card, view, data, course: false);
+            Notes(ref h, card, view, course: false);
             StartFrame.Close(ref h);
             return;
         }
@@ -55,7 +55,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             case OwnCard.Pie: Ring(ref h, card, view); Compare(ref h, card, view); break;
             default: Head(ref h, card, view); Course(ref h, card, view, name); break;
         }
-        Notes(ref h, card, view, data, course: card.How is OwnCard.Line or OwnCard.Bars);
+        Notes(ref h, card, view, course: card.How is OwnCard.Line or OwnCard.Bars);
         h.Close(Tag.Div);
         StartFrame.Close(ref h);
     }
@@ -131,37 +131,57 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var (icon, href) = Source(card.What);
         var one = view.Parts.Count == 1 && !view.All ? view.Parts[0] : null;
         var colour = card.Colour ?? one?.Colour ?? (card.What == OwnCard.Worth ? 6 : view.Parts[0].Colour);
+        // one line under the figure, as the tiles of the page: what is compared as a whole sentence, tinted; a figure that is not there says why
         var compared = Compared(h, card, view);
-        var box = new NumberBox(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, Money(h, view.Sum), "", href)
-        {
-            ShowIcon = true, Cat = colour, LabelText = name, Sub = compared?.Words ?? Sub(h, card, view),
-            Change = compared is { Same: false } c ? new NumberChange(Money(h, Math.Abs(view.Difference!.Value)), c.Up ? ChangeDirection.Up : ChangeDirection.Down, c.Good ? "ok" : "danger") : null,
-        };
+        var missing = view.Sum is null ? Missing(h, card, view, course: false) : [];
+        var line = missing.Count > 0 ? missing[0] : compared is { } c ? (c.Same ? "" : Money(h, Math.Abs(view.Difference!.Value)) + " ") + c.Words : Sub(h, card, view);
+        var box = new NumberBox(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, Money(h, view.Sum), "", href) { ShowIcon = true, Cat = colour, LabelText = name, Sub = line };
         h.Open(Tag.Div); h.Class("sp-tiles"u8);
+        if (missing.Count == 0 && compared is { Same: false } tint) { h.Class(tint.Good ? "sp-tint-good"u8 : "sp-tint-bad"u8); h.Class(tint.Up ? "sp-up"u8 : "sp-down"u8); }
         new NumberStrip("start.tiles", box) { Many = true, Raised = true }.Write(ref h);
         h.Close(Tag.Div);
+    }
+
+    /// <summary>The parts of one picture: no two in one colour (a later one takes the next that is free).</summary>
+    private static List<OwnPart> Coloured(List<OwnPart> parts)
+    {
+        var used = new HashSet<int>();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var colour = parts[i].Colour;
+            for (var k = 1; k < 10 && used.Contains(colour); k++) colour = (parts[i].Colour + k) % 10;
+            used.Add(colour);
+            if (colour != parts[i].Colour) parts[i] = parts[i] with { Colour = colour };
+        }
+        return parts;
     }
 
     /// <summary>The largest parts, the rest added up as one, when there are too many for a picture.</summary>
     private static List<OwnPart> Folded(in Html h, IReadOnlyList<OwnPart> parts)
     {
-        if (parts.Count <= Most) return [.. parts];
+        if (parts.Count <= Most) return Coloured([.. parts]);
         var largest = parts.OrderByDescending(p => Math.Abs(p.Value ?? 0)).Take(Most - 1).ToHashSet();
         var rest = parts.Where(p => !largest.Contains(p)).ToList();
         static decimal? Add(IEnumerable<decimal?> of) => of.Aggregate((decimal?)0m, (sum, v) => sum + v);
         rest.RemoveAll(p => p.Empty);
         var months = Enumerable.Range(0, OwnDays.Months).Select(i => rest.All(p => p.Months[i] is null) ? null : (decimal?)rest.Sum(p => p.Months[i] ?? 0)).ToList();
         var other = new OwnPart("rest", h.Plain("start.own.other"), null, "layers", 9, Add(rest.Select(p => p.Value)), rest.Any(p => p.Reach is not null) ? Add(rest.Select(p => p.Reach)) : null, months, null, null, null);
-        return [.. parts.Where(largest.Contains), other];
+        return Coloured([.. parts.Where(largest.Contains), other]);
     }
 
-    /// <summary>Each part as a figure of its own.</summary>
+    /// <summary>Each part as a figure of its own (the draft's "einzeln"): its mark at the left, the name small over the figure.</summary>
     private void Each(ref Html h, OwnView view)
     {
-        var boxes = new List<NumberBox>();
+        h.Open(Tag.Ul); h.Class("sp-each"u8);
         foreach (var p in Folded(h, view.Parts))
-            boxes.Add(new NumberBox(IconSprite.Has(p.Icon) ? p.Icon : "tag", Money(h, p.Value), "") { ShowIcon = true, Cat = p.Colour, LabelText = Of(h, p) });
-        new NumberStrip("start.tiles", [.. boxes]) { Many = true }.Write(ref h);
+        {
+            h.Open(Tag.Li);
+            new Avatar(Of(h, p)) { IconName = IconSprite.Has(p.Icon) ? p.Icon : "tag", Cat = p.Colour, Square = true }.Write(ref h);
+            h.Open(Tag.Span); h.Text(Of(h, p)); h.Close(Tag.Span);
+            h.Open(Tag.B); h.Text(Money(h, p.Value)); h.Close(Tag.B);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
     }
 
     /// <summary>The parts as bars: against what each is to reach, else against the largest.</summary>
@@ -208,7 +228,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
                 Kind = ChartKind.Donut, Parts = ChartParts.Ring, Format = v => hide ? "" : PlanText.Number(texts, (decimal)v, "#,##0") + " " + MoneyText.Sign(currency),
             }.Write(ref h);
         }
-        Outside(ref h, view.Parts.Where(p => p.Value < 0));
+        Outside(ref h, view.Parts.Where(p => p.Value < 0), "start.own.outside_ring");
     }
 
     private Func<double, string> Format(in Html h)
@@ -217,10 +237,10 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         return v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0");
     }
 
-    private void Outside(ref Html h, IEnumerable<OwnPart> parts)
+    private void Outside(ref Html h, IEnumerable<OwnPart> parts, string key = "start.own.outside")
     {
         foreach (var p in parts)
-            new Muted(new Say("start.own.outside", ("name", Of(h, p)), ("amount", Money(h, p.Value)))).Write(ref h);
+            new Muted(new Say(key, ("name", Of(h, p)), ("amount", Money(h, p.Value)))).Write(ref h);
     }
 
     private int First(OwnCard card, OwnView view)
@@ -232,15 +252,22 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         return OwnDays.Months;
     }
 
-    /// <summary>The months as a course or as columns: the sum, or each part by itself; income and spending are always their two.</summary>
+    /// <summary>All months of the span as a course or as columns: the sum, or each part by itself; income and spending are always their two, as columns one a month (<see cref="MonthsChart"/>).</summary>
     private void Course(ref Html h, OwnCard card, OwnView view, string name)
     {
-        var first = First(card, view);
-        var count = OwnDays.Months - first;
-        if (count < (card.How == OwnCard.Line ? 2 : 1)) { new Muted("start.own.no_history").Write(ref h); return; }
+        if (First(card, view) == OwnDays.Months) { new Muted("start.own.no_history").Write(ref h); return; }
+        var from = OwnDays.Months - card.Months;
         var two = card.What == OwnCard.InOut && view.Parts.Count == 2;
         var apart = two || card.Apart && view.Parts.Count > 1;
         var bars = card.How == OwnCard.Bars;
+        if (two && bars)
+        {
+            var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(1 - OwnDays.Months);
+            var income = view.Parts.First(p => p.Id == "income");
+            var spending = view.Parts.First(p => p.Id == "spending");
+            new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target }.Write(ref h);
+            return;
+        }
 
         List<(ChartSeries Series, IReadOnlyList<decimal?> Values)> lines = [];
         var outside = new List<OwnPart>();
@@ -248,32 +275,33 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         {
             var values = view.Months;
             // a debt alone is drawn by its size
-            if (values.Skip(first).All(v => v is null or <= 0) && values.Skip(first).Any(v => v < 0)) values = [.. values.Select(v => -v)];
+            if (values.Skip(from).All(v => v is null or <= 0) && values.Skip(from).Any(v => v < 0)) values = [.. values.Select(v => -v)];
             var colour = card.Colour ?? (view.Parts.Count == 1 ? view.Parts[0].Colour : card.What == OwnCard.Worth ? 6 : view.Parts[0].Colour);
             lines.Add((new ChartSeries(name) { Cat = colour }, values));
         }
         else
         {
-            var parts = two ? view.Parts : Folded(h, view.Parts);
+            var parts = two ? [.. view.Parts] : Folded(h, view.Parts);
             foreach (var p in parts)
             {
                 // stacked columns cannot go below nothing
-                if (bars && !two && p.Months.Skip(first).Any(v => v < 0)) { outside.Add(p); continue; }
+                if (bars && p.Months.Skip(from).Any(v => v < 0)) { outside.Add(p); continue; }
                 lines.Add((new ChartSeries(Of(h, p)) { Cat = p.Colour }, p.Months));
             }
         }
-        if (lines.Count > 0) Draw(ref h, card, lines, first, count, bars, apart && !two);
+        if (lines.Count > 0) Draw(ref h, card, lines, from, bars, apart && !two);
         Outside(ref h, outside);
     }
 
-    private void Draw(ref Html h, OwnCard card, List<(ChartSeries Series, IReadOnlyList<decimal?> Values)> lines, int first, int count, bool bars, bool stacked)
+    private void Draw(ref Html h, OwnCard card, List<(ChartSeries Series, IReadOnlyList<decimal?> Values)> lines, int first, bool bars, bool stacked)
     {
         var months = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(1 - OwnDays.Months);
+        var count = OwnDays.Months - first;
         var all = lines.SelectMany(l => l.Values.Skip(first)).ToList();
         var negative = all.Any(v => v < 0);
-        // a hole among the figures: a plate and a column would make it a nothing
-        var holes = !stacked && lines.Any(l => l.Values.Skip(first).SkipWhile(v => v is null).Any(v => v is null));
-        var asLines = !bars || negative || holes;
+        // a month nothing is known of is an empty groove among columns and a gap in a course; a plate cannot have a gap
+        var holes = all.Any(v => v is null);
+        var asLines = !bars || negative;
         var top = 0m;
         if (amounts.Hidden)
         {
@@ -297,15 +325,45 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         h.Close(Tag.Div);
     }
 
-    private void Notes(ref Html h, OwnCard card, OwnView view, OwnData data, bool course)
+    private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
     {
         var first = First(card, view);
-        if (course && first < OwnDays.Months - 1 && first > OwnDays.Months - card.Months)
+        if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
         {
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(first + 1 - OwnDays.Months);
             new Muted(new Say("start.own.since", ("month", StartFrame.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture)))).Write(ref h);
         }
-        if (data.Incomplete && view.Parts.Any(p => p.Gap))
-            new Muted("start.own.incomplete").Write(ref h);
+        foreach (var line in Missing(h, card, view, course)) { h.Open(Tag.P); h.Class("muted"u8); h.Text(line); h.Close(Tag.P); }
     }
+
+    /// <summary>What a figure lacks, in a sentence each: at most two, then how many more.</summary>
+    private List<string> Missing(in Html h, OwnCard card, OwnView view, bool course)
+    {
+        var lines = new List<string>();
+        var depotMonths = new HashSet<int>();
+        foreach (var p in view.Parts)
+        {
+            var depot = card.What == OwnCard.Depot || card.What == OwnCard.Worth && p.Id == "depots";
+            if (p.Empty) lines.Add(h.Plain("start.own.miss.balance").Replace("{name}", Of(h, p), StringComparison.Ordinal));
+            else if (p.Value is null) lines.Add(h.Plain(depot ? "start.own.miss.price" : "start.own.miss.rate").Replace("{name}", Of(h, p), StringComparison.Ordinal));
+            else if (course)
+            {
+                var known = false;
+                var holes = new List<int>();
+                for (var i = 0; i < OwnDays.Months; i++)
+                {
+                    if (p.Months[i] is not null) known = true;
+                    else if (known && i >= OwnDays.Months - card.Months) holes.Add(i);
+                }
+                if (holes.Count == 0) continue;
+                if (depot) depotMonths.UnionWith(holes);
+                else lines.Add(Counted(h, "start.own.miss.months", holes.Count).Replace("{name}", Of(h, p), StringComparison.Ordinal));
+            }
+        }
+        if (depotMonths.Count > 0) lines.Add(Counted(h, "start.own.miss.depot", depotMonths.Count));
+        if (lines.Count > 2) lines = [.. lines.Take(2), Counted(h, "start.own.miss.more", lines.Count - 2)];
+        return lines;
+    }
+
+    private static string Counted(in Html h, string key, int n) => h.Plain(key + (n == 1 ? ".one" : ".other")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 }

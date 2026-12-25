@@ -12,10 +12,13 @@ internal readonly record struct MonthFlow(DateOnly Month, decimal Income, decima
 /// </summary>
 internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, string currency, Amounts? amounts = null) : IComponent
 {
+    /// <summary>A line across the columns with this amount, or none.</summary>
+    public decimal? Target { get; init; }
+
     public void Write(ref Html h)
     {
         var hidden = amounts?.Hidden == true;
-        var top = hidden ? Math.Max(1, months.Max(m => Math.Max(m.Income, m.Spending))) : 0;
+        var top = hidden ? Math.Max(Math.Max(1, Target ?? 0), months.Max(m => Math.Max(m.Income, m.Spending))) : 0;
         double Value(decimal v) => hidden ? (double)Math.Round(v / top * 100, 0) : (double)v;
         var german = h.Texts.Language == "de";
         var points = new Base.Ui.ChartPoint[months.Count];
@@ -28,7 +31,8 @@ internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, st
         }
         new Chart(id, [ChartSeries.Keyed("start.t.spending") with { Cat = 5 }, ChartSeries.Keyed("start.t.left", -1, "ok"), ChartSeries.Keyed("start.flow_more", -1, "danger")], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 190, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
+            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 190,
+            Targets = Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }
 }

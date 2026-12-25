@@ -53,14 +53,25 @@
 .sp-page .wb-edit .wb-body:has(> .sp-card) { outline: 0; }
 .sp-page .wb-edit .sp-card { position: relative; }
 .sp-page .wb-edit .sp-card::after { content: ""; position: absolute; inset: calc(var(--text-s) * 1.4 + var(--s2)) -2px -2px; border: 2px dashed var(--line-strong); border-radius: var(--r-card); }
-/* own cards: one series needs no legend; a figure of each part wraps in the card */
+/* own cards: one series needs no legend; the top figure of an axis keeps clear of what stands over the chart */
 .sp-own-one .ch-legend { display: none; }
-/* a figure of each part: beside each other only where a whole amount and its name fit */
-.sp-own .card .trio.many { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.sp-card.sp-own > .card .panel.chart { padding-top: var(--s3); }
+.sp-own .sp-flow-head b { color: var(--text); font-weight: 700; }
+/* a figure of each part: the mark at the left, the name small over the figure; a column is at least 8rem and never narrower than its longest word */
+.sp-each { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; padding: 0; }
+.sp-each > li { flex: 1 1 8rem; display: grid; grid-template-columns: 38px minmax(min-content, 1fr); column-gap: 10px; align-items: center; }
+.sp-each > li > :first-child { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; }
+.sp-each > li > span:nth-child(2) { align-self: end; font-size: var(--text-s); color: var(--text-2); overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.sp-each > li > b { align-self: start; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sp-own .sp-plus { color: var(--ok); }
 .sp-own .sp-minus { color: var(--danger); }
 .sp-own .sp-change svg { flex: none; }
 .sp-own .sp-change { white-space: normal; }
+/* the one line of a figure card that compares: tinted, with its arrow */
+.sp-own .sp-tint-good > div > a > span.number-sub { color: var(--ok); font-weight: 600; }
+.sp-own .sp-tint-bad > div > a > span.number-sub { color: var(--danger); font-weight: 600; }
+.sp-own .sp-up > div > a > span.number-sub::before { content: "\2191\00a0"; }
+.sp-own .sp-down > div > a > span.number-sub::before { content: "\2193\00a0"; }
 /* the old cards */
 .start-hero { display: block; color: inherit; text-decoration: none; }
 .start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }
