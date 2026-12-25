@@ -42,7 +42,7 @@ press js:document.querySelector('#sp-make input[name="how"][value="number"]').cl
 press js:document.querySelector('#sp-make input[name="compare"][value="month"]').click()
 press css:button[value="own-apply"]
 expect text Card added.
-open /
+open /?edit=1&device=pc
 expect text My accounts
 expect text Savings goals
 expect text Income and spending
@@ -57,7 +57,7 @@ press js:document.querySelector('#sp-make input[name="how"][value="pie"]').click
 press css:button[value="own-apply"]
 expect text Saved
 press Undo
-open /
+open /?edit=1&device=pc
 expect text My accounts
 # a ready card opens as what it is made of
 open /?edit=1&device=pc
@@ -68,7 +68,7 @@ press css:.sheet-foot a
 expect url /?edit=1&device=pc
 # one removed
 press css:.wb-card[data-id="own-2"] form[data-form="remove"] button
-open /
+open /?edit=1&device=pc
 expect text My accounts
 press js:document.body.append(' own=' + document.querySelectorAll('.sp-own').length)
 expect text own=

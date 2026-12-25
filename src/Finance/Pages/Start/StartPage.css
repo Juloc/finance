@@ -68,10 +68,10 @@
 .sp-own .sp-change svg { flex: none; }
 .sp-own .sp-change { white-space: normal; }
 /* the one line of a figure card that compares: tinted, with its arrow */
-.sp-own .sp-tint-good > div > a > span.number-sub { color: var(--ok); font-weight: 600; }
-.sp-own .sp-tint-bad > div > a > span.number-sub { color: var(--danger); font-weight: 600; }
-.sp-own .sp-up > div > a > span.number-sub::before { content: "\2191\00a0"; }
-.sp-own .sp-down > div > a > span.number-sub::before { content: "\2193\00a0"; }
+.sp-tiles.sp-tint-good > div > a > span.number-sub { color: var(--ok); font-weight: 600; }
+.sp-tiles.sp-tint-bad > div > a > span.number-sub { color: var(--danger); font-weight: 600; }
+.sp-up > div > a > span.number-sub::before { content: "\2191\00a0"; }
+.sp-down > div > a > span.number-sub::before { content: "\2193\00a0"; }
 /* "Karte zusammenstellen": the choices, beside them the card; on a phone the card is over them and stays in sight */
 dialog.sheet:has(.sp-make) [hidden] { display: none; }
 .sp-make { display: grid; gap: var(--s5); }
