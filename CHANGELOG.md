@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- The same payment twice (by hand, from a file, from the bank) is asked about: "Dieselbe Zahlung" counts it once, nothing is deleted, and both answers can be taken back.
 - The CSV file of the tax export can be fetched again.
 - Analyse and Prognose as in their accepted drafts: the twelve months and the six months of a category are the base's columns (the same chart as on the start page); "Anders als sonst" names a merchant only when the bookings say it for certain; the shown period can be exported as a CSV file; Prognose says under each kind how many payments, the salary's day or the sum a month, shows the word and the rule of the signs, and has the draft's signs.
 - Start: "n Buchungen kategorisiert" is one slim line; "Rückgängig" stands on the list it leads to.

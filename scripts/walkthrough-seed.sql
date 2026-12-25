@@ -415,3 +415,9 @@ from (values (1, 'Zeitungsabo Beispiel', -8.50, 7), (1, 'Zeitungsabo Beispiel', 
 -- the banner of the guided setup is put away, as a person does it: it would stand on top of every picture
 insert into instance_settings (key, value) values ('base.setup', '{"started":true,"dismissed":true,"skipped":[]}'::jsonb) on conflict (key) do update set value = excluded.value;
 insert into user_settings (user_id, key, value) select id, 'base.setup', '{"started":true,"dismissed":true,"skipped":[]}'::jsonb from users on conflict (user_id, key) do update set value = excluded.value;
+
+-- one payment twice: entered by hand with a note, and as the bank reads it a day later (the question "Is this the same payment?", flows/same-payment.flow)
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, note, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000000e0' || n)::uuid, u.id, '00000000-0000-7000-8000-000000000201', (array['manual:walk-twin', 'er:walk-twin'])[n], 'booked', current_date - 4 + n, -12.99, 'EUR',
+       'Markt Beispiel', 'MARKT BEISPIEL', '', (array['Geburtstag', ''])[n], now() - (3 - n) * interval '1 minute', now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
