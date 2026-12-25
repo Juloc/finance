@@ -53,6 +53,12 @@
 .sp-page .wb-edit .wb-body:has(> .sp-card) { outline: 0; }
 .sp-page .wb-edit .sp-card { position: relative; }
 .sp-page .wb-edit .sp-card::after { content: ""; position: absolute; inset: calc(var(--text-s) * 1.4 + var(--s2)) -2px -2px; border: 2px dashed var(--line-strong); border-radius: var(--r-card); }
+/* own cards: one series needs no legend; a figure of each part wraps in the card */
+.sp-own-one .ch-legend { display: none; }
+.sp-own .sp-plus { color: var(--ok); }
+.sp-own .sp-minus { color: var(--danger); }
+.sp-own .sp-change svg { flex: none; }
+.sp-own .sp-change { white-space: normal; }
 /* the old cards */
 .start-hero { display: block; color: inherit; text-decoration: none; }
 .start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }

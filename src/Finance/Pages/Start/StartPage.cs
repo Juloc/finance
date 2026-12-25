@@ -164,7 +164,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         new WidgetBoardEdit("/", "/", cards) { Device = _device, Pool = pool }.Write(ref h);
     }
 
-    private static string Name(in Html h, BoardItem w) => w.Title ?? h.Plain("start.w." + w.Kind);
+    private string Name(in Html h, BoardItem w) => w.Kind == OwnCard.Kind ? StartOwn.NameOf(h, w, _answer.Board) : w.Title ?? h.Plain("start.w." + w.Kind);
 
     private static int Number(BoardItem w, string key) => int.Parse(BoardLayout.Setting(w, key), System.Globalization.CultureInfo.InvariantCulture);
 
@@ -185,6 +185,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             "goals" => new StartGoals(board, amounts, Number(w, "rows"), w.Title),
             "available" => new StartHero(_answer, amounts),
             "hints" => new StartHintChips(_answer.Hints, amounts, Number(w, "rows")),
+            OwnCard.Kind => new StartOwn(w, board, amounts, "start-own-" + dom),
             "month" => new StartMonth(_answer, _today, amounts, w.Title),
             "upcoming" => new StartNext(_answer, _today, amounts, Number(w, "rows"), Number(w, "days"), w.Title),
             "recent" => new StartLast([.. _last.Take(Number(w, "rows"))], _today, amounts, w.Title),
