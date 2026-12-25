@@ -48,12 +48,12 @@ public sealed class SamePaymentPage(ReadSamePayment read, AnswerHint answer, Und
         var here = $"/bookings/same/{_view.Sides[0].Id:D}/{_view.Sides[1].Id:D}";
         var content = new List<IComponent> { new RowList(_view.Sides.Select(Row)) };
         if (_view.Missing.Count > 0)
-            content.Add(new Notice("", new Piece((ref Html h) =>
+            content.Add(new Piece((ref Html h) =>
             {
                 var words = new List<string>(_view.Missing.Count);
                 foreach (var what in _view.Missing) words.Add(h.Plain("same.own_" + what));
-                h.T("same.missing", "what", string.Join(", ", words));
-            })));
+                h.Open(Tag.P); h.Class("muted"u8); h.T("same.missing", "what", string.Join(", ", words)); h.Close(Tag.P);
+            }));
         var end = new List<IComponent>();
         if (_write)
         {

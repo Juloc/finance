@@ -3,7 +3,7 @@
 open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
 expect text By hand
 expect text From the bank
-expect text Only the hidden one has: note.
+expect text also has: note.
 press Same payment
 expect text One of the two no longer counts.
 press Undo
