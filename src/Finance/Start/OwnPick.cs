@@ -33,7 +33,7 @@ public sealed record OwnPick(string What, string How, bool Apart, IReadOnlyList<
         var t = typed.Replace(" ", "", StringComparison.Ordinal).Replace("€", "", StringComparison.Ordinal);
         if (System.Text.RegularExpressions.Regex.IsMatch(t, "^[0-9]{1,3}([.,][0-9]{3})+$")) t = t.Replace(".", "", StringComparison.Ordinal).Replace(",", "", StringComparison.Ordinal);
         t = t.Replace(',', '.');
-        return System.Text.RegularExpressions.Regex.IsMatch(t, "^[0-9]{1,9}(\\.[0-9]{1,2})?$") ? decimal.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : null;
+        return System.Text.RegularExpressions.Regex.IsMatch(t, "^[0-9]{1,9}(\\.[0-9]{1,2})?$") ? Finance.ImportNumber.Parse(t, Finance.ImportNumber.ThreeDigitTail.Decimal) : null;
     }
 
     /// <summary>
