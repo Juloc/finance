@@ -155,7 +155,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         var lowest = p.Days[p.LowestDay];
         h.Open(Tag.Div); h.Class("fc-figures"u8);
         Figure(ref h, h.Plain("fmt.today"), s.Start, p.PointOf(p.Today), null);
-        Figure(ref h, h.Plain("forecast.lowest").Replace("{day}", p.LowestDay == p.Today ? h.Plain("fmt.today") : ForecastText.Day(h, lowest.Day)), lowest.Value, p.LowestPoint, null);
+        Figure(ref h, h.Plain("forecast.lowest").Replace("{day}", p.LowestDay == p.Today ? h.Plain("forecast.tip.today") : ForecastText.Day(h, lowest.Day)), lowest.Value, p.LowestPoint, null);
         Figure(ref h, ForecastText.Day(h, s.To, true), s.End, p.Points.Count - 1, s.EndBefore is { } was && decimal.Round(s.End) != decimal.Round(was) ? s.End - was : null);
         h.Close(Tag.Div);
     }
