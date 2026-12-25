@@ -1,9 +1,5 @@
-# One payment twice, by hand and from the bank (made-up data): the row on Start opens the question as a window; "Same payment" counts it once, "Undo" brings it back, "They are two" ends the question and "Undo" asks again.
-# The runner looks again only when the message with "Undo" is gone after a window, so the answers run on the page of its own.
-open /
-expect text Is this the same payment?
-press css:a[href^="/bookings/same/"]
-expect text They are two
+# One payment twice, by hand and from the bank (made-up data): the question's page, "Same payment" counts it once, "They are two" ends the question, and "Undo" brings the question back.
+# The row on Start is not expected here: the walk's data has more urgent hints than the five "Important" shows (the test of the start page holds the row).
 open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
 expect text By hand
 expect text From the bank
@@ -11,9 +7,12 @@ expect text Only the hidden one has: note.
 press Same payment
 expect text One of the two no longer counts.
 press Undo
-expect text Is this the same payment?
+expect text Taken back.
 open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
+expect text From the bank
 press They are two
 expect text Noted: these are two.
 press Undo
-expect text Is this the same payment?
+expect text Taken back.
+open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
+expect text From the bank
