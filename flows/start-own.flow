@@ -1,0 +1,25 @@
+# Cards a person put together (made-up data): added through the board's own requests, drawn from the person's figures on both widths, amounts hidden, removed again.
+open /
+press js:(async () => { const post = (b) => fetch('/api/start/layout', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Base': '1' }, body: JSON.stringify(b) }).then((r) => r.status); for (const device of ['pc', 'phone']) { await post({ do: 'reset', device }); await post({ do: 'add', device, kind: 'own', title: 'My pie', settings: { what: 'accounts', how: 'pie' } }); await post({ do: 'add', device, kind: 'own', settings: { what: 'goals', how: 'meters' } }); await post({ do: 'add', device, kind: 'own', settings: { what: 'inout', how: 'bars', months: '6', compare: 'month' } }); const bad = await post({ do: 'add', device, kind: 'own', settings: { what: 'budgets', how: 'line' } }); document.body.append(' refused=' + bad); } })()
+expect text refused=400
+open /
+expect text My pie
+expect text Savings goals
+expect text Income and spending
+expect no text Not available right now
+press Hide amounts
+expect text ••••
+press Show amounts
+open /?edit=1&device=pc
+expect text My pie
+press Remove: My pie
+open /
+expect no text My pie
+open /?edit=1&device=pc
+press Reset
+expect text Reset.
+open /?edit=1&device=phone
+press Reset
+expect text Reset.
+press Done
+expect no text Savings goals
