@@ -149,6 +149,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var largest = parts.OrderByDescending(p => Math.Abs(p.Value ?? 0)).Take(Most - 1).ToHashSet();
         var rest = parts.Where(p => !largest.Contains(p)).ToList();
         static decimal? Add(IEnumerable<decimal?> of) => of.Aggregate((decimal?)0m, (sum, v) => sum + v);
+        rest.RemoveAll(p => p.Empty);
         var months = Enumerable.Range(0, OwnDays.Months).Select(i => rest.All(p => p.Months[i] is null) ? null : (decimal?)rest.Sum(p => p.Months[i] ?? 0)).ToList();
         var other = new OwnPart("rest", h.Plain("start.own.other"), null, "layers", 9, Add(rest.Select(p => p.Value)), rest.Any(p => p.Reach is not null) ? Add(rest.Select(p => p.Reach)) : null, months, null, null, null);
         return [.. parts.Where(largest.Contains), other];
@@ -200,7 +201,12 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
                 values[i] = amounts.Hidden ? (double)Math.Round(parts[i].Value!.Value / top * 100, 2) : (double)parts[i].Value!.Value;
                 series[i] = new ChartSeries(Of(h, parts[i])) { Cat = parts.Count == 1 && card.Colour is { } own ? own : parts[i].Colour };
             }
-            new Chart(id, series, [new Base.Ui.ChartPoint(h.Plain("start.own.now"), values)]) { Kind = ChartKind.Donut, Parts = ChartParts.Ring, Format = Format(h) }.Write(ref h);
+            // the sum in the middle of the ring is an amount, not a number on an axis
+            var (texts, currency, hide) = (h.Texts.Language == "de", board.Currency, amounts.Hidden);
+            new Chart(id, series, [new Base.Ui.ChartPoint(h.Plain("start.own.now"), values)])
+            {
+                Kind = ChartKind.Donut, Parts = ChartParts.Ring, Format = v => hide ? "" : PlanText.Number(texts, (decimal)v, "#,##0") + " " + MoneyText.Sign(currency),
+            }.Write(ref h);
         }
         Outside(ref h, view.Parts.Where(p => p.Value < 0));
     }
@@ -294,12 +300,12 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     private void Notes(ref Html h, OwnCard card, OwnView view, OwnData data, bool course)
     {
         var first = First(card, view);
-        if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
+        if (course && first < OwnDays.Months - 1 && first > OwnDays.Months - card.Months)
         {
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(first + 1 - OwnDays.Months);
             new Muted(new Say("start.own.since", ("month", StartFrame.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture)))).Write(ref h);
         }
-        if (view.Sum is null || data.Incomplete && view.Parts.Any(p => p.Value is null || p.Months.SkipWhile(m => m is null).Any(m => m is null)))
+        if (data.Incomplete && view.Parts.Any(p => p.Gap))
             new Muted("start.own.incomplete").Write(ref h);
     }
 }

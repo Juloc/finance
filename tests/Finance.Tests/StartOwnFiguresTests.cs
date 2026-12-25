@@ -63,7 +63,11 @@ public class StartOwnFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
         var m = await FilledAsync();
         var p = m.Person;
 
-        var account = (await ReadAsync(p, OwnCard.Accounts)).Parts.Single();
+        // an account nobody has said a figure of adds nothing and takes nothing from the sum
+        await p.AccountAsync("Leer Eigen");
+        var both = await ReadAsync(p, OwnCard.Accounts);
+        Assert.Equal((2, false, 1000m), (both.Parts.Count, both.Incomplete, OwnView.Of(new(OwnCard.Accounts, "number", false, [], 12, "none", null, null), both).Sum));
+        var account = both.Parts.Single(x => !x.Empty);
         Assert.Equal(("Giro Eigen", 1000m), (account.Name, account.Value));
         // walked back from today's figure over the booked rows
         Assert.Equal(1000m - 1950m, account.Months[10]);

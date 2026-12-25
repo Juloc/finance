@@ -19,12 +19,16 @@ public sealed record OwnPart(string Id, string? Name, string? NameKey, string Ic
 {
     /// <summary>A part that "all" leaves out (an account that does not count in the sum); it can still be chosen.</summary>
     public bool InAll { get; init; } = true;
+    /// <summary>A part that never had a figure (an account with no balance yet): it is named, adds nothing to a sum and is no missing figure.</summary>
+    public bool Empty { get; init; }
+    /// <summary>A figure that should be there is not: today's, or a hole among the months.</summary>
+    public bool Gap => !Empty && (Value is null || Months.SkipWhile(m => m is null).Any(m => m is null));
 }
 
 /// <summary>What one source answers: its parts, and whether a figure is missing somewhere (a rate, a price).</summary>
 public sealed record OwnData(string What, IReadOnlyList<OwnPart> Parts)
 {
-    public bool Incomplete => Parts.Any(p => p.Value is null || p.Months.SkipWhile(m => m is null).Any(m => m is null));
+    public bool Incomplete => Parts.Any(p => p.Gap);
 
     public static OwnData None(string what) => new(what, []);
 }
@@ -41,12 +45,14 @@ public sealed record OwnView(IReadOnlyList<OwnPart> Parts, bool All, decimal? Su
         decimal? Add(Func<OwnPart, decimal?> of)
         {
             decimal sum = 0;
-            foreach (var p in parts)
+            var counted = false;
+            foreach (var p in parts.Where(p => !p.Empty))
             {
                 if (of(p) is not { } v) return null;
                 sum += Sign(card, p, parts.Count) * v;
+                counted = true;
             }
-            return parts.Count == 0 ? null : sum;
+            return counted ? sum : null;
         }
         var first = parts.Select(p => p.Months.TakeWhile(m => m is null).Count()).ToList();
         var months = Enumerable.Range(0, 12).Select(i =>
@@ -129,7 +135,7 @@ internal static class OwnFigures
             foreach (var b in now) value += d.Convert(b.Amount, b.Currency, d.Today);
             var months = Enumerable.Range(0, OwnDays.Months).Select(i => i == OwnDays.Months - 1 ? value : At(d.End(i))).ToList();
             var (icon, colour) = look(a);
-            parts.Add(d.Held(a.Id.ToString("D"), named(a), null, icon, colour, value, null, months) with { InAll = a.InSum });
+            parts.Add(d.Held(a.Id.ToString("D"), named(a), null, icon, colour, value, null, months) with { InAll = a.InSum, Empty = now.Count == 0 && walks.Count == 0 });
         }
         return new(OwnCard.Accounts, parts);
     }

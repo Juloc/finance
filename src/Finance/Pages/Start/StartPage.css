@@ -55,6 +55,8 @@
 .sp-page .wb-edit .sp-card::after { content: ""; position: absolute; inset: calc(var(--text-s) * 1.4 + var(--s2)) -2px -2px; border: 2px dashed var(--line-strong); border-radius: var(--r-card); }
 /* own cards: one series needs no legend; a figure of each part wraps in the card */
 .sp-own-one .ch-legend { display: none; }
+/* a figure of each part: beside each other only where a whole amount and its name fit */
+.sp-own .card .trio.many { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .sp-own .sp-plus { color: var(--ok); }
 .sp-own .sp-minus { color: var(--danger); }
 .sp-own .sp-change svg { flex: none; }
