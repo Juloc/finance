@@ -100,10 +100,10 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, Amounts amounts,
         if (a.ThisMonth is not { } month) return;
         var f = month.Figures;
         StartText.Open(ref h, "start-month");
-        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.month_to_date", "month", mw.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); })).Write(ref h);
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         // three long figures do not stand side by side in a narrow card
         if (amounts.Whole(h, income, f.Income.Currency).Length > 8 || amounts.Whole(h, spending, f.Spending.Currency).Length > 8) h.Class("sp-figlong"u8);
+        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.month_to_date", "month", mw.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); })).Write(ref h);
         if (income > 0)
         {
             new Meter((double)Math.Min(100m, spending / income * 100m), 100)
