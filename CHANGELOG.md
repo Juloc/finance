@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Analyse fits a phone again, and its CSV file does not wait on a database that was just filled. "n Buchungen kategorisiert" is one line on a phone.
 - Prognose: "Am wenigsten" counts today, so it is never above "Heute".
 - The CSV file of the tax export can be fetched again.
 - Analyse and Prognose as in their accepted drafts: the twelve months and the six months of a category are the base's columns (the same chart as on the start page); "Anders als sonst" names a merchant only when the bookings say it for certain; the shown period can be exported as a CSV file; Prognose says under each kind how many payments, the salary's day or the sum a month, shows the word and the rule of the signs, and has the draft's signs.

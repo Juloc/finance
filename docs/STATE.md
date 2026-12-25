@@ -2,7 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-25, dev, v1.0.5-dev.65)
+## Where it stands (2026-12-25, dev, v1.0.5-dev.66)
+
+- **Fixed:** Analyse is no wider than a phone; the view every sum reads finds the booking of a refund by its id alone (migration 064), so nothing waits on a database that was just filled; the CSV file of a period reads its words in a step of its own; "Am wenigsten" counts today; "n Buchungen kategorisiert" is one line on a phone. `AdBlockerNamesTests` keeps class names clear of words an ad blocker hides.
+- **Open from the night's walk:** `div.key-file` appears after the load on a bank's settings; `span.ch-key` goes after the load on pages with a chart (perhaps the base's chart).
+- **Waits for a yes:** "Ist das dieselbe Zahlung?" on `feat/same-payment`.
+
+## Before (2026-12-25, dev, v1.0.5-dev.65)
 
 - **Built:** Analyse and Prognose as their accepted drafts. The months of Start and Analyse are one part (`Components/MonthsChart.cs`); the six months of a category are the base's columns; "Anders als sonst" names a merchant only when it makes more than half of the change; "Zeitraum als CSV" under "Exportieren" (`Analysis/AnalysisExport.cs`). Prognose: signs, second lines, the rule of the signs, heights of the phone. Start: "n Buchungen kategorisiert" is one slim line.
 - **Differs from the drafts:** one column a month instead of two, its legend above; no figures over the six months (the tip has them); no category signs inside an opened kind of Prognose. In the file a loan payment stands whole, Analyse counts its principal apart.
