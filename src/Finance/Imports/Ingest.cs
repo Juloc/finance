@@ -185,21 +185,13 @@ public static class Ingest
         return s.ToString();
     }
 
-    /// <summary>How well two normalised purposes agree: 0 equal, 1 one holds the other (the shorter has at least 12 characters), 3 neither.</summary>
-    private static int PurposeRank(string a, string b)
-    {
-        if (a.Length == 0 || b.Length == 0) return 3;
-        if (a == b) return 0;
-        return Math.Min(a.Length, b.Length) >= 12 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal)) ? 1 : 3;
-    }
-
     private readonly record struct Pair2(int Row, StoredBooking Booking, int Distance, int Rank, bool Strong);
 
     /// <summary>
     /// The pass over the open rows of a Finanzguru file (see <see cref="Plan"/>): <paramref name="free"/> are the stored bookings nothing has claimed. They are
     /// indexed by amount and currency, so the cost is the rows times the few bookings of the same amount. A pair is a row and a booking of the same amount
     /// and currency whose meaning is equal, or (a booking that did not come from Finanzguru) whose day lies in the window. It is <b>strong</b> when the
-    /// meaning is equal, or the counterparties are <see cref="Similar"/>, or the purposes are alike (<see cref="PurposeRank"/>), or the row is a transfer
+    /// meaning is equal, or the counterparties are <see cref="Likeness.Similar"/>, or the purposes are alike (<see cref="Likeness.PurposeRank"/>), or the row is a transfer
     /// between own accounts (its counterparty is one of <paramref name="own"/>). Strong pairs are taken one-to-one: the nearest day first, then the better
     /// purpose, then the id; each row and each booking once. The rows left keep their weak candidates among the bookings left.
     /// </summary>
@@ -230,8 +222,8 @@ public static class Ingest
                     if (near == int.MaxValue || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
                     distance = near;
                 }
-                var rank = PurposeRank(purpose, b.PurposeNorm);
-                var strong = exact || rank < 3 || isOwn || Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
+                var rank = Likeness.PurposeRank(purpose, b.PurposeNorm);
+                var strong = exact || rank < 3 || isOwn || Likeness.Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
                 pairs.Add(new(i, b, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
             }
         }
@@ -254,15 +246,6 @@ public static class Ingest
     }
 
     private static IEnumerable<DateOnly> Days(DateOnly? first, DateOnly? second) => new[] { first, second }.OfType<DateOnly>().Distinct();
-
-    /// <summary>Two normalised counterparties are alike when one contains the other (at least 3 characters) or their first words of at least 3 letters are equal.</summary>
-    private static bool Similar(string a, string b)
-    {
-        if (a.Length == 0 || b.Length == 0) return false;
-        if (Math.Min(a.Length, b.Length) >= 3 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal))) return true;
-        var (first, second) = (a.Split(' ')[0], b.Split(' ')[0]);
-        return first.Length >= 3 && first.All(char.IsLetter) && first == second;
-    }
 
     /// <summary>
     /// The newest reported balance becomes an anchor only if the file recomputes (ARCHITECTURE 4): every reported balance is the one before it plus

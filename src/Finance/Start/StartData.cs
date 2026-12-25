@@ -48,6 +48,7 @@ internal sealed class StartData
     public SqlBatch.Rows<BookingStore.Coming> Coming { get; private set; } = null!;
     public SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; private set; } = null!;
     public Func<int> Offers { get; private set; } = null!;
+    public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
 
     /// <summary>The parts that could not be read.</summary>
     public HashSet<string> Broken { get; } = [];
@@ -119,5 +120,6 @@ internal sealed class StartData
         ("expected", batch => Coming = BookingStore.AddComing(batch, userId, today)),
         ("month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
         ("transfers", batch => Offers = transfers.AddOffers(batch, userId)),
+        ("payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
     ];
 }

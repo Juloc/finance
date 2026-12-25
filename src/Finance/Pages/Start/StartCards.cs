@@ -98,6 +98,7 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
     public void Write(ref Html h)
     {
         StartFrame.Open(ref h, title, "start.imp");
+        StartWindows.Use(ref h, answer.Hints);
         var items = answer.Hints.Items.Take(rows).ToList();
         if (items.Count == 0) new Muted("start.imp.none").Write(ref h);
         else
@@ -118,6 +119,9 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
     private Line Of(in Html h, Hint hint)
     {
         var parts = hint.Key.Split(':');
+        if (hint.Code == "hint.double")
+            return new("repeat", 0, hint.Link, (ref Html w) => w.T("start.imp.double"),
+                (ref Html w) => w.T("start.imp.double_sub", ("name", hint.Args["name"]), ("amount", amounts.Money(w, PlanText.Num(hint.Args["amount"]), hint.Args["currency"])), ("days", Days2(w, hint))), null);
         if (parts is ["budget", var budgetId, ..] && Guid.TryParseExact(budgetId, "N", out var bid) && board.AllBudgets.FirstOrDefault(x => x.Id == bid) is { } budget)
         {
             var sign = board.Budgets.FirstOrDefault(x => x.Row.Id == bid);
@@ -180,8 +184,32 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
         return new(icon, colour, hint.Link, (ref Html w) => Sentence(ref w, hint), null, null);
     }
 
+    /// <summary>The days of the two bookings: "3. und 4. Dez.", one day once, two months each with its own.</summary>
+    private static string Days2(in Html h, Hint hint)
+    {
+        var (first, second) = (DateOnly.ParseExact(hint.Args["day"], "yyyy-MM-dd", CultureInfo.InvariantCulture), DateOnly.ParseExact(hint.Args["day2"], "yyyy-MM-dd", CultureInfo.InvariantCulture));
+        static string Fill(string text, DateOnly day, string month) => text.Replace("{day}", day.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{month}", month, StringComparison.Ordinal);
+        var shortDay = h.Plain("booking.short_day");
+        if (first == second) return Fill(shortDay, first, StartFrame.Month(h, first));
+        if (first.Month == second.Month && first.Year == second.Year)
+            return h.Plain("start.imp.double_same_month").Replace("{a}", first.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                .Replace("{b}", second.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{month}", StartFrame.Month(h, first), StringComparison.Ordinal);
+        return h.Plain("start.imp.double_days").Replace("{a}", Fill(shortDay, first, StartFrame.Month(h, first)), StringComparison.Ordinal).Replace("{b}", Fill(shortDay, second, StartFrame.Month(h, second)), StringComparison.Ordinal);
+    }
+
     /// <summary>The sentence of a hint with its words filled in, its amounts hidden when the person wants that.</summary>
     private void Sentence(ref Html h, Hint hint) => h.Text(StartHintWords.Of(h, hint, amounts));
+}
+
+/// <summary>The script and the dialog of the base for the hints that open a window over Start.</summary>
+internal static class StartWindows
+{
+    public static void Use(ref Html h, StartHints hints)
+    {
+        if (!hints.Items.Any(x => x.Code == "hint.double")) return;
+        h.Use("c/DialogHost.js");
+        h.Use("p/StartPage.js");
+    }
 }
 
 /// <summary>The words of a hint as the sentence wants them: a day as dd.MM.yyyy, an amount with its currency sign, the name of the category.</summary>

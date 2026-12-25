@@ -1,0 +1,18 @@
+# One payment twice, by hand and from the bank (made-up data): the question's page, "Same payment" counts it once, "They are two" ends the question, and "Undo" brings the question back.
+# The row on Start is not expected here: the walk's data has more urgent hints than the five "Important" shows (the test of the start page holds the row).
+open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
+expect text By hand
+expect text From the bank
+expect text also has: note.
+press Same payment
+expect text One of the two no longer counts.
+press Undo
+expect text Taken back.
+open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
+expect text From the bank
+press They are two
+expect text Noted: these are two.
+press Undo
+expect text Taken back.
+open /bookings/same/00000000-0000-7000-8000-000000000e01/00000000-0000-7000-8000-000000000e02
+expect text From the bank
