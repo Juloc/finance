@@ -355,7 +355,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var depotMonths = new HashSet<int>();
         foreach (var p in view.Parts)
         {
-            var depot = card.What == OwnCard.Depot || card.What == OwnCard.Worth && p.Id == "depots";
+            var depot = card.What == OwnCard.Depot || card.What == OwnCard.Worth && (p.Id == "depots" || p.Group == "depots");
             if (p.Empty) lines.Add(h.Plain("start.own.miss.balance").Replace("{name}", Of(h, p), StringComparison.Ordinal));
             else if (p.Value is null) lines.Add(h.Plain(depot ? "start.own.miss.price" : "start.own.miss.rate").Replace("{name}", Of(h, p), StringComparison.Ordinal));
             else if (course)

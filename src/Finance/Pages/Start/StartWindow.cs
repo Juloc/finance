@@ -114,10 +114,16 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
 
     private void Which(ref Html h, OwnData data, OwnShape shape)
     {
-        Group(ref h, "ids", "start.own.f.which", shape.Which, data.Parts.Count >= 8);
+        // the net worth has its groups as quick choices and every thing by itself under them; the search looks through the things
+        var things = data.Parts.Count(p => p.Group is not null);
+        Group(ref h, "ids", "start.own.f.which", shape.Which, (things > 0 ? things : data.Parts.Count) >= 8);
         h.Set(Data_("for"), pick.What);
+        var broken = false;
         foreach (var p in data.Parts)
-            Pick(ref h, "checkbox", "ids", p.Id, IconSprite.Has(p.Icon) ? p.Icon : "tag", p.Name ?? h.Plain(p.NameKey!), shape.Checked.Contains(p.Id));
+        {
+            if (p.Group is not null && !broken) { h.Open(Tag.Span); h.Class("sp-break"u8); h.Close(Tag.Span); broken = true; }
+            Pick(ref h, "checkbox", "ids", p.Id, IconSprite.Has(p.Icon) ? p.Icon : "tag", p.Name ?? h.Plain(p.NameKey!), shape.Checked.Contains(p.Id), of: p.Group, quick: things > 0 && p.Group is null);
+        }
         EndGroup(ref h);
     }
 
@@ -147,10 +153,10 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         h.Close(Tag.Div);
     }
 
-    private static void Pick(ref Html h, string type, string name, string value, string icon, string text, bool on, bool locked = false)
+    private static void Pick(ref Html h, string type, string name, string value, string icon, string text, bool on, bool locked = false, string? of = null, bool quick = false)
     {
-        h.Open(Tag.Label); h.Class("sp-pick"u8);
-        h.Open(Tag.Input); h.Set(Attr.Type, type); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); if (on) h.Flag(Attr.Checked); if (locked) h.Flag(Attr.Disabled); h.Close(Tag.Input);
+        h.Open(Tag.Label); h.Class("sp-pick"u8); if (quick) h.Flag(Attr.Data("quick"));
+        h.Open(Tag.Input); h.Set(Attr.Type, type); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); if (on) h.Flag(Attr.Checked); if (locked) h.Flag(Attr.Disabled); if (of is not null) h.Set(Data_("of"), of); h.Close(Tag.Input);
         h.Open(Tag.Span); Icon.Write(ref h, icon); h.Text(text); h.Close(Tag.Span);
         h.Close(Tag.Label);
     }

@@ -58,7 +58,8 @@ public class StartOwnCardTests
         Assert.Equal("ids", OwnCard.Why(S("accounts", "number", ("ids", "none"))));
         Assert.Null(OwnCard.Why(S("spending", "number", ("ids", "none," + id))));
         Assert.Null(OwnCard.Why(S("worth", "number", ("ids", "accounts,debts"))));
-        Assert.Equal("ids", OwnCard.Why(S("worth", "number", ("ids", id))));
+        Assert.Null(OwnCard.Why(S("worth", "number", ("ids", "debts," + id))));      // a group, or one thing by itself
+        Assert.Equal("ids", OwnCard.Why(S("worth", "number", ("ids", "x"))));
         Assert.Null(OwnCard.Why(S("inout", "number", ("ids", "income"))));
         string Many(int n) => string.Join(',', Enumerable.Range(0, n).Select(_ => Guid.NewGuid().ToString("D")));
         Assert.Null(OwnCard.Why(S("goals", "number", ("ids", Many(30)))));

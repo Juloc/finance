@@ -62,13 +62,20 @@ async function look(form) {
 
 const made = (e) => (e.target instanceof HTMLInputElement ? e.target.closest('#sp-make') : null);
 
-document.addEventListener('change', (e) => { const form = made(e); if (form && !e.target.classList.contains('sp-find')) { clearTimeout(waiting); look(form); } });
+// a group of the net worth and one thing of it are not chosen together
+function oneOfBoth(form, box) {
+  if (box.name !== 'ids' || !box.checked) return;
+  const other = box.dataset.of ? `[value="${CSS.escape(box.dataset.of)}"]` : `[data-of="${CSS.escape(box.value)}"]`;
+  for (const input of form.querySelectorAll(`input[name="ids"]${other}`)) input.checked = false;
+}
+
+document.addEventListener('change', (e) => { const form = made(e); if (form && !e.target.classList.contains('sp-find')) { oneOfBoth(form, e.target); clearTimeout(waiting); look(form); } });
 document.addEventListener('input', (e) => {
   const form = made(e);
   if (!form) return;
   if (e.target.classList.contains('sp-find')) {
     const q = e.target.value.trim().toLocaleLowerCase();
-    for (const pick of e.target.parentElement.querySelectorAll('.sp-pick')) pick.hidden = !pick.textContent.toLocaleLowerCase().includes(q);
+    for (const pick of e.target.parentElement.querySelectorAll('.sp-pick:not([data-quick])')) pick.hidden = !pick.textContent.toLocaleLowerCase().includes(q);
   } else if (e.target.name === 'title' || e.target.name === 'target') {
     clearTimeout(waiting);
     waiting = setTimeout(() => look(form), 250);

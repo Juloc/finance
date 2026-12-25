@@ -192,7 +192,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var read = new WealthService.WealthRead(all, latest, BalanceStore.Anchors(d.Booked.Items.Where(b => countedIds.Contains(b.AccountId))), [.. d.Sums.Items.Where(s => countedIds.Contains(s.AccountId))],
             d.Assets(), d.Loans.Raws.Items, d.Loans.Figures.Items, d.Parts.Items, book);
         var now = sources is null ? null : await Part("wealth", () => Task.FromResult(NetWorth.Today(sources, book, currency, today)));
-        var line = now is null || preview && !shows.Contains(OwnCard.Worth) ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read));
+        var line = now is null || preview && !shows.Contains(OwnCard.Worth) ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read, withSources: shows.Contains(OwnCard.Worth)));
         var worth = now is { Parts.Count: > 0 } && now.Total.Complete ? PlanNum(now.Total.Amount) : (decimal?)null;
         var worthLine = (line?.Points ?? []).Select(p => new StartWorthPoint(new(p.Day.Year, p.Day.Month, 1), p.Total is { } t ? PlanNum(t) : null)).ToList();
         var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) : (decimal?)null;
@@ -329,6 +329,12 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
                 .Where(id => id is not null).Select(id => new OwnFigures.CategoryAmount(today, TopOf(id), currency, 0m)));
             return OwnFigures.Categories(what, days1, rows, known, LookOf);
         }
+        (string Icon, int Colour) ThingLook(SourceValue thing)
+        {
+            var id = thing.Key.Id;
+            if (thing.AccountId is not null && all.FirstOrDefault(a => a.Id == id) is { } account) return (AccountRows.KindIcon(account.Kind), AccountRows.Colour(id));
+            return thing.AssetId is not null && d.Assets().FirstOrDefault(a => a.Id == id) is { } asset ? (WealthText.KindIcon(asset.Fields.Kind), Colour(id)) : (Sym.Debt, Colour(id));
+        }
         var sourced = new Dictionary<string, OwnData>();
         foreach (var what in shows)
         {
@@ -342,7 +348,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
             var data = await Part("own", () => Task.FromResult(what switch
             {
                 OwnCard.Accounts => OwnFigures.Accounts(days1, all, d.Latest.Items, BalanceStore.Anchors(d.Booked.Items), d.Sums.Items, a => (AccountRows.KindIcon(a.Kind), AccountRows.Colour(a.Id))),
-                OwnCard.Worth => now is null || line is null ? OwnData.None(what) : OwnFigures.Worth(days1, now, line),
+                OwnCard.Worth => now is null || line is null ? OwnData.None(what) : OwnFigures.Worth(days1, now, line, sources!, ThingLook),
                 OwnCard.InOut => known is null ? OwnData.None(what) : OwnFigures.InOut(days1, TotalsOf),
                 OwnCard.Spending or OwnCard.Income => Categories(what),
                 OwnCard.Budgets => OwnFigures.Budgets(days1, budgetLines, (id, a, b) => budgets.SpentBetween(snapshot!, id, a, b), known),

@@ -44,6 +44,7 @@ public sealed record OwnPick(string What, string How, bool Apart, IReadOnlyList<
         var parts = data.Parts;
         var usual = parts.Where(p => p.InAll).Select(p => p.Id).ToList();
         var checkedIds = parts.Count < 2 || Ids is null ? (parts.Count < 2 ? parts.Select(p => p.Id).ToList() : usual) : parts.Where(p => Ids.Contains(p.Id)).Select(p => p.Id).ToList();
+        checkedIds = [.. checkedIds.Where(id => !(parts.First(p => p.Id == id).Group is { } group && checkedIds.Contains(group)))];
         var n = checkedIds.Count;
         var how = Look([]).How;
         var course = how is OwnCard.Line or OwnCard.Bars;

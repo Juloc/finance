@@ -21,6 +21,8 @@ public sealed record OwnPart(string Id, string? Name, string? NameKey, string Ic
     public bool InAll { get; init; } = true;
     /// <summary>A part that never had a figure (an account with no balance yet): it is named, adds nothing to a sum and is no missing figure.</summary>
     public bool Empty { get; init; }
+    /// <summary>The group a single thing of the net worth belongs to; null for every other part.</summary>
+    public string? Group { get; init; }
     /// <summary>The day of an old price today's figure was made with.</summary>
     public DateOnly? PriceOf { get; init; }
     /// <summary>A figure that should be there is not: today's, or a hole among the months.</summary>
@@ -43,7 +45,8 @@ public sealed record OwnView(IReadOnlyList<OwnPart> Parts, bool All, decimal? Su
 
     public static OwnView Of(OwnCard card, OwnData data)
     {
-        var parts = card.Ids.Count == 0 ? data.Parts.Where(p => p.InAll).ToList() : data.Parts.Where(p => card.Ids.Contains(p.Id)).ToList();
+        // a single thing whose group is chosen is in it already: never twice
+        var parts = card.Ids.Count == 0 ? data.Parts.Where(p => p.InAll).ToList() : data.Parts.Where(p => card.Ids.Contains(p.Id) && !(p.Group is { } g && card.Ids.Contains(g))).ToList();
         decimal? Add(Func<OwnPart, decimal?> of)
         {
             decimal sum = 0;
@@ -144,8 +147,8 @@ internal static class OwnFigures
 
     private static readonly (string Group, string Icon, int Colour)[] Groups = [("assets", "home", 3), ("accounts", "bank", 0), ("depots", "chart", 5), ("debts", "house-loan", 1)];
 
-    /// <summary>The net worth by its groups: today's as "Vermögen" adds it, the months from the history it keeps and works out (a debt is negative).</summary>
-    public static OwnData Worth(OwnDays d, WealthToday now, HistoryAnswer history)
+    /// <summary>The net worth by its groups and by each thing in them: today's as "Vermögen" adds it, the months from the history it keeps and works out (a debt is negative).</summary>
+    public static OwnData Worth(OwnDays d, WealthToday now, HistoryAnswer history, IReadOnlyList<SourceValue> today, Func<SourceValue, (string Icon, int Colour)> look)
     {
         var at = history.Points.ToDictionary(p => p.Day);
         var parts = new List<OwnPart>();
@@ -159,6 +162,24 @@ internal static class OwnFigures
             months[^1] = value;
             parts.Add(d.Held(group, null, "start.own.worth." + group, icon, colour, value, null, months) with { PriceOf = group == "depots" ? now.PriceOf : null });
         }
+        var courses = history.Sources ?? new Dictionary<Guid, SourceCourse>();
+        var live = today.ToLookup(s => s.Key.Id);
+        var singles = new List<OwnPart>();
+        foreach (var id in courses.Keys.Union(live.Select(g => g.Key)))
+        {
+            var rows = live[id].ToList();
+            var course = courses.GetValueOrDefault(id);
+            var thing = course?.Source ?? rows[0];
+            decimal? value = rows.Count == 0 ? null : 0;
+            foreach (var row in rows) value += d.Convert(row.Amount, row.Currency, d.Today);
+            // a thing that is gone today (no row) has no figure to show
+            if (rows.Count == 0) continue;
+            var months = Enumerable.Range(0, OwnDays.Months).Select(i => i == OwnDays.Months - 1 ? value : course?.Days.GetValueOrDefault(d.End(i))).ToList();
+            var (icon, colour) = look(thing);
+            singles.Add(d.Held(id.ToString("D"), thing.Name, null, icon, colour, value, null, months) with { InAll = false, Group = thing.Group, PriceOf = rows.Min(r => r.PriceOf) });
+        }
+        var order = Groups.Select(g => g.Group).ToList();
+        parts.AddRange(singles.OrderBy(p => order.IndexOf(p.Group!)).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal));
         return new(OwnCard.Worth, parts);
     }
 

@@ -82,7 +82,7 @@ public sealed partial record OwnCard(string What, string How, bool Apart, IReadO
     }
 
     private static bool IsId(string what, string id) =>
-        Named.TryGetValue(what, out var names) ? names.Contains(id)
+        Named.TryGetValue(what, out var names) ? names.Contains(id) || what == Worth && Guid.TryParseExact(id, "D", out _)      // net worth: a group, or one thing by itself
         : (id == "none" && what is Spending or Income or Contracts) || Guid.TryParseExact(id, "D", out _);
 
     /// <summary>The settings as they are stored: what is the usual is left out.</summary>

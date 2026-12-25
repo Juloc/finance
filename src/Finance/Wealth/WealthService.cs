@@ -17,7 +17,12 @@ public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<S
 {
     /// <summary>The things and loans whose figures before their first entry, inside this series, are computed; the day is the one of that entry.</summary>
     public IReadOnlyList<HistoryStart> Computed { get; init; } = [];
+    /// <summary>Each thing that counts by itself, when asked for (an own card of the start page): the same figures the points add up.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, SourceCourse>? Sources { get; init; }
 }
+/// <summary>One thing by itself: its amount in the report currency on each day it was there; null on a day it could not be valued.</summary>
+public sealed record SourceCourse(SourceValue Source, Dictionary<DateOnly, decimal?> Days);
 
 /// <summary>
 /// The net worth today and as a history (ARCHITECTURE 15.3). <b>Today</b> is <see cref="NetWorth.Today"/> over <see cref="WealthSources"/>. <b>The history</b> is a measurement kept and the rest computed:
@@ -77,7 +82,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First, DateOnly? Entry = null);
 
     /// <param name="live">What counts toward the net worth today, when the caller has read it already (the start page).</param>
-    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null, DepotHoldings? held = null, WealthRead? read = null)
+    public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null, DepotHoldings? held = null, WealthRead? read = null, bool withSources = false)
     {
         var (today, currency) = (Today, await report.ResolveAsync(userId, requested, ct));
         var end = to is { } t && t < today ? t : today;
@@ -95,6 +100,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
 
         // a source of an unknown beginning reaches back for ever, but no line starts for it alone: the history begins where something is known
         var since = series.Min(s => s.First ?? s.Entry);
+        var courses = withSources ? new Dictionary<Guid, SourceCourse>() : null;
         var points = new List<SeriesPoint>();
         var (gapDays, missing) = (0, new SortedSet<string>(StringComparer.Ordinal));
         foreach (var day in days)
@@ -116,8 +122,13 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 if (!present) continue;
                 included++;
                 allMeasured &= isMeasured;
+                var converted = amount is { } a ? book.Convert(a, source.Currency, currency, day) : (Conversion?)null;
                 foreach (var sum in parts is null ? [all] : new[] { all, parts[source.Group] })
-                    if (amount is { } a) sum.Add(book.Convert(a, source.Currency, currency, day)); else sum.Leave(unvalued ?? source.Unvalued ?? source.Currency);
+                    if (converted is { } c) sum.Add(c); else sum.Leave(unvalued ?? source.Unvalued ?? source.Currency);
+                if (courses is null) continue;
+                if (!courses.TryGetValue(source.Key.Id, out var course)) courses[source.Key.Id] = course = new(source, []);
+                // one thing with several currencies is one figure: a part that is missing leaves it unknown, never smaller
+                course.Days[day] = course.Days.TryGetValue(day, out var sofar) ? sofar + converted?.Value?.Amount : converted?.Value?.Amount;
             }
             if (included == 0) continue;
             if (all.Point() is not { } point)
@@ -133,7 +144,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var starts = series.Where(s => s.First is not null).GroupBy(s => s.Source.Key).Select(g => g.MinBy(s => s.First)!).Where(s => s.First > start && s.First <= end)
             .Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
         var computed = series.Where(s => s.Entry > start && !(s.First >= s.Entry)).Select(s => new HistoryStart(s.Entry!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
-        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance)) { Computed = computed };
+        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance)) { Computed = computed, Sources = courses };
     }
 
     /// <summary>The balance walk of one account in each currency it has a figure in, and every currency it has figures or booked rows in (an own card of the start page walks by the same rule).</summary>

@@ -78,4 +78,17 @@ public class WealthPastTests(FinanceApp app) : IClassFixture<FinanceApp>
             None, p.Id);
         Assert.Equal(2, (await p.OkAsync(p.Get("/api/loans"))).GetProperty("items").GetArrayLength());
     }
+
+    [Fact]
+    public async Task A_card_counts_single_things_never_twice_with_their_group_and_refuses_another_persons()
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = await PersonAsync();
+        var ben = await PersonAsync();
+        var mine = await IdAsync(anna.OkAsync(anna.Post("/api/assets", new { name = "Wohnung Beispiel", kind = "real_estate", currency = "EUR", amount = 1000m, valuedOn = Ago(5) })));
+        var theirs = await IdAsync(ben.OkAsync(ben.Post("/api/assets", new { name = "Haus Fremd", kind = "real_estate", currency = "EUR", amount = 7m, valuedOn = Ago(5) })));
+        object Card(params string[] ids) => new { @do = "put", device = "pc", settings = new { what = "worth", how = "number", ids = string.Join(',', ids) } };
+        await anna.OkAsync(anna.Post("/api/start/layout", Card(mine.ToString("D"), "debts")));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await anna.Post("/api/start/layout", Card(theirs.ToString("D")))).Status);
+    }
 }

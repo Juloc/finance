@@ -115,6 +115,7 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
     {
         var table = choice.What switch
         {
+            OwnCard.Worth => "(select id, user_id from accounts union all select id, user_id from assets union all select id, user_id from loans) things",
             OwnCard.Accounts => "accounts", OwnCard.Spending or OwnCard.Income or OwnCard.Contracts => "categories", OwnCard.Budgets => "budgets", OwnCard.Goals => "savings_goals", OwnCard.Depot => "securities", _ => null,
         };
         var ids = choice.Ids.Where(x => x != "none" && !before.Contains(x)).Select(x => Guid.TryParse(x, out var g) ? g : (Guid?)null).OfType<Guid>().ToArray();

@@ -133,6 +133,7 @@ dialog.sheet:has(.sp-make) [hidden] { display: none; }
 .sp-field { display: grid; gap: 7px; min-width: 0; }
 .sp-picks { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .sp-pick { position: relative; cursor: pointer; }
+.sp-break { flex-basis: 100%; }
 .sp-pick > input, .sp-dot > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .sp-pick > span { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px 0 11px; border-radius: 20px; background: var(--surface); box-shadow: var(--raised-small), var(--sh); font-weight: 600; font-size: var(--text-s); }
 .sp-pick .icon { flex: none; width: 19px; height: 19px; }
