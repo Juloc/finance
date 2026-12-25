@@ -5,7 +5,7 @@ using Finance.Start;
 
 namespace Finance.Tests;
 
-/// <summary>The start page editor (ARCHITECTURE 16.11): the layout is a setting of the person, checked on every write, with the default of today's page; "Anpassen" is the same page with forms.</summary>
+/// <summary>The start board (ARCHITECTURE 16.11): the cards are a setting of the person (<c>start.board</c>), checked on every write; "Anpassen" is the same page with the base's board editing.</summary>
 public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
@@ -17,11 +17,8 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         return p;
     }
 
-    private static async Task<string[]> KindsAsync(Person p) =>
-        [.. (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty("items").EnumerateArray().Select(w => w.GetProperty("kind").GetString()!)];
-
-    private static async Task<string[]> IdsAsync(Person p) =>
-        [.. (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty("items").EnumerateArray().Select(w => w.GetProperty("id").GetString()!)];
+    private static async Task<string[]> IdsAsync(Person p, string device = "pc") =>
+        [.. (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty(device).EnumerateArray().Select(w => w.GetProperty("id").GetString()!)];
 
     private static async Task<(HttpStatusCode Status, string? Code, string? Field)> EditAsync(Person p, object edit)
     {
@@ -31,48 +28,65 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         return (status, code, field);
     }
 
+    private Task<long> RowsAsync(Person p, string key = BoardLayout.Key) => app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = $2", None, p.Id, key);
+
+    private static async Task<string> PageAsync(Person p, string path = "/") => WebUtility.HtmlDecode(await (await p.RawGetAsync(path, withCookie: true)).Content.ReadAsStringAsync(None));
+
+    private static readonly string[] Pc = ["worth", "income", "spending", "left", "important", "flow", "budgets", "categories", "wealth"];
+
     [Fact]
-    public async Task Without_a_stored_layout_the_page_is_the_default_one()
+    public async Task Without_a_stored_board_the_page_is_the_default_one_and_reading_writes_nothing()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        Assert.Equal(["tiles", "important", "flow", "budgets", "categories", "wealth"], await KindsAsync(p));
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
-        var html = await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Contains("widget-grid", html);
+        Assert.Equal(Pc, await IdsAsync(p));
+        Assert.Equal(["worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
+        var html = await PageAsync(p);
+        Assert.Contains("wb-board", html);
         Assert.Contains("sp-tiles", html);
         Assert.Contains("href=\"/?edit=1\"", html);
+        Assert.Equal(0, await RowsAsync(p));
     }
 
     [Fact]
-    public async Task A_widget_moves_is_added_changed_and_removed_and_a_reset_brings_the_default_back()
+    public async Task An_old_layout_is_shown_as_a_board_and_stays_as_it_was()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "down", id = "w1" }));
-        Assert.Equal(["w2", "w1", "w3", "w4", "w5", "w6"], await IdsAsync(p));
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "up", id = "w5" }));
-        Assert.Equal(["w2", "w1", "w3", "w5", "w4", "w6"], await IdsAsync(p));
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "up", id = "w2" }));      // the first one stays first
-        Assert.Equal("w2", (await IdsAsync(p))[0]);
+        var old = new object[] { new { id = "w1", kind = "recent", width = 2, title = "Zuletzt", settings = new { rows = "8" } }, new { id = "w2", kind = "tiles", width = 2, settings = new { } } };
+        await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting?key=start.layout", old));
+        var before = await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id);
+        Assert.Equal(["recent", "worth", "income", "spending", "left"], await IdsAsync(p));
+        Assert.Equal(["recent", "worth", "income", "spending"], await IdsAsync(p, "phone"));
+        Assert.Contains("Zuletzt", await PageAsync(p));
+        Assert.Equal(0, await RowsAsync(p));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "remove", id = "recent" }));
+        Assert.Equal(["worth", "income", "spending", "left"], await IdsAsync(p));
+        Assert.Equal(before, await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
+    }
 
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "add", kind = "upcoming" }));
-        var ids = await IdsAsync(p);
-        Assert.Equal("w7", ids[^1]);
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "set", id = "w7", title = "  Bald  ", width = 2, settings = new { rows = "10", days = "30" } }));
-        var added = (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty("items").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "w7");
-        Assert.Equal("Bald", added.GetProperty("title").GetString());
-        Assert.Equal(2, added.GetProperty("width").GetInt32());
-        Assert.Equal("30", added.GetProperty("settings").GetProperty("days").GetString());
+    [Fact]
+    public async Task A_card_moves_is_widened_added_changed_and_removed_on_one_device_and_a_reset_can_be_taken_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "order", device = "phone", order = new[] { "wealth", "worth" } }));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "width", device = "phone", id = "income", width = 2 }));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", device = "phone", kind = "upcoming" }));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "set", device = "phone", id = "upcoming", title = "  Bald  ", settings = new { rows = "10", days = "30" } }));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "remove", device = "phone", id = "budgets" }));
+        string[] phone = ["wealth", "worth", "income", "spending", "important", "upcoming"];
+        Assert.Equal(phone, await IdsAsync(p, "phone"));
+        Assert.Equal(Pc, await IdsAsync(p));
+        var card = (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty("phone").EnumerateArray().Last();
+        Assert.Equal("Bald", card.GetProperty("title").GetString());
+        Assert.Equal("30", card.GetProperty("settings").GetProperty("days").GetString());
+        Assert.Contains("Bald", await PageAsync(p));
 
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "remove", id = "w3" }));
-        Assert.DoesNotContain("w3", await IdsAsync(p));
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "order", order = (await IdsAsync(p)).Reverse().ToArray() }));
-        Assert.Equal("w7", (await IdsAsync(p))[0]);
-
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "reset" }));
-        Assert.Equal(["w1", "w2", "w3", "w4", "w5", "w6"], await IdsAsync(p));
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "reset", device = "phone" }));
+        Assert.Equal(["worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "undo" }));
+        Assert.Equal(phone, await IdsAsync(p, "phone"));
     }
 
     [Fact]
@@ -80,106 +94,68 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "kind"), await EditAsync(p, new { @do = "add", kind = "networth-of-the-moon" }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "kind"), await EditAsync(p, new { @do = "add" }));
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "kind"), await EditAsync(p, new { @do = "add", kind = "tiles" }));
         Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "do"), await EditAsync(p, new { @do = "explode" }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "width"), await EditAsync(p, new { @do = "set", id = "w4", width = 3 }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "settings.rows"), await EditAsync(p, new { @do = "set", id = "w4", settings = new { rows = "11" } }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "settings.colour"), await EditAsync(p, new { @do = "set", id = "w4", settings = new { colour = "red" } }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "title"), await EditAsync(p, new { @do = "set", id = "w4", title = new string('x', 61) }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "order"), await EditAsync(p, new { @do = "order", order = new[] { "w1", "w2" } }));
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "order"), await EditAsync(p, new { @do = "order", order = new[] { "w1", "w1", "w3", "w4", "w5", "w6" } }));
-        Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(p, new { @do = "remove", id = "w99" })).Status);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "device"), await EditAsync(p, new { @do = "show", device = "watch" }));
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "width"), await EditAsync(p, new { @do = "width", device = "phone", id = "worth", width = 3 }));
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "settings.rows"), await EditAsync(p, new { @do = "set", id = "budgets", settings = new { rows = "11" } }));
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "title"), await EditAsync(p, new { @do = "set", id = "budgets", title = new string('x', 61) }));
+        Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(p, new { @do = "remove", id = "nothing" })).Status);
+        Assert.Equal(0, await RowsAsync(p));
 
-        for (var i = 0; i < 14; i++) await p.DoneAsync(p.Post("/api/start/layout", new { @do = "add", kind = "hints" }));
-        Assert.Equal(20, (await IdsAsync(p)).Length);
-        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "widgets"), await EditAsync(p, new { @do = "add", kind = "hints" }));
-    }
-
-    [Fact]
-    public async Task The_setting_itself_takes_only_a_layout_the_check_accepts()
-    {
-        FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
-        var good = new[] { new { id = "a1", kind = "recent", width = 2, settings = new { rows = "8" } } };
-        await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting", good));
-        Assert.Equal(["a1"], await IdsAsync(p));
-        foreach (var bad in new object[]
-        {
-            new[] { new { id = "a1", kind = "nothing", width = 1, settings = new { rows = "5" } } },
-            new[] { new { id = "a1", kind = "hints", width = 1, settings = new { rows = "5" } }, new { id = "a1", kind = "hints", width = 1, settings = new { rows = "5" } } },
-            new[] { new { id = "has space", kind = "hints", width = 1, settings = new { rows = "5" } } },
-            new[] { new { id = "a1", kind = "hints", width = 0, settings = new { rows = "5" } } },
-            new[] { new { id = "a1", kind = "hints", width = 1, settings = new { rows = "6" } } },
-            new[] { new { id = "a1", kind = "hints", width = 1, settings = new { } } },
-            new { id = "not a list" },
-        })
+        for (var i = 0; i < 15; i++) await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind = "hints" }));
+        Assert.Equal(24, (await IdsAsync(p)).Length);
+        Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "cards"), await EditAsync(p, new { @do = "add", kind = "hints" }));
+        foreach (var bad in new object[] { new { pc = Array.Empty<object>() }, new { pc = new[] { new { id = "a", kind = "nothing", width = 1 } }, phone = Array.Empty<object>() } })
             Assert.Equal(HttpStatusCode.BadRequest, (await p.SendAsync(HttpMethod.Put, "/api/start/layout-setting", bad)).Status);
-        Assert.Equal(["a1"], await IdsAsync(p));      // what was stored before stays
     }
 
     [Fact]
-    public void The_check_names_the_first_wrong_place()
-    {
-        static (bool Ok, string Field) Check(string json) { using var doc = JsonDocument.Parse(json); return (StartLayout.Check(doc.RootElement, out _, out var field), field); }
-        Assert.Equal((true, ""), Check("[]"));
-        Assert.Equal((false, "widgets"), Check("{}"));
-        Assert.Equal((false, "widgets[1].kind"), Check("""[{"id":"a","kind":"hints","width":1,"settings":{"rows":"5"}},{"id":"b","kind":"x","width":1,"settings":{}}]"""));
-        Assert.Equal((false, "widgets[0].extra"), Check("""[{"id":"a","kind":"month","width":1,"settings":{},"extra":1}]"""));
-        Assert.Equal((false, "widgets[0].settings.rows"), Check("""[{"id":"a","kind":"month","width":1,"settings":{"rows":5}}]"""));
-        Assert.Equal(StartLayout.Board, StartLayout.Default().Select(w => w.Kind));
-        Assert.All(StartLayout.Default(), w => Assert.Null(StartLayout.Why(w, [])));
-    }
-
-    [Fact]
-    public async Task The_layout_is_the_persons_own_and_another_person_never_sees_or_changes_it()
+    public async Task The_board_is_the_persons_own_and_another_person_never_sees_or_changes_it()
     {
         FinanceApp.SkipIfMissing();
         var (anna, ben) = (await PersonAsync(), await PersonAsync());
-        await anna.DoneAsync(anna.Post("/api/start/layout", new { @do = "remove", id = "w1" }));
-        await anna.DoneAsync(anna.Post("/api/start/layout", new { @do = "add", kind = "recent" }));
-        Assert.Equal(["w2", "w3", "w4", "w5", "w6", "w1"], await IdsAsync(anna));      // the new widget took the free number
-        Assert.Equal(["w1", "w2", "w3", "w4", "w5", "w6"], await IdsAsync(ben));
-        // an id only Anna has does not exist for him
-        await anna.DoneAsync(anna.Post("/api/start/layout", new { @do = "add", kind = "month" }));
-        Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(ben, new { @do = "remove", id = "w7" })).Status);
-        Assert.Equal(["w1", "w2", "w3", "w4", "w5", "w6"], await IdsAsync(ben));
-        Assert.Equal(HttpStatusCode.NotFound, (await ben.RawGetAsync("/start/widget/w7", withCookie: true)).StatusCode);
-        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, ben.Id));
-        // a change by one person writes only that person's row
-        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from user_settings where user_id = $1 and key = 'start.layout'", None, anna.Id));
+        await anna.OkAsync(anna.Post("/api/start/layout", new { @do = "add", kind = "recent" }));
+        await anna.OkAsync(anna.Post("/api/start/layout", new { @do = "set", id = "recent", title = "Nur Anna" }));
+        Assert.Equal(Pc, await IdsAsync(ben));
+        Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(ben, new { @do = "remove", id = "recent" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await ben.RawGetAsync("/start/widget/recent", withCookie: true)).StatusCode);
+        // an order that names her card moves only his own
+        await ben.OkAsync(ben.Post("/api/start/layout", new { @do = "order", order = new[] { "recent", "wealth" } }));
+        Assert.Equal("wealth", (await IdsAsync(ben))[0]);
+        Assert.DoesNotContain("recent", await IdsAsync(ben));
+        Assert.DoesNotContain("Nur Anna", await PageAsync(ben, "/?edit=1"));
+        Assert.Contains("recent", await IdsAsync(anna));
+        Assert.Equal(1, await RowsAsync(anna));
     }
 
     [Fact]
-    public async Task The_page_shows_the_widgets_in_their_order_with_their_settings_and_the_edit_mode_needs_no_script()
+    public async Task Arranging_is_the_real_page_with_forms_and_the_new_cards_show_their_figures()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        // the month widget has nothing to show before the month has a booking
-        await p.BookingAsync(await p.AccountAsync("Giro Monat"), DateTime.Now.ToString("yyyy-MM-dd"), -12m);
-        await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting", new object[]
-        {
-            new { id = "w1", kind = "available", width = 2, settings = new { } }, new { id = "w2", kind = "hints", width = 2, settings = new { rows = "5" } },
-            new { id = "w3", kind = "month", width = 1, settings = new { } }, new { id = "w4", kind = "upcoming", width = 1, settings = new { rows = "5", days = "7" } },
-            new { id = "w5", kind = "recent", width = 2, settings = new { rows = "5" } },
-        }));
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "remove", id = "w5" }));
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "set", id = "w3", title = "Mein Monat" }));
-        var html = await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.DoesNotContain("Letzte Buchungen", html);
-        Assert.Contains("Mein Monat", html);
-
-        var edit = await (await p.RawGetAsync("/?edit=1", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Contains("Mein Monat", edit);
-        Assert.Contains("4 von 20 Widgets", edit);
+        var account = await p.AccountAsync("Giro Brett");
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 1234m, currency = "EUR", asOf = DateTime.Now.ToString("yyyy-MM-dd") }));
+        await p.BookingAsync(account, DateTime.Now.ToString("yyyy-MM-dd"), -12m);
+        var edit = await PageAsync(p, "/?edit=1");
+        Assert.Contains("<b-widgetboard", edit);
         Assert.Contains("name=\"do\" value=\"remove\"", edit);
-        Assert.Contains("href=\"/start/add\"", edit);
-        Assert.Contains("href=\"/start/widget/w3\"", edit);
-        Assert.DoesNotContain("<script", edit.Substring(edit.IndexOf("<main", StringComparison.Ordinal)));
-        Assert.Equal(HttpStatusCode.OK, (await p.RawGetAsync("/start/add", withCookie: true)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await p.RawGetAsync("/start/reset", withCookie: true)).StatusCode);
-        var dialog = await (await p.RawGetAsync("/start/widget/w4", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("name=\"card\" value=\"balance\"", edit);
+        Assert.Contains("href=\"/start/widget/budgets?device=pc\"", edit);
+        Assert.DoesNotContain("value=\"worth\" name=\"card\"", edit);
+
+        foreach (var kind in new[] { "balance", "sofar", "accounts", "goals", "upcoming", "recent" }) await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind }));
+        var response = await p.RawGetAsync("/", withCookie: true);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
+        foreach (var words in new[] { "Kontostand", "verfügbar", "Ausgegeben seit Monatsanfang", "Alle Konten", "Giro Brett", "Noch keine Sparziele.", "Kommt als Nächstes", "Letzte Buchungen" }) Assert.Contains(words, html);
+        var counts = response.Headers.GetValues("X-Base-Counts").Single();
+        Assert.True(PageBudgetTests.TripsOf(counts) <= 10, counts);
+
+        var hidden = WebUtility.HtmlDecode(await (await p.RawGetAsync("/", "fin_hide=1")).Content.ReadAsStringAsync(None));
+        var main = hidden[hidden.IndexOf("<main", StringComparison.Ordinal)..];
+        foreach (var amount in new[] { "1.234", "1234", "1.222", "1222" }) Assert.DoesNotContain(amount, main);
+
+        var dialog = await PageAsync(p, "/start/widget/upcoming?device=pc");
         Assert.Contains("name=\"s.days\"", dialog);
         Assert.Contains("name=\"s.rows\"", dialog);
     }

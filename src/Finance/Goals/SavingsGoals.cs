@@ -74,6 +74,9 @@ public static class SavingsGoals
     /// <summary>The goals as a statement of the caller's batch (the forecast reads them beside the rest).</summary>
     public static SqlBatch.Rows<Raw> Add(SqlBatch batch, Guid userId) => batch.Add($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map, userId);
 
+    /// <summary><see cref="Add"/> under a further condition of the caller's own, which may name <c>$1</c> (the owner).</summary>
+    internal static SqlBatch.Rows<Raw> AddWhere(SqlBatch batch, Guid userId, string condition) => batch.Add($"select {Columns} from savings_goals where user_id = $1 and {condition} order by created_at desc, id", Map, userId);
+
     public static async ValueTask<GoalRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly today, CancellationToken ct) =>
         (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2", Map, ct, userId, id)).FirstOrDefault() is { } raw ? Row(raw, today) : null;
 

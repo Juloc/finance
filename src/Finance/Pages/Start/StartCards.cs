@@ -52,8 +52,8 @@ internal static class StartFrame
     public static string Month(in Html h, DateOnly day) => BudgetPieces.Month(h, day);
 }
 
-/// <summary>The four figures on top: net worth, income, spending and what is left of this month.</summary>
-internal sealed class StartTiles4(StartBoard board, Amounts amounts) : IComponent
+/// <summary>One figure as a card of its own: net worth, income, spending, what is left of this month, or what the accounts hold.</summary>
+internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts, string? title) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -62,27 +62,40 @@ internal sealed class StartTiles4(StartBoard board, Amounts amounts) : IComponen
         var name = StartFrame.Month(h, b.Today);
         var before = StartFrame.Month(h, new DateOnly(b.Today.Year, b.Today.Month, 1).AddMonths(-1));
         var inMonth = h.Plain("start.t.in_month").Replace("{month}", name, StringComparison.Ordinal);
-
-        var worthSub = b.Worth is null ? h.Plain("start.t.incomplete") : b.WorthBefore is not { } was ? h.Plain("start.t.today")
-            : h.Plain(b.Worth > was ? "start.t.more" : b.Worth < was ? "start.t.less" : "start.t.same").Replace("{amount}", amounts.Whole(h, Math.Abs(b.Worth.Value - was), b.Currency), StringComparison.Ordinal).Replace("{month}", before, StringComparison.Ordinal);
-
-        var less = b.SpendingBefore - month.Spending;
-        var spendSub = b.SpendingBefore == 0 ? inMonth
-            : h.Plain(less > 0 ? "start.t.less_by" : less < 0 ? "start.t.more_by" : "start.t.same_by")
-                .Replace("{amount}", amounts.Whole(h, Math.Abs(less), b.Currency), StringComparison.Ordinal).Replace("{day}", BudgetPieces.Day(h, b.BeforeThrough), StringComparison.Ordinal);
-
         var left = month.Income - month.Spending;
-        var leftSub = left < 0 ? h.Plain("start.t.over") : month.Income <= 0 ? inMonth
-            : h.Plain("start.t.share").Replace("{percent}", Math.Round(left / month.Income * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal);
-
+        var (icon, colour, href, value, sub) = kind switch
+        {
+            "worth" => ("coins", 6, "/wealth", b.Worth is { } worth ? amounts.Whole(h, worth, b.Currency) : "–",
+                b.Worth is null ? h.Plain("start.t.incomplete") : b.WorthBefore is not { } was ? h.Plain("start.t.today")
+                : h.Plain(b.Worth > was ? "start.t.more" : b.Worth < was ? "start.t.less" : "start.t.same").Replace("{amount}", amounts.Whole(h, Math.Abs(b.Worth.Value - was), b.Currency), StringComparison.Ordinal).Replace("{month}", before, StringComparison.Ordinal)),
+            "income" => ("arrow-down", 2, "/analysis", amounts.Whole(h, month.Income, b.Currency), inMonth),
+            "spending" => ("arrow-up", 5, "/analysis", amounts.Whole(h, month.Spending, b.Currency), Spent(h, month.Spending, inMonth)),
+            "left" => ("wallet", 0, "/analysis", amounts.Whole(h, left, b.Currency),
+                left < 0 ? h.Plain("start.t.over") : month.Income <= 0 ? inMonth
+                : h.Plain("start.t.share").Replace("{percent}", Math.Round(left / month.Income * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal)),
+            _ => Held(h),
+        };
         h.Open(Tag.Div); h.Class("sp-tiles"u8);
-        new NumberStrip("start.tiles",
-            new NumberBox("coins", b.Worth is { } worth ? amounts.Whole(h, worth, b.Currency) : "–", "nav.wealth", "/wealth") { ShowIcon = true, Cat = 6, Sub = worthSub },
-            new NumberBox("arrow-down", amounts.Whole(h, month.Income, b.Currency), "start.t.income", "/analysis") { ShowIcon = true, Cat = 2, Sub = inMonth },
-            new NumberBox("arrow-up", amounts.Whole(h, month.Spending, b.Currency), "start.t.spending", "/analysis") { ShowIcon = true, Cat = 5, Sub = spendSub },
-            new NumberBox("wallet", amounts.Whole(h, left, b.Currency), "start.t.left", "/analysis") { ShowIcon = true, Cat = 0, Sub = leftSub }) { Many = true, Raised = true }.Write(ref h);
-        if (!b.MonthsComplete) new Muted("start.parts_incomplete").Write(ref h);
+        new NumberStrip("start.tiles", new NumberBox(icon, value, "", href) { ShowIcon = true, Cat = colour, Sub = sub, LabelText = title ?? h.Plain("start.w." + kind) }) { Many = true, Raised = true }.Write(ref h);
         h.Close(Tag.Div);
+    }
+
+    private string Spent(in Html h, decimal spending, string inMonth)
+    {
+        var less = board.SpendingBefore - spending;
+        return board.SpendingBefore == 0 ? inMonth
+            : h.Plain(less > 0 ? "start.t.less_by" : less < 0 ? "start.t.more_by" : "start.t.same_by")
+                .Replace("{amount}", amounts.Whole(h, Math.Abs(less), board.Currency), StringComparison.Ordinal).Replace("{day}", BudgetPieces.Day(h, board.BeforeThrough), StringComparison.Ordinal);
+    }
+
+    // what the accounts that count have booked, in the report currency first, and what is free of it; another currency is named beside it, never added
+    private (string Icon, int Colour, string Href, string Value, string Sub) Held(in Html h)
+    {
+        var sums = board.Held.OrderByDescending(s => s.Currency == board.Currency).ToList();
+        if (sums.Count == 0) return ("bank", 0, "/accounts", "–", h.Plain("start.accounts_none"));
+        var sub = h.Plain("start.balance_free").Replace("{amount}", amounts.Whole(h, sums[0].Free, sums[0].Currency), StringComparison.Ordinal);
+        foreach (var other in sums.Skip(1)) sub += " · " + amounts.Whole(h, other.Booked, other.Currency);
+        return ("bank", 0, "/accounts", amounts.Whole(h, sums[0].Booked, sums[0].Currency), sub);
     }
 }
 
@@ -270,7 +283,7 @@ internal sealed class StartCategories(StartBoard board, Amounts amounts, int row
 {
     public void Write(ref Html h)
     {
-        StartFrame.Open(ref h, title, "start.cat");
+        StartFrame.Open(ref h, title, "start.cat", "sp-cats");
         if (board.Categories.Count == 0) new Muted("start.cat_none").Write(ref h);
         else
         {
@@ -293,11 +306,11 @@ internal sealed class StartCategories(StartBoard board, Amounts amounts, int row
 /// Income and spending of twelve months in one chart (the base's columns in grooves), above it what is left of this month and, in red words, the newest earlier month that spent more than came in.
 /// With the amounts hidden the chart draws shares of its highest column and its axis has no numbers.
 /// </summary>
-internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title) : IComponent
+internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title, string id) : IComponent
 {
     public void Write(ref Html h)
     {
-        StartFrame.Open(ref h, title, "start.flow");
+        StartFrame.Open(ref h, title, "start.flow", "sp-flow");
         h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
         var months = board.Months;
         if (months.Count == 0 || months.All(m => m.Income == 0 && m.Spending == 0)) new EmptyState(Ic.Clock, "start.flow_none") { Compact = true }.Write(ref h);
@@ -313,7 +326,7 @@ internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title
                 h.Open(Tag.Span); h.Class("sp-minus"u8); h.T("start.flow_over", ("month", StartFrame.Month(h, red.Month)), ("amount", amounts.Whole(h, red.Spending - red.Income, board.Currency))); h.Close(Tag.Span);
             }
             h.Close(Tag.P);
-            new MonthsChart("start-flow", [.. months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], board.Currency, amounts).Write(ref h);
+            new MonthsChart(id, [.. months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], board.Currency, amounts).Write(ref h);
         }
         StartFrame.More(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Div);
@@ -322,7 +335,7 @@ internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title
 }
 
 /// <summary>The net worth over twelve months as a plate. With the amounts hidden it draws shares and its axis has no numbers.</summary>
-internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? title) : IComponent
+internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? title, string id) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -341,7 +354,7 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
                 points[i] = new(BudgetPieces.ShortMonth(h, from[i].Month), [from[i].Total is { } total ? Math.Max(0, amounts.Hidden ? (double)Math.Round(total / top * 100, 0) : (double)total) : double.NaN]);
             var german = h.Texts.Language == "de";
             var hidden = amounts.Hidden;
-            new Chart("start-worth", [ChartSeries.Keyed("nav.wealth") with { Cat = 6 }], points)
+            new Chart(id, [ChartSeries.Keyed("nav.wealth") with { Cat = 6 }], points)
             {
                 Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref h);

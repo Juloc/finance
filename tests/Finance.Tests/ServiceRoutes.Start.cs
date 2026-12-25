@@ -20,9 +20,9 @@ public sealed partial class ServiceRoutes
             "POST /api/hints/dismiss" => Call<DismissHint, HintDismiss, None>(cookie, In<HintDismiss>(), null),
             "GET /api/start" => Call<ReadStart, None, Finance.Start.StartAnswer>(cookie, new(), v => v),
             // the layout (16.11) never had a JSON address: these are the test host's own doors to its services, not routes of the app
-            "GET /api/start/layout" => Call<ReadStartLayout, None, StartLayoutView>(cookie, new(), v => new { items = v.Widgets }),
-            "POST /api/start/layout" => Call<EditStartLayout, StartLayoutEdit, None>(cookie, In<StartLayoutEdit>(), null),
-            "PUT /api/start/layout-setting" => Call<Base.Web.Settings.SaveSettings, Base.Web.Settings.SaveSettingsInput, None>(cookie, new([new(Finance.Start.StartLayout.Key, b.GetRawText())]), null),
+            "GET /api/start/layout" => Call<ReadStartLayout, None, StartLayoutView>(cookie, new(), v => v),
+            "POST /api/start/layout" => Call<EditStartLayout, StartLayoutEdit, StartLayoutView>(cookie, In<StartLayoutEdit>(), v => v),
+            "PUT /api/start/layout-setting" => Call<Base.Web.Settings.SaveSettings, Base.Web.Settings.SaveSettingsInput, None>(cookie, new([new(query["key"] ?? Finance.Start.BoardLayout.Key, b.GetRawText())]), null),
             _ => null,
         };
     }

@@ -1,0 +1,64 @@
+# Arranging Start on the page itself (made-up data): drag with mouse and finger, width, remove, add, keyboard, reset and back, the phone apart. What is pressed is read again from the server.
+open /
+expect text Important
+press Customize
+expect url /?edit=1
+expect text Drag to move
+press js:(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const at = (id) => { const b = document.querySelector('.wb-card[data-id=' + id + ']').getBoundingClientRect(); return { clientX: b.x + 30, clientY: b.y + b.height - 20 }; }; const card = document.querySelector('.wb-card[data-id=left]'); const to = at('worth'); const send = (t, type, p) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, ...p })); send(card, 'pointerdown', at('left')); await wait(0); const from = at('left'); for (let i = 1; i <= 8; i++) { send(window, 'pointermove', { clientX: from.clientX + (to.clientX - from.clientX) * i / 8, clientY: from.clientY + (to.clientY - from.clientY) * i / 8 }); await wait(30); } send(window, 'pointerup', to); await wait(1200); })()
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=left:1,worth:1,income:1
+press js:(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const at = (id) => { const b = document.querySelector('.wb-card[data-id=' + id + ']').getBoundingClientRect(); return { clientX: b.x + 30, clientY: b.y + b.height - 20 }; }; const card = document.querySelector('.wb-card[data-id=worth]'); const to = at('left'); const send = (t, type, p) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, ...p })); send(card, 'pointerdown', at('worth')); await wait(500); const from = at('worth'); for (let i = 1; i <= 8; i++) { send(window, 'pointermove', { clientX: from.clientX + (to.clientX - from.clientX) * i / 8, clientY: from.clientY + (to.clientY - from.clientY) * i / 8 }); await wait(30); } send(window, 'pointerup', to); await wait(1200); })()
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=worth:1,left:1,income:1
+press Change width: Net worth
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=worth:2,left:1,income:1
+press js:(async () => { const c = document.querySelector('.wb-card[data-id=worth]'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await new Promise((r) => setTimeout(r, 1200)); })()
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=left:1,worth:2,income:1
+press js:(async () => { const c = document.querySelector('.wb-card[data-id=left]'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true })); await new Promise((r) => setTimeout(r, 1200)); })()
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=left:2,worth:2,income:1
+press js:(async () => { const c = document.querySelector('.wb-card[data-id=left]'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })); await new Promise((r) => setTimeout(r, 1200)); })()
+open /?edit=1&device=pc
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=worth:2,income:1,spending:1
+press Left over
+expect text Left over
+press Remove: Important
+press Balance
+press Accounts
+press Savings goals
+press Spent since the 1st
+press Latest bookings
+press Coming next
+press Phone
+expect url /?edit=1&device=phone
+press Remove: Important
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 4).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=worth:2,income:1,spending:1,budgets:2
+press Reset
+expect text Reset.
+press Undo
+open /?edit=1&device=phone
+press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 4).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
+expect text order=worth:2,income:1,spending:1,budgets:2
+press Done
+expect text All accounts
+expect text Balance
+press Hide amounts
+expect text ••••
+press Show amounts
+press Customize
+press Reset
+expect text Reset.
+press Phone
+press Reset
+press Done
+expect text Important
+expect no text All accounts

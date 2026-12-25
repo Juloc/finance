@@ -14,77 +14,76 @@ public sealed class ReadStart(StartService start) : StoreRead<None, StartAnswer>
     protected override async ValueTask<Result<StartAnswer>> Run(Call<None> c) => await start.AnswerAsync(c.UserId, c.Ct);
 }
 
-/// <summary>One change of the layout: <c>up</c>, <c>down</c> and <c>remove</c> name a widget by <see cref="Id"/>; <c>add</c> a <see cref="Kind"/> of the catalogue; <c>set</c> the <see cref="Title"/> ("" for the name of its kind), the <see cref="Width"/> and the <see cref="Settings"/> of a widget; <c>order</c> every id in a new <see cref="Order"/>; <c>reset</c> the default.</summary>
-public sealed record StartLayoutEdit(string? Do, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null);
+/// <summary>
+/// One change of the board: <see cref="Do"/> is <c>order</c> (the ids in <see cref="Order"/> come first), <c>width</c> and <c>remove</c> (the card <see cref="Id"/>), <c>add</c> (a <see cref="Kind"/>), <c>set</c> (the <see cref="Title"/>,
+/// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
+/// </summary>
+public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null);
+
+/// <summary>The person's cards on the computer and on the phone, in their order.</summary>
+public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone);
 
 /// <summary>
-/// "Anpassen" (ARCHITECTURE 16.11): changes the person's own layout of the start page in one transaction under the person's lock, so two changes at once do not lose one. What is stored passes <see cref="StartLayout"/> or is refused as
-/// <c>start.layout_invalid</c> naming the field. A widget that is not the person's own layout does not exist: another person's layout is never read or written (the statements name the person, DATA-03).
+/// "Anpassen" (ARCHITECTURE 16.11): changes the person's own board in one transaction under the person's lock, so two changes at once do not lose one, and answers with the board as it then is. What is stored passes
+/// <see cref="BoardLayout.Check"/>. A card that is not on the person's own board does not exist: another person's board is never read or written (the statements name the person, DATA-03). The old setting <c>start.layout</c> is read for a
+/// person who has no board yet and never written.
 /// </summary>
 [Tool]
-public sealed class EditStartLayout : Service<StartLayoutEdit, None>
+public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
 {
-    private static readonly string[] Actions = ["up", "down", "remove", "add", "set", "order", "reset"];
+    private static readonly string[] Actions = ["order", "width", "remove", "add", "set", "reset", "undo", "show"];
 
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
-    protected override Error? Validate(StartLayoutEdit input) => input.Do is { } what && Actions.Contains(what) ? null : StartLayout.Invalid("do");
+    protected override Error? Validate(StartLayoutEdit input) =>
+        input.Do is not { } what || !Actions.Contains(what) ? BoardLayout.Invalid("do") : input.Device is null or "pc" or "phone" ? null : BoardLayout.Invalid("device");
 
-    protected override async ValueTask<Result<None>> Run(Call<StartLayoutEdit> c)
+    protected override async ValueTask<Result<StartLayoutView>> Run(Call<StartLayoutEdit> c)
     {
         var edit = c.In;
+        var phone = edit.Device == "phone";
         await c.Tx.ExecAsync(PersonLock.Sql, c.Ct, c.UserId);
-        if (edit.Do == "reset")
-        {
-            await c.Tx.ExecAsync("delete from user_settings where user_id = $1 and key = $2", c.Ct, c.UserId, StartLayout.Key);
-            return new None();
-        }
-        var stored = (await c.Tx.QueryAsync("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), c.Ct, c.UserId, StartLayout.Key)).FirstOrDefault();
-        var list = StartLayout.Read(stored).ToList();
-        var at = list.FindIndex(w => w.Id == edit.Id);
+        var stored = (await c.Tx.QueryAsync("select key, value::text from user_settings where user_id = $1 and key = any($2)", r => (Key: r.GetString(0), Value: r.GetString(1)), c.Ct, c.UserId, new[] { BoardLayout.Key, StartLayout.Key }))
+            .ToDictionary(x => x.Key, x => x.Value);
+        var board = BoardLayout.Read(stored.GetValueOrDefault(BoardLayout.Key), stored.GetValueOrDefault(StartLayout.Key));
+        if (edit.Do == "show") return new StartLayoutView(board.Pc, board.Phone);
+
+        var card = board.Of(phone).FirstOrDefault(w => w.Id == edit.Id);
+        BoardLayout changed;
         switch (edit.Do)
         {
-            case "up" or "down" or "remove" or "set" when at < 0: return Error.NotFound();
-            case "up": if (at > 0) (list[at - 1], list[at]) = (list[at], list[at - 1]); break;
-            case "down": if (at < list.Count - 1) (list[at + 1], list[at]) = (list[at], list[at + 1]); break;
-            case "remove": list.RemoveAt(at); break;
+            case "width" or "remove" or "set" when card is null: return Error.NotFound();
+            case "order":
+                if (edit.Order is not { Length: > 0 } order) return BoardLayout.Invalid("order");
+                changed = board.Order(phone, order);
+                break;
+            case "width":
+                if (edit.Width is not { } width || width < 1 || width > (phone ? 2 : 4)) return BoardLayout.Invalid("width");
+                changed = board.Width(phone, card!.Id, width);
+                break;
+            case "remove": changed = board.Remove(phone, card!.Id); break;
             case "add":
-                if (StartLayout.Find(edit.Kind) is not { } kind) return StartLayout.Invalid("kind");
-                if (list.Count >= StartLayout.MaxWidgets) return StartLayout.Invalid("widgets");
-                list.Add(StartLayout.Make(kind, StartLayout.NewId(list)));
+                if (BoardLayout.Find(edit.Kind) is null) return BoardLayout.Invalid("kind");
+                if (board.Add(phone, edit.Kind!) is not { } added) return BoardLayout.Invalid("cards");
+                changed = added;
                 break;
             case "set":
-                var w = list[at];
-                var settings = edit.Settings is null ? w.Settings : new Dictionary<string, string>(w.Settings).Merge(edit.Settings);
-                var changed = w with { Title = edit.Title is null ? w.Title : edit.Title.Trim().Length == 0 ? null : edit.Title.Trim(), Width = edit.Width ?? w.Width, Settings = settings };
-                if (StartLayout.Why(changed, [.. list.Where(x => x.Id != w.Id)]) is { } bad) return StartLayout.Invalid(bad);
-                list[at] = changed;
+                var settings = new Dictionary<string, string>(card!.Settings);
+                foreach (var (key, value) in edit.Settings ?? []) settings[key] = value;
+                var next = card with { Title = edit.Title is null ? card.Title : edit.Title.Trim().Length == 0 ? null : edit.Title.Trim(), Settings = settings };
+                if (BoardLayout.Why(next, phone) is { } bad) return BoardLayout.Invalid(bad);
+                changed = board.Set(card.Id, next.Title, next.Settings);
                 break;
-            case "order":
-                if (edit.Order is not { } order || order.Length != list.Count || order.Distinct().Count() != order.Length || list.Any(x => !order.Contains(x.Id))) return StartLayout.Invalid("order");
-                list = [.. order.Select(id => list.First(x => x.Id == id))];
-                break;
+            case "reset": changed = board.Reset(phone); break;
+            default: changed = board.Undo(); break;
         }
-        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct, c.UserId, StartLayout.Key, StartLayout.Write(list));
-        return new None();
+        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct, c.UserId, BoardLayout.Key, changed.Write());
+        return new StartLayoutView(changed.Pc, changed.Phone);
     }
 }
 
-internal static class SettingsMerge
-{
-    /// <summary>The settings of a widget with the given ones put over them.</summary>
-    public static Dictionary<string, string> Merge(this Dictionary<string, string> into, Dictionary<string, string> over)
-    {
-        foreach (var (k, v) in over) into[k] = v;
-        return into;
-    }
-}
-
-/// <summary>The person's widgets in order.</summary>
-public sealed record StartLayoutView(IReadOnlyList<StartWidget> Widgets);
-
-/// <summary>The person's widgets in order (the default when nothing is stored): the small read of the pages that arrange them, without the figures of the start page.</summary>
-[NoTool("feeds the pages that arrange the start page")]
+/// <summary>The person's cards (the default when nothing is stored): the small read of the window that changes one, without the figures of the start page.</summary>
+[NoTool("edit_start_layout answers with the same cards (do = show)")]
 public sealed class ReadStartLayout(SettingRules rules) : Service<None, StartLayoutView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
@@ -92,6 +91,7 @@ public sealed class ReadStartLayout(SettingRules rules) : Service<None, StartLay
     protected override async ValueTask<Result<StartLayoutView>> Run(Call<None> c)
     {
         var stored = await c.Sql.PersonAsync(rules, c.UserId, c.Ct);
-        return new StartLayoutView(StartLayout.Read(stored.GetValueOrDefault(StartLayout.Key)));
+        var board = BoardLayout.Read(stored.GetValueOrDefault(BoardLayout.Key), stored.GetValueOrDefault(StartLayout.Key));
+        return new StartLayoutView(board.Pc, board.Phone);
     }
 }

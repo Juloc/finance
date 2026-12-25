@@ -11,6 +11,7 @@ using Finance.Contracts;
 using Finance.Depot;
 using Finance.Expected;
 using Finance.Forecast;
+using Finance.Goals;
 using Finance.Hints;
 using Finance.Loans;
 using Finance.Rates;
@@ -43,15 +44,26 @@ public sealed record StartBudgetLine(BudgetRow Row, string? Icon, int Colour);
 /// </summary>
 public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth, decimal? WorthBefore, IReadOnlyList<StartMonthPoint> Months, bool MonthsComplete, decimal SpendingBefore, DateOnly BeforeThrough,
     IReadOnlyList<StartWorthPoint> WorthLine, IReadOnlyList<StartCategorySpend> Categories, IReadOnlyList<StartBudgetLine> Budgets, IReadOnlyList<ContractRow> Contracts, IReadOnlyList<PriceChangeRow> Changes,
-    IReadOnlyList<BudgetRow> AllBudgets);
+    IReadOnlyList<BudgetRow> AllBudgets)
+{
+    /// <summary>What "Kontostand" and "Konten" show: the sum of the accounts that count in it, per currency, and every account that is shown with its balance.</summary>
+    public IReadOnlyList<Standing> Held { get; init; } = [];
+    public IReadOnlyList<StartAccount> Accounts { get; init; } = [];
+    /// <summary>"Ausgegeben seit Monatsanfang": what was spent from the first to each day, this month up to today and the month before as far as it went.</summary>
+    public IReadOnlyList<decimal> SoFar { get; init; } = [];
+    public IReadOnlyList<decimal> SoFarBefore { get; init; } = [];
+    public IReadOnlyList<GoalRow> Goals { get; init; } = [];
+}
+
+/// <summary>One account on the card "Konten".</summary>
+public sealed record StartAccount(Guid Id, string Kind, string Name, string Institution, decimal? Balance, string Currency);
 
 /// <summary>What the start page shows (ARCHITECTURE 16.4): <see cref="HasAccounts"/> false is the empty state; a tile with nothing to show is null, and <see cref="Failed"/> names a tile that could not be worked out (logged; the others are here). Every figure is the answer of the function that owns it, never a second sum.</summary>
 public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile? Wealth, AvailableTile? Available, MonthTile? ThisMonth, IReadOnlyList<BudgetTile> Budgets, IReadOnlyList<NextTile> Next, IReadOnlyList<string> Failed)
 {
     public StartBoard? Board { get; init; }
-    /// <summary>The person's cards in order, and whether they changed them (<c>false</c>: the default).</summary>
-    public IReadOnlyList<StartWidget> Layout { get; init; } = StartLayout.Default();
-    public bool Custom { get; init; }
+    /// <summary>The person's cards on both devices.</summary>
+    public BoardLayout Cards { get; init; } = BoardLayout.Default();
     public FillNotice? Fill { get; init; }
 }
 
@@ -74,11 +86,10 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
-        var stored = settings.GetValueOrDefault(StartLayout.Key);
-        var layout = StartLayout.Read(stored);
+        var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));
         var fill = d.Fill.Items is [{ Count: > 0 } open] ? open : null;
         var all = d.Accounts.Items;
-        if (all.Count == 0) return new StartAnswer(false, new([], 0, false), null, null, null, [], [], []) { Layout = layout, Custom = stored is not null, Fill = fill };
+        if (all.Count == 0) return new StartAnswer(false, new([], 0, false), null, null, null, [], [], []) { Cards = cards, Fill = fill };
 
         var failed = new List<string>(d.Broken);
         async Task<T?> Part<T>(string name, Func<Task<T>> run) where T : class?
@@ -229,10 +240,42 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var budgetTiles = (budgetRows ?? []).Where(b => b.IsActive && b.State is "near" or "over").OrderBy(b => b.State == "over" ? 0 : 1).ThenByDescending(b => b.Percent).Take(ShownBudgets)
             .Select(b => new BudgetTile(b.Id, b.Name, b.State, b.Percent, b.Left, b.Currency)).ToList();
 
+        // the accounts as Konten shows them: hidden ones are left out, the sum takes those that count in it, a depot with the value of its positions
+        var waiting = d.Broken.Contains("balance") ? [] : d.Noted.Items;
+        var latestOf = d.Latest.Items.ToLookup(b => b.AccountId);
+        var depotValue = (sources ?? []).Where(v => v.AccountId is not null && v.Amount is not null).ToLookup(v => v.AccountId!.Value);
+        var shownAccounts = all.Where(a => a.IsActive).Select(a =>
+        {
+            if (a.Kind == "depot" && depotValue[a.Id].FirstOrDefault() is { } value) return new StartAccount(a.Id, a.Kind, a.Name, a.Institution, value.Amount, value.Currency);
+            var head = CurrentBalance.Choose(latestOf[a.Id], a.Currency).Headline;
+            return new StartAccount(a.Id, a.Kind, a.Name, a.Institution, head?.Amount, head?.Currency ?? a.Currency);
+        }).ToList();
+        var standing = Standing.Sum(all.Where(a => a.IsActive && a.InSum).SelectMany(a => a.Kind == "depot"
+            ? depotValue[a.Id].Take(1).Select(v => new Standing(v.Currency, v.Amount!.Value, 0m, 0))
+            : Standing.Of(latestOf[a.Id], a.Currency, waiting.Where(n => n.AccountId == a.Id))));
+
+        List<decimal> Cumulated(DateOnly start, DateOnly through)
+        {
+            var perDay = days0.Where(c => c.Day >= start && c.Day <= through && !(c.Category is { } id && savings.Contains(id))).ToLookup(c => c.Day);
+            var sum = new Sum(currency);
+            var points = new List<decimal>();
+            for (var day = start; day <= through; day = day.AddDays(1))
+            {
+                foreach (var c in perDay[day]) sum.Add(book.Convert(-(c.Out + repaid.GetValueOrDefault((c.Day, c.Category, c.Currency))), c.Currency, currency, c.Day));
+                points.Add(sum.Total().Amount);
+            }
+            return points;
+        }
+        var goals = d.Broken.Contains("goals") ? [] : d.Goals.Items.Select(g => SavingsGoals.Row(g, today)).ToList();
+
         return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
         {
-            Layout = layout, Custom = stored is not null, Fill = fill,
-            Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? []),
+            Cards = cards, Fill = fill,
+            Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
+            {
+                Held = standing, Accounts = shownAccounts, Goals = goals,
+                SoFar = d.Broken.Contains("month") ? [] : Cumulated(thisMonth, today), SoFarBefore = d.Broken.Contains("month") ? [] : Cumulated(thisMonth.AddMonths(-1), thisMonth.AddDays(-1)),
+            },
         };
     }
 

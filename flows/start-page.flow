@@ -7,4 +7,4 @@ expect text ••••
 press Show amounts
 expect no text ••••
 press Customize
-expect text widgets
+expect text Drag to move

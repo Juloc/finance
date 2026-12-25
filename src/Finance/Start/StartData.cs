@@ -7,6 +7,7 @@ using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Categories;
 using Finance.Contracts;
+using Finance.Goals;
 using Finance.Hints;
 using Finance.Loans;
 using Finance.Tax;
@@ -49,6 +50,12 @@ internal sealed class StartData
     public SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; private set; } = null!;
     public Func<int> Offers { get; private set; } = null!;
     public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
+    /// <summary>Read only for a board that has the card: none else has rows.</summary>
+    public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
+    public SqlBatch.Rows<SavingsGoals.Raw> Goals { get; private set; } = null!;
+
+    // the cards the person has are in the settings the same batch reads, so the statement asks them itself; a kind that no default and no old layout has can only be in a stored board
+    private static string OnBoard(string kind) => $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
 
     /// <summary>The parts that could not be read.</summary>
     public HashSet<string> Broken { get; } = [];
@@ -121,5 +128,7 @@ internal sealed class StartData
         ("month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
         ("transfers", batch => Offers = transfers.AddOffers(batch, userId)),
         ("payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
+        ("balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
+        ("goals", batch => Goals = SavingsGoals.AddWhere(batch, userId, OnBoard("goals"))),
     ];
 }

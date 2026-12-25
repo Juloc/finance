@@ -24,7 +24,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     /// <summary>The page of a person who arranged it before the cards of the draft: the five cards of then.</summary>
-    private static async Task OldCardsAsync(Person p) => await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting", new object[]
+    private static async Task OldCardsAsync(Person p) => await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting?key=start.layout", new object[]
     {
         new { id = "w1", kind = "available", width = 2, settings = new { } }, new { id = "w2", kind = "hints", width = 2, settings = new { rows = "5" } },
         new { id = "w3", kind = "month", width = 1, settings = new { } }, new { id = "w4", kind = "upcoming", width = 1, settings = new { rows = "5", days = "7" } },
@@ -149,14 +149,13 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var words in new[] { "Vermögen", "Einnahmen", "Ausgaben", "Übrig", "Wichtig", "Essen Voll fast aufgebraucht", "Alle Budgets", "Ausgaben nach Kategorie", "Einnahmen und Ausgaben", "Vermögen, 12 Monate", "Beträge verbergen", "Anpassen" })
             Assert.Contains(words, html);
         Assert.DoesNotContain("Letzte Buchungen", html);
-        Assert.Contains("sp-draft", html);
         var counts = response.Headers.GetValues("X-Base-Counts").Single();
         var trips = PageBudgetTests.TripsOf(counts);
         Assert.True(trips <= 10, $"/ made {trips} trips to the database: {counts}");
     }
 
     [Fact]
-    public async Task A_person_who_changed_the_page_keeps_their_cards_and_is_offered_the_new_one()
+    public async Task A_person_who_changed_the_old_page_keeps_their_cards()
     {
         FinanceApp.SkipIfMissing();
         var p = await FilledAsync();
@@ -164,9 +163,7 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var html = WebUtility.HtmlDecode(await HtmlAsync(p));
         Assert.Contains("Letzte Buchungen", html);
         Assert.DoesNotContain("sp-tiles", html);
-        var edit = WebUtility.HtmlDecode(await (await p.RawGetAsync("/?edit=1", withCookie: true)).Content.ReadAsStringAsync(None));
-        Assert.Contains("Neue Startseite übernehmen", edit);
-        await p.DoneAsync(p.Post("/api/start/layout", new { @do = "reset" }));
+        await p.OkAsync(p.Post("/api/start/layout", new { @do = "reset" }));
         Assert.Contains("sp-tiles", await HtmlAsync(p));
     }
 

@@ -157,14 +157,11 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, Amounts amounts, 
     public void Write(ref Html h)
     {
         var rows = a.Next.Where(n => n.Day <= today.AddDays(days)).Take(count).ToList();
-        StartText.Open(ref h, "start-next");
-        h.Open(Tag.H2); h.Class("ct"u8);
-        if (title is not null) h.Text(title); else if (days == 7) h.T("start.next_week"); else h.T("start.next_days", "n", days.ToString(CultureInfo.InvariantCulture));
-        h.Close(Tag.H2);
+        StartFrame.Open(ref h, title ?? (days == 7 ? h.Plain("start.w.upcoming") : h.Plain("start.next_days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), "start.w.upcoming", "start-next");
         if (rows.Count == 0) { new Muted(new Piece((ref Html mw) => { if (days == 7) mw.T("start.next_none"); else mw.T("start.next_none_days", "n", days.ToString(CultureInfo.InvariantCulture)); })).Write(ref h); }
-        else new RowList(rows.Select(Row)).Write(ref h);
-        StartText.Link(ref h, "/bookings", "start.next_all");
-        h.Close(Tag.Section);
+        else StartFrame.Tray(ref h, [.. rows.Select(Row)]);
+        StartFrame.More(ref h, "/bookings", "start.next_all");
+        StartFrame.Close(ref h);
     }
 
     private IComponent Row(NextTile n)
@@ -191,11 +188,10 @@ internal sealed class StartLast(IReadOnlyList<BookingDto> rows, DateOnly today, 
 {
     public void Write(ref Html h)
     {
-        StartText.Open(ref h);
-        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.last"); })).Write(ref h);
-        if (rows.Count > 0) new RowList(rows.Select(Row)).Write(ref h);
-        StartText.Link(ref h, "/bookings", "start.last_all");
-        h.Close(Tag.Section);
+        StartFrame.Open(ref h, title, "start.w.recent");
+        if (rows.Count > 0) StartFrame.Tray(ref h, [.. rows.Select(Row)]);
+        StartFrame.More(ref h, "/bookings", "start.last_all");
+        StartFrame.Close(ref h);
     }
 
     private IComponent Row(BookingDto b)

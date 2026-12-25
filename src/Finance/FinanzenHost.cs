@@ -87,6 +87,8 @@ public static class FinanzenHost
             SettingRule.TextList("categories.folded", SettingScope.Person, maxItems: 100, maxLength: 40),
             // the widgets of Start and their order (ARCHITECTURE 16.11): the same check for a form, the service and a restore
             new(StartLayout.Key, SettingScope.Person, StartLayout.Normalize),
+            // the board that takes its place (start.board); the old one stays as it was, for the way back
+            new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)

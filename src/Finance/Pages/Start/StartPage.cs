@@ -10,9 +10,9 @@ using Finance.Start;
 namespace Finance.Pages;
 
 /// <summary>
-/// Start, draft A "Zahlen zuerst" (PAGES.md) as the cards the person arranged (ARCHITECTURE 16.11): by default the four figures of the month, "Wichtig" beside income and spending, the budgets and the categories beside the net worth of twelve months.
-/// The cards of the page before it stay in the catalogue. Every figure is the answer of the function that owns it (<see cref="StartService"/>); the page only lays them out. One column on a phone; on a wide screen a card of width 1 stands beside the next one, a card of width 2 has the row.
-/// "Anpassen" (<c>/?edit=1</c>) is the same page in its edit mode: the cards as rows with up, down, settings and remove, and the bar to add one or start again. It works without script (PAGE-01): every step is a form.
+/// Start, draft A "Zahlen zuerst" (PAGES.md) as the board the person arranged (ARCHITECTURE 16.11): cards in quarters on a computer and halves on a phone, both devices in one markup (the base's <see cref="WidgetBoard"/>).
+/// Every figure is the answer of the function that owns it (<see cref="StartService"/>); the page only lays them out.
+/// "Anpassen" (<c>/?edit=1&amp;device=pc|phone</c>) is the same page with its real cards in the base's <see cref="WidgetBoardEdit"/>: drag, width, remove, add, reset. It works without script (PAGE-01): every step is a form.
 /// "Beträge verbergen" posts a form; a cookie of the device keeps it and the server then writes no amount (<see cref="Amounts"/>).
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
@@ -23,6 +23,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
     private DateOnly _today;
+    private BoardDevice? _device;
     private bool _write, _editing, _hidden;
 
     /// <summary>"Beträge verbergen" is kept per device in this cookie; the server then writes no amount at all.</summary>
@@ -32,21 +33,22 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _editing = _write && c.Query("edit") == "1";
+        _device = c.Query("device") switch { "pc" => BoardDevice.Wide, "phone" => BoardDevice.Phone, _ => null };
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var a = await c.Run(start, new None());
         if (!a.Ok) { c.Fail(a.Error!); return; }
         _answer = a.Value;
-        if (!_answer.HasAccounts || _editing) return;
-        // the newest booked rows. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
-        var most = _answer.Layout.Where(w => w.Kind == "recent").Select(w => int.Parse(StartLayout.Setting(w, "rows"), System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max();
+        if (!_answer.HasAccounts) return;
+        // the newest booked rows, only for a board with the card. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
+        var most = _answer.Cards.Pc.Concat(_answer.Cards.Phone).Where(w => w.Kind == "recent").Select(w => Number(w, "rows")).DefaultIfEmpty(0).Max();
         if (most == 0) return;
         var b = await c.Run(bookings, new BookingsQuery(To: _today, NoFuture: true, Limit: 25, WholeDays: false));
         if (!b.Ok) { c.Fail(b.Error!); return; }
         _last = [.. b.Value.Rows.Where(r => r.Day is { } d && d <= _today).Take(most)];
     }
 
-    /// <summary>"Beträge verbergen" and "Beträge zeigen" set the cookie of this device; else one step of the edit mode: move a widget up or down, or take it away; every one is one call of <see cref="EditStartLayout"/> and the page shows itself again.</summary>
+    /// <summary>"Beträge verbergen" and "Beträge zeigen" set the cookie of this device; else a press on the board (or "Zurück" after a reset): one call of <see cref="EditStartLayout"/> and the arranging view shows itself again.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var what = form.Get("do");
@@ -56,9 +58,20 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             c.Request.HttpContext.Response.Cookies.Append(HiddenCookie, what == "hide" ? "1" : "", Cookies.Options(c.Request, what == "hide" ? TimeSpan.FromDays(400) : TimeSpan.Zero));
             return PageResult.Redirect("/");
         }
-        if (what is not ("up" or "down" or "remove")) return PageResult.Fail(Base.Core.Error.Invalid("invalid", "Unknown action."));
-        var done = await c.Run(edit, new StartLayoutEdit(what, form.Get("id")));
-        return done.Ok ? PageResult.Redirect("/?edit=1", what == "remove" ? "start.removed" : "start.moved") : PageResult.Fail(done.Error!);
+        if (c.Query("undo") == "1")
+        {
+            var back = await c.Run(edit, new StartLayoutEdit("undo"));
+            return back.Ok ? PageResult.Redirect("/?edit=1&device=" + (c.Query("device") == "phone" ? "phone" : "pc")) : PageResult.Fail(back.Error!);
+        }
+        if (BoardChange.Read(form) is not { } change) return PageResult.Fail(Base.Core.Error.Invalid("invalid", "Unknown action."));
+        var device = change.Device == BoardDevice.Phone ? "phone" : "pc";
+        var here = "/?edit=1&device=" + device;
+        if (change.Do == BoardDo.Device) return PageResult.Redirect(here);
+        var done = await c.Run(edit, new StartLayoutEdit(change.Do.ToString().ToLowerInvariant(), device, change.Id, change.Card, Width: change.Width == 0 ? null : change.Width, Order: [.. change.Ids]));
+        // a card that is not there any more (two tabs): the board is shown as it is
+        if (!done.Ok && done.Error!.Kind != ErrorKind.NotFound)
+            return done.Error.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.Fail(done.Error);
+        return change.Do == BoardDo.Reset ? PageResult.Redirect(here, "start.reset_done", action: new HintAction(here + "&undo=1", "start.undo", Post: true)) : PageResult.Redirect(here);
     }
 
     public override void Define(PageBody page)
@@ -73,16 +86,17 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             page.Add(new Card(null, [.. parts]));
             return;
         }
+        var amounts = new Amounts(_hidden);
         if (_editing)
         {
-            DefineEdit(page);
+            page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); Arrange(ref h, amounts); h.Close(Tag.Div); }));
             return;
         }
         if (a.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
-        var amounts = new Amounts(_hidden);
         var bar = Bar(amounts);
-        page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); if (!a.Custom) h.Class("sp-draft"u8); h.Class("stack"u8); Grid(amounts).Write(ref h); h.Close(Tag.Div); }));
-        if (a.Failed.Count > 0) page.Add(new Muted("start.parts_incomplete"));
+        page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); h.Class("stack"u8); Board(ref h, amounts); h.Close(Tag.Div); }));
+        var figures = a.Cards.Pc.Concat(a.Cards.Phone).Any(x => x.Kind is "income" or "spending" or "left");
+        if (a.Failed.Count > 0 || (figures && !a.Board!.MonthsComplete)) page.Add(new Muted("start.parts_incomplete"));
         page.Add(new Piece((ref Html h) =>
         {
             h.Open(Tag.Div); h.Class("sp-gone"u8);
@@ -102,100 +116,78 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         return new ActionBar(null, null, keys) { Place = ActionPlace.Under };
     }
 
-    /// <summary>The cards in two columns on a wide screen; "Budgets" followed by "Ausgaben nach Kategorie" share one of them, side by side as in the draft.</summary>
-    private IComponent Grid(Amounts amounts)
+    /// <summary>Both devices in one markup: a card that is the same on both is written once; one whose title or choices differ is written once for each.</summary>
+    private void Board(ref Html h, Amounts amounts)
     {
-        var layout = _answer.Layout;
-        var items = new List<(int, IComponent)>();
-        for (var i = 0; i < layout.Count; i++)
+        var (pc, phone) = (_answer.Cards.Pc, _answer.Cards.Phone);
+        if (pc.Count == 0 && phone.Count == 0) { new Muted("start.edit_empty").Write(ref h); return; }
+        static bool Same(BoardItem x, BoardItem y) => x.Id == y.Id && x.Title == y.Title && x.Settings.Count == y.Settings.Count && x.Settings.All(s => y.Settings.TryGetValue(s.Key, out var v) && v == s.Value);
+        var cards = new List<BoardCard>();
+        var taken = new HashSet<int>();
+        for (var i = 0; i < pc.Count; i++)
         {
-            var w = layout[i];
-            if (w is { Kind: "budgets", Width: 1 } && i + 1 < layout.Count && layout[i + 1] is { Kind: "categories", Width: 1 } next)
-            {
-                items.Add((1, new WidgetGrid((1, Widget(w, amounts)), (1, Widget(next, amounts)))));
-                i++;
-                continue;
-            }
-            items.Add((w.Width == 2 ? 2 : 1, Widget(w, amounts)));
+            var j = -1;
+            for (var k = 0; k < phone.Count && j < 0; k++) if (Same(pc[i], phone[k])) j = k;
+            if (j >= 0) taken.Add(j);
+            cards.Add(new BoardCard(pc[i].Id, Name(h, pc[i]), Widget(pc[i], pc[i].Id, amounts)) { Wide = new(i, pc[i].Width), Phone = j < 0 ? null : new(j, phone[j].Width) });
         }
-        return items.Count == 0 ? new Muted("start.edit_empty") : new WidgetGrid([.. items]);
+        for (var j = 0; j < phone.Count; j++)
+        {
+            if (taken.Contains(j)) continue;
+            var id = pc.Any(x => x.Id == phone[j].Id) ? phone[j].Id + "-phone" : phone[j].Id;
+            cards.Add(new BoardCard(id, Name(h, phone[j]), Widget(phone[j], id, amounts)) { Phone = new(j, phone[j].Width) });
+        }
+        new WidgetBoard([.. cards]).Write(ref h);
     }
 
-    /// <summary>The part of the page that a widget is, with the settings of the widget.</summary>
-    private IComponent Widget(StartWidget w, Amounts amounts)
+    /// <summary>"Anpassen": the chosen device's cards as they are, with the base's keys on each, and below what can be added.</summary>
+    private void Arrange(ref Html h, Amounts amounts)
     {
-        int Number(string key) => int.Parse(StartLayout.Setting(w, key), System.Globalization.CultureInfo.InvariantCulture);
+        var phone = _device == BoardDevice.Phone;
+        var wire = phone ? "phone" : "pc";
+        var on = _answer.Cards.Of(phone);
+        var cards = new BoardCard[on.Count];
+        for (var i = 0; i < on.Count; i++)
+        {
+            var w = on[i];
+            var kind = BoardLayout.Find(w.Kind)!;
+            BoardPlace place = new(i, w.Width);
+            cards[i] = new BoardCard(w.Id, Name(h, w), Widget(w, w.Id, amounts))
+            {
+                Wide = phone ? null : place, Phone = phone ? place : null,
+                EditHref = kind.Titled || kind.Settings.Length > 0 ? "/start/widget/" + w.Id + "?device=" + wire : null,
+            };
+        }
+        var pool = new List<BoardOffer>();
+        foreach (var k in BoardLayout.Kinds) if (on.All(c => c.Kind != k.Kind)) pool.Add(new BoardOffer(k.Kind, h.Plain("start.w." + k.Kind)));
+        new WidgetBoardEdit("/", "/", cards) { Device = _device, Pool = pool }.Write(ref h);
+    }
+
+    private static string Name(in Html h, BoardItem w) => w.Title ?? h.Plain("start.w." + w.Kind);
+
+    private static int Number(BoardItem w, string key) => int.Parse(BoardLayout.Setting(w, key), System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The part of the page that a card is, with the choices of the card; <paramref name="dom"/> keeps the ids of its charts apart.</summary>
+    private IComponent Widget(BoardItem w, string dom, Amounts amounts)
+    {
         var board = _answer.Board!;
         return w.Kind switch
         {
-            "tiles" => new StartTiles4(board, amounts),
-            "important" => new StartImportant(_answer, board, amounts, Number("rows"), w.Title),
-            "flow" => new Piece((ref Html h) => Marked(ref h, "sp-flow", new StartFlow(board, amounts, w.Title))),
-            "budgets" => new StartBudgets(board, amounts, Number("rows"), w.Title),
-            "categories" => new Piece((ref Html h) => Marked(ref h, "sp-cats", new StartCategories(board, amounts, Number("rows"), w.Title))),
-            "wealth" => new StartWorthLine(board, amounts, w.Title),
+            "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
+            "important" => new StartImportant(_answer, board, amounts, Number(w, "rows"), w.Title),
+            "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom),
+            "budgets" => new StartBudgets(board, amounts, Number(w, "rows"), w.Title),
+            "categories" => new StartCategories(board, amounts, Number(w, "rows"), w.Title),
+            "wealth" => new StartWorthLine(board, amounts, w.Title, "start-worth-" + dom),
+            "sofar" => new StartSoFar(board, amounts, w.Title, "start-sofar-" + dom),
+            "accounts" => new StartAccounts(board, amounts, Number(w, "rows"), w.Title),
+            "goals" => new StartGoals(board, amounts, Number(w, "rows"), w.Title),
             "available" => new StartHero(_answer, amounts),
-            "hints" => new StartHintChips(_answer.Hints, amounts, Number("rows")),
+            "hints" => new StartHintChips(_answer.Hints, amounts, Number(w, "rows")),
             "month" => new StartMonth(_answer, _today, amounts, w.Title),
-            "upcoming" => new StartNext(_answer, _today, amounts, Number("rows"), Number("days"), w.Title),
-            "recent" => new StartLast([.. _last.Take(Number("rows"))], _today, amounts, w.Title),
+            "upcoming" => new StartNext(_answer, _today, amounts, Number(w, "rows"), Number(w, "days"), w.Title),
+            "recent" => new StartLast([.. _last.Take(Number(w, "rows"))], _today, amounts, w.Title),
             _ => new Piece(static (ref Html _) => { }),
         };
     }
-
-    private static void Marked(ref Html h, string cls, IComponent inner)
-    {
-        h.Open(Tag.Div); h.Class(cls);
-        inner.Write(ref h);
-        h.Close(Tag.Div);
-    }
-
-    /// <summary>"Anpassen": the widgets as rows in their order, each with up, down, settings and remove, a line that says how many of how many there are, and the bar with "Fertig", "Widget hinzufügen" and "Zurücksetzen".</summary>
-    private void DefineEdit(PageBody page)
-    {
-        var layout = _answer.Layout;
-        page.Add(new Piece((ref Html h) =>
-        {
-            h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
-            new BlockTitle(new T("start.edit")).Write(ref h);
-            new Muted(new Say("start.edit_count", ("n", layout.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("max", StartLayout.MaxWidgets.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);
-            if (layout.Count == 0) { h.Open(Tag.P); h.T("start.edit_empty"); h.Close(Tag.P); }
-            else new RowList(layout.Select((w, i) => Row(w, i, layout.Count))).Write(ref h);
-            new Muted("start.edit_phone").Write(ref h);
-            h.Close(Tag.Section);
-        }));
-        // a page of the person's own that has none of the draft's cards is offered the new one by name; it is the same step as "Zurücksetzen"
-        var old = _answer.Custom && !layout.Any(w => StartLayout.Board.Contains(w.Kind));
-        page.Add(new ActionBar(null, null,
-            old ? new LinkButton("/start/reset?new=1", "start.adopt", ButtonKind.Tonal) { IconName = Ic.Refresh } : new LinkButton("/start/reset", "start.reset", ButtonKind.Quiet) { IconName = Ic.Refresh },
-            new LinkButton("/start/add", "start.add", ButtonKind.Tonal) { IconName = Ic.Plus },
-            new LinkButton("/", "start.done", ButtonKind.Primary) { IconName = Ic.Check }) { Pill = true });
-    }
-
-    private static IComponent Row(StartWidget w, int index, int count)
-    {
-        var kind = StartLayout.Find(w.Kind)!;
-        var sub = new Piece((ref Html h) =>
-        {
-            h.T("start.w." + w.Kind + ".d");
-            foreach (var s in kind.Settings) { h.Text(" · "); h.T("start.set." + s.Key + "." + StartLayout.Setting(w, s.Key)); }
-        });
-        IComponent Step(string what, string icon, string label, bool on) =>
-            new Form("/", [new HiddenField("do", what), new HiddenField("id", w.Id), new Button(label, ButtonKind.Quiet) { IconName = icon, IconOnly = true }]) { Layout = "" }.When(on);
-        IComponent[] end =
-        [
-            Step("up", Sym.Up, "start.up", index > 0),
-            Step("down", Ic.Down, "start.down", index < count - 1),
-            new LinkButton("/start/widget/" + w.Id, "start.settings", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true },
-            Step("remove", Ic.Trash, "start.remove", true),
-        ];
-        var name = new Piece((ref Html h) => { if (w.Title is { } t) h.Text(t); else h.T("start.w." + w.Kind); });
-        return new ListRow(new Lead(kind.Icon), name, sub, end);
-    }
-}
-
-internal static class FormWhen
-{
-    /// <summary>The form, or nothing where the step is not possible (the first widget has no "up"); the row keeps its width.</summary>
-    public static IComponent When(this Form form, bool on) => on ? form : new Piece(static (ref Html _) => { });
 }
