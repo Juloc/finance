@@ -38,6 +38,13 @@ internal static class StartFrame
 
     public static void Close(ref Html h) => h.Close(Tag.Section);
 
+    /// <summary>A figure with many places says so by a class, so that in a narrow card it becomes smaller instead of leaving it (an ordinary one keeps its size).</summary>
+    public static void Size(ref Html h, string value)
+    {
+        if (value.Length > 11) h.Class("sp-huge"u8);
+        else if (value.Length > 8) h.Class("sp-long"u8);
+    }
+
     /// <summary>The rows of a card, each raised, in one tray.</summary>
     public static void Tray(ref Html h, IReadOnlyList<IComponent> rows)
     {
@@ -75,7 +82,7 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
                 : h.Plain("start.t.share").Replace("{percent}", Math.Round(left / month.Income * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal)),
             _ => Held(h),
         };
-        h.Open(Tag.Div); h.Class("sp-tiles"u8);
+        h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, value);
         new NumberStrip("start.tiles", new NumberBox(icon, value, "", href) { ShowIcon = true, Cat = colour, Sub = sub, LabelText = title ?? h.Plain("start.w." + kind) }) { Many = true, Raised = true }.Write(ref h);
         h.Close(Tag.Div);
     }

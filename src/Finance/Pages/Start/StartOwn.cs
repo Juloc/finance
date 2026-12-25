@@ -136,7 +136,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var missing = view.Sum is null ? Missing(h, card, view, course: false) : [];
         var line = missing.Count > 0 ? missing[0] : compared is { } c ? (c.Same ? "" : Money(h, Math.Abs(view.Difference!.Value)) + " ") + c.Words : Sub(h, card, view);
         var box = new NumberBox(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, Money(h, view.Sum), "", href) { ShowIcon = true, Cat = colour, LabelText = name, Sub = line };
-        h.Open(Tag.Div); h.Class("sp-tiles"u8);
+        h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, Money(h, view.Sum));
         if (missing.Count == 0 && compared is { Same: false } tint) { h.Class(tint.Good ? "sp-tint-good"u8 : "sp-tint-bad"u8); h.Class(tint.Up ? "sp-up"u8 : "sp-down"u8); }
         new NumberStrip("start.tiles", box) { Many = true, Raised = true }.Write(ref h);
         h.Close(Tag.Div);
@@ -266,6 +266,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             var income = view.Parts.First(p => p.Id == "income");
             var spending = view.Parts.First(p => p.Id == "spending");
             new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target }.Write(ref h);
+            Aim(ref h, card);
             return;
         }
 
@@ -323,6 +324,14 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             Targets = card.Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null,
         }.Write(ref h);
         h.Close(Tag.Div);
+        Aim(ref h, card);
+    }
+
+    // the target in words, for a card too narrow to name it on its line
+    private void Aim(ref Html h, OwnCard card)
+    {
+        if (card.Target is not { } aim) return;
+        h.Open(Tag.P); h.Class("sp-target"u8); h.Text(h.Plain("start.own.target") + " " + Money(h, aim)); h.Close(Tag.P);
     }
 
     private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
