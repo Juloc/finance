@@ -72,6 +72,38 @@
 .sp-own .sp-tint-bad > div > a > span.number-sub { color: var(--danger); font-weight: 600; }
 .sp-own .sp-up > div > a > span.number-sub::before { content: "\2191\00a0"; }
 .sp-own .sp-down > div > a > span.number-sub::before { content: "\2193\00a0"; }
+/* "Karte zusammenstellen": the choices, beside them the card; on a phone the card is over them and stays in sight */
+dialog.sheet:has(.sp-make) [hidden] { display: none; }
+.sp-make { display: grid; gap: var(--s5); }
+.sp-make-choices { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+.sp-make-view { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.sp-make-card { display: grid; align-items: start; align-content: start; min-height: 250px; min-width: 0; }
+.sp-make-card .sp-card > .card { flex: none; }
+.sp-field { display: grid; gap: 7px; min-width: 0; }
+.sp-picks { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.sp-pick { position: relative; cursor: pointer; }
+.sp-pick > input, .sp-dot > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sp-pick > span { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px 0 11px; border-radius: 20px; background: var(--surface); box-shadow: var(--raised-small), var(--sh); font-weight: 600; font-size: var(--text-s); }
+.sp-pick .icon { flex: none; width: 19px; height: 19px; }
+.sp-pick > input:checked + span { background: var(--accent); color: var(--on-accent); }
+.sp-pick > input:focus-visible + span, .sp-dot > input:focus-visible + span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sp-pick > input:disabled + span { opacity: .35; cursor: default; }
+.sp-make-two { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.sp-colours { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; min-height: 40px; }
+.sp-dot { position: relative; cursor: pointer; }
+.sp-dot > span { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 16px; background: var(--cat, var(--surface-2)); box-shadow: var(--raised-small); font-size: 12px; font-weight: 700; }
+.sp-dot > span:not(:empty) { padding: 0 8px; }
+.sp-dot > input:checked + span { outline: 3px solid var(--text); outline-offset: 2px; }
+@media (scripting: enabled) { .sp-make-again { display: none; } }
+@media (min-width: 900px) {
+  dialog.sheet:has(.sp-make) { width: min(1120px, 95vw); max-width: 95vw; }
+  .sp-make { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; }
+  .sp-make-view { position: sticky; top: 0; }
+}
+@media (max-width: 899px) {
+  .sp-make-view { order: -1; position: sticky; top: -1px; z-index: 3; background: var(--surface); padding-bottom: var(--s3); }
+  .sp-make-card { min-height: 0; max-height: 40dvh; overflow: auto; }
+}
 /* the old cards */
 .start-hero { display: block; color: inherit; text-decoration: none; }
 .start-hero .spark { display: block; width: 100%; height: 44px; margin-top: var(--s2); }

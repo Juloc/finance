@@ -62,6 +62,9 @@ public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth,
 /// <summary>One account on the card "Konten".</summary>
 public sealed record StartAccount(Guid Id, string Kind, string Name, string Institution, decimal? Balance, string Currency);
 
+/// <summary>The preview of an own card: the report currency, today and what its source answers.</summary>
+public sealed record OwnLook(string Currency, DateOnly Today, OwnData? Data);
+
 /// <summary>What the start page shows (ARCHITECTURE 16.4): <see cref="HasAccounts"/> false is the empty state; a tile with nothing to show is null, and <see cref="Failed"/> names a tile that could not be worked out (logged; the others are here). Every figure is the answer of the function that owns it, never a second sum.</summary>
 public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile? Wealth, AvailableTile? Available, MonthTile? ThisMonth, IReadOnlyList<BudgetTile> Budgets, IReadOnlyList<NextTile> Next, IReadOnlyList<string> Failed)
 {
@@ -82,28 +85,30 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
     public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364, ChartMonths = 12;
 
     /// <summary>
-    /// What a choice of an own card shows: the parts of its source with today's figures and twelve months each. The window that puts a card together asks this for its preview, so it is exactly what the card will show.
-    /// Null when the source could not be worked out; no parts for a person who has nothing of it.
+    /// What a choice of an own card shows: the parts of its source with today's figures and twelve months each, and the report currency. The window that puts a card together asks this for its preview after every choice,
+    /// so it reads only what that source needs; the figures are worked out by the same code as the page's, so it is exactly what the card will show. No data: the source could not be worked out; no parts: the person has nothing of it.
     /// </summary>
-    public async Task<OwnData?> OwnAsync(Guid userId, OwnCard choice, CancellationToken ct)
+    public async Task<OwnLook> OwnAsync(Guid userId, OwnCard choice, CancellationToken ct)
     {
-        var answer = await AnswerAsync(userId, ct, choice);
-        return answer.Board is null ? OwnData.None(choice.What) : answer.Board.Own.GetValueOrDefault(choice.What);
+        var answer = await AnswerAsync(userId, ct, choice, preview: true);
+        return answer.Board is null ? new("EUR", DateOnly.FromDateTime(time.GetLocalNow().DateTime), OwnData.None(choice.What))
+            : new(answer.Board.Currency, answer.Board.Today, answer.Board.Own.GetValueOrDefault(choice.What));
     }
 
-    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null)
+    /// <param name="preview">Only the source of <paramref name="asked"/> is read and worked out; the rest of the answer is not to be used.</param>
+    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null, bool preview = false)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(1 - ChartMonths);
         await using var sql = new SqlScope(data.Read);
-        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What);
+        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What, preview);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
         var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));
         var fill = d.Fill.Items is [{ Count: > 0 } open] ? open : null;
         // the choices of the person's own cards on both devices: they say what else is worked out
-        var choices = cards.Pc.Concat(cards.Phone).Where(c => c.Kind == OwnCard.Kind).Select(c => OwnCard.Parse(c.Settings)).OfType<OwnCard>().ToList();
+        var choices = (preview ? [] : cards.Pc.Concat(cards.Phone)).Where(c => c.Kind == OwnCard.Kind).Select(c => OwnCard.Parse(c.Settings)).OfType<OwnCard>().ToList();
         if (asked is not null) choices.Add(asked);
         var shows = choices.Select(c => c.What).ToHashSet();
         var all = d.Accounts.Items;
@@ -125,12 +130,13 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         // the second trip: the rows the budgets count and the rates of every currency that is held or was spent
         var second = sql.Batch();
-        var counting = BudgetStore.AddSnapshotLedger(second, userId, d.Basics, today, today.AddDays(NextDays), since: shows.Contains(OwnCard.Budgets) ? from : null);
+        var counted0 = !preview || shows.Contains(OwnCard.Budgets);
+        var counting = counted0 ? BudgetStore.AddSnapshotLedger(second, userId, d.Basics, today, today.AddDays(NextDays), since: shows.Contains(OwnCard.Budgets) ? from : null) : default;
         var foreign = d.Latest.Items.Select(b => b.Currency).Concat(all.Select(a => a.Currency)).Concat(d.Cells.Items.Select(c => c.Currency)).Concat(d.Assets().Select(a => a.Fields.Currency))
             .Concat(d.Loans.Raws.Items.Select(l => l.Fields.Currency)).Concat(d.Goals.Items.Select(g => g.Currency)).Concat(d.Paid.Items.Select(p => p.Currency)).Append(currency).Where(c => c != "EUR").Distinct().ToArray();
         var fx = foreign.Length == 0 ? null : second.Add("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3",
             r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), foreign, from.AddDays(-RateBook.LookbackDays), today);
-        var ledger = !d.Broken.Contains("budgets");
+        var ledger = counted0 && !d.Broken.Contains("budgets");
         try { await second.RunAsync(ct); }
         catch (PostgresException e)
         {
@@ -140,9 +146,9 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         }
         var book = fx is null ? RateBook.Empty : new RateBook(fx.Items);
 
-        var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, counting, today, ct)) : null;
+        var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, counting!, today, ct)) : null;
         var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
-        var rows = snapshot is null ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, today), snapshot, null, today)));
+        var rows = snapshot is null || preview ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, today), snapshot, null, today)));
         var contractRows = await Part("contracts", () => Task.FromResult(d.Contracts.Rows())) ?? [];
         var coming = d.Coming.Items;
 
@@ -159,7 +165,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         {
             IReadOnlyDictionary<Guid, List<SourceValue>> valued = new Dictionary<Guid, List<SourceValue>>();
             var gaps = new List<SourceValue>();
-            if (depotAccounts.Count > 0)
+            if (depotAccounts.Count > 0 && (!preview || shows.Contains(OwnCard.Depot) || shows.Contains(OwnCard.Worth)))
             {
                 held = await depots.ReadAsync(userId, ct);
                 valued = await depots.SourcesAsync(userId, depotAccounts, ct, held);
@@ -178,13 +184,13 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var read = new WealthService.WealthRead(all, latest, BalanceStore.Anchors(d.Booked.Items.Where(b => countedIds.Contains(b.AccountId))), [.. d.Sums.Items.Where(s => countedIds.Contains(s.AccountId))],
             d.Assets(), d.Loans.Raws.Items, d.Loans.Figures.Items, d.Parts.Items, book);
         var now = sources is null ? null : await Part("wealth", () => Task.FromResult(NetWorth.Today(sources, book, currency, today)));
-        var line = now is null ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read));
+        var line = now is null || preview && !shows.Contains(OwnCard.Worth) ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read));
         var worth = now is { Parts.Count: > 0 } && now.Total.Complete ? PlanNum(now.Total.Amount) : (decimal?)null;
         var worthLine = (line?.Points ?? []).Select(p => new StartWorthPoint(new(p.Day.Year, p.Day.Month, 1), p.Total is { } t ? PlanNum(t) : null)).ToList();
         var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) : (decimal?)null;
 
         WealthTile? wealthTile = null;
-        if (now is { Parts.Count: > 0 })
+        if (!preview && now is { Parts.Count: > 0 })
         {
             var days = await Part("wealth", async () => await wealth.HistoryAsync(userId, today.AddDays(-90), today, "day", currency, false, ct, sources, held, read));
             var points = days?.Points ?? [];
@@ -254,8 +260,8 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var usualFrom = thisMonth.AddMonths(-HintRules.UsualPeriods);
         var spending = days0.Where(c => c.Day >= usualFrom)
             .Select(c => CellOf((c.Category?.ToString("D") ?? "") + "|" + new DateOnly(c.Day.Year, c.Day.Month, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), c, 0)).ToList();
-        var pre = new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book) { Payments = d.Payments.Items };
-        var shown = await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre }));
+        var pre = preview ? null : new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book) { Payments = d.Payments.Items };
+        var shown = pre is null ? null : await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre }));
         // a part the hints are made of that could not be read makes the list an incomplete one
         var partial = d.Broken.Overlaps(["budgets", "contracts", "answers", "banks", "data", "tax", "transfers", "wealth", "month", "payments"]);
         var items = (shown?.Items ?? []).Take(ShownHints)

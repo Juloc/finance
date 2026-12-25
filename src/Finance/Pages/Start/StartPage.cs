@@ -17,14 +17,21 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/", FinanzenHost.Perm.Read)]
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
-[Budget(Calls = 2, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
+// The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
+[Budget(Calls = 3, Trips = 10, Kb = 100, Ms = 150)]
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
     private DateOnly _today;
     private BoardDevice? _device;
     private bool _write, _editing, _hidden;
+
+    // the window that puts a card together: which card ("new" or its id), what is chosen in it, what its source answers; _bare: only the window is written (the answer to a choice posted by script)
+    private string _own = "";
+    private OwnPick? _pick;
+    private OwnLook? _look;
+    private bool _bare;
 
     /// <summary>"Beträge verbergen" is kept per device in this cookie; the server then writes no amount at all.</summary>
     internal const string HiddenCookie = "fin_hide";
@@ -36,10 +43,23 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         _device = c.Query("device") switch { "pc" => BoardDevice.Wide, "phone" => BoardDevice.Phone, _ => null };
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        var a = await c.Run(start, new None());
+        if (_editing && c.Query("own") is { Length: > 0 } own)
+        {
+            _own = own;
+            if (own == "new") _pick = OwnPick.New;
+            else
+            {
+                var cards = await c.Run(layout, new None());
+                if (!cards.Ok) { c.Fail(cards.Error!); return; }
+                _pick = Card(cards.Value, _device == BoardDevice.Phone, own) is { } card ? OwnPick.Of(card) : null;
+                if (_pick is null) { c.Fail(Base.Core.Error.NotFound()); return; }
+            }
+        }
+        var a = await c.Run(start, new StartAsk(_pick?.Look(_pick.Ids ?? [])));
         if (!a.Ok) { c.Fail(a.Error!); return; }
         _answer = a.Value;
         if (!_answer.HasAccounts) return;
+        if (_pick is not null) _look = new(_answer.Board!.Currency, _today, _answer.Board.Own.GetValueOrDefault(_pick.What));
         // the newest booked rows, only for a board with the card. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
         var most = _answer.Cards.Pc.Concat(_answer.Cards.Phone).Where(w => w.Kind == "recent").Select(w => Number(w, "rows")).DefaultIfEmpty(0).Max();
         if (most == 0) return;
@@ -58,6 +78,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             c.Request.HttpContext.Response.Cookies.Append(HiddenCookie, what == "hide" ? "1" : "", Cookies.Options(c.Request, what == "hide" ? TimeSpan.FromDays(400) : TimeSpan.Zero));
             return PageResult.Redirect("/");
         }
+        if (what is "own" or "own-apply") return await Window(c, form, what == "own-apply");
         if (c.Query("undo") == "1")
         {
             var back = await c.Run(edit, new StartLayoutEdit("undo"));
@@ -69,18 +90,87 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         if (change.Do == BoardDo.Device) return PageResult.Redirect(here);
         // adding an own card says its choice with it (the fields "title" and "s.…", as the window that puts one together sends them)
         var own = change.Do == BoardDo.Add && change.Card == OwnCard.Kind;
-        var done = await c.Run(edit, new StartLayoutEdit(change.Do.ToString().ToLowerInvariant(), device, change.Id, change.Card, Title: own ? form.Get("title") : null, Width: change.Width == 0 ? null : change.Width,
+        // a second card of a kind that is already there is offered as "kind.more"
+        var kind = change.Card?.EndsWith(Again, StringComparison.Ordinal) == true ? change.Card[..^Again.Length] : change.Card;
+        var done = await c.Run(edit, new StartLayoutEdit(change.Do.ToString().ToLowerInvariant(), device, change.Id, kind, Title: own ? form.Get("title") : null, Width: change.Width == 0 ? null : change.Width,
             Settings: own ? OwnCard.Fields.Where(k => form.Get("s." + k).Length > 0).ToDictionary(k => k, k => form.Get("s." + k)) : null, Order: [.. change.Ids]));
         // a card that is not there any more (two tabs): the board is shown as it is
         if (!done.Ok && done.Error!.Kind != ErrorKind.NotFound)
             return done.Error.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.Fail(done.Error);
-        return change.Do == BoardDo.Reset ? PageResult.Redirect(here, "start.reset_done", action: new HintAction(here + "&undo=1", "start.undo", Post: true)) : PageResult.Redirect(here);
+        if (change.Do == BoardDo.Reset) return PageResult.Redirect(here, "start.reset_done", action: new HintAction(here + "&undo=1", "start.undo", Post: true));
+        // the card that was added has the focus
+        var added = change.Do == BoardDo.Add && done.Ok ? (device == "phone" ? done.Value.Phone : done.Value.Pc)[^1].Id : null;
+        return PageResult.Redirect(added is null ? here : here + "&focus=" + Uri.EscapeDataString(added));
+    }
+
+    private const string Again = ".more";
+
+    private static BoardItem? Card(StartLayoutView board, bool phone, string id)
+    {
+        var (first, then) = phone ? (board.Phone, board.Pc) : (board.Pc, board.Phone);
+        return first.FirstOrDefault(w => w.Id == id) ?? then.FirstOrDefault(w => w.Id == id);
+    }
+
+    /// <summary>
+    /// A post of the window that puts a card together. A choice to look at is answered with the window as it then is (by script: the window alone, read with only what the choice needs; without script: the whole page).
+    /// "Übernehmen" makes the choice hold, refuses a part that is not the person's and stores the card.
+    /// </summary>
+    private async Task<PageResult> Window(PageContext c, FormData form, bool apply)
+    {
+        if (!c.Allows(FinanzenHost.Perm.Write)) return PageResult.Fail(Base.Core.Error.Forbidden());
+        var phone = c.Query("device") == "phone";
+        var device = phone ? "phone" : "pc";
+        var here = "/?edit=1&device=" + device;
+        var id = c.Query("own") ?? "";
+        var what = OwnCard.Goes.Any(g => g.What == form.Get("what")) ? form.Get("what") : OwnCard.Worth;
+        // the list of the parts belongs to what it was made for: after another "Was" everything is chosen
+        IReadOnlyList<string>? ids = form.Get("for") == what ? form.GetAll("ids") : null;
+        var months = int.TryParse(form.Get("months"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var m) && OwnCard.Spans.Contains(m) ? m : 12;
+        var colour = form.Get("colour") is [var digit] && char.IsAsciiDigit(digit) ? digit - '0' : (int?)null;
+        var title = form.Get("title").Trim();
+        var pick = new OwnPick(what, form.Get("how"), form.Get("split") == "apart", ids, months, OwnCard.Comparisons.Contains(form.Get("compare")) ? form.Get("compare") : "none", form.Get("target").Trim(), colour,
+            title.Length > OwnCard.MaxName ? title[..OwnCard.MaxName] : title);
+        var found = await c.Run(preview, pick.Look(ids ?? []));
+        if (!found.Ok) return PageResult.Fail(found.Error!);
+        var shape = pick.Shape(found.Value.Data ?? OwnData.None(what));
+        if (apply && found.Value.Data is { } data)
+        {
+            // a chosen part that is not there is gone (it was on the card) and left out, or was never the person's and is refused
+            var unknown = (ids ?? []).Where(x => data.Parts.All(p => p.Id != x)).ToList();
+            if (unknown.Count > 0)
+            {
+                var cards = await c.Run(layout, new None());
+                if (!cards.Ok) return PageResult.Fail(cards.Error!);
+                var before = Card(cards.Value, phone, id) is { Kind: OwnCard.Kind } card ? OwnCard.Parse(card.Settings)?.Ids ?? [] : [];
+                if (unknown.Any(x => !before.Contains(x))) return PageResult.Fail(Base.Core.Error.Invalid("invalid", "A chosen part does not exist."));
+            }
+            if (!shape.Nothing && !shape.TooMany)
+            {
+                var done = await c.Run(edit, new StartLayoutEdit("put", device, id == "new" ? null : id, Title: pick.Title, Settings: shape.Card.Settings()));
+                if (!done.Ok) return done.Error!.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.From(done.Error);
+                return PageResult.Redirect(here + "&focus=" + Uri.EscapeDataString(done.Value.Card!), id == "new" ? "start.own.added" : "start.saved", action: new HintAction(here + "&undo=1", "start.undo", Post: true));
+            }
+        }
+        if (c.Request.Headers["X-Base"] != "1")
+        {
+            await Load(c);
+            if (c.Error is not null) return PageResult.Fail(c.Error);
+        }
+        else
+        {
+            (_bare, _editing, _own) = (true, true, id);
+            _device = phone ? BoardDevice.Phone : BoardDevice.Wide;
+            _hidden = c.Request.Cookies[HiddenCookie] == "1";
+        }
+        (_pick, _look) = (pick, found.Value);
+        return PageResult.Render();
     }
 
     public override void Define(PageBody page)
     {
-        var a = _answer;
         page.Title("nav.start").HeadUnseen();
+        if (_bare) { page.Add(Own(new Amounts(_hidden))); return; }
+        var a = _answer;
         if (!a.HasAccounts)
         {
             // a person who can write is led into the guided setup first; the two ways without it (an account by hand, a file) stay beside it
@@ -93,6 +183,7 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         if (_editing)
         {
             page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); Arrange(ref h, amounts); h.Close(Tag.Div); }));
+            if (_pick is not null) page.Add(Own(amounts));
             return;
         }
         if (a.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
@@ -108,6 +199,12 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
         }));
         page.Add(bar);
         page.Add(bar.Here);
+    }
+
+    private IComponent Own(Amounts amounts)
+    {
+        var here = "/?edit=1&device=" + (_device == BoardDevice.Phone ? "phone" : "pc");
+        return new Piece((ref Html h) => new StartWindow(_pick!, _look!, amounts, here + "&own=" + Uri.EscapeDataString(_own), here).Write(ref h));
     }
 
     private ActionBar Bar(Amounts amounts)
@@ -158,13 +255,17 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             cards[i] = new BoardCard(w.Id, Name(h, w), Widget(w, w.Id, amounts))
             {
                 Wide = phone ? null : place, Phone = phone ? place : null,
-                EditHref = kind.Titled || kind.Settings.Length > 0 ? "/start/widget/" + w.Id + "?device=" + wire : null,
+                // what the window can put together opens in it; "Wichtig" and the old kinds keep their small window
+                EditHref = w.Kind == OwnCard.Kind || OwnPick.Ready(w.Kind) is not null ? "/?edit=1&device=" + wire + "&own=" + w.Id
+                    : kind.Titled || kind.Settings.Length > 0 ? "/start/widget/" + w.Id + "?device=" + wire : null,
             };
         }
         var pool = new List<BoardOffer>();
         // an own card is put together in its own window, which offers it
         foreach (var k in BoardLayout.Kinds) if (k.Kind != OwnCard.Kind && on.All(c => c.Kind != k.Kind)) pool.Add(new BoardOffer(k.Kind, h.Plain("start.w." + k.Kind)));
-        new WidgetBoardEdit("/", "/", cards) { Device = _device, Pool = pool }.Write(ref h);
+        // then a second one of those that are there
+        foreach (var k in BoardLayout.Kinds) if (k.Kind != OwnCard.Kind && on.Any(c => c.Kind == k.Kind)) pool.Add(new BoardOffer(k.Kind + Again, h.Plain("start.pool_again").Replace("{name}", h.Plain("start.w." + k.Kind), StringComparison.Ordinal)));
+        new WidgetBoardEdit("/", "/", cards) { Device = _device, Pool = pool, OwnHref = "/?edit=1&device=" + wire + "&own=new" }.Write(ref h);
     }
 
     private string Name(in Html h, BoardItem w) => w.Kind == OwnCard.Kind ? StartOwn.NameOf(h, w, _answer.Board) : w.Title ?? h.Plain("start.w." + w.Kind);

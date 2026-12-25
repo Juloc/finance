@@ -69,15 +69,30 @@ internal sealed class StartData
     public HashSet<string> Broken { get; } = [];
 
     /// <param name="from">The first day of the months the page shows (the first of the month eleven before this one).</param>
-    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null)
+    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null, bool preview = false)
     {
         var d = new StartData();
         var parts = d.Statements(userId, today, from, zone, transfers, asked);
+        if (preview && asked is not null)
+        {
+            // a window's preview reads only what its source needs: the other statements go into a batch that is never run, so their rows stay empty
+            string[] needs = asked switch
+            {
+                OwnCard.Accounts or OwnCard.Worth or OwnCard.Depot => ["base", "latest", "loans", "wealth"],
+                OwnCard.InOut or OwnCard.Spending or OwnCard.Income => ["base", "latest", "loans", "month"],
+                OwnCard.Budgets => ["base", "latest", "loans", "budgets", "month"],
+                OwnCard.Contracts => ["base", "latest", "contracts", "paid", "month"],
+                _ => ["base", "latest", "goals"],
+            };
+            var unread = sql.Batch();
+            foreach (var part in parts.Where(p => !needs.Contains(p.Tag))) part.Add(unread);
+            parts = [.. parts.Where(p => needs.Contains(p.Tag))];
+        }
         var all = sql.Batch();
         foreach (var part in parts) part.Add(all);
         try { await all.RunAsync(ct); return d; }
         catch (PostgresException e) { log.LogWarning("The batch of the start page failed: {Code}", e.SqlState); }
-        foreach (var (name, add) in parts)
+        foreach (var (_, name, add) in parts)
         {
             var one = sql.Batch();
             add(one);
@@ -93,56 +108,56 @@ internal sealed class StartData
         return d;
     }
 
-    private (string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked) =>
+    private (string Tag, string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked) =>
     [
-        ("base", batch =>
+        ("base", "base", batch =>
         {
             Settings = batch.Add("select key, value::text from user_settings where user_id = $1", r => (r.GetString(0), r.GetString(1)), userId);
             Accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId);
             Categories = batch.Add("select id, key, parent_id, name, color, icon from categories where user_id = $1 order by sort, name, id",
                 r => new StartCategory(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4), r.IsDBNull(5) ? null : r.GetString(5)), userId);
         }),
-        ("fill", batch => Fill = batch.Add("select r.id, (select count(*) from category_fill_effects e where e.user_id = r.user_id and e.run_id = r.id) from category_fills r where r.user_id = $1 and r.closed_at is null",
+        ("fill", "fill", batch => Fill = batch.Add("select r.id, (select count(*) from category_fill_effects e where e.user_id = r.user_id and e.run_id = r.id) from category_fills r where r.user_id = $1 and r.closed_at is null",
             r => new FillNotice(r.GetGuid(0), r.GetInt64(1)), userId)),
-        ("wealth", batch =>
+        ("latest", "wealth", batch => Latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId)),
+        ("loans", "wealth", batch => Loans = LoanStore.Add(batch, userId)),
+        ("wealth", "wealth", batch =>
         {
-            Latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
             Booked = batch.Add($"select {BalanceStore.Columns} from balances where user_id = $1 and type = any($2)", BalanceStore.Read, userId, BalanceStore.BookedTypes);
             Sums = BookingStore.AddDailySums(batch, userId);
             Assets = AssetStore.Add(batch, userId);
-            Loans = LoanStore.Add(batch, userId);
             Parts = batch.Add(WealthStore.PartsSql, WealthStore.ReadPart, userId, from, today);
         }),
-        ("budgets", batch =>
+        ("budgets", "budgets", batch =>
         {
             Basics = BudgetStore.AddSnapshot(batch, userId);
             Signs = BudgetStore.AddSigns(batch, userId);
         }),
-        ("contracts", batch =>
+        ("contracts", "contracts", batch =>
         {
             Contracts = ContractStore.AddStanding(batch, userId, today, zone);
             Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId);
         }),
-        ("answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),
-        ("banks", batch => Banks = batch.Add(BankStore.ListSql, BankStore.ReadConnection, userId)),
-        ("data", batch =>
+        ("answers", "answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),
+        ("banks", "banks", batch => Banks = batch.Add(BankStore.ListSql, BankStore.ReadConnection, userId)),
+        ("data", "data", batch =>
         {
             Tidy = batch.Add(CategoryStore.TidySql, CategoryStore.ReadTidy, userId);
             Covered = batch.Add(Rates.RateStore.CoveredSql, r => r.GetString(0), today.AddDays(-Rates.RateBook.LookbackDays), today);
             Held = batch.Add(Rates.RateStore.HeldSql, r => r.GetString(0), userId);
         }),
-        ("tax", batch => Tax = HintRules.TaxYearToReview(today) is { } year && GermanyTax.Supports(year) ? TaxStore.AddOpen(batch, userId, year) : null),
-        ("expected", batch => Coming = BookingStore.AddComing(batch, userId, today)),
-        ("month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
-        ("transfers", batch => Offers = transfers.AddOffers(batch, userId)),
-        ("payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
-        ("balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
-        ("goals", batch =>
+        ("tax", "tax", batch => Tax = HintRules.TaxYearToReview(today) is { } year && GermanyTax.Supports(year) ? TaxStore.AddOpen(batch, userId, year) : null),
+        ("expected", "expected", batch => Coming = BookingStore.AddComing(batch, userId, today)),
+        ("month", "month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
+        ("transfers", "transfers", batch => Offers = transfers.AddOffers(batch, userId)),
+        ("payments", "payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
+        ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
+        ("goals", "goals", batch =>
         {
             Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");
             Steps = GoalSteps.AddWhere(batch, userId, Own(OwnCard.Goals, asked));
         }),
-        ("paid", batch => Paid = batch.Add(
+        ("paid", "paid", batch => Paid = batch.Add(
             """
             select b.contract_id, b.day, b.currency, b.amount from bookings b join contracts c on c.user_id = b.user_id and c.id = b.contract_id
             where b.user_id = $1 and c.direction = 'expense' and b.status = 'booked' and not b.is_ignored and b.day between $2 and $3 and

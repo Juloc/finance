@@ -11,7 +11,7 @@ public sealed record BoardItem(string Id, string Kind, int Width, string? Title,
 public sealed record BoardKind(string Kind, string Icon, bool Figure, bool Titled, WidgetSetting[] Settings);
 
 /// <summary>What "Zurücksetzen" replaced, so that "Zurück" in its message can bring it back; any other change forgets it.</summary>
-public sealed record BoardBefore(bool Phone, IReadOnlyList<BoardItem> Cards);
+public sealed record BoardBefore(bool Phone, IReadOnlyList<BoardItem> Cards, IReadOnlyList<BoardItem>? Other = null);
 
 /// <summary>
 /// The start page as a person arranged it (<c>start.board</c>, ARCHITECTURE 16.11): the cards of the computer and those of the phone, each in its order, at most <see cref="MaxCards"/> each. One place checks it (<see cref="Check"/>):
@@ -145,6 +145,26 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         return With(phone, [.. cards, card]);
     }
 
+    /// <summary>A card put together in the window: with <paramref name="id"/> it takes the place of that card of this device (an own card keeps its id and changes on both devices, any other becomes a new own card), without it is added.
+    /// A figure is one quarter wide or as it was, anything else two at least. "Zurück" brings both devices back. Null: the device is full.</summary>
+    public (BoardLayout Board, string Id)? Put(bool phone, string? id, string? title, IReadOnlyDictionary<string, string> settings)
+    {
+        var card = OwnCard.Parse(settings)!;
+        var figure = card.How == OwnCard.Number && !card.Apart;
+        var cards = Of(phone);
+        var before = new BoardBefore(phone, cards, Of(!phone));
+        var old = cards.FirstOrDefault(c => c.Id == id);
+        var width = figure ? old?.Width ?? 1 : Math.Max(old?.Width ?? 2, 2);
+        if (old is { Kind: OwnCard.Kind })
+            return (Set(old.Id, title, settings).Width(phone, old.Id, width) with { Before = before }, old.Id);
+        if (old is null && cards.Count >= MaxCards) return null;
+        var name = OwnCard.Kind;
+        for (var n = 2; Pc.Concat(Phone).Any(c => c.Id == name); n++) name = OwnCard.Kind + "-" + n;
+        var made = new BoardItem(name, OwnCard.Kind, width, title, settings);
+        IReadOnlyList<BoardItem> next = old is null ? [.. cards, made] : [.. cards.Select(c => c.Id == old.Id ? made : c)];
+        return (With(phone, next) with { Before = before }, name);
+    }
+
     public BoardLayout Reset(bool phone) => With(phone, DefaultOf(phone)).Renamed(phone) with { Before = new(phone, Of(phone)) };
 
     // a default card whose id the other device uses for another kind gets a free one
@@ -155,7 +175,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     }
 
     /// <summary>"Zurück" after a reset; without one nothing changes.</summary>
-    public BoardLayout Undo() => Before is { } b ? With(b.Phone, b.Cards) : this;
+    public BoardLayout Undo() => Before is not { } b ? this : b.Other is { } other ? With(b.Phone, b.Cards).With(!b.Phone, other) : With(b.Phone, b.Cards);
 
     /// <summary>Title and settings of a card, on every device that has it.</summary>
     public BoardLayout Set(string id, string? title, IReadOnlyDictionary<string, string> settings)
@@ -199,7 +219,9 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
                 case "before" when p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("device", out var d) && d.ValueKind == JsonValueKind.String && d.GetString() is "pc" or "phone" && p.Value.TryGetProperty("cards", out var old):
                     var small = d.GetString() == "phone";
                     if (Cards(old, small, "before", ref field) is not { } kept) return false;
-                    before = new(small, kept);
+                    IReadOnlyList<BoardItem>? second = null;
+                    if (p.Value.TryGetProperty("other", out var two) && (second = Cards(two, !small, "before", ref field)) is null) return false;
+                    before = new(small, kept, second);
                     break;
                 default: field = p.Name; return false;
             }
@@ -263,7 +285,12 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     public string Write()
     {
         var o = new JsonObject { ["pc"] = Json(Pc), ["phone"] = Json(Phone) };
-        if (Before is { } b) o["before"] = new JsonObject { ["device"] = b.Phone ? "phone" : "pc", ["cards"] = Json(b.Cards) };
+        if (Before is { } b)
+        {
+            var kept = new JsonObject { ["device"] = b.Phone ? "phone" : "pc", ["cards"] = Json(b.Cards) };
+            if (b.Other is { } other) kept["other"] = Json(other);
+            o["before"] = kept;
+        }
         return o.ToJsonString();
     }
 

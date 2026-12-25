@@ -9,19 +9,33 @@ namespace Finance.Services;
 
 /// <summary>The start page as one read: what <see cref="StartService"/> works out (the figures, the hints and the person's cards). This only hands it to the page.</summary>
 [NoTool("feeds the start page; the figures are the owning services' own")]
-public sealed class ReadStart(StartService start) : StoreRead<None, StartAnswer>
+public sealed class ReadStart(StartService start) : StoreRead<StartAsk, StartAnswer>
 {
-    protected override async ValueTask<Result<StartAnswer>> Run(Call<None> c) => await start.AnswerAsync(c.UserId, c.Ct);
+    protected override async ValueTask<Result<StartAnswer>> Run(Call<StartAsk> c) => await start.AnswerAsync(c.UserId, c.Ct, c.In.Look);
+}
+
+/// <summary><see cref="Look"/> is a choice the window that puts a card together is looking at: its source is worked out beside those of the person's cards.</summary>
+public sealed record StartAsk(OwnCard? Look = null);
+
+/// <summary>The preview of that window: only what one choice needs.</summary>
+[NoTool("the preview of a window; its figures are the owning services' own")]
+public sealed class ReadOwnCard(StartService start) : StoreRead<OwnCard, OwnLook>
+{
+    protected override async ValueTask<Result<OwnLook>> Run(Call<OwnCard> c) => await start.OwnAsync(c.UserId, c.In, c.Ct);
 }
 
 /// <summary>
 /// One change of the board: <see cref="Do"/> is <c>order</c> (the ids in <see cref="Order"/> come first), <c>width</c> and <c>remove</c> (the card <see cref="Id"/>), <c>add</c> (a <see cref="Kind"/>), <c>set</c> (the <see cref="Title"/>,
-/// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>; the kind <c>own</c> takes both with <c>add</c>, see <see cref="OwnCard"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
+/// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>; the kind <c>own</c> takes both with <c>add</c>, see <see cref="OwnCard"/>), <c>put</c> (an own card of those settings in place of the card <see cref="Id"/>, or added; see <see cref="BoardLayout.Put"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
 /// </summary>
 public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null);
 
 /// <summary>The person's cards on the computer and on the phone, in their order.</summary>
-public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone);
+public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone)
+{
+    /// <summary>The card a <c>put</c> made or changed.</summary>
+    public string? Card { get; init; }
+}
 
 /// <summary>
 /// "Anpassen" (ARCHITECTURE 16.11): changes the person's own board in one transaction under the person's lock, so two changes at once do not lose one, and answers with the board as it then is. What is stored passes
@@ -31,7 +45,7 @@ public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<
 [Tool]
 public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
 {
-    private static readonly string[] Actions = ["order", "width", "remove", "add", "set", "reset", "undo", "show"];
+    private static readonly string[] Actions = ["order", "width", "remove", "add", "set", "put", "reset", "undo", "show"];
 
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -50,6 +64,11 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
 
         var card = board.Of(phone).FirstOrDefault(w => w.Id == edit.Id);
         BoardLayout changed;
+        string? put = null;
+        // the parts an own card names are the person's own: what was not on the card before must be there now
+        if (edit.Do is "add" or "set" or "put" && edit.Settings is { Count: > 0 } given && (edit.Kind == OwnCard.Kind || edit.Do == "put" || card?.Kind == OwnCard.Kind) && OwnCard.Parse(given) is { Ids.Count: > 0 } chosen
+            && !await Owned(c, chosen, card?.Kind == OwnCard.Kind ? OwnCard.Parse(card.Settings)?.Ids ?? [] : []))
+            return BoardLayout.Invalid("settings.ids");
         switch (edit.Do)
         {
             case "width" or "remove" or "set" when card is null: return Error.NotFound();
@@ -77,11 +96,30 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
                 if (BoardLayout.Why(next, phone) is { } bad) return BoardLayout.Invalid(bad);
                 changed = board.Set(card.Id, next.Title, next.Settings);
                 break;
+            case "put":
+                if (edit.Id is not null && card is null) return Error.NotFound();
+                var choice = edit.Settings ?? [];
+                if (OwnCard.Why(choice) is { } no) return BoardLayout.Invalid("settings." + no);
+                if (board.Put(phone, card?.Id, string.IsNullOrWhiteSpace(edit.Title) ? null : edit.Title.Trim(), choice) is not { } made) return BoardLayout.Invalid("cards");
+                if (BoardLayout.Why(made.Board.Of(phone).First(x => x.Id == made.Id), phone) is { } off) return BoardLayout.Invalid(off);
+                (changed, put) = made;
+                break;
             case "reset": changed = board.Reset(phone); break;
             default: changed = board.Undo(); break;
         }
         await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct, c.UserId, BoardLayout.Key, changed.Write());
-        return new StartLayoutView(changed.Pc, changed.Phone);
+        return new StartLayoutView(changed.Pc, changed.Phone) { Card = put };
+    }
+
+    private static async Task<bool> Owned(Call<StartLayoutEdit> c, OwnCard choice, IReadOnlyList<string> before)
+    {
+        var table = choice.What switch
+        {
+            OwnCard.Accounts => "accounts", OwnCard.Spending or OwnCard.Income or OwnCard.Contracts => "categories", OwnCard.Budgets => "budgets", OwnCard.Goals => "savings_goals", OwnCard.Depot => "securities", _ => null,
+        };
+        var ids = choice.Ids.Where(x => x != "none" && !before.Contains(x)).Select(x => Guid.TryParse(x, out var g) ? g : (Guid?)null).OfType<Guid>().ToArray();
+        if (table is null || ids.Length == 0) return true;
+        return (await c.Tx.QueryAsync($"select 1 from {table} where user_id = $1 and id = any($2)", r => r.GetInt32(0), c.Ct, c.UserId, ids)).Count == ids.Length;
     }
 }
 

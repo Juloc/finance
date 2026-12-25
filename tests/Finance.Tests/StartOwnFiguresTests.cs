@@ -53,7 +53,7 @@ public class StartOwnFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task<OwnData> ReadAsync(Person p, string what, params string[] ids)
     {
         var card = new OwnCard(what, "number", false, ids, 12, "month", null, null);
-        return (await app.Services.GetRequiredService<StartService>().OwnAsync(p.Id, card, None))!;
+        return (await app.Services.GetRequiredService<StartService>().OwnAsync(p.Id, card, None)).Data!;
     }
 
     [Fact]

@@ -141,7 +141,11 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Contains("<b-widgetboard", edit);
         Assert.Contains("name=\"do\" value=\"remove\"", edit);
         Assert.Contains("name=\"card\" value=\"balance\"", edit);
-        Assert.Contains("href=\"/start/widget/budgets?device=pc\"", edit);
+        // a card the window can put together opens in it, "Wichtig" keeps its small window
+        Assert.Contains("href=\"/?edit=1&device=pc&own=budgets\"", edit);
+        Assert.Contains("href=\"/start/widget/important?device=pc\"", edit);
+        Assert.Contains("href=\"/?edit=1&device=pc&own=new\"", edit);
+        Assert.Contains("name=\"card\" value=\"budgets.more\"", edit);
         Assert.DoesNotContain("value=\"worth\" name=\"card\"", edit);
 
         foreach (var kind in new[] { "balance", "sofar", "accounts", "goals", "upcoming", "recent" }) await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind }));
