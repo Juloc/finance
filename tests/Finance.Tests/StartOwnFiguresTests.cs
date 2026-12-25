@@ -116,4 +116,50 @@ public class StartOwnFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.DoesNotContain(data.Parts, x => ids.Contains(x.Id) || x.Name is "Giro Eigen" or "Essen Eigen" or "Reise Beispiel");
         }
     }
+
+    [Fact]
+    public async Task The_page_with_a_card_of_every_source_makes_at_most_ten_trips()
+    {
+        FinanceApp.SkipIfMissing();
+        var m = await FilledAsync();
+        var p = m.Person;
+        foreach (var (what, _) in OwnCard.Goes)
+            await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind = "own", settings = new { what, how = "number" } }));
+        // one that is not valid is refused
+        var bad = await p.Post("/api/start/layout", new { @do = "add", kind = "own", settings = new { what = "budgets", how = "line" } });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        var response = await p.RawGetAsync("/", withCookie: true);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
+        Assert.Contains("gespart von 1.200", html);
+        Assert.DoesNotContain("Gerade nicht verfügbar", html);
+        var counts = response.Headers.GetValues("X-Base-Counts").Single();
+        var trips = PageBudgetTests.TripsOf(counts);
+        Assert.True(trips <= 10, $"/ made {trips} trips to the database: {counts}");
+    }
+
+    // every what with every how, together and apart, with a comparison, a target and a colour: the page draws each, and with the amounts hidden no amount is in it
+    [Fact]
+    public async Task Every_picture_is_drawn_and_hides_its_amounts()
+    {
+        FinanceApp.SkipIfMissing();
+        var m = await FilledAsync();
+        var p = m.Person;
+        var cards = OwnCard.Goes.SelectMany(g => g.How.SelectMany(how => new[] { false, true }.Select(apart => new OwnCard(g.What, how, apart, [], apart ? 3 : 12, apart ? "year" : "month", 40m, apart ? null : 3)))).ToList();
+        foreach (var chunk in cards.Chunk(BoardLayout.MaxCards))
+        {
+            var board = chunk.Select((c, i) => new BoardItem("own-" + i, OwnCard.Kind, 1 + i % 4, null, c.Settings())).ToList();
+            var stored = new BoardLayout(board, []).Write();
+            await app.Db.ExecAsync("insert into user_settings (user_id, key, value) values ($1, 'start.board', $2::text::jsonb) on conflict (user_id, key) do update set value = excluded.value", None, p.Id, stored);
+            foreach (var hidden in new[] { false, true })
+            {
+                var answer = hidden ? await p.RawGetAsync("/", "fin_hide=1") : await p.RawGetAsync("/", withCookie: true);
+                var html = WebUtility.HtmlDecode(await answer.Content.ReadAsStringAsync(None));
+                Assert.Contains("sp-own", html);
+                Assert.DoesNotContain("Gerade nicht verfügbar", html);
+                Assert.DoesNotContain("NaN", html);
+                if (hidden) Assert.DoesNotMatch("[0-9]\\s*€", html);
+            }
+        }
+    }
 }
