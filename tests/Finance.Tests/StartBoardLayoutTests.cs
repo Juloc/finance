@@ -22,7 +22,7 @@ public class StartBoardLayoutTests
     public void The_old_default_stored_is_the_figures_then_the_cards_with_doubled_widths()
     {
         var b = BoardLayout.Read(null, StartLayout.Write(StartLayout.Default()));
-        Assert.Equal(["worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:2", "categories:2", "wealth:2"], Cards(b.Pc));
+        Assert.Equal(["worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:1", "categories:1", "wealth:2"], Cards(b.Pc));
         Assert.Equal(["worth:2", "income:1", "spending:1", "important:2", "flow:2", "budgets:2", "categories:2", "wealth:2"], Cards(b.Phone));
     }
 
@@ -38,7 +38,10 @@ public class StartBoardLayoutTests
         foreach (var w in old.Where(w => w.Kind != "tiles"))
         {
             var card = b.Pc.First(c => c.Kind == w.Kind && c.Title == w.Title);
-            Assert.Equal(w.Width * 2, card.Width);
+            // "categories" right after "budgets", one column each, shared one half: a quarter each
+            var i = old.IndexOf(w);
+            var half = w is { Kind: "budgets", Width: 1 } && old[i + 1] is { Kind: "categories", Width: 1 } || w is { Kind: "categories", Width: 1 } && old[i - 1] is { Kind: "budgets", Width: 1 };
+            Assert.Equal(half ? 1 : w.Width * 2, card.Width);
             Assert.Equal(w.Settings, card.Settings);
         }
         Assert.Equal("15", b.Pc.Single(c => c.Id == "recent-2").Settings["rows"]);

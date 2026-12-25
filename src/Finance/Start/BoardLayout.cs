@@ -82,7 +82,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         catch (JsonException) { return Default(); }
     }
 
-    /// <summary>The old layout as a board: order and titles stay, 1 column becomes 2 quarters and 2 become 4, a phone shows each at full width. "tiles" becomes the four figures (on a phone: without what is left).</summary>
+    /// <summary>The old layout as a board: order and titles stay, 1 column becomes 2 quarters and 2 become 4 ("categories" right after "budgets" shared one half: a quarter each), a phone shows each at full width. "tiles" becomes the four figures (on a phone: without what is left).</summary>
     public static BoardLayout From(IReadOnlyList<StartWidget> old)
     {
         var pc = new List<BoardItem>();
@@ -93,8 +93,12 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
             var n = used[kind] = used.GetValueOrDefault(kind) + 1;
             return new(n == 1 ? kind : kind + "-" + n, kind, width, title, settings);
         }
-        foreach (var w in old)
+        for (var i = 0; i < old.Count; i++)
         {
+            var w = old[i];
+            // "categories" right after "budgets", one column each, stood together in one half: a quarter each
+            var half = w is { Kind: "budgets", Width: 1 } && i + 1 < old.Count && old[i + 1] is { Kind: "categories", Width: 1 }
+                || w is { Kind: "categories", Width: 1 } && i > 0 && old[i - 1] is { Kind: "budgets", Width: 1 };
             if (w.Kind == "tiles")
             {
                 foreach (var (kind, width) in new[] { ("worth", 2), ("income", 1), ("spending", 1), ("left", 0) })
@@ -105,7 +109,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
                 }
                 continue;
             }
-            var one = Next(w.Kind, w.Width * 2, w.Title, w.Settings);
+            var one = Next(w.Kind, half ? 1 : w.Width * 2, w.Title, w.Settings);
             pc.Add(one);
             phone.Add(one with { Width = 2 });
         }
