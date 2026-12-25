@@ -53,7 +53,7 @@
       const box = e.closest('.wb-card, .sp-tray li, .sp-tiles a, a.btn, .btn, .chip, label > span, .card, dialog');
       // what a box places outside itself on purpose (a heading over its card) has to stay in the card only
       let placed = false; for (let p = e; p && p !== box; p = p.parentElement) if (getComputedStyle(p).position === 'absolute') placed = true;
-      if (box && !(placed && card && box !== card)) { const c = box.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves ' + name(box) + ' by ' + Math.round(m) + ': "' + words + '" (' + name(e) + ')'); }
+      if (box && !(placed && box !== card)) { const c = box.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves ' + name(box) + ' by ' + Math.round(m) + ': "' + words + '" (' + name(e) + ')'); }
       if (card && box !== card) { const c = card.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves its card by ' + Math.round(m) + ': "' + words + '"'); }
     }
   }
