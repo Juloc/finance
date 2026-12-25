@@ -4,7 +4,7 @@ namespace Base.Ui;
 public readonly record struct BoardPlace(int Place, int Width);
 
 /// <summary>
-/// One card of a board (decision 1064): a fixed <paramref name="Id"/> (letters, digits, dot, dash, underscore), its <paramref name="Name"/> (read aloud, and shown while arranging when the body is empty) and what it shows.
+/// One card of a board (decision 1066): a fixed <paramref name="Id"/> (letters, digits, dot, dash, underscore), its <paramref name="Name"/> (read aloud, and shown while arranging when the body is empty) and what it shows.
 /// A device whose place is null does not show the card. Widths are 1 to 4 columns on a computer (<see cref="Wide"/>) and 1 to 2 on a phone (<see cref="Phone"/>).
 /// </summary>
 public sealed record BoardCard(string Id, string Name, IComponent? Body)
@@ -17,7 +17,7 @@ public sealed record BoardCard(string Id, string Name, IComponent? Body)
 }
 
 /// <summary>
-/// The cards of a start page on the page itself (decision 1064): one markup for computer and phone, the place and the width by classes. A computer has 4 columns (a card 1 to 4 wide, filled densely, the cards of a row equally high),
+/// The cards of a start page on the page itself (decision 1066): one markup for computer and phone, the place and the width by classes. A computer has 4 columns (a card 1 to 4 wide, filled densely, the cards of a row equally high),
 /// between 900 and 1240 px 2 columns (1 and 2 wide take one, 3 and 4 wide both), a phone 2 columns (1 or 2 wide). A card whose body writes nothing takes no room. No script. Arranged by the person: <see cref="WidgetBoardEdit"/>.
 /// </summary>
 public sealed class WidgetBoard(params BoardCard[] cards) : IComponent

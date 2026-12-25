@@ -3,10 +3,10 @@ using Base.Ui;
 
 namespace Base.Web.Catalogue;
 
-/// <summary>The board of a start page (decision 1064) with six made-up cards. It really can be arranged: what each device shows travels in the address (nothing is kept), so the example works without script too.</summary>
+/// <summary>The board of a start page (decision 1066) with six made-up cards. It really can be arranged: what each device shows travels in the address (nothing is kept), so the example works without script too.</summary>
 internal static partial class CatalogueExamples
 {
-    [Example("Records and totals", "Widget board", "The cards of a start page on the page itself (decision 1064): one markup for computer and phone (4 and 2 columns by classes), arranged in place for each device apart. Press Arrange: a bar with computer or phone, reset and done; every card in a dashed frame with keys to change, widen and remove; below what can be added. With script a card is dragged (mouse at once, finger after a short hold, the page scrolls at its edges), the focused card moves with the arrows, + and - set its width, Delete removes it. Without script the keys back and forward take the place of dragging. BoardChange.Read says what a post asks; the page keeps it where it likes (here in the address).", typeof(WidgetBoard), typeof(WidgetBoardEdit), typeof(BoardCard), typeof(BoardPlace), typeof(BoardOffer), typeof(BoardChange), typeof(BoardDevice), typeof(BoardDo), Wide = true)]
+    [Example("Records and totals", "Widget board", "The cards of a start page on the page itself (decision 1066): one markup for computer and phone (4 and 2 columns by classes), arranged in place for each device apart. Press Arrange: a bar with computer or phone, reset and done; every card in a dashed frame with keys to change, widen and remove; below what can be added. With script a card is dragged (mouse at once, finger after a short hold, the page scrolls at its edges), the focused card moves with the arrows, + and - set its width, Delete removes it. Without script the keys back and forward take the place of dragging. BoardChange.Read says what a post asks; the page keeps it where it likes (here in the address).", typeof(WidgetBoard), typeof(WidgetBoardEdit), typeof(BoardCard), typeof(BoardPlace), typeof(BoardOffer), typeof(BoardChange), typeof(BoardDevice), typeof(BoardDo), Wide = true)]
     private static IComponent WidgetBoardExample()
     {
         // show

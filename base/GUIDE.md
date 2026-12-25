@@ -714,6 +714,8 @@ An app asks the AI of the hub in one line and gets the text or a fixed code (AI-
 
 **Not linked to the AI yet (decision 1059).** `ReadAiState` says `Configured = false` and in `Way` what is missing. Where the app would offer the AI, one line says it and gives the administrator "Allow in JulOS" (everybody else reads the sentence only); the way back is `/settings/ai`. An app that reads the connection in a batch of its own takes the keys from `HubKeyStore.ConnectionKeys`.
 
+**The AI switches from JulOS (decision 1064).** Every app has the door of CONTRACT.md ("A person's AI switches from the hub"); there is nothing to write. The app counts as using the AI when its code (its assembly, its part assemblies or what they reference) names `HubAi`, `AskAi` or `AiOrders`, and as having tools to allow when one `[Tool]` changes data.
+
 ```csharp
 if (state.Way is { } way) page.Add(new OutsideMissing(way, AiLink.Name));      // "Notes is not connected to the AI yet."
 ```
@@ -1677,7 +1679,7 @@ A window that changes many of them at once (decision 1044): `new DialogCard("app
 
 `new WhenPick(day, time) { DayName, TimeName, Id }` in a form; read it with `WhenPick.TryRead(form, out var day, out var time, out var wrong, dayName, timeName)`: an empty or missing field is null, `wrong` is the name of a field that holds nonsense, and a time without a day (day null) means today in the person's zone. Quick choices Today, Tomorrow, Weekend (the next Saturday). Without script it is the two native fields. For a script of the app: `el.suggest({day: "2026-12-25", time: "09:00"})` shows what was read from a sentence without posting it (the posting input is `disabled`); a choice by hand posts the field, wins over later suggestions and fires the bubbling event `whenpick` with `{day, time}` (null for none; clearing is a choice); `el.reset()` goes back to what the server wrote (a form reset does too). Give each one on a page its own `Id`.
 
-## The cards of a start page: `WidgetBoard` (decision 1064)
+## The cards of a start page: `WidgetBoard` (decision 1066)
 
 `new BoardCard(id, name, body) { Wide = new BoardPlace(place, width), Phone = ..., EditHref = ... }`: a fixed id (letters, digits, `.`, `-`, `_`, at most 64), a name (read aloud, and shown while arranging when the body writes nothing), its content, and for each device its place and width (null: the card is not on that device). At most 48 cards.
 

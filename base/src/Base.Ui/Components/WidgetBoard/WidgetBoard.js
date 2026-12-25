@@ -1,4 +1,4 @@
-// <b-widgetboard>: arranging the cards of a start page (decision 1064, CODE-06). Without this script every key of a card is a form and "back"/"forward" stand for the drag. With it a card is dragged (Drag.js: a mouse at once, a finger after a
+// <b-widgetboard>: arranging the cards of a start page (decision 1066, CODE-06). Without this script every key of a card is a form and "back"/"forward" stand for the drag. With it a card is dragged (Drag.js: a mouse at once, a finger after a
 // short hold, so the page still scrolls), the others make room at once, the page scrolls at its edges and letting go posts the order; a width jumps at once; the focused card moves with the arrows, + and - set its width and Delete removes it;
 // each of these is said in the page's live region. Every press is one of the server's forms: b-swap around this element posts it and swaps the board, and while one is on its way the next waits here (none is lost).
 import { dragGesture } from './Drag.js';

@@ -1,4 +1,4 @@
-/* WidgetBoard (decision 1064): the cards of a start page. One markup for both devices: the columns here, the width by the class wb-w (computer) and wb-n (phone), the phone's own order by wb-b. No style attribute. */
+/* WidgetBoard (decision 1066): the cards of a start page. One markup for both devices: the columns here, the width by the class wb-w (computer) and wb-n (phone), the phone's own order by wb-b. No style attribute. */
 .wb-board { display: grid; gap: var(--s4); grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: stretch; }
 .wb-board > .wb-card { display: grid; position: relative; min-width: 0; }
 .wb-board > .wb-card > * { min-width: 0; }

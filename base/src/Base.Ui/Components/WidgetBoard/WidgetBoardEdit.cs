@@ -41,7 +41,7 @@ public sealed record BoardChange(BoardDo Do, BoardDevice Device, string? Id, IRe
 }
 
 /// <summary>
-/// Arranging the cards of a start page on the page itself (decision 1064): a bar that stays (computer / phone, a hint, reset, done), every card of the chosen device in a dashed frame with its content out of reach, round keys to change, to
+/// Arranging the cards of a start page on the page itself (decision 1066): a bar that stays (computer / phone, a hint, reset, done), every card of the chosen device in a dashed frame with its content out of reach, round keys to change, to
 /// widen and to remove, and below what can be added. Every key is a form that posts to <paramref name="action"/> (read with <see cref="BoardChange.Read"/>), so it works without script; then a card has keys "back" and "forward" instead of dragging.
 /// With script (<c>WidgetBoard.js</c>) a card is dragged with the mouse at once, with a finger after a short hold; the focused card moves with the arrows, + and - set its width, Delete removes it; a press posts in the background and swaps the
 /// board alone. One board per page: its swapped part is <see cref="PartName"/>.
