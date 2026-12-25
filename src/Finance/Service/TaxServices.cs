@@ -313,7 +313,7 @@ public sealed class ExportTaxYear(TaxStore store, TaxService service, ExportLimi
         var (lines, confirmed, suggested) = await service.ExportLinesAsync(who, year, c.In.WithSuggestions == true, c.Ct);
         await store.AuditAsync(who, "tax.exported", new Dictionary<string, string> { ["year"] = year.ToString(), ["format"] = format, ["rows"] = lines.Count.ToString() }, c.Ct);
         var name = $"steuern-{year}-{time.GetUtcNow():yyyy-MM-dd}";
-        var (bytes, type, extension) = format == "csv" ? (TaxExport.Csv(lines), "text/csv; charset=utf-8", ".csv") : (TaxExport.Json(year, lines, confirmed, suggested), "application/json", ".json");
+        var (bytes, type, extension) = format == "csv" ? (TaxExport.Csv(lines), ExportDownload.Csv, ".csv") : (TaxExport.Json(year, lines, confirmed, suggested), "application/json", ".json");
         var id = Ids.New();
         var path = Path.Combine(Path.GetTempPath(), "finanzen-export-tax-" + id.ToString("N"));
         await File.WriteAllBytesAsync(path, bytes, c.Ct);

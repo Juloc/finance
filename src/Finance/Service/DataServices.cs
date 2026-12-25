@@ -23,8 +23,10 @@ public sealed class ExportDownload(string path, string name, long bytes) : IDisp
 {
     public string Path { get; } = path;
 
-    /// <summary>What the file is: a personal export is a ZIP, a tax export a CSV or a JSON.</summary>
-    public string ContentType { get; init; } = "application/zip";
+    public const string Csv = "text/csv";
+
+    /// <summary>What the file is: a personal export is a ZIP, a tax export a CSV or a JSON. Without parameters: the base's file answer refuses them, so a wrong type fails when the file is made and not when it is fetched.</summary>
+    public string ContentType { get; init => field = value.Contains(';') ? throw new ArgumentException("A type without parameters.", nameof(value)) : value; } = "application/zip";
     public string Name { get; } = name;
     public long Bytes { get; } = bytes;
 

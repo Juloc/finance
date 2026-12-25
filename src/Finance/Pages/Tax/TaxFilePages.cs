@@ -57,7 +57,7 @@ public sealed class TaxExportedPage(ReadJob read) : Page
     public override void Define(PageBody page)
     {
         var back = TaxText.Year(_year);
-        IComponent body = _file is null ? new EmptyState(Ic.Info, "tax.export.title", "job.gone") : new El(Tag.Div, new El(Tag.P, new T("tax.export.done")), new LinkButton("/settings/data/export/" + _id.ToString("D") + "/file", "tax.export.go", ButtonKind.Primary) { IconName = Ic.Down });
+        IComponent body = _file is null ? new EmptyState(Ic.Info, "tax.export.title", "job.gone") : new El(Tag.Div, new El(Tag.P, new T("tax.export.done")), new LinkButton("/settings/data/export/" + _id.ToString("D") + "/file", "tax.export.go", ButtonKind.Primary) { IconName = "download" });
         page.Title("tax.export.title").AddDialog(new DialogCard("tax.export.title", back, [body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }

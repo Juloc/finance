@@ -141,7 +141,7 @@ public sealed class ExportAnalysis(AnalysisService analysis, AccountStore accoun
         var id = Ids.New();
         var path = Path.Combine(Path.GetTempPath(), "finanzen-export-analysis-" + id.ToString("N") + ".csv");
         await File.WriteAllBytesAsync(path, bytes, c.Ct);
-        jobs.Begin(who, id).Complete("file", new ExportDownload(path, name, bytes.Length) { ContentType = "text/csv; charset=utf-8" });
+        jobs.Begin(who, id).Complete("file", new ExportDownload(path, name, bytes.Length) { ContentType = ExportDownload.Csv });
         if (jobs.Find(who, id) is null) { File.Delete(path); return Error.TooMany(60); }       // the registry holds twenty things of a person at most
         return new AnalysisExported(id, name, rows);
     }

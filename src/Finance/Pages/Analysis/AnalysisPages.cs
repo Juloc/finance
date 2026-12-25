@@ -569,7 +569,7 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
         if (_made is { } file)
         {
             page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back, [new El(Tag.P, new T("analysis.export_done"))],
-                [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton("/settings/data/export/" + file.ToString("D") + "/file", "analysis.export_get", ButtonKind.Primary) { IconName = Ic.Down }]));
+                [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton("/settings/data/export/" + file.ToString("D") + "/file", "analysis.export_get", ButtonKind.Primary) { IconName = "download" }]));
             return;
         }
         var year = _year.ToString(CultureInfo.InvariantCulture);
