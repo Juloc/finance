@@ -24,7 +24,7 @@ public sealed class ForecastChart(ForecastSheet s) : IComponent
         var (phone, wide) = (d.Signs(signs, PhoneWidth, 31), d.Signs(signs, WideWidth, 33));
         var language = h.Texts.Language;
         var words = new List<string>();
-        foreach (var k in new[] { "past", "today", "expected", "sofar", "running", "tomorrow", "more" }) words.Add(ForecastText.Text(h, "forecast.tip." + k));
+        foreach (var k in new[] { "past", "today", "expected", "sofar", "running", "from_today", "more" }) words.Add(ForecastText.Text(h, "forecast.tip." + k));
 
         h.Open(Tag.Div); h.Class("fc-chart"u8); if (p.Monthly) h.Class("fc-months"u8); if (p.Monthly && p.Points.Count > 24) h.Class("fc-many"u8);
         h.Set(Attr.Data("points"), Points(h, d)); h.Set(Attr.Data("words"), string.Join('|', words));
@@ -137,8 +137,8 @@ public sealed class ForecastChart(ForecastSheet s) : IComponent
             var past = q.Last < p.Today;
             if (p.Monthly)
             {
-                var running = !past && q.First <= p.Today + 1 && q.Day.Year == s.Today.Year && q.Day.Month == s.Today.Month;
-                sb.Append(h.Plain("day.mon." + q.Day.Month)).Append(' ').Append(q.Day.Year).Append('|').Append(running ? q.First > p.Today ? 5 : q.Last > p.Today ? 4 : 3 : past ? 0 : 2);
+                var running = !past && q.Day.Year == s.Today.Year && q.Day.Month == s.Today.Month;
+                sb.Append(h.Plain("day.mon." + q.Day.Month)).Append(' ').Append(q.Day.Year).Append('|').Append(running ? i > 0 && p.Points[i - 1].Day.Month == q.Day.Month && p.Points[i - 1].Day.Year == q.Day.Year ? 5 : q.Last > p.Today ? 4 : 3 : past ? 0 : 2);
                 sb.Append('|').Append(Money(h, q.Value)).Append('|').Append(ForecastText.Text(h, "forecast.tip.mean"));
                 Stat(sb, h, h.Plain("forecast.tip.low").Replace("{day}", ForecastText.Day(h, q.LowDay)), q.Low);
                 Stat(sb, h, h.Plain("forecast.tip.high").Replace("{day}", ForecastText.Day(h, q.HighDay)), q.High);
