@@ -33,6 +33,7 @@ internal static class StartFrame
     public static void Open(ref Html h, string? title, string key, string? cls = null)
     {
         h.Open(Tag.Section); h.Class("sp-card"u8); if (cls is not null) h.Class(cls);
+        if ((title ?? h.Plain(key)).Length > 18) h.Class("sp-longtitle"u8);
         h.Open(Tag.H2); h.Class("sp-title"u8); if (title is null) h.T(key); else h.Text(title); h.Close(Tag.H2);
     }
 

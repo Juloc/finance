@@ -50,6 +50,8 @@
 .sp-page .wb-edit .wb-body:has(> .sp-card) { outline: 0; }
 .sp-page .wb-edit .sp-card { position: relative; }
 .sp-page .wb-edit .sp-card::after { content: ""; position: absolute; inset: calc(var(--text-s) * 1.4 + var(--s2)) -2px -2px; border: 2px dashed var(--line-strong); border-radius: var(--r-card); }
+/* a heading that may take two lines stands inside the frame, or the frame would run through it */
+.sp-page .wb-edit .sp-card.sp-longtitle::after { inset: -2px; }
 /* own cards: one series needs no legend; the top figure of an axis keeps clear of what stands over the chart */
 .sp-own-one .ch-legend { display: none; }
 .sp-card.sp-own > .card .panel.chart { padding-top: var(--s3); }
