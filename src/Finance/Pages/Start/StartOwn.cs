@@ -225,7 +225,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             var (texts, currency, hide) = (h.Texts.Language == "de", board.Currency, amounts.Hidden);
             new Chart(id, series, [new Base.Ui.ChartPoint(h.Plain("start.own.now"), values)])
             {
-                Kind = ChartKind.Donut, Parts = ChartParts.Ring, Format = v => hide ? "" : PlanText.Number(texts, (decimal)v, "#,##0") + " " + MoneyText.Sign(currency),
+                Kind = ChartKind.Donut, Parts = ChartParts.Ring, Format = v => hide ? "" : PlanText.Number(texts, (decimal)v, "#,##0") + "\u00a0" + MoneyText.Sign(currency),
             }.Write(ref h);
         }
         Outside(ref h, view.Parts.Where(p => p.Value < 0), "start.own.outside_ring");

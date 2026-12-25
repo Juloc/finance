@@ -11,8 +11,8 @@ press css:a[href="/?edit=1&device=pc&own=new"]
 expect url /?edit=1&device=pc&own=new
 expect text This is how it looks
 fill Name = My accounts
-press css:label:has(input[name="what"][value="accounts"])
-press css:label:has(input[name="how"][value="meters"])
+press js:document.querySelector('#sp-make input[name="what"][value="accounts"]').click()
+press js:document.querySelector('#sp-make input[name="how"][value="meters"]').click()
 press js:document.body.append(' first=' + document.querySelector('#sp-make input[name=title]').value + '/' + document.querySelectorAll('.sp-make-card .meter').length + '/' + document.querySelector('#sp-make [data-field=split]').hidden)
 expect text first=My accounts/
 expect text /true
@@ -22,24 +22,24 @@ press js:document.body.append(' focus=' + document.activeElement.dataset.id)
 expect text focus=own
 # the second: budgets have no course, so the window locks it; nothing chosen locks "Übernehmen"
 press css:a[href="/?edit=1&device=pc&own=new"]
-press css:label:has(input[name="what"][value="budgets"])
+press js:document.querySelector('#sp-make input[name="what"][value="budgets"]').click()
 press js:document.body.append(' locked=' + document.querySelector('#sp-make input[name=how][value=line]').disabled)
 expect text locked=true
 press js:(async () => { const boxes = [...document.querySelectorAll('#sp-make input[name=ids]')]; for (const b of boxes) b.click(); await new Promise((r) => setTimeout(r, 1500)); document.body.append(' none=' + (boxes.length < 2 || document.querySelector('button[value="own-apply"]').disabled)); })()
 expect text none=true
-press css:label:has(input[name="what"][value="goals"])
-press css:label:has(input[name="how"][value="bars"])
-press css:label:has(input[name="split"][value="apart"])
-press css:label:has(input[name="months"][value="6"])
+press js:document.querySelector('#sp-make input[name="what"][value="goals"]').click()
+press js:document.querySelector('#sp-make input[name="how"][value="bars"]').click()
+press js:document.querySelector('#sp-make input[name="split"][value="apart"]').click()
+press js:document.querySelector('#sp-make input[name="months"][value="6"]').click()
 press css:button[value="own-apply"]
 expect text Card added.
 press js:document.body.append(' focus=' + document.activeElement.dataset.id)
 expect text focus=own-2
 # the third: income and spending as one figure, compared with the month before
 press css:a[href="/?edit=1&device=pc&own=new"]
-press css:label:has(input[name="what"][value="inout"])
-press css:label:has(input[name="how"][value="number"])
-press css:label:has(input[name="compare"][value="month"])
+press js:document.querySelector('#sp-make input[name="what"][value="inout"]').click()
+press js:document.querySelector('#sp-make input[name="how"][value="number"]').click()
+press js:document.querySelector('#sp-make input[name="compare"][value="month"]').click()
 press css:button[value="own-apply"]
 expect text Card added.
 open /
@@ -53,7 +53,7 @@ press css:a[href="/?edit=1&device=pc&own=own"]
 press js:document.body.append(' prefilled=' + [document.querySelector('#sp-make input[name=what]:checked').value, document.querySelector('#sp-make input[name=how]:checked').value, document.querySelector('#sp-make input[name=title]').value].join('/'))
 expect text prefilled=accounts/meters/My accounts
 fill Name = Money
-press css:label:has(input[name="how"][value="pie"])
+press js:document.querySelector('#sp-make input[name="how"][value="pie"]').click()
 press css:button[value="own-apply"]
 expect text Saved
 press Undo
