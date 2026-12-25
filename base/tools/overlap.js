@@ -39,16 +39,21 @@
     let size = parseFloat(getComputedStyle(e).fontSize);
     const svg = e.closest('svg');
     if (svg && e.getScreenCTM) { const m = e.getScreenCTM(); if (m) size *= Math.hypot(m.a, m.b); }
+    // a number is never broken into two lines
+    if (/^[\s\u2212+-]*\d[\d.,\u00a0 ]*\s?[\u20ac$%]?$/.test(n.data) && range.getClientRects().length > 1) report(card, 'a number is broken: "' + words + '"');
     for (const q of range.getClientRects()) {
       if (q.width < 1 || q.height < 1) continue;
       const s = shown(e, q);
       if (s.cut) report(card, 'cut without dots: "' + words + '" by ' + name(s.cut));
       if (s.right - s.left < 1 || s.bottom - s.top < 1) continue;
-      if (size < 11.9) report(card, 'under 12 px (' + size.toFixed(1) + '): "' + words + '"');
+      // the frame's own names under its tabs are not a card's words
+      if (size < 11.9 && (card || top)) report(card, 'under 12 px (' + size.toFixed(1) + '): "' + words + '"');
       texts.push({ e, n, card, layer: own, words, l: s.left, t: s.top, r: s.right, b: s.bottom });
       if (s.right > W + 1 || s.left < -1) report(card, 'outside the window: "' + words + '" (' + name(e) + ')');
       const box = e.closest('.wb-card, .sp-tray li, .sp-tiles a, a.btn, .btn, .chip, label > span, .card, dialog');
-      if (box) { const c = box.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves ' + name(box) + ' by ' + Math.round(m) + ': "' + words + '" (' + name(e) + ')'); }
+      // what a box places outside itself on purpose (a heading over its card) has to stay in the card only
+      let placed = false; for (let p = e; p && p !== box; p = p.parentElement) if (getComputedStyle(p).position === 'absolute') placed = true;
+      if (box && !(placed && card && box !== card)) { const c = box.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves ' + name(box) + ' by ' + Math.round(m) + ': "' + words + '" (' + name(e) + ')'); }
       if (card && box !== card) { const c = card.getBoundingClientRect(); const m = Math.max(s.right - c.right, c.left - s.left, s.bottom - c.bottom, c.top - s.top); if (m > 1.5) report(card, 'leaves its card by ' + Math.round(m) + ': "' + words + '"'); }
     }
   }
