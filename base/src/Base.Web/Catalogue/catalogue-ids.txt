@@ -15,6 +15,7 @@ app-pictures
 app-shelf
 app-shelf-in-one-column
 app-shelf-large
+app-shelf-with-actions
 appearance-card
 apply-steps-with-states
 arrow-link

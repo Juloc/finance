@@ -133,6 +133,16 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
     /// <summary>The row's "⋮" at the end (decision 956: repair, remove); it is hidden while the row runs; null writes none.</summary>
     public Menu? More { get; init; }
 
+    private readonly MenuItem[] _actions = [];
+
+    /// <summary>What else can be done with what the row is of, in place of <see cref="More"/> (not both): the same <see cref="MenuItem.Link"/> and <see cref="MenuItem.Post"/> as <see cref="RowKeys"/> takes. Each stands as a key after the row's
+    /// first key once the ROW is wide enough, else as a line of the "⋯", never both (decision 1072); the rows of a list keep their keys in columns. They are hidden while the row runs, as <see cref="More"/> is (not with <see cref="TwoPlaces"/>:
+    /// there the page leaves out what cannot be done then).</summary>
+    public MenuItem[] Actions { get => _actions; init => _actions = RowKeys.Columns.Checked(value, nameof(Actions)); }
+
+    /// <summary>As <see cref="RowKeys.DangerInMenu"/>, for <see cref="Actions"/>.</summary>
+    public bool? DangerInMenu { get; init; }
+
     /// <summary>Where the key "Skip" (or, with <see cref="Undo"/>, "Show it again") posts to (a path of this server); null writes no such key.</summary>
     public string? SkipAddress { get => _skip; init => _skip = Posted(value, nameof(SkipAddress)); }
 
@@ -161,8 +171,21 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
 
     private static readonly Attr DataId = Attr.Data("id"), DataState = Attr.Data("state");
 
-    public void Write(ref Html h)
+    // the columns of the further actions for these rows (a list's, or a row's alone); null when none has any
+    internal static RowKeys.Columns? ColumnsOf(TextSet texts, IReadOnlyList<UpdateRow> rows)
     {
+        if (rows.All(r => r.Actions.Length == 0)) return null;
+        // what stands in a row beside the columns (rem): picture, padding and gaps 5, the name 14, the first key, "Skip", the tags
+        var tags = rows.Max(r => ((r.Security ? 1 : 0) + (r.Restart ? 1 : 0) + r._marks.Length + (r.State == UpdateRowState.Failed && r.PutBack ? 1 : 0)) * 7.5);
+        var first = rows.Any(r => r.Do is not null || r.Key is not null || r.Open is not null || r._action is not null || r.TwoPlaces) ? 10.5 : 0;
+        return RowKeys.Columns.Of(texts, rows.Select(r => (r.Actions, r.DangerInMenu)), 5 + 14 + first + (rows.Any(r => r._skip is not null) ? 7 : 0) + tags);
+    }
+
+    public void Write(ref Html h) => Write(ref h, ColumnsOf(h.Texts, [this]));
+
+    internal void Write(ref Html h, RowKeys.Columns? columns)
+    {
+        if (Actions.Length > 0 && More is not null) throw new ArgumentException("An update row has a menu (More) or actions (Actions), not both.", nameof(Actions));
         var mine = Undo ? null : Do;
         if (mine is not null && (Open is not null || _action is not null)) throw new ArgumentException("A row with a part of its own (Do) has no link or action of the row beside it.", nameof(Do));
         h.Use("c/UpdateRow.css");
@@ -263,7 +286,8 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
             new PostButton(_skip, Undo ? "updaterow.undo" : "updaterow.skip") { Kind = ButtonKind.Outline, Mini = true, IconName = Undo ? Ic.Undo : Ic.X, Fields = SkipFields, PhoneRound = !Undo, TitleKey = Undo ? null : "updaterow.skip_title", ShortKey = Undo ? "updaterow.undo_short" : null }.Write(ref h);
             h.Close(Tag.Span);
         }
-        if (More is not null) { h.Open(Tag.Span); h.Class("ur-more"u8); More.Write(ref h); h.Close(Tag.Span); }
+        if (columns is not null) { h.Open(Tag.Span); h.Class("ur-more"u8); columns.Write(ref h, name, Actions, DangerInMenu, More); h.Close(Tag.Span); }
+        else if (More is not null) { h.Open(Tag.Span); h.Class("ur-more"u8); More.Write(ref h); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.Div);
         notes?.WritePopover(ref h, noteId!);
@@ -342,7 +366,8 @@ public sealed class UpdateList(IReadOnlyList<UpdateRow> rows) : IComponent
         if (Current) { h.Close(Base.Ui.Tag.Section); return; }
         var swaps = Swap.Open(ref h, SwapParts);
         h.Open(Base.Ui.Tag.Ul); h.Class("list"u8); h.Class("ur-list"u8);
-        foreach (var row in rows) row.Write(ref h);
+        var columns = UpdateRow.ColumnsOf(h.Texts, rows);
+        foreach (var row in rows) row.Write(ref h, columns);
         h.Close(Base.Ui.Tag.Ul);
         if (swaps) h.Close(Base.Ui.Tag.BSwap);
         h.Close(Base.Ui.Tag.Section);

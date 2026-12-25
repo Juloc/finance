@@ -7,6 +7,11 @@ li:has(> .row > .rks), li:has(> details > summary.row > .rks) { container-type: 
 .rks form { margin: 0; }
 .rks-k { display: none; }
 .rks-more, .rks-at { display: contents; }
+/* the columns of a shelf or of an update list (RowKeys.Columns, decision 1072): one width each, the place held also where a plate has no such action */
+.rks-col { display: flex; width: 10.5rem; }
+.rks-col-long { display: flex; width: 13rem; }
+.rks-col > form, .rks-col .btn, .rks-col-long > form, .rks-col-long .btn { width: 100%; justify-content: center; }
+.rks-end { display: flex; justify-content: center; min-width: 2.75rem; }
 @media (min-width: 600px) {
   @container (min-width: 24rem) { .rks > .rks-k24 { display: contents; } .rks .rks-m24 { display: none; } }
   @container (min-width: 28rem) { .rks > .rks-k28 { display: contents; } .rks .rks-m28 { display: none; } }

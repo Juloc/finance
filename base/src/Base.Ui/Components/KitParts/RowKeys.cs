@@ -48,7 +48,7 @@ public sealed class RowKeys : IComponent
         for (var i = 1; i < _actions.Length; i++)
         {
             if (at[i] is not { } step) continue;
-            h.Open(Tag.Span); h.Class("rks-k"u8); h.Class("rks-k" + step.ToString(CultureInfo.InvariantCulture));
+            h.Open(Tag.Span); h.Class("rks-k"u8); h.Class(KeyClass(step));
             Key(ref h, _actions[i], _actions[i].Danger ? ButtonKind.QuietDanger : ButtonKind.Quiet);
             h.Close(Tag.Span);
         }
@@ -61,12 +61,10 @@ public sealed class RowKeys : IComponent
             for (var i = 0; i < rest.Length; i++)
             {
                 if (at[i + 1] is not { } step) { all = false; continue; }
-                classes[i] = "rks-m" + step.ToString(CultureInfo.InvariantCulture);
+                classes[i] = LineClass(step);
                 last = step;
             }
-            h.Open(Tag.Span); h.Class("rks-more"u8); h.Class("row-more"u8); if (all) h.Class("rks-m" + last.ToString(CultureInfo.InvariantCulture));
-            new Menu("table.row_menu", rest) { RowName = _rowName ?? (NameKey is not null && h.Texts.TryGet(NameKey, out var name) ? Encoding.UTF8.GetString(name) : null), KeyClasses = "sm", LineClasses = classes }.Write(ref h);
-            h.Close(Tag.Span);
+            WriteMore(ref h, _rowName ?? (NameKey is not null && h.Texts.TryGet(NameKey, out var name) ? Encoding.UTF8.GetString(name) : null), rest, classes, all ? last : null);
         }
         h.Close(Tag.Span);
     }
@@ -83,12 +81,111 @@ public sealed class RowKeys : IComponent
             if (_actions[i].Danger && dangerStays) continue;
             keys += Gap + Width(texts, _actions[i]);
             left--;
-            var need = Frame + Name + keys + (left > 0 ? More : 0);
-            var step = Array.Find(Steps, s => s >= need);
-            if (step == 0) break;      // no row is that wide: it and what follows stay in the menu
+            if (StepFor(Frame + Name + keys + (left > 0 ? More : 0)) is not { } step) break;      // no row is that wide: it and what follows stay in the menu
             at[i] = step;
         }
         return at;
+    }
+
+    // the first step of a row that has the room; null: no row is that wide
+    private static int? StepFor(double need) => Array.Find(Steps, s => s >= need) is var step && step > 0 ? step : null;
+
+    private static string KeyClass(int step) => "rks-k" + step.ToString(CultureInfo.InvariantCulture);
+
+    private static string LineClass(int step) => "rks-m" + step.ToString(CultureInfo.InvariantCulture);
+
+    // the "⋯" with its lines; hidden from the step `gone` on (every line of it stands as a key there)
+    private static void WriteMore(ref Html h, string? rowName, MenuItem[] lines, string?[] classes, int? gone)
+    {
+        h.Open(Tag.Span); h.Class("rks-more"u8); h.Class("row-more"u8); if (gone is { } step) h.Class(LineClass(step));
+        new Menu("table.row_menu", lines) { RowName = rowName, KeyClasses = "sm", LineClasses = classes }.Write(ref h);
+        h.Close(Tag.Span);
+    }
+
+    /// <summary>
+    /// The further actions of the plates of one shelf, or of the rows of one update list, in columns of one width (decision 1072): the j-th action that may become a key stands in column j of every plate, the column shows from the same
+    /// width of the plate on, and a plate with fewer actions holds the place empty, so the keys and the "⋯" of all plates stand under each other. The steps, the keys and the "⋯" are those of <see cref="RowKeys"/>.
+    /// </summary>
+    internal sealed class Columns
+    {
+        // the widths of a column (rem): the place of the main key, and one for long words; a longer action stays in the "⋯"
+        private static readonly double[] Widest = [10.5, 13];
+
+        private readonly int[] _steps;      // per column the step it shows from
+        private readonly double _width;
+        private readonly bool _keepsMore;   // some plate still has a line in its "⋯" when every column shows
+
+        private Columns(int[] steps, double width, bool keepsMore) { _steps = steps; _width = width; _keepsMore = keepsMore; }
+
+        /// <summary>Null when no plate has actions: the parts then write what they always wrote.</summary>
+        /// <param name="texts">The person's words: the width of a column is estimated from them.</param>
+        /// <param name="plates">Per plate its further actions and its <see cref="RowKeys.DangerInMenu"/>.</param>
+        /// <param name="taken">What stands in a plate besides the columns and the "⋯" (rem): picture, name, main key.</param>
+        internal static Columns? Of(TextSet texts, IEnumerable<(MenuItem[] Actions, bool? DangerInMenu)> plates, double taken)
+        {
+            var all = plates.Where(p => p.Actions.Length > 0).ToList();
+            if (all.Count == 0) return null;
+            var keyable = all.Select(p => Keyable(texts, p.Actions, p.DangerInMenu)).ToList();
+            var width = Widest[0];
+            for (var i = 0; i < all.Count; i++)
+                foreach (var at in keyable[i])
+                    width = Math.Max(width, Array.Find(Widest, w => w >= Width(texts, all[i].Actions[at])));
+            var steps = new List<int>();
+            var most = keyable.Max(k => k.Count);
+            while (steps.Count < most && StepFor(taken + More + (steps.Count + 1) * (width + 2 * Gap)) is { } step) steps.Add(step);
+            var keeps = false;
+            for (var i = 0; i < all.Count; i++) keeps |= keyable[i].Count < all[i].Actions.Length || keyable[i].Count > steps.Count;
+            return new Columns([.. steps], width, keeps);
+        }
+
+        // the places in the list of the actions that may stand as a key, in order
+        private static List<int> Keyable(TextSet texts, MenuItem[] actions, bool? dangerInMenu)
+        {
+            var dangerStays = dangerInMenu ?? actions.Count(a => !a.Danger) > 1;
+            var at = new List<int>(actions.Length);
+            for (var i = 0; i < actions.Length; i++)
+                if (!actions[i].Disabled && !(actions[i].Danger && dangerStays) && Width(texts, actions[i]) <= Widest[^1]) at.Add(i);
+            return at;
+        }
+
+        /// <summary>Checks the further actions of a plate or an update row when it is made.</summary>
+        internal static MenuItem[] Checked(MenuItem[] actions, string what)
+        {
+            ArgumentNullException.ThrowIfNull(actions, what);
+            foreach (var a in actions)
+                if (a.Kind is not (MenuKind.Link or MenuKind.Post) || a.TextKey is null)
+                    throw new ArgumentException("A further action is a link or a post with a text key.", what);
+            return [.. actions];
+        }
+
+        /// <summary>The columns and the "⋯" of one plate. <paramref name="own"/> is a plate's own menu in a shelf where others have actions: it stands in the place of the "⋯".</summary>
+        internal void Write(ref Html h, string rowName, MenuItem[] actions, bool? dangerInMenu, Menu? own)
+        {
+            h.Use("c/RowFit.css"); h.Use("c/RowKeys.css");
+            var keyable = Keyable(h.Texts, actions, dangerInMenu);
+            var wide = _width > Widest[0] ? "rks-col-long" : "rks-col";
+            h.Open(Tag.Span); h.Class("rks"u8); h.Class("rks-cols"u8);
+            var classes = new string?[actions.Length];
+            for (var j = 0; j < _steps.Length; j++)
+            {
+                h.Open(Tag.Span); h.Class("rks-k"u8); h.Class(KeyClass(_steps[j]));
+                h.Open(Tag.Span); h.Class(wide);
+                if (j < keyable.Count)
+                {
+                    var a = actions[keyable[j]];
+                    Key(ref h, a, a.Danger ? ButtonKind.QuietDanger : ButtonKind.Quiet);
+                    classes[keyable[j]] = LineClass(_steps[j]);
+                }
+                h.Close(Tag.Span);
+                h.Close(Tag.Span);
+            }
+            h.Open(Tag.Span); h.Class("rks-end"u8); if (!_keepsMore && _steps.Length > 0) h.Class(LineClass(_steps[^1]));
+            if (actions.Length > 0)
+                WriteMore(ref h, rowName, actions, classes, keyable.Count == actions.Length && keyable.Count <= _steps.Length && keyable.Count > 0 ? _steps[keyable.Count - 1] : null);
+            else own?.Write(ref h);
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+        }
     }
 
     // the width of a small key, estimated from the length of its words in the person's language
