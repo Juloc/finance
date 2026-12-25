@@ -2,7 +2,14 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-25, dev, v1.0.5-dev.67)
+## Where it stands (2026-12-26, dev, v1.0.5-dev.68)
+
+- **Fixed:** no text of the start page covers another at any width: the board follows its own room (the base's `WidgetBoard`, decision 1073), every card its own; the keys of arranging stand in a row of their own. The base's walk measures it every night.
+- **Net worth before a first entry:** a loan counts from its beginning, worked back with its plan (`started_on`, `original_amount`, migration 065); an asset from its purchase; the last known price counts on, with its day. An own card "Vermögen" can count single accounts, depots, assets and loans.
+- **Base:** 2.0.1-dev.131.
+- **Not checked:** real data, a real phone, a screen reader.
+
+## Before (2026-12-25, dev, v1.0.5-dev.67)
 
 - **Built:** "Anpassen" as in its accepted draft, on the start page itself with the real cards: drag, width in quarters, remove, add, apart for computer and phone (`Start/BoardLayout.cs`, setting `start.board`; the base's `WidgetBoard`). "Karte zusammenstellen": nine sources as figure, course, columns, ring or bars, with a picture that follows every choice (`Start/OwnCard.cs`, `OwnFigures.cs`, `Pages/Start/StartWindow.cs`). An arrangement made before is taken over; `start.layout` is only read.
 - **Base:** 2.0.1-dev.126.
